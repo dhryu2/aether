@@ -19,6 +19,7 @@ export const session: Dict = {
   'session.newSession.providerUnavailable.no_models': { ko: '모델 없음', en: 'No models' },
   'session.newSession.providerUnavailable.check_failed': { ko: '확인 실패', en: 'Check failed' },
   'session.newSession.providerUnavailable.sdk_unavailable': { ko: '구성 요소를 불러오지 못함', en: 'Components failed to load' },
+  'session.newSession.providerUnavailable.api_key_missing': { ko: 'API 키 필요', en: 'API key needed' },
   'session.newSession.providerUnavailable.requires': { ko: '{requires} 필요', en: '{requires} required' },
   'session.newSession.availabilityFailed': {
     ko: 'AI 서비스 상태를 확인하지 못했어요. 시작하면 서버가 다시 확인해요.',

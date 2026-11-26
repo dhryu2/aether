@@ -49,6 +49,7 @@ import { autoResumeRouter } from "./routes/autoResume";
 import { createTaskQueueRouter } from "./routes/taskQueue";
 import { TaskQueueRunner, sessionManagerPort } from "./sessions/taskQueue";
 import { idleSleepRouter } from "./routes/idleSleep";
+import { providerCredentialsRouter } from "./routes/providerCredentials";
 import { titleSummaryRouter } from "./routes/titleSummary";
 import { sessionManager } from "./sessions/SessionManager";
 import { purgeOrphanAttachments } from "./sessions/attachments";
@@ -197,6 +198,8 @@ app.use("/api/push", pushRouter);
 //   경로는 provider별 하나뿐이다. 구 경로 `/api/claude-auth/*`는 프론트 전환과 함께 8d-3에서 지웠다(D9).
 app.use("/api/provider-auth", createAuthMiddleware(selectStrategy()));
 app.use("/api/provider-auth", providerAuthRouter);
+app.use("/api/provider-credentials", createAuthMiddleware(selectStrategy()));
+app.use("/api/provider-credentials", providerCredentialsRouter);
 
 // 시스템 제어(재시작) — 운영자 전용. 프로세스 생명주기라 인증 게이트 뒤 + tailnet 경계 안쪽에만 노출.
 app.use("/api/system", createAuthMiddleware(selectStrategy()));

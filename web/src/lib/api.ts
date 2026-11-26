@@ -10,6 +10,9 @@ import type {
   ProvidersResponse,
   AccountUsageResponse,
   ProviderAvailabilityResponse,
+  ProviderCredentialsResponse,
+  CredentialMode,
+  CredentialState,
   RememberedModelsResponse,
   QuestionnaireAnswerValue,
   WorkspaceListResponse,
@@ -227,6 +230,14 @@ export const api = {
   listProviders: () => req<ProvidersResponse>('/api/providers'),
   // 지금 고를 수 있는 서비스인지(프로그램 설치, 로그인, 모델 서버). 새 세션 창이 열릴 때마다 묻는다.
   providerAvailability: () => req<ProviderAvailabilityResponse>('/api/providers/availability'),
+  // AI 서비스의 인증 방식(구독/API 키). 방식을 고르는 서비스만 응답에 있다. 바꾼 방식은 새 세션부터 적용된다.
+  providerCredentials: () => req<ProviderCredentialsResponse>('/api/provider-credentials'),
+  putCredentialMode: (provider: string, mode: CredentialMode) =>
+    req<CredentialState>(`/api/provider-credentials/${encodeURIComponent(provider)}/mode`, { method: 'PUT', body: JSON.stringify({ mode }) }),
+  putCredentialKey: (provider: string, key: string) =>
+    req<CredentialState>(`/api/provider-credentials/${encodeURIComponent(provider)}/api-key`, { method: 'PUT', body: JSON.stringify({ key }) }),
+  deleteCredentialKey: (provider: string) =>
+    req<CredentialState>(`/api/provider-credentials/${encodeURIComponent(provider)}/api-key`, { method: 'DELETE' }),
   // 서비스마다 프로그램을 띄워 읽을 수 있어 일반 요청보다 오래 기다린다.
   accountUsage: (fresh: boolean, provider?: string) => {
     const query = new URLSearchParams({ ...(fresh ? { fresh: '1' } : {}), ...(provider ? { provider } : {}) }).toString()

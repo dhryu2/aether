@@ -26,7 +26,7 @@ import { resolveClaudeBin } from "../../auth/claudeLogin";
 import { buildKnowledgeTools } from "../../knowledge/tools";
 import { buildAetherMcpServer, claudeToolName } from "../../providers/claude/knowledgeMcp";
 import { claudeServices } from "../../providers/claude/services";
-import { modelEnv } from "../../providers/modelEnv";
+import { claudeModelEnv } from "../../providers/claude/credentials";
 import { claudePermissionPolicy } from "../../providers/claude/permissionPolicy";
 import { compactOutcome, endsClaudeTurn } from "../../providers/claude/compactSignal";
 import { claudeToolKind } from "../normalize/claude";
@@ -284,8 +284,8 @@ export class ClaudeRuntime implements AgentRuntime {
       options: {
         cwd: opts.cwd,
         // 모델에게 넘길 환경에서 이 허브의 비밀 변수를 걷어낸다(R21). 이 옵션은 환경을 **대체**하므로
-        //   `modelEnv()`가 process.env 전부를 복사해 오고 비밀만 뺀다 — 사용자의 도구가 쓰던 값은 그대로다.
-        env: modelEnv(),
+        //   `claudeModelEnv()`가 process.env 전부를 복사해 오고 비밀만 뺀다 — 사용자의 도구가 쓰던 값은 그대로다.
+        env: claudeModelEnv(),
         // 설치된 CLI를 스폰(SDK 자체 번들은 구버전 → 모델 별칭이 낡음). 최신 CLI를 써야 sonnet=Sonnet 5 등 최신 매핑 반영.
         pathToClaudeCodeExecutable: resolveClaudeBin(),
         // model 미지정이면 생략 → plain `claude`(계정 기본 모델). /model(setModel)로 세션 중 변경.

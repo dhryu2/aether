@@ -14,6 +14,8 @@
 import type { Provider, TodoItem, ToolKind } from "../../shared/agentEvent";
 import type {
   AetherQuestion,
+  CredentialMode,
+  CredentialState,
   DocAttachment,
   ImageAttachment,
   LocalizedText,
@@ -30,7 +32,7 @@ import type {
 } from "../../shared/http";
 import type { RawProviderEventBody } from "../types";
 
-export type { LocalizedText, PermissionPolicy, PermissionPolicyScope, ProviderAvailability, UsageWindow };
+export type { CredentialMode, CredentialState, LocalizedText, PermissionPolicy, PermissionPolicyScope, ProviderAvailability, UsageWindow };
 
 /** provider 식별자 — 어휘는 shared(AgentEvent)와 공유해 이중 정의를 만들지 않는다. */
 export type ProviderId = Provider;
@@ -373,6 +375,21 @@ export interface ProviderAuth {
   disposeAll(): void;
 }
 
+/** 입력값이 잘못됐다(키 형식 오류·키 없이 API 키 방식 선택). 라우트가 400으로 바꾼다. */
+export class CredentialInputError extends Error {
+  constructor(readonly code: "invalid_key" | "key_missing") {
+    super(code);
+  }
+}
+/** 인증 방식을 고르는 provider만 구현한다. 방식 변경은 새 세션부터 적용된다. */
+export interface ProviderCredentials {
+  state(): CredentialState;
+  /** `api_key`인데 저장된 키가 없으면 CredentialInputError("key_missing"). */
+  setMode(mode: CredentialMode): void;
+  /** 저장하면 방식도 `api_key`로 바뀐다. null이면 키를 지우고 `subscription`으로 돌린다. 형식이 틀리면 CredentialInputError("invalid_key"). */
+  setApiKey(key: string | null): void;
+}
+
 export interface ProviderServices {
   readonly provider: ProviderId;
   /**
@@ -390,6 +407,8 @@ export interface ProviderServices {
    * API key 전용·외부 자격증명 전용 provider까지 빈 인증 구현을 만들게 하면 설정 화면에 죽은 버튼이 생긴다.
    */
   readonly auth?: ProviderAuth;
+  /** 구독·API 키처럼 인증 방식을 고를 수 있는 provider만 구현한다. 없으면 선택 화면이 없다. */
+  readonly credentials?: ProviderCredentials;
   /**
    * 백그라운드 경량 모델 1회 실행(도구 차단) — 자동 메모리 캡처·압축·검색요약·자동 스킬 생성 공용 엔진(D6).
    * 세션 provider를 따라야 하므로 호출측은 이 함수를 주입받는다(직접 구현 import 금지).

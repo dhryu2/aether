@@ -397,7 +397,7 @@ const MODEL_SPAWN_SITES = [
 ];
 const envOffenders = MODEL_SPAWN_SITES.filter((rel) => {
   const src = stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"));
-  return !/\bmodelEnv\s*\(/.test(src) && !/\bgrokChildEnv\s*\(/.test(src) && !/\bspawnGrokCli\s*\(/.test(src);
+  return !/\bmodelEnv\s*\(/.test(src) && !/\bclaudeModelEnv\s*\(/.test(src) && !/\bgrokChildEnv\s*\(/.test(src) && !/\bspawnGrokCli\s*\(/.test(src);
 });
 check(envOffenders.length === 0, `자식 프로세스를 띄우는 자리가 전부 환경을 걸러서 넘긴다 (빠진 곳: ${envOffenders.join(", ") || "없음"})`);
 // 목록이 실재하는 파일을 가리키는지(이름이 바뀌면 게이트가 조용히 헐거워진다).

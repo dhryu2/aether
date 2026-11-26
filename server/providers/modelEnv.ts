@@ -30,12 +30,12 @@
  *
  * `AETHER_` 이름 공간 안에서 자격증명처럼 보이는 낱말이 들어간 것만 고른다.
  * 실제로 걸리는 것: `AETHER_JWT_SECRET`(로그인 서명키) · `AETHER_PASSWORD_HASH`(비밀번호 해시) ·
- * `AETHER_VAPID_PRIVATE`(푸시 개인키) · `AETHER_DATABASE_URL`(DB 접속 주소, 관리 계정 비밀번호가 들어 있다).
+ * `AETHER_VAPID_PRIVATE`(푸시 개인키) · `AETHER_CLAUDE_API_KEY`(저장한 API 키) · `AETHER_DATABASE_URL`(DB 접속 주소, 관리 계정 비밀번호가 들어 있다).
  * 설정값(`AETHER_MODEL`·`AETHER_OLLAMA_URL` 등)은 안 걸린다.
  * DB 주소는 서버 코드만 쓴다. 모델은 지식 도구를 HTTP로 부르므로 필요 없다(M4 실기에서 모델 환경에 넘어가는 것을 확인했다).
  */
 export function isAetherSecretName(name: string): boolean {
-  return /^AETHER_/.test(name) && /(SECRET|TOKEN|PASSWORD|PASSWD|HASH|PRIVATE|CREDENTIAL|DATABASE_URL)/.test(name);
+  return /^AETHER_/.test(name) && /(SECRET|TOKEN|PASSWORD|PASSWD|HASH|PRIVATE|CREDENTIAL|DATABASE_URL|API_KEY)/.test(name);
 }
 
 /**

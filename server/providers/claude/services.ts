@@ -10,6 +10,7 @@ import { claudeLogin } from "../../auth/claudeLogin";
 import { resolveClaudeBin } from "../../auth/claudeLogin";
 import { cliAvailability, isCommandInstalled } from "../installed";
 import type { ProviderServices } from "../types";
+import { claudeCredentials } from "./credentials";
 import { runDistill, listClaudeBackgroundModels, readClaudeAccountUsage } from "./distill";
 import { claudeSdkLoadable } from "./sdk";
 
@@ -32,12 +33,16 @@ export const claudeServices: ProviderServices = {
   auth: claudeLogin,
   distill: runDistill,
   listBackgroundModels: listClaudeBackgroundModels,
-  usage: readClaudeAccountUsage,
+  credentials: claudeCredentials,
+  // API 키 방식은 구독 한도가 없다. 프로세스를 띄우지 않고 "한도 없음"으로 답해 입력창 한도 표시가 사라지게 한다.
+  usage: (timeoutMs) => (claudeCredentials.state().current === "api_key" ? Promise.resolve({ windowsAvailable: false, windows: [] }) : readClaudeAccountUsage(timeoutMs)),
   availability: async () => {
     const bin = resolveClaudeBin();
     // 프로그램이 없으면 SDK를 불러오지 않는다. 프로그램이 있어도 SDK 모듈이 없으면 세션을 못 연다.
     if (!isCommandInstalled(bin)) return { available: false, reason: "not_installed" };
     if (!(await claudeSdkLoadable())) return { available: false, reason: "sdk_unavailable" };
+    // API 키 방식은 구독 로그인 여부를 보지 않고 저장된 키만 본다.
+    if (claudeCredentials.state().current === "api_key") return claudeCredentials.currentKey() ? { available: true } : { available: false, reason: "api_key_missing" };
     return cliAvailability(bin, claudeLogin);
   },
 };

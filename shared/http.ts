@@ -51,8 +51,9 @@ export type ProviderList = ProviderInfo[];
  *   not_installed: 실행 프로그램이 없다 · logged_out: 로그인이 안 됐다 · unreachable: 모델 서버가 응답하지 않는다
  *   no_models: 모델 서버에 모델이 없다 · check_failed: 확인하다 실패했다
  *   sdk_unavailable: 이 서비스를 쓰는 데 필요한 구성 요소를 불러오지 못했다
+ *   api_key_missing: API 키 방식을 골랐는데 저장된 키가 없다
  */
-export type ProviderUnavailableReason = "not_installed" | "logged_out" | "unreachable" | "no_models" | "check_failed" | "sdk_unavailable";
+export type ProviderUnavailableReason = "not_installed" | "logged_out" | "unreachable" | "no_models" | "check_failed" | "sdk_unavailable" | "api_key_missing";
 export type ProviderAvailability =
   | { available: true }
   | {
@@ -61,6 +62,16 @@ export type ProviderAvailability =
       /** 이 서비스를 쓰려면 함께 있어야 하는 다른 프로그램의 표시 이름. 어댑터가 채운다. */
       requires?: string;
     };
+/** 모델 호출에 쓰는 인증 방식. 어느 provider든 같은 낱말을 쓴다. */
+export type CredentialMode = "subscription" | "api_key";
+export type CredentialState = {
+  /** 이 provider가 지원하는 방식. 화면은 이 목록만 보고 선택지를 그린다. */
+  modes: CredentialMode[];
+  current: CredentialMode;
+  /** 저장된 API 키가 있을 때 끝 4자리만. 전체 키는 어디로도 내보내지 않는다. */
+  apiKeyHint?: string;
+};
+export type ProviderCredentialsResponse = { credentials: Record<string, CredentialState> };
 export type ProviderAvailabilityResponse = { availability: Record<string, ProviderAvailability> };
 /** 세션이 뜰 때 받아 저장해 둔 provider별 모델 목록. 프로그램을 띄우지 않고 저장본만 읽는다. */
 export type RememberedModelsResponse = { models: Record<string, ModelInfo[]> };

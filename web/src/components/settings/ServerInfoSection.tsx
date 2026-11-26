@@ -1,7 +1,7 @@
 // 설정 > 서버의 「서버 정보」와 「AI 서비스」 칸. 둘 다 읽기 전용이다.
 // AI 서비스 상태는 provider가 알려 준 중립 이유 낱말만 문구로 바꿔 보여 준다(provider 이름으로 나누지 않는다).
 import { useEffect, useState } from 'react'
-import type { ProviderAvailability, ServerInfoResponse, UpdateStatusResponse } from '@shared/http'
+import type { CredentialState, ProviderAvailability, ServerInfoResponse, UpdateStatusResponse } from '@shared/http'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { actions, getState, useStore } from '../../lib/store'
@@ -12,6 +12,7 @@ import { ExternalLink } from 'lucide-react'
 import { C } from '../../design/tokens'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
+import { ProviderCredentialRows } from './ProviderCredentialRows'
 
 type Loaded<T> = T | 'loading' | 'failed'
 
@@ -192,7 +193,15 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
     api.providerAvailability().then((r) => alive && setAvailability(r.availability), () => alive && setAvailability('failed'))
     return () => { alive = false }
   }, [])
+  // 인증 방식을 고르는 서비스만 응답에 있다. 못 받으면 선택 줄만 없다.
+  const [creds, setCreds] = useState<Record<string, CredentialState>>({})
+  useEffect(() => {
+    let alive = true
+    api.providerCredentials().then((r) => alive && setCreds(r.credentials), () => {})
+    return () => { alive = false }
+  }, [])
   if (providers.length === 0) return null
+  const anyCreds = providers.some((p) => (creds[p.id]?.modes.length ?? 0) >= 2)
   return (
     <section>
       {!hideTitle && <GroupTitle>{t('settings.llm.title')}</GroupTitle>}
@@ -214,11 +223,23 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
               <div key={p.id}>
                 {i > 0 && <Sep />}
                 <ValueRow label={p.displayName} value={text} color={bad ? C.attn : undefined} />
+                {creds[p.id] && creds[p.id].modes.length >= 2 && (
+                  <ProviderCredentialRows
+                    providerId={p.id}
+                    state={creds[p.id]}
+                    onChange={(next) => {
+                      setCreds((c) => ({ ...c, [p.id]: next }))
+                      // 방식이 바뀌면 사용 가능 여부도 달라진다(키 없음 등).
+                      api.providerAvailability().then((r) => setAvailability(r.availability), () => {})
+                    }}
+                  />
+                )}
               </div>
             )
           })}
         </Group>
       )}
+      {anyCreds && <GroupNote>{t('settings.cred.note')}</GroupNote>}
       <SearchSummaryRow />
       <TitleSummaryRow />
     </section>

@@ -45,7 +45,7 @@ import { resolveClaudeBin } from "../../auth/claudeLogin";
 import { config } from "../../config";
 import { pick } from "../../i18n";
 import { resolveAndApply } from "../distillModel";
-import { modelEnv } from "../modelEnv";
+import { claudeModelEnv } from "./credentials";
 import type { DistillOptions, ProviderUsage, RuntimeModel } from "../types";
 import { claudeModelTraits } from "./modelTraits";
 import { loadClaudeSdk } from "./sdk";
@@ -97,8 +97,8 @@ async function spawnToolless(cwd: string): Promise<Spawned> {
     options: {
       cwd,
       // 이 허브의 비밀 변수를 모델 프로세스에 넘기지 않는다(R21). 도구를 전부 막아 뒀지만, 그 방어가
-      //   뚫렸을 때 볼 것이 남아 있으면 안 된다. 이 옵션은 환경을 **대체**하므로 modelEnv가 나머지를 복사한다.
-      env: modelEnv(),
+      //   뚫렸을 때 볼 것이 남아 있으면 안 된다. 이 옵션은 환경을 **대체**하므로 claudeModelEnv가 나머지를 복사한다.
+      env: claudeModelEnv(),
       // 대화 세션과 같은 설치본 CLI를 띄운다(`sessions/runtimes/claude.ts`와 같은 이유). SDK에 딸린 CLI는
       //   버전이 낡아 별칭이 옛 모델로 풀린다 — 실측(2026-10-15): 딸린 CLI는 haiku→Haiku 4.5, 설치본은 Haiku 5.5.
       pathToClaudeCodeExecutable: resolveClaudeBin(),

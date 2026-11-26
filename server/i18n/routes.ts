@@ -238,6 +238,13 @@ export const routes: Dict = {
     ko: "원격 로그인이 비활성화되어 있어요 ({envVar})",
     en: "Remote re-authentication is disabled ({envVar})",
   },
+  "routes.providerCredentials.invalidKey": {
+    ko: "API 키 형식이 맞지 않아요. 발급받은 키를 그대로 붙여 넣어 주세요.",
+    en: "The API key format is not valid. Paste the key exactly as issued.",
+  },
+  "routes.providerCredentials.keyMissing": { ko: "저장된 API 키가 없어요. 키를 먼저 저장해 주세요", en: "No API key is saved. Save a key first" },
+  "routes.providerCredentials.modeInvalid": { ko: "인증 방식이 올바르지 않아요", en: "Invalid authentication mode" },
+  "routes.providerCredentials.notSupported": { ko: "이 AI 서비스는 인증 방식을 고르지 않아요", en: "This service has no authentication mode to choose" },
   "routes.providerAuth.startFailed": { ko: "로그인을 시작하지 못했어요", en: "Failed to start login" },
   "routes.providerAuth.paramsRequired": {
     ko: "loginId(문자열)·code(비어있지 않은 문자열) 필요",

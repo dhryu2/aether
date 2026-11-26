@@ -266,8 +266,8 @@ export const settings: Dict = {
   'settings.logout.confirm.title': { ko: '이 기기에서 로그아웃할까요?', en: 'Sign out on this device?' },
   'settings.logout.confirm.body': { ko: '이 기기의 푸시 알림도 꺼져요. 다시 쓰려면 비밀번호로 로그인하세요.', en: 'Push notifications on this device also turn off. Sign in with your password to use it again.' },
   'settings.password.forgot': {
-    ko: '비밀번호를 잊었다면 Aether를 설치한 컴퓨터에서 아래 파일을 실행해 새 비밀번호를 정하세요.\n맥: 홈 폴더의 Applications/Aether/bin/Reset Aether Password.command\n윈도우: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
-    en: 'If you forget your password, on the computer where Aether is installed, run this file to set a new password.\nMac: Applications/Aether/bin/Reset Aether Password.command in your home folder\nWindows: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
+    ko: '비밀번호를 잊었다면 Aether를 설치한 컴퓨터에서 아래 방법으로 새 비밀번호를 정하세요.\n맥: 터미널에서 /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\n윈도우: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
+    en: 'If you forget your password, on the computer where Aether is installed, use the steps below to set a new password.\nMac: in Terminal, run /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\nWindows: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
   },
   'settings.password.err.currentEmpty': { ko: '현재 비밀번호를 입력하세요.', en: 'Enter your current password.' },
   'settings.password.err.tooShort': { ko: '새 비밀번호는 8자 이상이어야 해요.', en: 'The new password must be at least 8 characters.' },

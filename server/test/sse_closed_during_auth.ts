@@ -19,7 +19,6 @@ const mock = await import("./support/mockProvider");
 const { __registerProviderForTest } = await import("../providers/registry");
 const express = (await import("express")).default;
 const { presenceRouter } = await import("../routes/presence");
-const { notifyRouter } = await import("../routes/notify");
 const { streamRouter } = await import("../routes/stream");
 
 let pass = 0;
@@ -41,7 +40,6 @@ app.use((_req, _res, next) => {
   setTimeout(next, delayMs);
 });
 app.use("/api/presence", presenceRouter);
-app.use("/api/notify", notifyRouter);
 app.use("/api/sessions", streamRouter);
 const server = app.listen(0);
 await new Promise<void>((resolve) => server.once("listening", resolve));
@@ -60,7 +58,7 @@ async function connectAndDrop(urlPath: string, destroyAfterMs: number): Promise<
   await sleep(250);
 }
 
-const paths = ["/api/presence/stream", "/api/notify/stream", `/api/sessions/${live.id}/stream`];
+const paths = ["/api/presence/stream", `/api/sessions/${live.id}/stream`];
 
 try {
   console.log("\n=== 인증 대기 중 끊김 ===");

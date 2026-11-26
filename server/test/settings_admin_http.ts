@@ -119,7 +119,7 @@ try {
   // 다른 프로세스(재설정 도구와 같은 방식)가 비밀번호를 바꾸면 열린 스트림이 다음 심장박동(15초)에 닫힌다
   const streamCookie = cookieOf(await login(ENV_PW));
   const streamEnded = new Promise<boolean>((resolve) => {
-    const r = http.get({ host: "127.0.0.1", port: PORT, path: "/api/notify/stream", headers: { Cookie: streamCookie } }, (res) => {
+    const r = http.get({ host: "127.0.0.1", port: PORT, path: "/api/presence/stream", headers: { Cookie: streamCookie } }, (res) => {
       res.resume();
       res.on("close", () => resolve(true));
     });

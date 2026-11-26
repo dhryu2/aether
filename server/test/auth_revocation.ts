@@ -161,7 +161,6 @@ try {
   const { createAuthMiddleware, createOffStrategy, createPasswordStrategy } = await import("../middleware/auth");
   const { sessionManager } = await import("../sessions/SessionManager");
   const { streamRouter } = await import("../routes/stream");
-  const { notifyRouter } = await import("../routes/notify");
   const { presenceRouter } = await import("../routes/presence");
   const { MOCK_PROVIDER, mockEntry } = await import("./support/mockProvider");
   const { __registerProviderForTest } = await import("../providers/registry");
@@ -177,13 +176,12 @@ try {
     app.use(cookieParser());
     app.use(createAuthMiddleware(strategy));
     app.use("/api/sessions", streamRouter);
-    app.use("/api/notify", notifyRouter);
     app.use("/api/presence", presenceRouter);
     const server = app.listen(0);
     return new Promise<{ base: string; server: typeof server }>((resolve) =>
       server.once("listening", () => resolve({ base: `http://127.0.0.1:${(server.address() as { port: number }).port}`, server })));
   };
-  const paths = [`/api/sessions/${live.id}/stream?since=0`, "/api/notify/stream", "/api/presence/stream"];
+  const paths = [`/api/sessions/${live.id}/stream?since=0`, "/api/presence/stream"];
   const aborts: AbortController[] = [];
   const openStream = async (base: string, p: string, token?: string) => {
     const ac = new AbortController();

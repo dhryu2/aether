@@ -545,15 +545,12 @@ try {
     await codexPermissionPolicy(config.dataDir, false, async () => { throw classifyError(new Error('시험 외부 설정 조회 지연'), 'external_environment'); });
     assert.equal(rows.length, 1);
   });
-  await test('미등록 번역 키와 데스크톱 구독자 결함은 warning으로 수집한다', async () => {
+  await test('미등록 번역 키 결함은 warning으로 수집한다', async () => {
     const { st } = await import('../i18n');
-    const { subscribeDesktopNotify, emitDesktopNotify } = await import('../notify/desktop');
     rows.length = 0;
     assert.equal(st('test.missing.key'), 'test.missing.key');
-    const unsub = subscribeDesktopNotify(() => { throw new Error('시험 알림 구독자'); });
-    try { emitDesktopNotify({} as any); } finally { unsub(); }
-    assert.equal(rows.length, 2);
-    assert(rows.every(r => r.severity === 'warning'));
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].severity, 'warning');
   });
 } finally { unregister(); setErrorJournal(undefined); await journal.close(); }
 

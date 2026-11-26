@@ -385,7 +385,6 @@ for (const id of ["fixture-claude", "fixture-asleep"]) {
 }
 
 const FIXTURE_AUTH = (process.env.AETHER_FIXTURE_AUTH || "off") as "off" | "tailscale" | "password";
-const FIXTURE_DESKTOP = process.env.AETHER_FIXTURE_DESKTOP === "1";
 // 재인증 응답. 비우거나 알 수 없는 값이면 device(지금 응답)와 같다.
 const FIXTURE_AUTH_MODE = ((): "device" | "code" | "success" | "error" => {
   const raw = process.env.AETHER_FIXTURE_AUTH_MODE;
@@ -451,35 +450,6 @@ app.use("/api", (q, r, next) => {
   if (fixtureAuthed(q)) return next();
   r.status(401).json({ error: "auth required" });
 });
-
-if (FIXTURE_DESKTOP) {
-  app.get("/api/notify/stream", (q, r) => {
-    r.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-    });
-    const frame = () => {
-      try {
-        r.write(
-          `data: ${JSON.stringify({ title: "fixture-notify", body: "desktop smoke", sessionId: "fixture" })}\n\n`,
-        );
-      } catch {
-        /* closed */
-      }
-    };
-    frame(); // 연결 직후 1프레임
-    const iv = setInterval(frame, 1500); // 스모크가 포커스 해제 뒤에도 받을 수 있게
-    q.on("close", () => {
-      clearInterval(iv);
-      try {
-        r.end();
-      } catch {
-        /* closed */
-      }
-    });
-  });
-}
 
 app.post("/api/locale", (_q, r) => r.json({ ok: true }));
 const PROVIDER_CATALOG = [

@@ -1,5 +1,5 @@
 /**
- * 데스크톱 알림 게이트(알림 단위·HTTP). 모델 0. 라이브 8787 0. 운영 aether 0.
+ * password Bearer 게이트(HTTP). 모델 0. 라이브 8787 0. 운영 aether 0.
  *   실행: cd server && npm run test:workspace-desktop
  */
 import { spawn, type ChildProcess } from "node:child_process";
@@ -9,7 +9,6 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import bcrypt from "bcryptjs";
-import type { NotifyIntent } from "../notify/worthNotifying";
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
 const SERVER_DIR = path.resolve(TEST_DIR, "..");
@@ -118,22 +117,8 @@ async function waitPort(port: number, pathName = "/api/health", timeoutMs = 2000
   return false;
 }
 
-// ── 1) desktop notify 단위 ──
-console.log("\n=== desktop notify 단위 ===");
-{
-  const { emitDesktopNotify, subscribeDesktopNotify } = await import("../notify/desktop");
-  const got: NotifyIntent[] = [];
-  const unsub = subscribeDesktopNotify((i) => got.push(i));
-  const intent: NotifyIntent = { title: "t1", body: "b1", sessionId: "s1" };
-  emitDesktopNotify(intent);
-  check(got.length === 1 && got[0]?.title === "t1", "emit 전 구독 1 → 의도 1");
-  unsub();
-  emitDesktopNotify({ title: "t2", body: "b2", sessionId: "s2" });
-  check(got.length === 1, "구독 0 → throw 0·추가 수신 0");
-}
-
-// ── 2) password Bearer + notify stream ──
-console.log("\n=== password Bearer · notify stream ===");
+// ── password Bearer ──
+console.log("\n=== password Bearer ===");
 {
   const PORT = 8817;
   if (String(PORT).includes("8787")) throw new Error("8787");
@@ -164,78 +149,6 @@ console.log("\n=== password Bearer · notify stream ===");
     });
     check(sse.status === 404, "Bearer SSE 게이트 통과(없는 id 404)");
     check(!/[?&]token=/.test("/api/sessions/dummy/stream?since=0"), "질의에 token 없음");
-
-    // notify stream
-    const notifyOpen = await new Promise<{ status: number; ctype: string }>((resolve, reject) => {
-      const r = http.request(
-        {
-          host: "127.0.0.1",
-          port: PORT,
-          path: "/api/notify/stream",
-          method: "GET",
-          headers: { Authorization: `Bearer ${token}`, Accept: "text/event-stream" },
-        },
-        (res) => {
-          resolve({
-            status: res.statusCode ?? 0,
-            ctype: String(res.headers["content-type"] || ""),
-          });
-          res.resume();
-          setTimeout(() => {
-            try {
-              r.destroy();
-            } catch {
-              /* */
-            }
-          }, 100);
-        },
-      );
-      r.on("error", reject);
-      r.end();
-    });
-    check(
-      notifyOpen.status === 200 && /text\/event-stream/.test(notifyOpen.ctype),
-      "Bearer로 /api/notify/stream → text/event-stream",
-    );
-    check((await req(PORT, "GET", "/api/notify/stream")).status === 401, "notify 헤더 없으면 401");
-
-    // attachNotify → emit
-    const { attachNotify } = await import("../notify/coordinator");
-    const { emitDesktopNotify, subscribeDesktopNotify } = await import("../notify/desktop");
-    const { sessionManager } = await import("../sessions/SessionManager");
-    await (await import("./support/tempDb")).useTempDiary("workspace_desktop"); // 임시 SQLite 일기
-    const mock = await import("./support/mockProvider");
-    const { __registerProviderForTest } = await import("../providers/registry");
-    const { config } = await import("../config");
-    const desk: NotifyIntent[] = [];
-    const unsub = subscribeDesktopNotify((i) => desk.push(i));
-    const unregister = __registerProviderForTest(mock.mockEntry);
-    try {
-      const cwd = config.projectRootReal ?? config.projectRoot;
-      sessionManager.setOnLive((session) =>
-        attachNotify(session, (intent) => {
-          emitDesktopNotify(intent);
-        }),
-      );
-      const live = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
-      void (live as unknown as { requestPermission: (ask: unknown) => Promise<unknown> }).requestPermission({
-        toolName: "Bash",
-        input: { command: "echo hi" },
-        toolUseID: "tool-desk",
-        signal: new AbortController().signal,
-      });
-      await delay(50);
-      check(
-        desk.length >= 1 && typeof desk[0]?.title === "string" && desk[0]?.sessionId === live.id,
-        "attachNotify 알릴 사건 → emit title/sessionId",
-        desk[0],
-      );
-      sessionManager.delete(live.id);
-    } finally {
-      sessionManager.setOnLive(undefined);
-      unregister();
-      unsub();
-    }
   } finally {
     await stopChild(child);
   }

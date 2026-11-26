@@ -36,7 +36,6 @@ import { reviewRouter } from "./routes/review";
 import { streamRouter } from "./routes/stream";
 import { presenceRouter } from "./routes/presence";
 import { pushRouter } from "./routes/push";
-import { notifyRouter } from "./routes/notify";
 import { providerAuthRouter } from "./routes/providerAuth";
 import { systemRouter } from "./routes/system";
 import { updateInstaller } from "./update/install";
@@ -44,7 +43,6 @@ import { localeRouter } from "./routes/locale";
 import { st } from "./i18n";
 import { listProviders } from "./providers/registry";
 import { deliverWebPush } from "./push";
-import { emitDesktopNotify } from "./notify/desktop";
 import { attachNotify } from "./notify/coordinator";
 import type { NotifyIntent } from "./notify/worthNotifying";
 import { autoResumeRouter } from "./routes/autoResume";
@@ -196,8 +194,6 @@ app.use("/api/push", createAuthMiddleware(selectStrategy()));
 app.use("/api/push", pushRouter);
 
 // 데스크톱 알림 SSE(보호) — 판정부 의도를 구독자에게만 전달
-app.use("/api/notify", createAuthMiddleware(selectStrategy()));
-app.use("/api/notify", notifyRouter);
 
 // provider 원격 재인증(보호) — 가장 민감(마스터 creds 통로). 인증 게이트 안쪽 + tailnet 경계.
 //   경로는 provider별 하나뿐이다. 구 경로 `/api/claude-auth/*`는 프론트 전환과 함께 8d-3에서 지웠다(D9).
@@ -256,11 +252,10 @@ purgeOrphanAttachments();
 for (const p of listProviders()) {
   try { p.services.cleanupAtBoot?.(); } catch (e) { void reportError(e, { component: "server", operation: "provider.boot_cleanup" }); }
 }
-// 세션이 살아날 때마다 알림 판정부를 붙인다. 본체는 웹 푸시·데스크톱 출구를 모른다.
+// 세션이 살아날 때마다 알림 판정부를 붙인다. 본체는 웹 푸시 출구를 모른다.
 const notifyOut = (intent: NotifyIntent) => {
   if (intent.sessionId && sessionManager.isExternal(intent.sessionId)) return; // 외부 격리 세션(Acme 등)은 Aether 알림을 내지 않는다
   deliverWebPush(intent);
-  emitDesktopNotify(intent);
 };
 sessionManager.setOnLive((session) => attachNotify(session, notifyOut));
 sessionManager.setNotifyOut(notifyOut); // 자동 재개 포기·전송 실패 알림

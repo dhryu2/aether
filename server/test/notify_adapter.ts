@@ -270,22 +270,16 @@ console.log("\n=== GET /api/push/vapid ===");
   eq("뒤 작업이 없으면 완료 알림이 나온다", considerNotify(fakeSession({ name: "배포 작업" }), mk("ok"), { ctxWarned: false })?.kind, "done");
 }
 
-console.log("\n=== 조립 팬아웃(웹 푸시 + 데스크톱) ===");
+console.log("\n=== 조립 팬아웃(웹 푸시) ===");
 {
-  const { emitDesktopNotify, subscribeDesktopNotify } = await import("../notify/desktop");
   const webSent: NotifyIntent[] = [];
-  const deskSent: NotifyIntent[] = [];
-  const unsub = subscribeDesktopNotify((intent) => deskSent.push(intent));
   const intent: NotifyIntent = { title: "fanout", body: "b", sessionId: "s1" };
-  // 조립부 흉내: 같은 의도를 웹 푸시 send와 desktop emit에 각각 1
+  // 조립부 흉내: 의도를 웹 푸시 send에 1
   const deliverWebPushMock = (i: NotifyIntent) => {
     webSent.push(i);
   };
   deliverWebPushMock(intent);
-  emitDesktopNotify(intent);
   check(webSent.length === 1 && webSent[0]?.title === "fanout", "팬아웃: 웹 푸시 send 1");
-  check(deskSent.length === 1 && deskSent[0]?.title === "fanout", "팬아웃: desktop emit 1");
-  unsub();
 }
 
 console.log(`\n${fail === 0 ? "✅" : "❌"} notify_adapter: ${pass} PASS / ${fail} FAIL`);

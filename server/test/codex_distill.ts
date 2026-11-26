@@ -193,6 +193,22 @@ observe();
 const unknownTool = await runCodexDistillObserved("@@weirdtool@@ 낯선 도구", CWD);
 check(unknownTool.toolAttempts.includes("dynamicToolCall"), "⑨ 처음 보는 항목 종류도 도구 시도로 잡는다", unknownTool.toolAttempts);
 
+// ⑨b 알려진 도구 종류가 관측되면 그 실행의 글은 버리고 오류로 알린다. 모르는 종류는 경고만 하고 글을 돌려준다.
+{
+  const { st } = await import("../i18n");
+  observe();
+  let broken = "";
+  try {
+    await runCodexDistill("@@weirdtool@@ 낯선 도구", CWD);
+  } catch (e) {
+    broken = String((e as Error)?.message ?? e);
+  }
+  check(broken === st("notice.distill.isolationBroken"), "⑨b 알려진 도구 종류가 관측되면 결과를 버리고 격리 위반 오류를 던진다", broken);
+  observe();
+  const kept = await runCodexDistill("@@newkind@@ 새 항목", CWD);
+  check(kept.includes("새 항목"), "⑨b 모르는 항목 종류는 경고만 하고 결과를 돌려준다", kept);
+}
+
 // JSON 객체 답 하나 — 가짜 서버는 「받음: 」 뒤에 입력을 붙인 assistant 메시지 하나를 보낸다. 그 글이 한 번만, 그대로 돌아온다.
 observe();
 {

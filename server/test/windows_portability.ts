@@ -103,6 +103,10 @@ const trusted = (key: string) => ({ projects: { [key]: { trust_level: "trusted" 
 ok("codex 신뢰 키 `C:\\Users\\x\\proj\\`가 `c:/Users/x/proj`와 같은 폴더로 맞는다", trustedProjectKey(trusted("C:\\Users\\x\\proj\\"), "c:/Users/x/proj") === "C:\\Users\\x\\proj\\");
 ok("codex 신뢰 키: 다른 폴더는 맞지 않는다", trustedProjectKey(trusted("C:\\Users\\x\\proj"), "C:/Users/x/other") === null);
 ok("codex 신뢰 키: POSIX 끝 슬래시는 그대로 뗀다", trustedProjectKey(trusted("/a/b/"), "/a/b") === "/a/b/");
+ok("codex 신뢰 키: 상위 폴더에 건 신뢰가 하위 폴더에도 맞는다", trustedProjectKey(trusted("/repo/alpha"), "/repo/alpha/sub") === "/repo/alpha");
+ok("codex 신뢰 키: 이름만 비슷한 폴더는 맞지 않는다", trustedProjectKey(trusted("/repo/alpha"), "/repo/alphabet") === null);
+ok("codex 신뢰 키: 더 가까운 하위 항목이 untrusted면 그것이 이긴다", trustedProjectKey({ projects: { "/repo/alpha": { trust_level: "trusted" }, "/repo/alpha/sub": { trust_level: "untrusted" } } }, "/repo/alpha/sub/x") === null);
+ok("codex 신뢰 키: 윈도우 상위 폴더도 맞는다", trustedProjectKey(trusted("C:\\Users\\x\\proj"), "c:/Users/x/proj/sub") === "C:\\Users\\x\\proj");
 
 const { DatabaseSync } = await import("node:sqlite");
 const mem = new DatabaseSync(":memory:");

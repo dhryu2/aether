@@ -38,6 +38,7 @@ import type { PermissionMode } from "../../../shared/http";
 import { codexServices } from "../../providers/codex/services";
 import { modelEnv } from "../../providers/modelEnv";
 import { previewFromUnifiedDiff } from "../mutationPreview";
+import { codexDiffIsPatch } from "../codec/codex";
 import { itemToolKind } from "../normalize/codex";
 import { mapQuestionOption } from "../questionParse";
 import type { DocAttachment, ImageAttachment, RawProviderEventBody, SessionEffort } from "../../types";
@@ -107,10 +108,21 @@ function isContextCompactionCompleted(n: CodexNotification): boolean {
  * ⚠️ 이 기능은 개발 중 표시가 붙어 있다(위험 R1·R14). codex 0.145.0에서 실동작을 확인했고,
  * 버전이 바뀌면 이름이나 동작이 달라질 수 있다. `test:boundary`가 설치된 CLI 버전이 핀과 같은지
  * 확인하고, 이 문자열이 통째로 바뀌면 같은 검사가 실패한다.
+ *
+ * **아래 여섯 줄은 가장 좁은 정책의 기본값이다.** 하위 에이전트 스레드는 Aether가 턴을 시작하지 않아
+ * 턴 값(승인 정책·샌드박스)을 실을 수 없다. 이 실행 인자는 사용자 config.toml이나 신뢰한 폴더의
+ * .codex/config.toml보다 우선하므로, 하위 스레드가 설정 층 값을 쓰더라도 사람 승인과 닫힌 샌드박스가 된다.
+ * 메인 스레드는 지금처럼 thread/start와 turn/start마다 모드 값을 실어 덮어쓴다.
  */
 export const SESSION_CONFIG_OVERRIDES: readonly string[] = [
   "tools.experimental_request_user_input.enabled=true",
   "features.default_mode_request_user_input=true",
+  'approval_policy="untrusted"',
+  'approvals_reviewer="user"',
+  'sandbox_mode="workspace-write"',
+  "sandbox_workspace_write.network_access=false",
+  "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+  "sandbox_workspace_write.exclude_slash_tmp=true",
 ];
 
 /** 첨부의 MIME 형식 → 파일 확장자. 모르는 형식은 확장자 없이 둔다(경로만 넘기므로 동작에 지장 없음). */
@@ -205,6 +217,27 @@ function movePathOf(kind: { type: string; move_path?: string | null }): { movePa
   return kind.type === "update" && kind.move_path ? { movePath: kind.move_path } : {};
 }
 
+/**
+ * Codex 변경 하나를 카드용으로 바꾼다. 새 파일·삭제는 패치 머리 없이 diff 칸이 파일 본문으로 올 수 있어,
+ * 그 경우 본문을 정상 unified diff로 바꿔 공통 미리보기가 같은 규칙으로 읽게 한다.
+ */
+function cardChange(c: { path: string; diff: string; kind: { type: string; move_path?: string | null } }) {
+  const type = c.kind.type;
+  let diff = c.diff;
+  if ((type === "add" || type === "delete") && !codexDiffIsPatch(diff) && diff !== "") {
+    const lines = diff.replace(/\n$/, "").split("\n");
+    const mark = type === "add" ? "+" : "-";
+    diff = `${type === "add" ? `@@ -0,0 +1,${lines.length} @@` : `@@ -1,${lines.length} +0,0 @@`}\n${lines.map((l) => mark + l).join("\n")}\n`;
+  }
+  return {
+    path: c.path,
+    diff,
+    ...(type === "add" ? { isCreate: true } : {}),
+    ...(type === "delete" ? { isDelete: true } : {}),
+    ...movePathOf(c.kind),
+  };
+}
+
 export class CodexRuntime implements AgentRuntime {
   readonly provider: ProviderId;
   readonly capabilities: RuntimeCapabilities;
@@ -265,7 +298,7 @@ export class CodexRuntime implements AgentRuntime {
    * 승인 요청 payload에는 diff가 없고(8a 실측) 같은 항목의 알림에만 실려 오기 때문에, 카드에 변경 내용을
    * 보여주려면 먼저 온 알림을 붙잡아 둬야 한다. 턴이 끝나면 비운다.
    */
-  private readonly fileChanges = new Map<string, { path: string; diff: string; isCreate?: boolean; movePath?: string }[]>();
+  private readonly fileChanges = new Map<string, { path: string; diff: string; isCreate?: boolean; isDelete?: boolean; movePath?: string }[]>();
 
   // ── 이벤트 스트림(단독 소비 계약 — LiveSession.run 하나만 순회한다) ──
   private readonly pending: RawProviderEventBody[] = [];
@@ -809,8 +842,12 @@ export class CodexRuntime implements AgentRuntime {
   async effectivePermissionPolicy(): Promise<PermissionPolicy> {
     return codexPermissionPolicy(this.opts.cwd, this.permissionMode === "full", async () => {
       await this.ready();
-      const res = await this.server.request<ConfigReadResponse>("config/read", { cwd: this.opts.cwd });
+      const res = await this.server.request<ConfigReadResponse>("config/read", { cwd: this.opts.cwd, includeLayers: true });
       return {
+        // 받은 저장소의 규칙 폴더(프로젝트 층). Codex가 꺼 둔 층(disabledReason)은 적용되지 않으므로 뺀다. 층 목록이 없으면 모름.
+        projectFolders: Array.isArray(res.layers)
+          ? res.layers.flatMap((l) => (l.name.type === "project" && l.disabledReason == null ? [l.name.dotCodexFolder] : []))
+          : undefined,
         config: (res.config ?? {}) as unknown as Record<string, unknown>,
         // 출처 메타 — 어느 설정 층에서 온 값인지 알려준다. 없으면 요약이 범위를 지어내지 않고 비운다.
         origins: (res.origins ?? {}) as ConfigOrigins,
@@ -858,6 +895,8 @@ export class CodexRuntime implements AgentRuntime {
       return { accepted: true, startsTurn: false };
     }
 
+    // review/start는 승인 정책을 실을 수 없어 직전 turn/start의 값을 쓴다 — 낮춘 정책이 아직 안 실렸으면 넓게 돈다.
+    if (codexTurnStaysWider(this.sentMode, this.permissionMode)) return { accepted: false, error: st("notice.codex.reviewNeedsTurn") };
     const target = this.reviewTarget(command.arguments);
     this.startingTurn = true;
     try {
@@ -1002,16 +1041,13 @@ export class CodexRuntime implements AgentRuntime {
   /** 파일 변경 알림에서 diff를 붙잡아 둔다 — 뒤에 올 승인 카드가 보여줄 내용이다. */
   private rememberFileChanges(n: ServerNotification) {
     if (n.method === "item/fileChange/patchUpdated") {
-      this.fileChanges.set(n.params.itemId, n.params.changes.map((c) => ({ path: c.path, diff: c.diff, ...movePathOf(c.kind) })));
+      this.fileChanges.set(n.params.itemId, n.params.changes.map(cardChange));
       return;
     }
     if (n.method !== "item/started" && n.method !== "item/completed") return;
     const item = n.params.item;
     if (item.type !== "fileChange") return;
-    this.fileChanges.set(
-      item.id,
-      item.changes.map((c) => ({ path: c.path, diff: c.diff, isCreate: c.kind.type === "add", ...movePathOf(c.kind) })),
-    );
+    this.fileChanges.set(item.id, item.changes.map(cardChange));
   }
 
   /** 이번 턴이 쓰던 임시 첨부 파일을 지운다(멱등). */
@@ -1055,7 +1091,8 @@ export class CodexRuntime implements AgentRuntime {
         // 승인 요청 payload에는 diff가 없다(8a 실측). diff는 같은 itemId의 파일 변경 항목에 실려 먼저 온다.
         const changes = this.fileChanges.get(p.itemId) ?? [];
         // 편집 자동 수락: 변경이 전부 작업 폴더 안이면 카드 없이 받는다. 폴더 밖이거나 경로를 모르면 카드로 묻는다.
-        if (this.permissionMode === "edits" && !p.grantRoot && changesInsideFolder(this.opts.cwd, changes.flatMap((c) => (c.movePath ? [c.path, c.movePath] : [c.path])))) {
+        // shortcut: 어느 항목의 줄이 버려졌는지 모르므로 버림이 한 번이라도 있으면 그 프로세스 동안 카드로 묻는다, 버림이 잦아지면 항목별로 무효화한다.
+        if (this.permissionMode === "edits" && this.server.diagnostics.droppedLines === 0 && !p.grantRoot && changesInsideFolder(this.opts.cwd, changes.flatMap((c) => (c.movePath ? [c.path, c.movePath] : [c.path])))) {
           return { decision: "accept" };
         }
         const out = await this.opts.onPermission({

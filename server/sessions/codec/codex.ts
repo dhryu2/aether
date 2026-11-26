@@ -232,6 +232,12 @@ class CodexPersistFilter implements ProviderPersistFilter {
   }
 }
 
+/** diff 칸이 패치인가. 패치는 첫 줄(또는 ---/+++ 머리 다음 줄)이 @@ -숫자 로 시작한다. 새 파일 본문 속 @@ 줄에 속지 않는다. */
+export function codexDiffIsPatch(diff: string): boolean {
+  const lines = diff.split("\n");
+  return /^@@ -\d/.test(lines[lines[0]?.startsWith("--- ") && lines[1]?.startsWith("+++ ") ? 2 : 0] ?? "");
+}
+
 /** fileChange 항목의 changes[] → 조각. 추가·삭제인데 패치 머리(@@)가 없으면 diff 칸이 파일 본문 자체다. */
 function codexFileEdits(ev: EventShape): FileEdit[] {
   const m = methodOf(ev);
@@ -242,9 +248,7 @@ function codexFileEdits(ev: EventShape): FileEdit[] {
   for (const c of item.changes) {
     if (typeof c?.path !== "string" || !c.path || typeof c.diff !== "string") continue;
     const toolId = item.id;
-    // 패치는 첫 줄(또는 ---/+++ 머리 다음 줄)이 @@ -숫자 로 시작한다. 새 파일 본문 속 @@ 줄에 속지 않는다.
-    const lines = c.diff.split("\n");
-    const hasHunk = /^@@ -\d/.test(lines[lines[0]?.startsWith("--- ") && lines[1]?.startsWith("+++ ") ? 2 : 0] ?? "");
+    const hasHunk = codexDiffIsPatch(c.diff);
     if (c.kind?.type === "add" && !hasHunk) out.push({ toolId, path: c.path, after: c.diff, isCreate: true });
     else if (c.kind?.type === "delete" && !hasHunk) out.push({ toolId, path: c.path, before: c.diff });
     else {

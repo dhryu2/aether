@@ -41,6 +41,10 @@ console.log("=== 숨은 줄과 줄 수 ===");
   const clean = previewFromUnifiedDiff([{ path: "a.py", diff: "--- a/a.py\n+++ b/a.py\n@@ -1 +1 @@\n-a\n+b\n--- a/b.py\n+++ b/b.py\n@@ -1 +1 @@\n-c\n+d\n" }], cwd);
   check(clean?.inexact === undefined && clean?.additions === 2 && clean?.deletions === 2, "파일 머리글이 있는 정상 diff는 경고가 없다", clean);
   check(parseUnifiedDiff("").hunks.length === 0, "덩어리가 없으면 빈 목록");
+  const del = "@@ -1 +0,0 @@\n-x\n";
+  check(previewFromUnifiedDiff([{ path: "a.py", diff: del, isDelete: true }], cwd)?.isDelete === true, "전부 삭제면 isDelete");
+  check(previewFromUnifiedDiff([{ path: "a.py", diff: del, isDelete: true }, { path: "b.py", diff: del }], cwd)?.isDelete === undefined, "섞이면 isDelete 없음");
+  check(previewFromUnifiedDiff([{ path: ".env", diff: del, isDelete: true }], cwd)?.isDelete === true, "비밀 경로 가림 결과에도 isDelete가 실린다");
 }
 
 console.log(`\n${fail === 0 ? "✅" : "❌"} unified_diff_preview: ${pass} 통과 / ${fail} 실패`);

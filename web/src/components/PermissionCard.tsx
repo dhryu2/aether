@@ -1,7 +1,7 @@
 // W13. 권한 카드(PermissionCard) — 변이 승인의 주연. 허용/거부 전용(인자수정 폐쇄·H1).
 //   바깥 면·머리·결과 줄은 질문·계획 카드와 같아서 `stream/ActionCard`가 함께 갖고 있다.
 import { useRef } from 'react'
-import { FilePen, FilePlus, FileCog, Terminal } from 'lucide-react'
+import { FilePen, FilePlus, FileMinus, FileCog, Terminal } from 'lucide-react'
 import type { PermissionRequest } from '../lib/types'
 import { actions, useStore } from '../lib/store'
 import { permissionArgs } from '../lib/format'
@@ -14,6 +14,7 @@ import { useReportPermButtons } from '../lib/permButtonsVisibility'
 
 export function titleFor(req: PermissionRequest): { title: string; Icon: typeof FilePen } {
   const k = req.mutation?.kind
+  if (req.mutation?.isDelete) return { title: t('session.permission.deleteTitle'), Icon: FileMinus }
   if (k === 'write') return { title: req.mutation?.isCreate ? t('session.permission.createTitle') : t('session.permission.writeTitle'), Icon: FilePlus }
   if (k === 'edit' || k === 'multiedit') return { title: t('session.permission.editTitle'), Icon: FilePen }
   if (k === 'notebook') return { title: t('session.permission.notebookTitle'), Icon: FileCog }

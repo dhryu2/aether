@@ -182,7 +182,7 @@ export function parseUnifiedDiff(diff: string): { hunks: MutationHunk[]; inexact
  * 복원 기록은 `files`로 파일마다 남긴다. 이전 본문은 여기 넣지 않고, 승인하는 순간에 디스크에서 읽는다.
  */
 export function previewFromUnifiedDiff(
-  changes: readonly { path: string; diff: string; isCreate?: boolean; movePath?: string }[],
+  changes: readonly { path: string; diff: string; isCreate?: boolean; isDelete?: boolean; movePath?: string }[],
   cwd: string,
 ): MutationPreview | undefined {
   if (!changes.length) return undefined;
@@ -194,11 +194,12 @@ export function previewFromUnifiedDiff(
   const shown = changes.map((c) => shownPath(c.path, cwd) + (c.movePath ? ` → ${shownPath(c.movePath, cwd)}` : "")).join(", ");
   // 하나라도 비밀을 담은 파일이면 내용을 통째로 가린다 — 섞여 있을 때 일부만 가리면 어느 줄이 어느 파일인지
   //   화면에서 구분되지 않아 결국 비밀이 보인다. 파일 목록도 빼서 승인 때 본문을 읽지 않게 한다.
-  if (changes.some((c) => isSecretPath(c.path) || (c.movePath && isSecretPath(c.movePath)))) return { kind, path: shown, redacted: true };
+  if (changes.some((c) => isSecretPath(c.path) || (c.movePath && isSecretPath(c.movePath)))) return { kind, path: shown, redacted: true, isDelete: changes.every((c) => c.isDelete) || undefined };
   const parsed = changes.map((c) => parseUnifiedDiff(c.diff));
   const hunks = parsed.flatMap((r) => r.hunks);
   const inexact = parsed.some((r) => r.inexact) ? { inexact: true as const } : {};
   const isCreate = changes.every((c) => c.isCreate) || undefined;
-  if (!hunks.length) return { kind, path: shown, files, isCreate };
-  return { kind, path: shown, files, hunks, isCreate, ...inexact, ...countLines(hunks) };
+  const isDelete = changes.every((c) => c.isDelete) || undefined;
+  if (!hunks.length) return { kind, path: shown, files, isCreate, isDelete };
+  return { kind, path: shown, files, hunks, isCreate, isDelete, ...inexact, ...countLines(hunks) };
 }

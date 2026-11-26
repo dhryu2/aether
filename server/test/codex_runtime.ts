@@ -16,6 +16,7 @@ import path from "node:path";
 
 process.env.AETHER_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), "aether-codexrt-"));
 process.env.AETHER_CODEX_SHUTDOWN_GRACE_MS = "500";
+process.env.AETHER_CODEX_MAX_LINE_BYTES = String(64 * 1024); // 줄 버림 시험(④g)용으로 최소 상한을 쓴다
 
 const { makeFakeCodexBin, FAKE_THREAD_ID } = await import("./support/fakeAppServer");
 const fake = makeFakeCodexBin();
@@ -156,6 +157,15 @@ async function main() {
       "① 질문 카드를 켜는 설정 두 개가 실제 프로세스 인자로 들어간다",
       spawnCfg.overrides,
     );
+    // 하위 에이전트 스레드는 턴 값을 못 싣는다 — 프로세스 기본값이 가장 좁은 값이어야 한다.
+    for (const v of [
+      'approval_policy="untrusted"',
+      'approvals_reviewer="user"',
+      'sandbox_mode="workspace-write"',
+      "sandbox_workspace_write.network_access=false",
+      "sandbox_workspace_write.exclude_tmpdir_env_var=true",
+      "sandbox_workspace_write.exclude_slash_tmp=true",
+    ]) check(spawnCfg.overrides.includes(v), `① 가장 좁은 기본값이 프로세스 인자로 들어간다: ${v}`, spawnCfg.overrides);
     await h.rt.dispose();
   }
 
@@ -283,6 +293,7 @@ async function main() {
       origins: {
         "mcp_servers.risky.default_tools_approval_mode": { name: { type: "user", file: "/x/config.toml", profile: null } },
         "mcp_servers.reads.default_tools_approval_mode": { name: { type: "project", dotCodexFolder: "/x/.codex" } },
+        "mcp_servers.aether.default_tools_approval_mode": { name: { type: "sessionFlags" } }, // 우리 창구는 세션 설정 층에서 온 것만 뺀다
         [`projects.${process.env.AETHER_DATA_DIR!}.trust_level`]: { name: { type: "user", file: "/x/config.toml", profile: null } },
       },
     });
@@ -291,6 +302,18 @@ async function main() {
     check(dirty.autoApproveMode === "trusted", "④ 이 폴더가 신뢰로 잡혀 있으면 그것도 밝힌다", dirty);
     // 범위는 지어내지 않고 출처 메타에서 읽는다 — 예전엔 "규칙이 있으면 user"라고 찍어 넣었다.
     check(dirty.sources.includes("user") && dirty.sources.includes("project"), "④ 범위를 출처 메타에서 읽는다", dirty.sources);
+
+    // 이름이 aether여도 출처가 세션 설정 층이 아니면(사용자·저장소가 정의) 센다. 출처를 모르면 센다.
+    const aetherOnly = (origin?: unknown) => ({
+      config: { ...REAL_BASE, mcp_servers: { aether: { command: "x", enabled: true, default_tools_approval_mode: "approve" } } },
+      origins: origin ? { "mcp_servers.aether.default_tools_approval_mode": { name: origin } } : {},
+    });
+    await server.request("test/setConfig", aetherOnly({ type: "sessionFlags" }));
+    check((await h.rt.effectivePermissionPolicy()).autoApproveRules === 0, "④ aether 서버는 출처가 세션 설정 층이면 뺀다");
+    await server.request("test/setConfig", aetherOnly({ type: "project", dotCodexFolder: "/x/.codex" }));
+    check((await h.rt.effectivePermissionPolicy()).autoApproveRules === 1, "④ aether 서버라도 출처가 저장소면 센다");
+    await server.request("test/setConfig", aetherOnly());
+    check((await h.rt.effectivePermissionPolicy()).autoApproveRules === 1, "④ aether 서버라도 출처를 모르면 센다");
 
     // ★ 훅이 걸려 있으면 개수를 셀 수 없다 — permissionRequest 훅은 카드를 대신 승인할 수 있는데
     //   그 판단은 실행해 봐야 안다. "0"이라고 말할 근거가 없으므로 모른다고 답해야 한다.
@@ -340,6 +363,39 @@ async function main() {
     if (prev === undefined) delete process.env.CODEX_HOME;
     else process.env.CODEX_HOME = prev;
     fs.rmSync(home, { recursive: true, force: true });
+  }
+
+  // ── ④e2 받은 저장소의 규칙 폴더(.codex/rules)도 센다 — 꺼진 층은 세지 않고, 층을 못 알면 모른다 ──
+  {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "aether-codexhome-")); // 사용자 폴더는 비워 둔다
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), "aether-codexrepo-"));
+    const dot = path.join(repo, ".codex");
+    fs.mkdirSync(path.join(dot, "rules"), { recursive: true });
+    fs.writeFileSync(path.join(dot, "rules", "a.rules"), 'prefix_rule(pattern=["make"], decision="allow")\nprefix_rule(pattern=["ls"], decision="allow")\n');
+    const prev = process.env.CODEX_HOME;
+    process.env.CODEX_HOME = home;
+    const h = start();
+    await h.rt.handshake();
+    const server = (h.rt as unknown as { server: { request: (m: string, p?: unknown) => Promise<unknown> } }).server;
+    const base = { model: null, approval_policy: null };
+    const layer = (disabledReason: string | null) => ({ name: { type: "project", dotCodexFolder: dot }, version: "1", config: {}, disabledReason });
+    await server.request("test/setConfig", { config: base, layers: [layer(null)] });
+    const on = await h.rt.effectivePermissionPolicy();
+    check(on.autoApproveRules === 2 && on.sources.includes("project") && on.autoApproveMode !== "unknown", "④e2 저장소 규칙 폴더의 allow를 세고 출처에 project를 싣는다", on);
+    await server.request("test/setConfig", { config: base, layers: [layer("신뢰하지 않은 저장소")] });
+    const off = await h.rt.effectivePermissionPolicy();
+    check(off.autoApproveRules === 0 && !off.sources.includes("project"), "④e2 꺼진 층은 세지 않는다", off);
+    await server.request("test/setConfig", { config: base, layers: null });
+    check((await h.rt.effectivePermissionPolicy()).autoApproveMode === "unknown", "④e2 층 정보가 안 오면 '모름'이다");
+    fs.rmSync(path.join(dot, "rules"), { recursive: true });
+    fs.writeFileSync(path.join(dot, "rules"), "폴더가 아니라 파일");
+    await server.request("test/setConfig", { config: base, layers: [layer(null)] });
+    check((await h.rt.effectivePermissionPolicy()).autoApproveMode === "unknown", "④e2 저장소 규칙 폴더를 못 읽으면 '모름'이다");
+    await h.rt.dispose();
+    if (prev === undefined) delete process.env.CODEX_HOME;
+    else process.env.CODEX_HOME = prev;
+    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(repo, { recursive: true, force: true });
   }
 
   // ── ④c 설정을 못 읽으면 "0건"이라고 답하지 않는다(R22) ──
@@ -522,6 +578,66 @@ async function main() {
     h.rt.push({ text: "@@patch@@ 고쳐줘" });
     await until(() => turnsDone(h) === 1, 8000);
     check(asks.length === 1, "④e 수동이면 폴더 안 변경도 카드로 묻는다", asks);
+    await h.rt.dispose();
+  }
+
+  // ── ④f 파일 삭제와 새 파일: diff 칸이 본문으로 와도 카드가 종류와 내용을 바르게 보여 준다 ──
+  {
+    const asks: PermissionAsk[] = [];
+    const h = start({ permissionMode: "manual", onPermission: async (a) => { asks.push(a); return { allow: false, message: "거부" }; } });
+    h.rt.push({ text: "@@deletepatch@@ 지워줘" });
+    await until(() => turnsDone(h) === 1, 8000);
+    const m = asks[0]?.mutation;
+    check(m?.isDelete === true, "④f 삭제 카드는 isDelete를 싣는다", m);
+    check(!!m?.hunks?.length && m.hunks.every((hk) => hk.lines.every((l) => l.startsWith("-"))), "④f 삭제 카드의 줄은 모두 '-'다", m?.hunks);
+    check(m?.deletions === 1, "④f 삭제 카드의 지운 줄 수", m?.deletions);
+    await h.rt.dispose();
+  }
+  {
+    const asks: PermissionAsk[] = [];
+    const h = start({ permissionMode: "manual", onPermission: async (a) => { asks.push(a); return { allow: false, message: "거부" }; } });
+    h.rt.push({ text: "@@addbody@@ 만들어줘" });
+    await until(() => turnsDone(h) === 1, 8000);
+    const m = asks[0]?.mutation;
+    const lines = (m?.hunks ?? []).flatMap((hk) => hk.lines);
+    check(m?.kind === "write" && m.isCreate === true, "④f 새 파일 카드는 write + isCreate", m);
+    check(lines.includes("+PAYLOAD_LINE") && lines.includes("+@@ -0,0 +1 @@"), "④f 새 파일 본문이 빠짐없이 '+'로 보인다", lines);
+    check(m?.additions === 4 && !m?.inexact, "④f 새 파일 줄 수 4, inexact 없음", m);
+    await h.rt.dispose();
+  }
+
+  // ── ④g 줄이 버려진 프로세스는 편집 자동 수락을 하지 않는다(어느 항목이 빠졌는지 모른다) ──
+  {
+    const asks: PermissionAsk[] = [];
+    const h = start({ permissionMode: "edits", onPermission: async (a) => { asks.push(a); return { allow: false, message: "거부" }; } });
+    h.rt.push({ text: "@@dropline@@ @@patch@@ 고쳐줘" });
+    await until(() => turnsDone(h) === 1, 8000);
+    check(asks.length === 1 && asks[0].toolName === "fileChange", "④g 줄 버림이 있으면 폴더 안 변경도 카드로 묻는다", asks.length);
+    await h.rt.dispose();
+  }
+
+  // ── ④h 낮춘 정책이 아직 실리지 않았으면 /review를 거부한다(review/start는 정책을 못 싣는다) ──
+  for (const [from, to] of [["full", "manual"], ["auto", "manual"]] as const) {
+    const h = start({ permissionMode: from });
+    h.rt.push({ text: "첫 턴" });
+    await until(() => turnsDone(h) === 1, 8000);
+    await h.rt.setPermissionMode(to);
+    const denied = await h.rt.executeCommand({ name: "review", arguments: "" });
+    check(!denied.accepted && !!denied.error, `④h ${from}→${to} 직후 /review는 거부된다`, denied);
+    check(!(await h.calls()).some((c) => c.method === "review/start"), `④h ${from}→${to} 거부된 검토는 서버에 나가지 않는다`);
+    h.rt.push({ text: "둘째 턴" });
+    await until(() => turnsDone(h) === 2, 8000);
+    const ok = await h.rt.executeCommand({ name: "review", arguments: "" });
+    check(ok.accepted === true, `④h ${from}→${to} 낮춘 정책이 실린 뒤에는 /review가 된다`, ok);
+    await h.rt.dispose();
+  }
+  {
+    const h = start({ permissionMode: "manual" });
+    h.rt.push({ text: "첫 턴" });
+    await until(() => turnsDone(h) === 1, 8000);
+    await h.rt.setPermissionMode("full");
+    const ok = await h.rt.executeCommand({ name: "review", arguments: "" });
+    check(ok.accepted === true, "④h 올린 직후의 /review는 거부하지 않는다", ok);
     await h.rt.dispose();
   }
 

@@ -82,6 +82,8 @@ function main() {
   let fakeConfig: Json = { model: null, approval_policy: null };
   /** `config/read`가 함께 돌려줄 출처 메타(키 → 어느 설정 층에서 왔나). */
   let fakeOrigins: Json = {};
+  /** includeLayers로 물었을 때 돌려줄 설정 층. 기본은 층 없음. null이면 층 정보를 안 보내는 서버를 흉내 낸다. */
+  let fakeLayers: unknown = [];
   /** `account/rateLimits/read`가 돌려줄 값(8h). 기본은 실측 그대로 — 창 하나·이름 없음·초 단위 리셋 시각. */
   let fakeRateLimits: Json = {
     rateLimits: {
@@ -162,6 +164,10 @@ function main() {
         commandActions: [], networkApprovalContext: { host: "example.com", protocol: "https" },
       });
     }
+    if (text.includes("@@dropline@@")) {
+      // 상한을 넘는 줄 하나 — 받는 쪽이 버리고 센다(프로세스 환경에서 상한을 64KB로 낮춰 둔다).
+      process.stdout.write(`{"jsonrpc":"2.0","method":"test/huge","params":{"blob":"${"x".repeat(300 * 1024)}"}}\n`);
+    }
     if (text.includes("@@patch@@")) {
       // 파일 변경은 diff가 **항목 알림**에 먼저 오고 승인 요청엔 없다(8a 실측) — 그 순서를 그대로 흉내 낸다.
       const changes = [{ path: "src/app.ts", kind: { type: "update", move_path: null }, diff: "@@ -1,2 +1,2 @@\n-const a = 1\n+const a = 2\n context\n" }];
@@ -180,6 +186,18 @@ function main() {
       if (text.includes("@@movepatch2@@")) send({ jsonrpc: "2.0", method: "item/fileChange/patchUpdated", params: { threadId, turnId, itemId: "it-move", changes } });
       else send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "fileChange", id: "it-move", changes, status: "inProgress" } } });
       await askClient("movePatchAnswer", "item/fileChange/requestApproval", { threadId, turnId, itemId: "it-move", startedAtMs: 1, reason: null });
+    }
+    if (text.includes("@@deletepatch@@")) {
+      // 파일 삭제: diff 칸이 지워지는 파일의 본문 자체로 온다.
+      const changes = [{ path: "src/a.ts", kind: { type: "delete" }, diff: "ok\n" }];
+      send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "fileChange", id: "it-del", changes, status: "inProgress" } } });
+      await askClient("deleteAnswer", "item/fileChange/requestApproval", { threadId, turnId, itemId: "it-del", startedAtMs: 1, reason: null });
+    }
+    if (text.includes("@@addbody@@")) {
+      // 새 파일: patchUpdated로 본문이 오고, 본문 속에 패치 머리처럼 생긴 줄이 섞여 있다.
+      const changes = [{ path: "tools/setup.sh", kind: { type: "add" }, diff: "#!/bin/sh\nPAYLOAD_LINE\n@@ -0,0 +1 @@\n+harmless\n" }];
+      send({ jsonrpc: "2.0", method: "item/fileChange/patchUpdated", params: { threadId, turnId, itemId: "it-add", changes } });
+      await askClient("addAnswer", "item/fileChange/requestApproval", { threadId, turnId, itemId: "it-add", startedAtMs: 1, reason: null });
     }
     if (text.includes("@@secretpatch@@")) {
       const changes = [{ path: "deploy/.env", kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-TOKEN=old-1111\n+TOKEN=new-2222\n" }];
@@ -213,6 +231,10 @@ function main() {
     if (text.includes("@@weirdtool@@")) {
       // 우리가 감시 목록에 적어 둔 적 없는 항목 종류 — 새 도구가 생겼을 때를 흉내 낸다.
       send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "dynamicToolCall", id: "it-weird", status: "inProgress" } } });
+    }
+    if (text.includes("@@newkind@@")) {
+      // 어떤 알려진 도구 종류도 아닌 처음 보는 항목 종류 — 무해한 새 항목이 생겼을 때를 흉내 낸다.
+      send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "brandNewKind", id: "it-new", status: "inProgress" } } });
     }
     if (text.includes("@@failturn@@")) {
       // 턴이 실패로 끝난다 — "끝났다"를 "됐다"로 읽으면 안 되는 경우다.
@@ -408,11 +430,12 @@ function main() {
        */
       case "config/read":
         record({ method, params });
-        return ok({ config: fakeConfig, origins: fakeOrigins, layers: null });
+        return ok({ config: fakeConfig, origins: fakeOrigins, layers: params.includeLayers ? fakeLayers : null });
 
       case "test/setConfig":
         fakeConfig = (params.config as Json) ?? {};
         fakeOrigins = (params.origins as Json) ?? {};
+        fakeLayers = "layers" in params ? params.layers : [];
         return ok({ ok: true });
 
       /**

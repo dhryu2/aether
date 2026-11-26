@@ -129,6 +129,10 @@ export const notice: Dict = {
     ko: '"{model}" 모델은 컨텍스트가 {to} 토큰이라 이 세션({from} 토큰)에서 바꿀 수 없어요. 새 세션에서 골라 주세요.',
     en: 'Model "{model}" has a {to}-token context, so it cannot replace this session\'s {from}-token context. Pick it in a new session.',
   },
+  "notice.codex.reviewNeedsTurn": {
+    ko: "권한 모드를 바꾼 직후에는 코드 검토를 시작할 수 없어요. 메시지를 한 번 보낸 뒤 다시 실행해 주세요.",
+    en: "Code review can't start right after a permission mode change. Send a message first, then run it again.",
+  },
   "notice.codex.notReady": { ko: "{provider} 세션이 아직 준비되지 않았어요.", en: "The {provider} session is not ready yet." },
   "notice.codex.noUsageYet": { ko: "아직 사용량 정보를 받지 못했어요(첫 응답 이후에 확인돼요).", en: "No usage information yet (available after the first turn)." },
   "notice.codex.unsupportedQuery": { ko: "이 AI 서비스에서는 지원하지 않는 기능이에요: {what}", en: "Codex sessions do not support this query: {what}" },

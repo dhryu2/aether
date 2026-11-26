@@ -329,6 +329,7 @@ export const session: Dict = {
   'session.permission.createTitle': { ko: '파일 생성 승인', en: 'Approve file creation' },
   'session.permission.writeTitle': { ko: '파일 작성 승인', en: 'Approve file write' },
   'session.permission.editTitle': { ko: '파일 수정 승인', en: 'Approve file edit' },
+  'session.permission.deleteTitle': { ko: '파일 삭제 승인', en: 'Approve file deletion' },
   'session.permission.notebookTitle': { ko: '노트북 편집 승인', en: 'Approve notebook edit' },
   'session.permission.runTitle': { ko: '{tool} 실행 승인', en: 'Approve running {tool}' },
   'session.permission.deny': { ko: '거부', en: 'Deny' },

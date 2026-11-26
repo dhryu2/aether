@@ -404,6 +404,8 @@ export type MutationPreview = {
   hunks?: MutationHunk[];
   replaceAll?: boolean;
   isCreate?: boolean;
+  /** 파일을 지우는 변경. */
+  isDelete?: boolean;
   truncated?: boolean;
   totalBytes?: number;
   binary?: boolean;

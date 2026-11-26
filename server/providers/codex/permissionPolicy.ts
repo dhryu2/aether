@@ -31,8 +31,10 @@ import { reportError } from "../../observability/report";
  *      없으므로 여기 안 잡힌다(그쪽은 도구별 판정을 창구가 직접 한다).
  *   ② **앱(커넥터)별 승인 모드** — `apps.<id>.default_tools_approval_mode`와 도구별 `approval_mode`.
  *      MCP와 같은 어휘를 쓴다(`AppToolApproval`).
- *   ③ **규칙 기반 자동 허용** — `$CODEX_HOME/rules/*.rules`의 `decision="allow"` 개수.
- *   ④ **이 작업 폴더의 신뢰 설정** — `projects.<경로>.trust_level`.
+ *   ③ **규칙 기반 자동 허용** — `$CODEX_HOME/rules/*.rules`와, 받은 저장소의 프로젝트 층(`.codex/rules`,
+ *      꺼진 층은 뺀다)에 있는 `decision="allow"` 개수.
+ *   ④ **이 작업 폴더의 신뢰 설정** — `projects.<경로>.trust_level`. 상위 폴더에 건 신뢰도 하위에 적용되므로
+ *      작업 폴더의 상위 가운데 가장 가까운 항목을 쓴다.
  *
  * ## 못 보는 축은 0이 아니라 "모름"이다
  *
@@ -40,7 +42,8 @@ import { reportError } from "../../observability/report";
  * `autoApproveMode:"unknown"`을 실어 화면이 "모른다"고 말하게 한다.
  *   - 설정을 아예 못 읽었다.
  *   - 읽긴 했는데 정상 응답의 모양이 아니다(필수 키 부재 — 빈 객체가 "설정 없음"으로 둔갑하는 것 방지).
- *   - 규칙 파일 폴더를 못 읽었다.
+ *   - 규칙 파일 폴더를 못 읽었다(프로젝트 층 폴더 포함).
+ *   - 설정 층 목록이 안 왔다 — 저장소 규칙 폴더가 있는지 알 수 없다.
  *   - **훅이 걸려 있다** — `permissionRequest` 훅은 카드를 대신 승인할 수 있는데, 그 판단은 실행해 봐야
  *     알 수 있다. 훅이 있다는 사실만으로 "0"이라고 말할 수 없다.
  *
@@ -78,7 +81,7 @@ const AUTO_APPROVE_MODES = new Set(["approve", "auto", "writes"]);
 /** 신뢰로 잡힌 폴더를 나타내는 값. */
 const TRUSTED_LEVELS = new Set(["trusted", "trust"]);
 
-/** 우리가 스레드 설정으로 붙이는 창구 — 사용자 설정이 아니므로 셈에서 뺀다. */
+/** 우리가 스레드 설정으로 붙이는 창구 — 세션 설정 층에서 온 것만 사용자 설정이 아니므로 셈에서 뺀다. */
 const OUR_BRIDGE_NAME = "aether";
 
 /**
@@ -99,11 +102,21 @@ export function looksLikeConfig(config: EffectiveConfig): boolean {
   return REQUIRED_CONFIG_KEYS.every((k) => k in config);
 }
 
+/**
+ * 이름이 우리 창구와 같은 서버의 모든 설정이 세션 설정 층에서 왔나. 출처를 모르면 거짓이다 —
+ * 사용자나 저장소가 같은 이름으로 정의한 서버를 우리 것이라고 단정하지 않는다.
+ */
+function isOurBridge(name: string, origins: ConfigOrigins): boolean {
+  if (name !== OUR_BRIDGE_NAME) return false;
+  const mine = Object.entries(origins).filter(([key]) => key.startsWith(`mcp_servers.${name}.`));
+  return mine.length > 0 && mine.every(([, o]) => o?.name?.type === "sessionFlags");
+}
+
 /** ① 카드 없이 도구를 실행하는 MCP 서버 이름들. 꺼진 서버는 뺀다. */
-export function autoApproveMcpServers(config: EffectiveConfig): string[] {
+export function autoApproveMcpServers(config: EffectiveConfig, origins: ConfigOrigins = {}): string[] {
   return Object.entries(asRecord(config.mcp_servers))
     .filter(([name, raw]) => {
-      if (name === OUR_BRIDGE_NAME) return false;
+      if (isOurBridge(name, origins)) return false;
       const entry = asRecord(raw);
       if (entry.enabled === false) return false; // 실행될 수 없는 도구는 우회 경로가 아니다
       return isAutoMode(entry.default_tools_approval_mode);
@@ -141,12 +154,15 @@ export function trustedProjectKey(config: EffectiveConfig, cwd: string): string 
   const norm = (p: string) =>
     /^[A-Za-z]:[\\/]/.test(p) ? p.replace(/\\/g, "/").replace(/\/+$/, "").replace(/^./, (c) => c.toUpperCase()) : p.replace(/\/+$/, "");
   const target = norm(cwd);
+  // Codex는 상위 폴더에 건 신뢰를 하위에도 쓴다. 정확히 같거나 상위인 항목 중 가장 긴(가까운) 키가 이긴다.
+  let best: { key: string; len: number; raw: unknown } | null = null;
   for (const [key, raw] of Object.entries(asRecord(config.projects))) {
-    if (norm(key) !== target) continue;
-    const level = asRecord(raw).trust_level;
-    return typeof level === "string" && TRUSTED_LEVELS.has(level) ? key : null;
+    const k = norm(key);
+    if ((k === target || target.startsWith(k + "/")) && (!best || k.length > best.len)) best = { key, len: k.length, raw };
   }
-  return null;
+  if (!best) return null;
+  const level = asRecord(best.raw).trust_level;
+  return typeof level === "string" && TRUSTED_LEVELS.has(level) ? best.key : null;
 }
 
 /**
@@ -210,9 +226,9 @@ function scopeOf(source: ConfigLayerSource | undefined): PermissionPolicyScope {
 export async function codexPermissionPolicy(
   cwd: string,
   bypassAll: boolean,
-  readConfig: () => Promise<{ config: EffectiveConfig; origins?: ConfigOrigins; codexHome?: string }>,
+  readConfig: () => Promise<{ config: EffectiveConfig; origins?: ConfigOrigins; codexHome?: string; projectFolders?: string[] }>,
 ): Promise<PermissionPolicy> {
-  let read: { config: EffectiveConfig; origins?: ConfigOrigins; codexHome?: string };
+  let read: { config: EffectiveConfig; origins?: ConfigOrigins; codexHome?: string; projectFolders?: string[] };
   try {
     read = await readConfig();
   } catch (e) {
@@ -228,24 +244,28 @@ export async function codexPermissionPolicy(
     return { bypassAll, autoApproveRules: 0, autoApproveMode: "unknown", sources: [] };
   }
 
-  const servers = autoApproveMcpServers(config);
+  const origins = read.origins ?? {};
+  const servers = autoApproveMcpServers(config, origins);
   const apps = autoApproveApps(config);
   const rules = read.codexHome ? countAllowRules(read.codexHome) : null;
+  // 받은 저장소의 프로젝트 층 규칙 폴더. 층 목록이 안 왔거나 폴더 하나라도 못 읽으면 모른다.
+  const projectCounts = read.projectFolders?.map((dir) => countAllowRules(dir));
+  const projectRules = projectCounts && !projectCounts.includes(null) ? (projectCounts as number[]).reduce((a, b) => a + b, 0) : null;
   const trustedKey = trustedProjectKey(config, cwd);
   // 셀 수 없는 축이 하나라도 있으면 개수가 완전하지 않다는 사실을 드러낸다.
-  const incomplete = rules === null || hasHooks(config);
+  const incomplete = rules === null || projectRules === null || hasHooks(config);
 
-  const origins = read.origins ?? {};
   const scopes = new Set<PermissionPolicyScope>();
   for (const name of servers) scopes.add(scopeOf(origins[`mcp_servers.${name}.default_tools_approval_mode`]?.name));
   for (const id of apps) scopes.add(scopeOf(origins[`apps.${id}.default_tools_approval_mode`]?.name));
   if (rules) scopes.add("user"); // 규칙 파일은 $CODEX_HOME에 있다 = 이 계정 전역
+  if (projectRules) scopes.add("project");
   if (trustedKey) scopes.add(scopeOf(origins[`projects.${trustedKey}.trust_level`]?.name));
 
   return {
     bypassAll,
     // 카드 없이 실행될 수 있는 경로의 수 — MCP 서버·앱 하나가 곧 그 서버·앱의 도구 전부다.
-    autoApproveRules: servers.length + apps.length + (rules ?? 0),
+    autoApproveRules: servers.length + apps.length + (rules ?? 0) + (projectRules ?? 0),
     // 모른다는 사실이 폴더 신뢰보다 중요한 경고다 — 자리가 하나뿐이라 그쪽을 먼저 싣는다.
     ...(incomplete ? { autoApproveMode: "unknown" } : trustedKey ? { autoApproveMode: "trusted" } : {}),
     sources: [...scopes],

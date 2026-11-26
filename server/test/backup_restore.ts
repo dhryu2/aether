@@ -17,7 +17,7 @@ delete process.env.AETHER_BACKUP_DIR;
 
 const { default: express } = await import('express');
 const { config } = await import('../config');
-const { configureDatabase, database, closeDatabases } = await import('../db/sqlite');
+const { configureDatabase, database, closeDatabases, openDatabaseAt } = await import('../db/sqlite');
 const { createBackup, listBackups, BackupBusyError } = await import('../db/backups');
 const { applyPendingRestore, scheduleRestore, cancelRestore, restoreStatus } = await import('../db/restore');
 const { systemRouter } = await import('../routes/system');
@@ -217,6 +217,27 @@ try {
   assert.equal((await call('DELETE', '/backups/restore')).json.pending, null);
   cancelRestore(dbPath);
   assert.equal(restoreStatus(dbPath).pending, null);
+
+  // 14. 파일 권한(맥·리눅스): DB와 -wal은 0600, 새 폴더와 백업 폴더는 0700, 백업 파일은 0600. 기존 0644 파일도 다시 열면 교정된다.
+  if (process.platform !== 'win32') {
+    const mode = (f: string) => fs.statSync(f).mode & 0o777;
+    const permDb = path.join(dataDir, 'perm-new', 'sub', 'a.sqlite');
+    openDatabaseAt(permDb).exec('CREATE TABLE IF NOT EXISTS t (x)');
+    assert.equal(mode(permDb), 0o600, '새 DB 파일 0600');
+    assert.equal(mode(`${permDb}-wal`), 0o600, '-wal 0600');
+    assert.equal(mode(path.dirname(permDb)), 0o700, '새 폴더 0700');
+    const oldDb = path.join(dataDir, 'old.sqlite');
+    new DatabaseSync(oldDb).close();
+    fs.chmodSync(oldDb, 0o644);
+    openDatabaseAt(oldDb);
+    assert.equal(mode(oldDb), 0o600, '기존 0644 DB는 다시 열면 0600');
+    const permDir = path.join(dataDir, 'perm-backups');
+    fs.mkdirSync(permDir, { mode: 0o755 });
+    await nextSecond();
+    const made = await createBackup(db(), { dir: permDir, kind: 'manual' });
+    assert.equal(mode(path.join(permDir, made.id)), 0o600, '백업 파일 0600');
+    assert.equal(mode(permDir), 0o700, '기존 백업 폴더도 0700으로 교정');
+  }
 
   console.log('backup_restore: 모두 통과');
 } finally {

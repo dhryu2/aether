@@ -66,8 +66,12 @@ echo $$ >"$CONF/update.lock/pid"
 LOCKED=1
 log "업데이트 시작"
 [ -d "$STAGED" ] || fail "대기 중인 앱이 없습니다($STAGED)"
+# 지금 설치된 앱이 고정 인증서로 서명돼 있으면 그 요구 조건을 새 앱 검사에 묶는다(임시 서명은 cdhash가 들어 있어 묶지 않는다).
+REQ=()
 if [ "${AETHER_UPDATE_SKIP_VERIFY:-}" != 1 ]; then
-  codesign --verify --deep --strict "$STAGED" 2>>"$LOG" || fail "새 앱의 서명 검사에 실패했습니다"
+  DREQ="$(codesign -d -r- "$APP" 2>/dev/null | sed -n 's/^designated => //p')"
+  case "$DREQ" in ""|*cdhash*) ;; *) REQ=(-R "=$DREQ") ;; esac
+  codesign --verify --deep --strict ${REQ[@]+"${REQ[@]}"} "$STAGED" 2>>"$LOG" || fail "새 앱의 서명 검사에 실패했습니다"
   log "서명 검사 통과"
 fi
 
@@ -83,6 +87,11 @@ elif [ -d "$BACKUP" ]; then
   MOVED=1  # 앱이 없으면 기존 백업을 지우지 않고 되돌림 대상으로 쓴다
 fi
 ditto "$STAGED" "$APP" 2>>"$LOG" || fail "새 앱을 복사하지 못했습니다"
+# 검사한 뒤 대기 앱이 바뀌었을 수 있으니, 실제로 설치된 앱을 다시 검사한다.
+if [ "${AETHER_UPDATE_SKIP_VERIFY:-}" != 1 ] && ! codesign --verify --deep --strict ${REQ[@]+"${REQ[@]}"} "$APP" 2>>"$LOG"; then
+  [ -n "$MOVED" ] || rm -rf "$APP"
+  fail "설치한 앱의 서명 검사에 실패했습니다"
+fi
 log "새 앱을 엽니다"
 "$OPEN" "$APP" 2>>"$LOG" || fail "새 앱을 열지 못했습니다"
 

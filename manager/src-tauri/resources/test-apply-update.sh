@@ -6,6 +6,11 @@ T="$(mktemp -d)"
 PORT="$(node -e 'const s=require("net").createServer().listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})')"
 export AETHER_APP_BASE="$T/conf" AETHER_UPDATE_APP="$T/Aether.app" AETHER_UPDATE_BACKUP="$T/prev" AETHER_UPDATE_PORT="$PORT"
 export AETHER_UPDATE_SKIP_VERIFY=1 AETHER_UPDATE_HEALTH_WAIT=3 TMPDIR="$T"
+# 대상 경로가 임시 폴더 밖이면 운영 앱을 건드릴 수 있으므로 시작 전에 멈춘다.
+case "$T" in ""|/) echo "임시 폴더를 못 만들었다" >&2; exit 2;; esac
+for v in AETHER_UPDATE_APP AETHER_UPDATE_BACKUP AETHER_APP_BASE; do
+  case "${!v}" in "$T"/*) ;; *) echo "$v가 임시 폴더 안이 아니라 중단한다" >&2; exit 2;; esac
+done
 mkdir -p "$AETHER_APP_BASE"
 cat >"$T/open.sh" <<'OPEN'
 #!/bin/bash
@@ -74,6 +79,36 @@ bash "$HERE/apply-update.sh"; rc=$?
 check "앱 없음: 종료코드 1" '[ $rc -eq 1 ]'
 check "앱 없음: 백업이 앱 자리로 복구" '[ "$(cat "$AETHER_UPDATE_APP/VERSION")" = old ]'
 check "앱 없음: 낡은 락을 치우고 진행(로그 끝 되돌림)" '[ "$(last | cut -d" " -f3-)" = "업데이트 실패: 이전 앱으로 되돌림" ]'
+pkill -f "$T/Aether.app/" ; rm -rf "$AETHER_APP_BASE/update"
+
+# 5) 서명 재검사: 가짜 codesign만 쓴다. 검사 직후 대기 앱이 바뀌면 복사본 검사에서 걸려 이전 앱으로 되돌아간다.
+mkdir -p "$T/fakebin"
+cat >"$T/fakebin/codesign" <<'FAKE'
+#!/bin/bash
+if [ "$1" = -d ]; then echo "designated => $FAKE_DESIGNATED"; exit 0; fi
+for a in "$@"; do [ "${a#=}" != "$a" ] && echo "$a" >>"$FAKE_REQLOG"; done
+target="${@: -1}"
+if [ "$target" = "$AETHER_APP_BASE/update/Aether.app" ] && [ ! -e "$FAKE_SWAPPED" ]; then : >"$FAKE_SWAPPED"; echo evil >"$target/VERSION"; exit 0; fi
+grep -q evil "$target/VERSION" && exit 1
+exit 0
+FAKE
+chmod +x "$T/fakebin/codesign"
+export FAKE_REQLOG="$T/reqlog" FAKE_SWAPPED="$T/swapped"
+FAKE_DESIGNATED='identifier "x" and certificate leaf = H"aa"'; export FAKE_DESIGNATED
+pkill -f "$T/Aether.app/" ; sleep 1
+mkapp "$AETHER_UPDATE_APP" old; "$AETHER_UPDATE_OPEN" "$AETHER_UPDATE_APP"; sleep 1
+mkapp "$AETHER_APP_BASE/update/Aether.app" new
+(unset AETHER_UPDATE_SKIP_VERIFY; PATH="$T/fakebin:$PATH" bash "$HERE/apply-update.sh"); rc=$?
+check "바꿔치기: 종료코드 1" '[ $rc -eq 1 ]'
+check "바꿔치기: 이전 앱으로 복구" '[ "$(cat "$AETHER_UPDATE_APP/VERSION")" = old ]'
+check "바꿔치기: 로그 끝" '[ "$(last | cut -d" " -f3-)" = "업데이트 실패: 이전 앱으로 되돌림" ]'
+check "고정 인증서: 요구 조건을 묶는다" 'grep -qxF "=$FAKE_DESIGNATED" "$FAKE_REQLOG"'
+pkill -f "$T/Aether.app/" ; sleep 1
+# 임시 서명(cdhash)이면 요구 조건을 묶지 않고 재검사만 한다
+rm -f "$FAKE_REQLOG" "$FAKE_SWAPPED"; rm -rf "$AETHER_UPDATE_APP"
+mkapp "$AETHER_UPDATE_APP" old; mkapp "$AETHER_APP_BASE/update/Aether.app" new
+FAKE_DESIGNATED='cdhash H"bb"' bash -c 'unset AETHER_UPDATE_SKIP_VERIFY; PATH="$1/fakebin:$PATH" bash "$2/apply-update.sh"' _ "$T" "$HERE"
+check "임시 서명: 요구 조건을 묶지 않는다" '[ ! -s "$FAKE_REQLOG" ]'
 pkill -f "$T/Aether.app/" ; rm -rf "$AETHER_APP_BASE/update"
 
 # 4) 대기 앱이 없으면 오류

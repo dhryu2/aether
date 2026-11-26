@@ -79,7 +79,12 @@ export function createBackup(
 ): Promise<BackupItem> {
   if (running) return Promise.reject(new BackupBusyError());
   const job = (async () => {
-    fs.mkdirSync(opts.dir, { recursive: true });
+    fs.mkdirSync(opts.dir, { recursive: true, mode: 0o700 });
+    try {
+      fs.chmodSync(opts.dir, 0o700); // 이미 있는 백업 폴더도 교정한다
+    } catch {
+      /* 권한 조정 실패는 백업을 막지 않는다. */
+    }
     // 같은 초에 이미 있는 이름이면 1초씩 밀어 덮어쓰지 않는다.
     let ms = Date.now();
     let id: string;
@@ -92,6 +97,7 @@ export function createBackup(
     const tmp = `${out}.${process.pid}.partial`; // 서버와 CLI가 같은 임시 파일에 쓰지 않게 pid를 넣는다
     try {
       await backup(db, tmp);
+      fs.chmodSync(tmp, 0o600);
       fs.renameSync(tmp, out);
     } catch (err) {
       fs.rmSync(tmp, { force: true });

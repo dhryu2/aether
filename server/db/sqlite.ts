@@ -39,13 +39,21 @@ export function openDatabaseAt(target: string): DatabaseSync {
   const file = path.resolve(target);
   const found = opened.get(file);
   if (found) return found;
-  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
   const db = new DatabaseSync(file, { timeout: BUSY_MS, enableForeignKeyConstraints: true });
   try {
     db.exec("PRAGMA journal_mode = WAL");
     // 커밋이 돌아오면 디스크에 남아 있어야 한다. Postgres의 커밋 보장과 맞춘다.
     db.exec("PRAGMA synchronous = FULL");
     db.exec(fs.readFileSync(SCHEMA_PATH, "utf8"));
+    // 대화 정본이라 세션 폴더처럼 소유자만 읽게 한다. 이미 있는 파일도 열 때마다 교정한다.
+    for (const f of [file, `${file}-wal`, `${file}-shm`]) {
+      try {
+        fs.chmodSync(f, 0o600);
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn("[aether] DB 파일 권한 조정 실패:", f, err);
+      }
+    }
   } catch (err) {
     db.close();
     throw err;

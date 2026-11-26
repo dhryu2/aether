@@ -179,7 +179,7 @@ const RESEED_CAP = 16_000;
 export function linesForReseed(
   events: readonly AetherEvent[],
   ranges: readonly HiddenRange[],
-  normalize: (event: AetherEvent) => readonly { type: string; text?: string }[],
+  normalize: (event: AetherEvent) => readonly { type: string; text?: string; subtaskOf?: string }[],
 ): { role: "user" | "assistant"; text: string }[] {
   const lines: { role: "user" | "assistant"; text: string }[] = [];
   for (const event of events) {
@@ -193,7 +193,7 @@ export function linesForReseed(
     for (const piece of normalize(event)) {
       if (piece.type === "tool_result" || piece.type === "text_delta") continue;
       if (piece.type === "user_text" && piece.text?.trim()) user = piece.text.trim();
-      else if (piece.type === "text" && piece.text?.trim()) assistant.push(piece.text.trim());
+      else if (piece.type === "text" && !piece.subtaskOf && piece.text?.trim()) assistant.push(piece.text.trim());
     }
     if (user) lines.push({ role: "user", text: user });
     else if (assistant.length) lines.push({ role: "assistant", text: assistant.join("\n") });
@@ -274,9 +274,9 @@ export function buildReseed(
   // 첫 말을 되돌리면 남은 대화가 없다. 안내만 심으면 모델이 없는 대화를 찾는다.
   if (!lines.length) return "";
   const header =
-    "이 대화는 중간으로 되돌려졌다. 그 뒤에 오간 말과, 그때 승인했던 파일 변경은 취소됐다. 아래는 남겨 둔 대화다. 이 내용만 이어서 답하라.";
+    "이 대화는 중간으로 되돌려졌다. 그 뒤에 오간 말과, 그때 승인했던 파일 변경은 취소됐다. 아래는 남겨 둔 대화다. 각 말의 이어지는 줄은 두 칸 들여 썼다. 이 내용만 이어서 답하라.";
   const body = lines
-    .map((line) => `${line.role === "user" ? "사용자" : "도우미"}: ${line.text.trim()}`)
+    .map((line) => `${line.role === "user" ? "사용자" : "도우미"}: ${line.text.trim().replace(/\r?\n/g, "\n  ")}`)
     .filter((line) => !line.endsWith(":"))
     .join("\n\n");
   const room = cap - header.length - 2;
@@ -296,7 +296,11 @@ export function applyRestore(
   } catch (error) {
     if (!isManagedWorkspacePath(cwd) && ((error as NodeJS.ErrnoException)?.code === "EACCES" || (error as NodeJS.ErrnoException)?.code === "EPERM")) classifyError(error as Error, "user_action");
     failures.file(error, { component: "session", operation: "session.workspace.realpath", severity: "warning" }, cwd);
-    // 폴더가 없으면 아래 경로 검사에서 실패로 남긴다.
+    // 폴더가 없으면 아무것도 쓰지 않는다. 쓰면 버린 작업 복사본 자리에 일반 폴더가 다시 생긴다.
+    return {
+      restored: [],
+      failed: notes.map((note) => ({ path: note.path, reason: note.ok ? "outside" : (note.skip ?? "unknown") })),
+    };
   }
   const restored: string[] = [];
   const failed: { path: string; reason: SkipReason }[] = [];

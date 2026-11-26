@@ -41,7 +41,8 @@ export function findQuestionnaireBlock(text: string): string | null {
     if (lines[i].trim() !== open) continue;
     let j = i + 1;
     while (j < lines.length && lines[j].trim() !== "```") j++;
-    if (j >= lines.length) continue;
+    // 뒤의 여는 줄도 같은 꼬리를 보므로 닫는 줄이 없다.
+    if (j >= lines.length) break;
     last = lines.slice(i + 1, j).join("\n");
     i = j;
   }

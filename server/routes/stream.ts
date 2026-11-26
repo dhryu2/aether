@@ -161,6 +161,8 @@ const SSE_HEADERS = {
 };
 
 streamRouter.get("/:id/stream", (req: Request, res: Response) => {
+  // 인증을 기다리는 사이 끊긴 연결은 close가 이미 지나가 정리가 불리지 않는다.
+  if (req.destroyed) return;
   const id = String(req.params.id);
   // since 정규화: 음수/NaN/Infinity/소수 → 0(='처음부터', 계약상 의미). ?since=-1로 전량 replay 강제 차단.
   const raw = Number(req.query.since);

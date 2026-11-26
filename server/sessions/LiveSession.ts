@@ -1843,6 +1843,8 @@ export class LiveSession {
       if (!this.rewinding && !this.disposed) {
         this.ingest({ kind: "status", status: "crashed", error: errText });
         if (isAuthError(errText)) this.emitAuthExpired(); // 크래시 사유가 401/인증만료면 재인증 안내
+        // 죽은 세션은 새 객체로 덮어써지므로 실행기(자식 프로세스 등)를 여기서 정리한다.
+        void this.runtime.dispose().catch((e) => { void reportError(e, { component: "session", operation: "session.runtime.dispose", session_id: this.id }); console.error("[aether] runtime 정리 실패:", e); });
       }
     } finally {
       this.turnOpen = false;

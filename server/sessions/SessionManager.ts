@@ -733,6 +733,7 @@ class SessionManager {
       const out = await live.rewind(seq, restoreFiles);
       await forgetRewoundLetters(id, out);
       if (this.handoffMeta(id)?.handoffJob?.state === "asking") this.dropAskingHandoff(id); // 요청이나 질문 카드가 숨겨졌을 수 있다
+      this.cancelAutoResume(id); // 예약을 만든 막힌 턴도 숨겨졌다
       return out;
     }
     const meta = this.disk.get(id)?.meta ?? store.loadMeta(id);
@@ -745,6 +746,7 @@ class SessionManager {
     const entry = this.disk.get(id);
     if (entry && saved) entry.meta = saved;
     if (this.handoffMeta(id)?.handoffJob?.state === "asking") this.dropAskingHandoff(id);
+    this.cancelAutoResume(id);
     return result;
   }
 
@@ -914,7 +916,8 @@ class SessionManager {
     if (!live) return false;
     // 사람이 보낸 글은 예약을 지운다([지금 보내기]도 여기). Aether가 자동으로 보낸 글은 지우지 않는다.
     if (ev.kind === "user_msg" && !(ev as { sentBy?: string }).sentBy) this.cancelAutoResume(id);
-    else if (verdict?.type === "settled") this.cancelAutoResume(id);
+    // 사람이 멈춘 턴이 한도에 막혀 끝난 것은 정상 종료와 같다. 묻지 않고 다시 보내지 않는다.
+    else if (verdict?.type === "settled" || (verdict?.type === "blocked" && live.interruptRequested)) this.cancelAutoResume(id);
     else if (verdict?.type === "blocked") this.onBlockedTurn(live, verdict.until);
     const kind = intent?.kind;
     // 보관된 세션은 완료·실패 표시를 쌓지 않는다(해제 때 뒤늦게 켜지지 않게).

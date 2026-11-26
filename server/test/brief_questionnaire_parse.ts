@@ -315,6 +315,13 @@ async function main(): Promise<void> {
   }
   check(buildQuestionnaireAnswerText(questions, { q1: { chosen: ["GATEWAY_TIMEOUT만"] }, q2: { chosen: ["승인"] }, q3: { custom: "2회" } }).startsWith("브리프 질문지 답\n"), "로케일을 한국어로 되돌린다");
 
+  console.log("\n닫히지 않은 여는 줄이 많을 때");
+  const manyOpens = (n: number) => Array.from({ length: n }, () => FENCE).join("\n");
+  check(findQuestionnaireBlock(`${boxed("앞 상자")}\n${manyOpens(20_000)}`) === "앞 상자", "닫힌 상자 뒤에 닫히지 않은 줄이 많아도 앞 상자를 찾는다");
+  const t0 = Date.now();
+  const none = findQuestionnaireBlock(manyOpens(32_000));
+  check(none === null && Date.now() - t0 < 500, "닫히지 않은 여는 줄만 많아도 빠르게 null을 돌려준다", Date.now() - t0);
+
   console.log("\n재시도");
   const ordered = { q2: { chosen: ["취소", "승인"] } };
   const flipped = { q2: { chosen: ["승인", "취소"] } };

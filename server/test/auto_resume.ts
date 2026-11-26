@@ -6,6 +6,7 @@ import assert from "node:assert";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import type { AetherEvent } from "../types";
 import type { AgentEvent } from "../../shared/agentEvent";
 
@@ -384,6 +385,70 @@ console.log("\n=== 설정을 끄면 진행 중 예약도 지운다 ===");
   } finally {
     sessionManager.delete(live.id);
     ar.writeAutoResumeSettings({ enabled: true });
+  }
+}
+
+console.log("\n=== 사람이 멈춘 턴 ===");
+{
+  for (const order of ["한도 뒤 멈춤", "멈춤 뒤 한도"]) {
+    const live = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
+    try {
+      sent.length = 0;
+      mock.mockState.manualReply = true;
+      mock.mockState.interruptFails = true;
+      live.push("작업");
+      await waitUntil(() => userMsgs(live.id).length > 0); // 글 기록이 끝나야 턴이 열려 멈춤 표시가 지워지지 않는다
+      await sleep(50);
+      const rt = () => mock.lastMockRuntime!;
+      if (order === "한도 뒤 멈춤") {
+        rt().emitRaw({ t: "limit" });
+        await live.interrupt();
+      } else {
+        await live.interrupt();
+        rt().emitRaw({ t: "start" });
+        rt().emitRaw({ t: "limit" });
+        rt().emitRaw({ t: "done", failed: true });
+      }
+      await sleep(400);
+      eq(`${order}: 예약이 생기지 않는다`, planOf(live.id), undefined);
+      eq(`${order}: meta.json에도 없다`, metaOf(live.id).autoResume, undefined);
+      eq(`${order}: 자동 전송이 없다`, userMsgs(live.id).some((m) => m.sentBy === "aether"), false);
+    } finally {
+      mock.mockState.manualReply = false;
+      mock.mockState.interruptFails = false;
+      sessionManager.delete(live.id);
+    }
+  }
+}
+
+console.log("\n=== 되돌리면 예약이 사라진다 ===");
+{
+  const live = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
+  try {
+    live.push("LIMIT:");
+    check(await waitUntil(() => planOf(live.id)?.at !== undefined), "예약 생성");
+    const first = store.readRecentEvents(live.id).find((e) => e.kind === "user_msg")!;
+    await sessionManager.rewind(live.id, first.seq, false);
+    eq("살아 있는 세션: 예약이 지워진다", planOf(live.id), undefined);
+    eq("살아 있는 세션: meta.json에도 없다", metaOf(live.id).autoResume, undefined);
+    eq("살아 있는 세션: presence에도 없다", sessionManager.presenceSnapshot().find((p) => p.id === live.id)?.autoResume, undefined);
+  } finally {
+    sessionManager.delete(live.id);
+  }
+  const id = randomUUID();
+  const dir = path.join(DATA, id);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "meta.json"), JSON.stringify({ id, cwd: ROOT, createdAt: 1, resumeKey: "mock-thread-ar", autoResume: { action: { type: "send", text: "이어서" }, at: Date.now() + 3_600_000, attempts: 0 } }));
+  store.appendEvent(id, { seq: 1, ts: 1, kind: "user_msg", text: "처음" } as never);
+  store.appendEvent(id, { seq: 2, ts: 2, kind: "status", status: "completed" } as never);
+  sessionManager.restoreFromDisk();
+  check(planOf(id)?.at !== undefined, "잠든 세션: 시험용 예약 복원");
+  try {
+    await sessionManager.rewind(id, 1, false);
+    eq("잠든 세션: 예약이 지워진다", planOf(id), undefined);
+    eq("잠든 세션: meta.json에도 없다", metaOf(id).autoResume, undefined);
+  } finally {
+    sessionManager.delete(id);
   }
 }
 

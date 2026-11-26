@@ -7,12 +7,12 @@ import { useT } from '../../lib/i18n'
 import { actions, getState, useStore } from '../../lib/store'
 import { safeHttpUrl } from '../../lib/updateNotice'
 import { errMsg } from '../../lib/errors'
-import { Button, Switch } from '../ui'
-import { ExternalLink } from 'lucide-react'
+import { Button, Collapse, Switch } from '../ui'
+import { ChevronRight, ExternalLink } from 'lucide-react'
 import { C } from '../../design/tokens'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
-import { ProviderCredentialGroup } from './ProviderCredentialGroup'
+import { ProviderCredentialPanel } from './ProviderCredentialPanel'
 
 type Loaded<T> = T | 'loading' | 'failed'
 
@@ -185,6 +185,7 @@ function TitleSummaryRow() {
 }
 
 export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
+  const narrow = useNarrow()
   const t = useT()
   const providers = useStore().providers ?? []
   const [availability, setAvailability] = useState<Loaded<Record<string, ProviderAvailability>>>('loading')
@@ -200,6 +201,7 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
     api.providerCredentials().then((r) => alive && setCreds(r.credentials), () => {})
     return () => { alive = false }
   }, [])
+  const [open, setOpen] = useState<string | null>(null) // 펼친 서비스 줄
   if (providers.length === 0) return null
   return (
     <section>
@@ -218,28 +220,48 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
                   ? t('session.newSession.providerUnavailable.requires', { requires: bad.requires })
                   : t(`session.newSession.providerUnavailable.${bad.reason}`)
                 : t('settings.llm.ready')
+            // 인증 방식을 둘 이상 답한 서비스만 줄을 눌러 펼친다.
+            const cred = (creds[p.id]?.modes.length ?? 0) >= 2 ? creds[p.id] : undefined
             return (
               <div key={p.id}>
                 {i > 0 && <Sep />}
-                <ValueRow label={p.displayName} value={text} color={bad ? C.attn : undefined} />
+                {cred ? (
+                  <>
+                    <button
+                      type="button"
+                      className="press"
+                      aria-expanded={open === p.id}
+                      aria-controls={`cred-${p.id}`}
+                      onClick={() => setOpen((o) => (o === p.id ? null : p.id))}
+                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: rowMin(narrow), padding: '0 16px', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 15, color: C.label }}
+                    >
+                      <span style={{ flex: 1, minWidth: 0 }}>{p.displayName}</span>
+                      <span style={{ flexShrink: 0, color: C.label2 }}>
+                        {t(cred.current === 'api_key' ? 'settings.cred.apiKey' : 'settings.cred.subscription')} · <span style={{ color: bad ? C.attn : undefined }}>{text}</span>
+                      </span>
+                      <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: C.label3, transform: open === p.id ? 'rotate(90deg)' : undefined, transition: 'transform var(--dur-fast, 150ms)' }} />
+                    </button>
+                    <Collapse open={open === p.id} id={`cred-${p.id}`}>
+                      <ProviderCredentialPanel
+                        providerId={p.id}
+                        name={p.displayName}
+                        state={cred}
+                        onChange={(next) => {
+                          setCreds((c) => ({ ...c, [p.id]: next }))
+                          // 방식이 바뀌면 사용 가능 여부도 달라진다(키 없음 등).
+                          api.providerAvailability().then((r) => setAvailability(r.availability), () => {})
+                        }}
+                      />
+                    </Collapse>
+                  </>
+                ) : (
+                  <ValueRow label={p.displayName} value={text} color={bad ? C.attn : undefined} />
+                )}
               </div>
             )
           })}
         </Group>
       )}
-      {providers.filter((p) => (creds[p.id]?.modes.length ?? 0) >= 2).map((p) => (
-        <ProviderCredentialGroup
-          key={p.id}
-          providerId={p.id}
-          name={p.displayName}
-          state={creds[p.id]}
-          onChange={(next) => {
-            setCreds((c) => ({ ...c, [p.id]: next }))
-            // 방식이 바뀌면 사용 가능 여부도 달라진다(키 없음 등).
-            api.providerAvailability().then((r) => setAvailability(r.availability), () => {})
-          }}
-        />
-      ))}
       <SearchSummaryRow />
       <TitleSummaryRow />
     </section>

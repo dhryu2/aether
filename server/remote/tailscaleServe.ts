@@ -117,14 +117,27 @@ export async function disableRemoteAccess(): Promise<RemoteAccessResponse> {
     await new Promise((done) => { child.once("close", done); child.kill(); });
     return remoteAccessStatus();
   }
-  if (supported()) {
-    const seen = await observe();
-    if (seen.state === "on") {
-      const front = seen.hostPort.slice(seen.hostPort.lastIndexOf(":") + 1);
-      await run(seen.cli, ["serve", `--https=${front}`, "off"]).catch((e: { stderr?: string; message: string }) => {
-        lastError = (e.stderr || e.message).trim().slice(0, 500);
-      });
-    }
-  }
+  await turnOff(await observe());
   return remoteAccessStatus();
+}
+
+/** 이 포트를 가리키는 우리 serve가 있으면 끈다. */
+async function turnOff(seen: Observed): Promise<void> {
+  if (seen.state !== "on") return;
+  const front = seen.hostPort.slice(seen.hostPort.lastIndexOf(":") + 1);
+  await run(seen.cli, ["serve", `--https=${front}`, "off"]).catch((e: { stderr?: string; message: string }) => {
+    lastError = (e.stderr || e.message).trim().slice(0, 500);
+  });
+}
+
+/**
+ * 인증 방식이 원격 접속 조건에 맞지 않는데 이 포트를 가리키는 serve가 남아 있으면 끈다.
+ * 서버가 포트를 잡은 뒤에만 부른다. 포트를 못 잡았다면 그 serve는 다른 서버의 것일 수 있다.
+ */
+export async function closeStaleRemoteAccess(): Promise<void> {
+  if (supported()) return;
+  const seen = await observe();
+  if (seen.state !== "on") return;
+  console.warn(`[aether] 인증 방식이 원격 접속 조건(비밀번호 + 루프백)에 맞지 않아 남아 있던 tailscale serve(${seen.hostPort})를 끈다`);
+  await turnOff(seen);
 }

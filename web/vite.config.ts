@@ -40,7 +40,16 @@ export default defineConfig({
   build: { assetsInlineLimit: 0 },
   server: {
     proxy: {
-      '/api': { target: process.env.AETHER_DEV_API ?? 'http://localhost:8787', changeOrigin: true },
+      '/api': {
+        target: process.env.AETHER_DEV_API ?? 'http://localhost:8787',
+        changeOrigin: true,
+        // changeOrigin이 Host만 대상 값으로 바꾸므로, 서버의 같은 출처 검사를 위해 Origin도 맞춘다.
+        configure: (proxy, options) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            if (proxyReq.getHeader('origin')) proxyReq.setHeader('origin', new URL(String(options.target)).origin)
+          })
+        },
+      },
     },
   },
 })

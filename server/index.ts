@@ -9,6 +9,7 @@
  *
  * 인증은 기본 off(config.authMode). 게이트는 /api/sessions 앞에만(health·auth는 공개 = 로그인 경로 보장).
  */
+import fs from "node:fs";
 import express from "express";
 import pkg from "./package.json" with { type: "json" };
 import { startErrorCollection, reportError, getErrorJournal } from "./observability/report";
@@ -16,7 +17,7 @@ import { errorRequestContext, errorsRouter } from "./observability/http";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import { config } from "./config";
-import { sseSafeCompression, errorHandler } from "./middleware/hardening";
+import { sseSafeCompression, errorHandler, browserRequestGuard } from "./middleware/hardening";
 import { createAuthMiddleware, selectStrategy } from "./middleware/auth";
 import { MIN_JWT_SECRET_BYTES } from "./auth/jwt";
 import { resolveTailscaleCli } from "./auth/tailscale";
@@ -57,6 +58,7 @@ import { configureCanonical } from "./db/canonical";
 import { configureDatabase } from "./db/sqlite";
 import { installServerLog, serverLogDir } from "./observability/serverLog";
 import { probeDatabase } from "./db/status";
+import { closeStaleRemoteAccess } from "./remote/tailscaleServe";
 
 // 오류 수집기도 같은 파일에 쓰므로 수집 시작 전에 경로를 정한다.
 configureDatabase({ path: config.dbPath });
@@ -127,6 +129,8 @@ const staticAddon = createStaticAddon({ enabled: config.serveStatic, rootDir: ()
 if (config.helmet) app.use(helmet(staticAddon.helmetOptions()));
 if (config.compression) app.use(sseSafeCompression()); // 기본 ON, SSE는 자동 제외
 app.use(cookieParser());
+// 브라우저 요청 검사. 인증·파서 앞에서 한다. password 모드는 이름을 고를 수 있어 Host는 보지 않고 Origin만 본다.
+app.use("/api", browserRequestGuard({ checkHost: config.authMode !== "password" }));
 // 큰 본문 파싱은 인증 뒤에서만 한다(인증 없는 요청이 40MB 파서나 압축 해제를 돌리지 못하게). 게이트는 파서 앞에 한 번만 둔다.
 app.use("/api/sessions", createAuthMiddleware(selectStrategy()));
 // 이미지 첨부 메시지 라우트만 큰 한도로 파싱(전역은 256kb 유지 — DoS 표면 축소). 먼저 파싱하면 _body 마킹으로 아래 전역 json은 skip.
@@ -277,6 +281,8 @@ const onListen = () => {
   if (config.authMode === "tailscale" && !resolveTailscaleCli()) {
     console.warn("[aether] 경고: 인증이 tailscale인데 tailscale 실행 파일을 찾지 못했습니다. 모든 요청이 거절됩니다. AETHER_TAILSCALE_CLI로 경로를 지정하세요");
   }
+  // 조건에 맞지 않는 설정으로 떴다면 남아 있던 이 포트의 tailscale serve를 끈다. 포트를 잡은 뒤에만 부른다.
+  closeStaleRemoteAccess().catch((e) => void reportError(e, { component: "server", operation: "remote.stale_close" }));
   // 쉬는 세션을 잠재운다. 대기 시간은 훑을 때마다 설정에서 읽는다.
   setInterval(() => {
     sessionManager.sweepIdle(Date.now()).catch((e) => void reportError(e, { component: "session", operation: "session.sleep.sweep" }));
@@ -300,6 +306,13 @@ async function boot() {
   try {
     const { acquireServerLock } = await import("./db/serverLock");
     await acquireServerLock(config.dbPath);
+    // 데이터 폴더에는 DB와 백업이 있다. 다른 계정이 지나가지 못하게 맞춘다(실패해도 부팅은 계속).
+    try {
+      fs.chmodSync(config.dataDir, 0o700);
+    } catch (e) {
+      console.warn("[aether] 데이터 폴더 권한을 0700으로 맞추지 못했다:", e instanceof Error ? e.message : e);
+      void reportError(e, { component: "server", operation: "server.data_dir_mode", severity: "warning" });
+    }
     staticAddon.prepare(); // 잠금을 잡은 서버만 화면 빌드를 확인·재생성한다
   } catch (err) {
     console.error("[aether] DB 잠금을 잡지 못해 종료한다:", err instanceof Error ? err.message : err);

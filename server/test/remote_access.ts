@@ -8,7 +8,7 @@ import path from "node:path";
 if (process.platform === "win32") { console.log("윈도우에서는 건너뛴다(가짜 실행 파일이 셸 스크립트)"); process.exit(0); }
 
 const { config } = await import("../config");
-const { disableRemoteAccess, enableRemoteAccess, remoteAccessStatus } = await import("../remote/tailscaleServe");
+const { closeStaleRemoteAccess, disableRemoteAccess, enableRemoteAccess, remoteAccessStatus } = await import("../remote/tailscaleServe");
 const { resetTailscaleCliCache } = await import("../auth/tailscale");
 
 let failed = 0;
@@ -121,6 +121,33 @@ try {
   for (let i = 0; i < 100 && after.state !== "on"; i++) { await new Promise((r) => setTimeout(r, 50)); after = await remoteAccessStatus(); }
   ok("허용되면 저절로 켜지고 링크가 사라진다", after.state === "on" && !after.consentUrl, after);
   await disableRemoteAccess();
+
+  // 인증 방식이 조건 밖이어도 끄기는 우리 serve를 끈다. 부팅 정리는 조건 밖일 때만, 우리 포트를 가리키는 serve만 끈다.
+  reset();
+  write("serve", serving(18787, 18787));
+  c.authMode = "off";
+  await disableRemoteAccess();
+  ok("인증 off에서도 끄기가 serve를 끈다", calls().includes("serve --https=18787 off"), calls());
+  reset();
+  write("serve", serving(18787, 18787));
+  await closeStaleRemoteAccess();
+  ok("조건 밖이면 남은 serve를 끈다", calls().includes("serve --https=18787 off"), calls());
+  c.authMode = "tailscale";
+  reset();
+  write("serve", serving(18787, 18787));
+  await closeStaleRemoteAccess();
+  ok("tailscale 인증에서도 남은 serve를 끈다", calls().includes("serve --https=18787 off"), calls());
+  c.authMode = "off";
+  reset();
+  write("serve", serving(18787, 9999));
+  await closeStaleRemoteAccess();
+  ok("다른 포트를 가리키는 serve는 끄지 않는다", !calls().includes(" off"), calls());
+  c.authMode = "password";
+  reset();
+  write("serve", serving(18787, 18787));
+  await closeStaleRemoteAccess();
+  ok("조건에 맞으면 CLI를 부르지 않는다", calls() === "", calls());
+  reset();
 
   reset("consent");
   await enableRemoteAccess();

@@ -6,6 +6,7 @@ import { reportError } from "../observability/report";
  */
 import compression from "compression";
 import type { ErrorRequestHandler, RequestHandler } from "express";
+import net from "node:net";
 import { config } from "../config";
 import { st } from "../i18n";
 
@@ -30,7 +31,8 @@ export function sseSafeCompression(): RequestHandler {
  */
 export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   // 본문 파서가 명시한 입력 거절만 정상 사용자 행동이다. 임의의 4xx 예외는 수집한다.
-  const parserRejected = !!err && typeof err === 'object' && ['entity.parse.failed', 'entity.too.large', 'encoding.unsupported', 'charset.unsupported', 'request.aborted', 'parameters.too.many'].includes(err.type);
+  // 라우터의 경로 해석 거절(잘못된 % 인코딩)도 입력 거절이다.
+  const parserRejected = !!err && typeof err === 'object' && (['entity.parse.failed', 'entity.too.large', 'encoding.unsupported', 'charset.unsupported', 'request.aborted', 'parameters.too.many'].includes(err.type) || (err instanceof URIError && (err as { status?: unknown }).status === 400));
   if (parserRejected) {
     classifyError(err, 'user_action');
   }
@@ -46,3 +48,50 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, next) => {
   if (!parserRejected) console.error("[aether] error:", err instanceof Error ? (err.stack ?? err.message) : String(err));
   res.status(status).json({ error: status >= 500 ? st("routes.common.internalError") : String(e.message ?? err) });
 };
+
+/** Host 헤더에서 포트를 뗀 이름. 대괄호 IPv6도 처리한다. */
+function hostName(host: string): string {
+  const m = /^\[([^\]]*)\](?::\d*)?$/.exec(host);
+  return (m ? m[1] : host.replace(/:\d*$/, "")).toLowerCase();
+}
+
+/** 이 서버가 정상으로 받는 이름: IP, localhost, 점 없는 이름(MagicDNS 짧은 이름), *.ts.net. */
+function allowedHostName(name: string): boolean {
+  return net.isIP(name) !== 0 || name === "localhost" || (name !== "" && !name.includes(".")) || name.endsWith(".ts.net");
+}
+
+/**
+ * 브라우저가 보낸 요청 검사.
+ * - checkHost: Host 이름을 허용 목록으로 거른다(DNS 재바인딩 방어). 포트는 보지 않는다.
+ * - 상태를 바꾸는 메서드는 같은 출처에서 온 것만 받는다. Origin과 Sec-Fetch-Site가 모두 없는
+ *   비브라우저 요청(관리 앱, curl, 시험)은 통과한다. 브라우저는 교차 출처 요청에 Origin을 늘 붙인다.
+ */
+export function browserRequestGuard(opts: { checkHost: boolean }): RequestHandler {
+  return (req, res, next) => {
+    const host = req.get("host") ?? "";
+    if (opts.checkHost && !allowedHostName(hostName(host))) {
+      res.status(403).json({ error: "forbidden_host" });
+      return;
+    }
+    if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
+    const origin = req.get("origin");
+    let same: boolean;
+    if (origin !== undefined) {
+      try {
+        // 앞단이 Host를 바꿔 넘길 수 있어 원래 Host와 넘겨받은 호스트(req.host)를 둘 다 받는다.
+        const o = new URL(origin).host.toLowerCase();
+        same = o === host.toLowerCase() || o === req.host?.toLowerCase();
+      } catch {
+        same = false;
+      }
+    } else {
+      const site = req.get("sec-fetch-site");
+      same = site === undefined || site === "same-origin" || site === "none";
+    }
+    if (!same) {
+      res.status(403).json({ error: "forbidden_origin" });
+      return;
+    }
+    next();
+  };
+}

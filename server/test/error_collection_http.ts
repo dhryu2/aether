@@ -138,6 +138,7 @@ try {
   assert.equal((await journal.status()).pending,3,'수집 경로 자신의 실패를 다시 수집하지 않는다');
   for (const error of [
     Object.assign(new Error('잘못된 입력 JSON'), {status:400,type:'entity.parse.failed'}),
+    Object.assign(new URIError("Failed to decode param '%ZZ-example'"), {status:400}),
     classifyError(Object.assign(new Error('서비스 과부하'), {status:503}), 'external_environment'),
   ]) {
     const expected = response();
@@ -146,15 +147,19 @@ try {
   }
   await new Promise(r=>setTimeout(r,30));
   assert.equal((await journal.status()).pending,3,'중앙 처리기의 입력 거절·외부 환경은 응답 보완에서도 제외한다');
+  const plainUri = response();
+  errorRequestContext(req,plainUri,()=>errorHandler(new URIError('상태 없는 URIError'),req,plainUri,()=>{}));
+  await new Promise(r=>setTimeout(r,30));
+  assert.equal((await journal.status()).pending,4,'상태 400이 없는 URIError는 수집한다');
   const defect = response();
   errorRequestContext(req,defect,()=>errorHandler(Object.assign(new Error('Aether 요청 구성 결함'),{status:400}),req,defect,()=>{}));
   await new Promise(r=>setTimeout(r,30));
-  assert.equal((await journal.status()).pending,4,'상태가 400이어도 원인 불명·결함은 수집한다');
+  assert.equal((await journal.status()).pending,5,'상태가 400이어도 원인 불명·결함은 수집한다');
   const explicitDefect = response();
   explicitDefect.locals.errorOrigin = 'aether_defect';
   errorRequestContext(req,explicitDefect,() => explicitDefect.status(500).send('결함 때문에 실패'));
   await new Promise(r=>setTimeout(r,30));
-  assert.equal((await journal.status()).pending,5,'결함 원인은 JSON 외 응답 보완에서도 수집한다');
+  assert.equal((await journal.status()).pending,6,'결함 원인은 JSON 외 응답 보완에서도 수집한다');
   assert.deepEqual(unhandled,[],'응답 전송과 기록 실패가 처리 안 된 거절로 남지 않는다');
   console.log('✅ HTTP 정상 거절·응답 순서·지연 전송 예외·수집 경로의 자기 응답 제외');
 } finally { process.off('unhandledRejection',onUnhandled); setErrorJournal(undefined); await journal.close(); await fs.rm(directory,{recursive:true,force:true}); }

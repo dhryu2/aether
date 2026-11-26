@@ -12,7 +12,7 @@ import { ExternalLink } from 'lucide-react'
 import { C } from '../../design/tokens'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
-import { ProviderCredentialRows } from './ProviderCredentialRows'
+import { ProviderCredentialGroup } from './ProviderCredentialGroup'
 
 type Loaded<T> = T | 'loading' | 'failed'
 
@@ -201,7 +201,6 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
     return () => { alive = false }
   }, [])
   if (providers.length === 0) return null
-  const anyCreds = providers.some((p) => (creds[p.id]?.modes.length ?? 0) >= 2)
   return (
     <section>
       {!hideTitle && <GroupTitle>{t('settings.llm.title')}</GroupTitle>}
@@ -223,23 +222,24 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
               <div key={p.id}>
                 {i > 0 && <Sep />}
                 <ValueRow label={p.displayName} value={text} color={bad ? C.attn : undefined} />
-                {creds[p.id] && creds[p.id].modes.length >= 2 && (
-                  <ProviderCredentialRows
-                    providerId={p.id}
-                    state={creds[p.id]}
-                    onChange={(next) => {
-                      setCreds((c) => ({ ...c, [p.id]: next }))
-                      // 방식이 바뀌면 사용 가능 여부도 달라진다(키 없음 등).
-                      api.providerAvailability().then((r) => setAvailability(r.availability), () => {})
-                    }}
-                  />
-                )}
               </div>
             )
           })}
         </Group>
       )}
-      {anyCreds && <GroupNote>{t('settings.cred.note')}</GroupNote>}
+      {providers.filter((p) => (creds[p.id]?.modes.length ?? 0) >= 2).map((p) => (
+        <ProviderCredentialGroup
+          key={p.id}
+          providerId={p.id}
+          name={p.displayName}
+          state={creds[p.id]}
+          onChange={(next) => {
+            setCreds((c) => ({ ...c, [p.id]: next }))
+            // 방식이 바뀌면 사용 가능 여부도 달라진다(키 없음 등).
+            api.providerAvailability().then((r) => setAvailability(r.availability), () => {})
+          }}
+        />
+      ))}
       <SearchSummaryRow />
       <TitleSummaryRow />
     </section>

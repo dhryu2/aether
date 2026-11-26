@@ -30,10 +30,16 @@ function permissionSummary(s: State, mode: PermissionMode, t: ReturnType<typeof 
   // 규칙이 하나도 없어도 **기본 동작 자체**가 승인을 건너뛰게 설정돼 있으면 카드는 안 뜬다 — 그때도 알려야 한다.
   if (kind === 'partial' && p) {
     const scopes = p.sources.map((sc: PermissionPolicyScope) => t(`nav.topbar.policyScope.${sc}`)).join(', ')
-    const policyLabel = p.autoApproveMode
+    // 'unknown'은 어느 도구가 카드 없이 실행될지 셀 수 없다는 뜻이다. 모드 이름처럼 보이지 않게 문장으로 보인다.
+    const unknown = p.autoApproveMode === 'unknown'
+    const policyLabel = unknown
+      ? t('nav.topbar.autoApproveUnknownLabel')
+      : p.autoApproveMode
       ? t('nav.topbar.autoApproveModeLabel', { mode: p.autoApproveMode })
       : t('nav.topbar.autoApproveLabel', { count: p.autoApproveRules })
-    const policyTitle = p.autoApproveMode
+    const policyTitle = unknown
+      ? t('nav.topbar.autoApproveUnknownTitle')
+      : p.autoApproveMode
       ? t('nav.topbar.autoApproveModeTitle', { mode: p.autoApproveMode, count: p.autoApproveRules, scopes })
       : t('nav.topbar.autoApproveTitle', { count: p.autoApproveRules, scopes })
     if (mode === 'manual') return { kind, label: policyLabel, title: policyTitle }

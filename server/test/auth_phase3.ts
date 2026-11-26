@@ -160,6 +160,18 @@ async function unitTests() {
     l.release(true);
   }
 
+  // E8 알려진 기기(skipGlobal)는 전체 잠금을 건너뛰고 자기 칸의 잠금만 본다
+  {
+    let t = 0;
+    const l = createLoginLimiter({ maxFailures: 2, lockMs: 60_000, globalMaxFailures: 3, now: () => t });
+    for (let i = 0; i < 3; i++) { l.acquire(`100.64.0.${i + 1}`); l.release(false); } // 전체 상한
+    check(l.acquire("device:a") === 60, "E8 옵션 없이는 전체 잠금에 걸린다");
+    check(l.acquire("device:a", { skipGlobal: true }) === 0, "E8 skipGlobal이면 전체 잠금을 건너뛴다");
+    l.release(false);
+    l.acquire("device:a", { skipGlobal: true }); l.release(false);
+    check(l.acquire("device:a", { skipGlobal: true }) === 60, "E8 그 칸의 연속 실패 한도 뒤에는 잠긴다");
+  }
+
   // W limitWhois: 같은 ip 합치기·결과 기억·동시 조회 상한
   {
     const { limitWhois } = await import("../auth/tailscale");

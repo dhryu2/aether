@@ -3,6 +3,8 @@
  * 캐시하지 않고 매번 읽는다 — 파일을 지우면 재시작 없이 .env 값으로 돌아간다.
  * 파일이 있는데 읽지 못하면(깨짐·권한) 없는 것으로 보지 않고 해시 없음으로 거절한다.
  * 같은 폴더의 auth-state.json은 로그인 토큰 서명 키에 섞는 세대 값(무작위)과 로그아웃한 토큰 번호 목록, 로그인한 기기 기록이다.
+ * 기기 기록은 서버가 발급한 토큰의 목록이기도 하다. 키는 토큰 번호의 해시뿐이라, 같은 계정의 다른 프로세스가
+ * 이 파일과 서명 재료를 다 읽어도 아직 쓰지 않은 유효한 토큰 번호를 알 수 없다(목록에 없는 토큰은 거부된다).
  * 세대 값은 비밀번호를 저장할 때마다 바뀌고, 파일이 없어지면 새로 만든다(옛 토큰은 되살아나지 않는다).
  * ⚠️ 해시를 로깅하지 않는다.
  */
@@ -54,7 +56,7 @@ export function currentPasswordHash(): string | undefined {
   return stored ?? (process.env.AETHER_PASSWORD_HASH || undefined);
 }
 
-/** 로그인한 기기 기록. 인증을 통과할 때 미루어 채운다(발급 시점에는 적지 않는다). */
+/** 로그인한 기기 기록. 토큰을 발급할 때 만들고, 인증을 통과할 때 마지막 사용 시각을 갱신한다. 키는 tokenKey(jti). */
 type SessionRecord = { iat: number; exp: number; seen: number; ua?: string };
 type AuthState = { epoch: string; revoked: Record<string, number>; sessions: Record<string, SessionRecord> };
 
@@ -83,29 +85,39 @@ function readState(): AuthState {
     if (typeof v?.epoch === "string" && /^[0-9a-f]{64}$/.test(v.epoch) && revoked && typeof revoked === "object" && !Array.isArray(revoked)
       && Object.values(revoked).every((e) => typeof e === "number")) {
       // sessions 칸은 옛 파일에 없을 수 있다. 없거나 모양이 틀려도 세대 값을 새로 만들지 않고 빈 값으로 본다.
-      const sessions = v.sessions;
-      return { epoch: v.epoch, revoked, sessions: sessions && typeof sessions === "object" && !Array.isArray(sessions) ? sessions : {} };
+      // 키가 해시 모양이 아닌 항목(토큰 번호를 그대로 적던 옛 형식)은 버린다.
+      const raw = v.sessions;
+      const sessions: Record<string, SessionRecord> = {};
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) for (const [k, r] of Object.entries(raw)) if (KEY_SHAPE.test(k)) sessions[k] = r as SessionRecord;
+      return { epoch: v.epoch, revoked, sessions };
     }
   } catch { /* 아래에서 새로 만든다 */ }
   return freshState();
 }
+
+/** 토큰 번호(jti)의 해시. 파일에는 이 값만 적는다. */
+export function tokenKey(jti: string): string {
+  return crypto.createHash("sha256").update(jti).digest("hex");
+}
+
+const KEY_SHAPE = /^[0-9a-f]{64}$/;
 
 /** 서명 키에 섞는 세대 값. */
 export function tokenEpoch(): string {
   return readState().epoch;
 }
 
-export function isTokenRevoked(jti: string): boolean {
-  return Object.hasOwn(readState().revoked, jti);
+export function isTokenRevoked(key: string): boolean {
+  return Object.hasOwn(readState().revoked, key);
 }
 
-/** 토큰 하나를 폐기 목록에 적는다. exp(unix초)가 지난 항목은 이때 함께 지운다. */
-export function revokeTokenId(jti: string, exp: number): void {
+/** 토큰 하나(tokenKey 값)를 폐기 목록에 적는다. exp(unix초)가 지난 항목은 이때 함께 지운다. */
+export function revokeTokenId(key: string, exp: number): void {
   const state = readState();
   const nowSec = Math.floor(Date.now() / 1000);
   for (const [id, e] of Object.entries(state.revoked)) if (e <= nowSec) delete state.revoked[id];
-  state.revoked[jti] = exp;
-  delete state.sessions[jti];
+  state.revoked[key] = exp;
+  delete state.sessions[key];
   writeState(state);
 }
 
@@ -116,16 +128,38 @@ export function revokeAllTokens(): void {
 
 const SEEN_WRITE_GAP_SEC = 5 * 60; // 이 안의 재요청은 파일에 쓰지 않는다
 const UA_MAX = 300;
+// 만료된 토큰의 기록도 쿠키가 남는 기간만큼은 둔다 — 만료 토큰을 실은 로그인을 "알려진 기기"로 알아보려는 용도(isTokenKnown).
+const EXPIRED_KEEP_SEC = 400 * 24 * 60 * 60;
 
-/** 검증을 통과한 토큰의 기기 기록을 갱신한다. 최근에 같은 ua로 적었으면 쓰지 않는다. 만료된 항목은 이때 정리한다. */
-export function noteSessionSeen(jti: string, iat: number, exp: number, ua?: string): void {
+/** 새로 발급한 토큰을 목록에 적는다. 쓰기가 실패하면 throw(발급 실패로 보인다). 오래 지난 만료 항목은 이때 정리한다. */
+export function noteTokenIssued(key: string, iat: number, exp: number): void {
   const state = readState();
   const nowSec = Math.floor(Date.now() / 1000);
+  for (const [id, r] of Object.entries(state.sessions)) if (r.exp + EXPIRED_KEEP_SEC <= nowSec) delete state.sessions[id];
+  state.sessions[key] = { iat, exp, seen: nowSec };
+  writeState(state);
+}
+
+/** 발급 목록에 있고 만료되지 않았으며 폐기되지 않은 토큰인가. */
+export function isTokenIssued(key: string): boolean {
+  const r = readState().sessions[key];
+  return !!r && r.exp > Math.floor(Date.now() / 1000);
+}
+
+/** 발급 목록에 남아 있는가(만료 무관). 폐기하면 기록이 지워지므로 폐기된 토큰은 해당되지 않는다. */
+export function isTokenKnown(key: string): boolean {
+  return Object.hasOwn(readState().sessions, key);
+}
+
+/** 검증을 통과한 토큰의 기기 기록을 갱신한다. 기록이 없으면 만들지 않는다. 최근에 같은 ua로 적었으면 쓰지 않는다. */
+export function noteSessionSeen(key: string, ua?: string): void {
+  const state = readState();
+  const prev = state.sessions[key];
+  if (!prev) return;
+  const nowSec = Math.floor(Date.now() / 1000);
   const userAgent = ua?.slice(0, UA_MAX) || undefined;
-  const prev = state.sessions[jti];
-  if (prev && nowSec - prev.seen < SEEN_WRITE_GAP_SEC && prev.ua === userAgent) return;
-  for (const [id, r] of Object.entries(state.sessions)) if (r.exp <= nowSec) delete state.sessions[id];
-  state.sessions[jti] = { iat, exp, seen: nowSec, ...(userAgent ? { ua: userAgent } : {}) };
+  if (nowSec - prev.seen < SEEN_WRITE_GAP_SEC && prev.ua === userAgent) return;
+  state.sessions[key] = { iat: prev.iat, exp: prev.exp, seen: nowSec, ...(userAgent ? { ua: userAgent } : {}) };
   writeState(state);
 }
 

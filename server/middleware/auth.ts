@@ -10,7 +10,7 @@ import type { AuthStrategy, IdentityResolver } from "../auth/types";
 import { clientAddr } from "../auth/clientAddr";
 import { tailscaleResolver } from "../auth/tailscale";
 import { tokenClaims, verifySession } from "../auth/jwt";
-import { noteSessionSeen } from "../auth/passwordHash";
+import { noteSessionSeen, tokenKey } from "../auth/passwordHash";
 import { reportError } from "../observability/report";
 import { st } from "../i18n";
 
@@ -62,9 +62,9 @@ export function createPasswordStrategy(opts: { verify?: (t: string) => Promise<b
       let tokenId: string | undefined;
       try {
         const claims = await tokenClaims(token);
-        tokenId = claims?.jti;
+        tokenId = claims && tokenKey(claims.jti);
         const ua = req.headers?.["user-agent"];
-        if (claims) noteSessionSeen(claims.jti, claims.iat, claims.exp, typeof ua === "string" ? ua : undefined);
+        if (tokenId) noteSessionSeen(tokenId, typeof ua === "string" ? ua : undefined);
       } catch (error) {
         void reportError(error, { component: "auth", operation: "auth.session.note" });
       }

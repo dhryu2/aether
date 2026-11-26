@@ -11,7 +11,7 @@ import path from "node:path";
 import webpush from "web-push";
 import { config } from "./config";
 import { credentialStamp } from "./auth/jwt";
-import { isTokenRevoked } from "./auth/passwordHash";
+import { listSessions } from "./auth/passwordHash";
 import type { NotifyIntent } from "./notify/worthNotifying";
 
 type Sub = webpush.PushSubscription & { stamp?: string; tokenId?: string }; // stamp: 등록 때의 로그인 자격 지문, tokenId: 등록한 로그인 토큰(둘 다 password 모드만)
@@ -154,8 +154,9 @@ function liveSubs(): Sub[] {
     void reportError(e, { component: "push", operation: "push.subscriptions.stamp" }); // 지문을 못 구하면 보내지 않는다
     return [];
   }
-  // 토큰이 폐기된 기기의 구독도 뺀다. tokenId가 없는 옛 구독은 그대로 둔다.
-  const keep = list.filter((s) => s.stamp === stamp && !(s.tokenId && isTokenRevoked(s.tokenId)));
+  // 지금 유효한 기기 기록(만료·폐기 제외)에 있는 tokenId의 구독만 남긴다. tokenId가 없는 옛 구독도 뺀다(앱을 열면 다시 등록된다).
+  const live = new Set(listSessions().map((r) => r.id));
+  const keep = list.filter((s) => s.stamp === stamp && s.tokenId && live.has(s.tokenId));
   if (keep.length !== list.length) {
     subs = keep;
     save();

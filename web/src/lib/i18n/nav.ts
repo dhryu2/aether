@@ -142,6 +142,11 @@ export const nav: Dict = {
     ko: '이 작업 폴더의 설정이 승인 기본 동작을 "{mode}"로 바꿨어요({scopes}). 규칙 목록과 무관하게 상당수 도구가 승인 카드 없이 실행돼요(등록된 규칙은 {count}개).',
     en: 'This working folder sets the default permission mode to "{mode}" ({scopes}). Many tools run without an approval card regardless of the rule list ({count} rules registered).',
   },
+  'nav.topbar.autoApproveUnknownLabel': { ko: '자동 승인 확인 안 됨', en: 'Auto-approve unknown' },
+  'nav.topbar.autoApproveUnknownTitle': {
+    ko: '이 작업 폴더나 계정 설정에 승인 카드 없이 실행될 수 있는 경로(훅, 플러그인, 저장소 정의 등)가 있거나 설정을 읽지 못했어요. 무엇이 카드 없이 실행될지 Aether가 셀 수 없어요.',
+    en: 'This working folder or account settings may contain paths that run without an approval card (hooks, plugins, repository definitions), or the settings could not be read. Aether cannot tell what will run without a card.',
+  },
   'nav.topbar.policyScope.user': { ko: '전체 설정', en: 'global settings' },
   'nav.topbar.policyScope.project': { ko: '이 폴더 설정', en: 'this folder' },
   'nav.topbar.policyScope.local': { ko: '이 폴더 개인 설정', en: 'this folder (personal)' },

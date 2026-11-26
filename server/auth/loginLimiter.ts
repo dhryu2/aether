@@ -3,6 +3,7 @@
  * 피어(요청한 기기의 주소)별로 센다 — 다른 기기의 실패로 소유자가 잠기지 않게 한다.
  * - 피어별 연속 실패 maxFailures번 → lockMs 동안 그 피어의 로그인 거부(맞는 비번도). 성공하면 실패 수를 0으로.
  * - 피어를 속여 칸을 바꾸는 시도를 막으려고 전체 실패도 lockMs 창 안에서 센다: globalMaxFailures번이면 모든 피어를 lockMs 동안 거부.
+ * - 알려진 기기(skipGlobal)는 전체 잠금을 건너뛰고 자기 칸의 잠금만 본다. 칸 이름은 호출자가 정한다(기기 토큰 번호 해시).
  * - 동시에 하나만 검사(busy) → 병렬 요청으로 bcrypt 대조를 여러 번 돌려 제한을 앞지르지 못한다.
  * 메모리에만 둔다 — 잠긴 채 급하면 서버 재시작으로 풀린다.
  */
@@ -21,8 +22,8 @@ export function createLoginLimiter(opts: { maxFailures?: number; lockMs?: number
   let held = "";
   return {
     /** 검사를 시작해도 되면 0. 안 되면 다시 시도까지 남은 초(1 이상). 0을 받았으면 반드시 release. */
-    acquire(peer = ""): number {
-      const left = Math.max(globalLockedUntil, peers.get(peer)?.lockedUntil ?? 0) - now();
+    acquire(peer = "", opts: { skipGlobal?: boolean } = {}): number {
+      const left = Math.max(opts.skipGlobal ? 0 : globalLockedUntil, peers.get(peer)?.lockedUntil ?? 0) - now();
       if (left > 0) return Math.ceil(left / 1000);
       if (busy) return 1;
       busy = true;

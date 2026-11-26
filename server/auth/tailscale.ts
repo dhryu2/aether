@@ -2,11 +2,13 @@ import { FailureTracker } from "../providers/failureTracking";
 /**
  * 기본 whois resolver (DI 디폴트 구현). `tailscale whois --json <ip:port>`로 신원 조회.
  * ⚠️ exec 금지(명령 주입) — execFile만. ip:port는 호출 전 clientAddr가 Tailscale 대역으로 검증한 값만.
+ * IPv6 주소는 `[주소]:포트`로 넘긴다(대괄호가 없으면 주소와 포트를 가를 수 없다).
  * ⚠️ --json은 ip:port 인자보다 앞에(tailscale CLI 인자순서 함정).
  * launchd는 PATH가 비어 CLI를 못 찾음 → 설정 경로, PATH, 알려진 설치 위치 순으로 찾는다.
  */
 import { execFile } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import path from "node:path";
 import { promisify } from "node:util";
 import { config } from "../config";
@@ -74,7 +76,7 @@ const runWhois: IdentityResolver = async (ip, port) => {
     return null;
   }
   try {
-    const { stdout } = await execFileP(cli, ["whois", "--json", `${ip}:${port}`], {
+    const { stdout } = await execFileP(cli, ["whois", "--json", net.isIPv6(ip) ? `[${ip}]:${port}` : `${ip}:${port}`], {
       timeout: 3000,
     });
     const login = JSON.parse(stdout)?.UserProfile?.LoginName;

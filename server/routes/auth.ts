@@ -10,7 +10,7 @@
 import { Router, type RequestHandler } from "express";
 import bcrypt from "bcryptjs";
 import { config } from "../config";
-import { revokeSession, signSession } from "../auth/jwt";
+import { knownDeviceKey, revokeSession, signSession } from "../auth/jwt";
 import { currentPasswordHash, isValidNewPassword, listSessions, revokeAllTokens, revokeTokenId, savePasswordHash } from "../auth/passwordHash";
 import { removeSubscriptionsByToken } from "../push";
 import { bearerToken, createAuthMiddleware, selectStrategy } from "../middleware/auth";
@@ -22,7 +22,8 @@ import { st } from "../i18n";
 export const authRouter = Router();
 
 const COOKIE = "aether_session";
-const MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30d
+// 쿠키는 토큰(30일)보다 오래 남긴다 — 만료된 토큰을 실은 로그인이 알려진 기기로 알아볼 수 있게(auth/jwt.ts knownDeviceKey).
+const MAX_AGE_MS = 400 * 24 * 60 * 60 * 1000; // 400d(브라우저 쿠키 수명 상한)
 // 타이밍 보정용 더미 해시(비번 미설정/요청 시에도 항상 1회 compare → 타이밍 일정).
 // 부팅을 막지 않도록 첫 필요 때 비동기로 만든다.
 let dummyHash: Promise<string> | undefined;
@@ -42,7 +43,10 @@ authRouter.post("/login", async (req, res) => {
     res.status(400).json({ error: st("routes.auth.failed") });
     return;
   }
-  const wait = limiter.acquire(req.ip ?? "");
+  // 발급 목록에 있는 기기의 토큰이 실려 오면 전체 잠금을 건너뛰고 그 기기 칸으로 센다(주소는 상대가 고를 수 있다).
+  const presented = req.cookies?.[COOKIE] || bearerToken(req);
+  const device = typeof presented === "string" && presented ? await knownDeviceKey(presented) : undefined;
+  const wait = device ? limiter.acquire(`device:${device}`, { skipGlobal: true }) : limiter.acquire(req.ip ?? "");
   if (wait) {
     res.set("Retry-After", String(wait));
     res.status(429).json({ error: st("routes.auth.tooMany") });

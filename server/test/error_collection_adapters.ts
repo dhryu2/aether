@@ -610,6 +610,9 @@ for (const [module, className, limit] of [
     await test('푸시 전송은 서비스·네트워크 실패를 제외하고 내부 실패만 반복 억제해 수집한다', async () => {
       const webpush=(await import('web-push')).default;
       const push=await import('../push');
+      // 전송 실패 수집만 본다. password 모드의 로그인 기록 검사(tokenId)는 이 시험의 대상이 아니다.
+      const { config: pushConfig } = await import('../config');
+      const oldAuthMode=pushConfig.authMode;(pushConfig as {authMode:string}).authMode='off';
       const send=webpush.sendNotification,setVapid=webpush.setVapidDetails;
       const oldPublic=process.env.AETHER_VAPID_PUBLIC,oldPrivate=process.env.AETHER_VAPID_PRIVATE;
       process.env.AETHER_VAPID_PUBLIC='test-public';process.env.AETHER_VAPID_PRIVATE='test-private';
@@ -627,7 +630,7 @@ for (const [module, className, limit] of [
         assert.equal(rows.length,1);
         cause=null;await sendOne();cause=new Error('H2 복구 후 푸시 결함');await sendOne();assert.equal(rows.length,2);
       } finally {
-        push.removeSubscription(sub.endpoint);webpush.sendNotification=send;webpush.setVapidDetails=setVapid;
+        (pushConfig as {authMode:string}).authMode=oldAuthMode;push.removeSubscription(sub.endpoint);webpush.sendNotification=send;webpush.setVapidDetails=setVapid;
         if(oldPublic===undefined)delete process.env.AETHER_VAPID_PUBLIC;else process.env.AETHER_VAPID_PUBLIC=oldPublic;
         if(oldPrivate===undefined)delete process.env.AETHER_VAPID_PRIVATE;else process.env.AETHER_VAPID_PRIVATE=oldPrivate;
       }

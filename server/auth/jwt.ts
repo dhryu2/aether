@@ -4,7 +4,7 @@ import { FailureTracker } from "../providers/failureTracking";
  * 미설정 시 throw(fail-fast) — fallback 기본값 절대 금지(평문 누출 방지).
  */
 import { createHmac, randomUUID } from "node:crypto";
-import { currentPasswordHash, isTokenRevoked, revokeTokenId, tokenEpoch } from "./passwordHash";
+import { currentPasswordHash, isTokenIssued, isTokenKnown, isTokenRevoked, noteTokenIssued, revokeTokenId, tokenEpoch, tokenKey } from "./passwordHash";
 
 const failures = new FailureTracker();
 
@@ -27,8 +27,8 @@ function secret(): Uint8Array {
 
 /** expiration: jose 형식 문자열("30d") 또는 절대 만료(unix초). 테스트는 과거값으로 만료 토큰 생성. */
 export async function signSession(expiration: string | number = "30d"): Promise<string> {
-  const { SignJWT } = await import("jose"); // 비밀번호 모드에서만 불러온다
-  return new SignJWT({ sub: "owner" })
+  const { SignJWT, decodeJwt } = await import("jose"); // 비밀번호 모드에서만 불러온다
+  const token = await new SignJWT({ sub: "owner" })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(ISSUER)
     .setAudience(AUDIENCE)
@@ -36,6 +36,10 @@ export async function signSession(expiration: string | number = "30d"): Promise<
     .setJti(randomUUID())
     .setExpirationTime(expiration)
     .sign(secret());
+  // 발급 목록에 적어야 검증을 통과한다. 적지 못하면 throw(로그인 실패).
+  const { jti, iat, exp } = decodeJwt(token);
+  noteTokenIssued(tokenKey(jti!), iat!, exp!);
+  return token;
 }
 
 async function verifyClaims(token: string) {
@@ -49,7 +53,9 @@ export async function verifySession(token: string): Promise<boolean> {
   const { errors } = await import("jose");
   try {
     const payload = await verifyClaims(token);
-    return !(payload.jti && isTokenRevoked(payload.jti)); // 로그아웃한 토큰은 거부
+    if (!payload.jti) return false;
+    const key = tokenKey(payload.jti);
+    return isTokenIssued(key) && !isTokenRevoked(key); // 발급 목록에 없는 토큰(위조)과 로그아웃한 토큰은 거부
   } catch (error) {
     // 토큰 만료·변조는 정상 거절이다. 검증기 설정 실패까지 같은 거절로 숨기지는 않는다.
     if (!(error instanceof errors.JOSEError)) failures.report(error, { component: "auth", operation: "auth.token.config" });
@@ -67,7 +73,23 @@ export async function revokeSession(token: string): Promise<void> {
     if (error instanceof errors.JOSEError) return;
     throw error;
   }
-  if (payload.jti && typeof payload.exp === "number") revokeTokenId(payload.jti, payload.exp);
+  if (payload.jti && typeof payload.exp === "number") revokeTokenId(tokenKey(payload.jti), payload.exp);
+}
+
+/**
+ * 로그인 시도 칸을 정하는 용도: 지금 키로 서명되고 발급 목록에 남아 있으면(만료돼도) 그 기기의 토큰 번호 해시를 돌려준다.
+ * 만료는 보지 않으므로 인증에는 쓰지 않는다. 서명이 틀리거나 목록에 없으면 undefined.
+ */
+export async function knownDeviceKey(token: string): Promise<string | undefined> {
+  const { jwtVerify, errors } = await import("jose");
+  try {
+    const { payload } = await jwtVerify(token, secret(), { algorithms: ["HS256"], issuer: ISSUER, audience: AUDIENCE, currentDate: new Date(0) });
+    const key = payload.jti ? tokenKey(payload.jti) : undefined;
+    return key && isTokenKnown(key) ? key : undefined;
+  } catch (error) {
+    if (error instanceof errors.JOSEError) return undefined;
+    throw error;
+  }
 }
 
 /** 이미 검증한 토큰의 번호·발급·만료(unix초). 서명은 다시 보지 않는다. 모양이 틀리면 undefined. */

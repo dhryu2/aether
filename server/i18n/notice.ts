@@ -107,6 +107,11 @@ export const notice: Dict = {
     en: "Could not load the components Claude needs to run. Run npm install again in the server folder.",
   },
 
+  "notice.claude.subagentModeBlocked": {
+    ko: "이 하위 에이전트는 세션보다 넓은 권한 모드로 도구를 쓰려 해서 막았어요. 세션의 권한 모드를 올리거나 에이전트 정의에서 권한 모드 줄을 지워 주세요.",
+    en: "This subagent tried to use a tool with a wider permission mode than the session, so it was blocked. Raise the session's permission mode or remove the permission mode line from the agent definition.",
+  },
+
   // Codex 세션(Phase 8e)
   "notice.codex.modelUnknown": {
     ko: '"{model}"은(는) 이 세션에서 쓸 수 있는 {provider} 모델 이름이 아니에요.',

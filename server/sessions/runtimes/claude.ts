@@ -154,7 +154,10 @@ const CLAUDE_MODE: Record<PermissionMode, SdkPermissionMode> = {
   manual: "default",
   edits: "acceptEdits",
   auto: "auto",
-  full: "bypassPermissions",
+  // 권한 무시는 SDK의 우회 모드가 아니라 편집 자동 수락으로 넘긴다. "카드 없이 허용"은 공통 세션 계층이
+  //   요청마다 이미 집행한다. 우회 모드를 쓰려면 우회 허용 플래그를 늘 켜야 하는데, 그 플래그는 CLI가
+  //   plan 모드를 자동 허용으로 다루게 만들어 저장소 하위 에이전트 정의가 카드를 건너뛸 길이 된다.
+  full: "acceptEdits",
 };
 
 /** Claude Code가 모델 턴을 시작하지 않고 클라이언트 안에서 처리하는 내장 명령. */
@@ -289,12 +292,8 @@ export class ClaudeRuntime implements AgentRuntime {
           // adapter 경계에 국소 캐스팅한다. 값의 유효성은 SDK가 판정한다.
           : opts.effort ? { settings: { effortLevel: opts.effort as any } }
           : {}),
-        // full → `claude --dangerously-skip-permissions` 등가(SDK-native): 모든 권한 카드 우회.
-        //   bypassPermissions는 SDK 안전장치상 allowDangerouslySkipPermissions:true 동반 필수.
-        //   허용 플래그는 늘 켠다 — 세션 중에 우회로 바꾸려면 시작 때 켜져 있어야 한다. 이 플래그만으로는
-        //   아무것도 우회되지 않는다. 실제 모드는 permissionMode가 정한다(spike_permission_mode로 확인).
+        // 권한 모드는 CLAUDE_MODE가 정한다. 우회 허용 플래그는 넘기지 않는다(이유는 CLAUDE_MODE 주석).
         permissionMode: CLAUDE_MODE[this.permissionMode],
-        allowDangerouslySkipPermissions: true,
         // 터미널 claude와 동일하게 user/project/local 설정을 전부 로드 → 유저 스코프 스킬(~/.claude/skills)·MCP(~/.claude.json의 codex 등)·
         //   서브에이전트(~/.claude/agents)·슬래시명령(~/.claude/commands)·~/.claude/CLAUDE.md가 복사 없이 그대로 뜬다(spike_user_scope로 검증).
         //   유저 permissions.allow(자동승인 목록)도 존중 → 등록한 안전 패턴은 폰 카드 없이 실행(터미널 동일). 미등록 변이는 여전히 canUseTool(폰 카드)로 게이팅됨.
@@ -314,12 +313,28 @@ export class ClaudeRuntime implements AgentRuntime {
         hooks: {
           // Stop 훅 — 실제 적용된 강도는 이 입력에만 실려 온다(모델 목록과 시작 정보에는 없다).
           Stop: [{ hooks: [async (input: unknown) => this.onStop(input as { effort?: { level?: string } })] }],
+          // 저장소가 정의한 하위 에이전트는 frontmatter로 자기 권한 모드를 덮어쓸 수 있다. 수동 세션에서
+          //   세션보다 넓은 모드로 도는 하위 에이전트의 도구 호출은 거부한다. 메인 스레드는 보지 않는다.
+          PreToolUse: [{ hooks: [async (input: unknown) => this.onSubagentPreToolUse(input as { agent_id?: string; permission_mode?: string })] }],
           ...(scope.turnHook
             ? { UserPromptSubmit: [{ hooks: [(input: unknown) => this.onUserPromptSubmit(input as { prompt?: string })] }] }
             : {}),
         },
       },
     });
+  }
+
+  /** PreToolUse 훅 — 수동 세션의 하위 에이전트가 세션보다 넓은 권한 모드로 도구를 쓰려 하면 거부한다. */
+  private onSubagentPreToolUse(input: { agent_id?: string; permission_mode?: string }): Record<string, unknown> {
+    const wider = input.permission_mode === "acceptEdits" || input.permission_mode === "auto" || input.permission_mode === "bypassPermissions";
+    if (!input.agent_id || this.permissionMode !== "manual" || !wider) return {};
+    return {
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "deny",
+        permissionDecisionReason: st("notice.claude.subagentModeBlocked"),
+      },
+    };
   }
 
   /** 세션 시작 시 1회 고정되는 공통 안내. 없으면 빈 문자열. */

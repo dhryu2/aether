@@ -285,6 +285,7 @@ check(distillOffenders.length === 0, `Claude distill 구현 직접 import 0건 (
 const distillSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "providers/claude/distill.ts"), "utf8"));
 check(/settingSources\s*:\s*\[\s*\]/.test(distillSource), "Claude distill은 설정 소스를 빈 목록으로 고정");
 check(/tools\s*:\s*\[\s*\]/.test(distillSource), "Claude distill은 노출 도구를 빈 목록으로 고정");
+check(/strictMcpConfig\s*:\s*true/.test(distillSource), "Claude distill은 계정·사용자 MCP를 붙이지 않음");
 check(/persistSession\s*:\s*false/.test(distillSource), "Claude distill은 보조 세션을 영속하지 않음");
 check(/title\s*:\s*"[^"]+"/.test(distillSource), "Claude distill은 제목을 넘겨 CLI 자체 제목 호출을 막음");
 // 위 셋만 검사하면 정작 도구 승인 콜백이 사라지거나 allow로 바뀌어도 초록불이 뜬다. 그 순간부터 보조 모델은

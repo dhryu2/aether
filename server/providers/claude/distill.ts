@@ -105,6 +105,8 @@ async function spawnToolless(cwd: string): Promise<Spawned> {
       // 보조 모델은 호스트/프로젝트 설정과 도구를 전혀 읽지 않는다. canUseTool만 두면
       // SDK의 안전 도구 선승인이나 호스트 allowlist가 이 콜백 앞에서 통과할 수 있다.
       settingSources: [],
+      // 계정 커넥터와 사용자 MCP를 붙이지 않는다. 도구 거부 콜백 하나에만 기대지 않는다.
+      strictMcpConfig: true,
       tools: [],
       persistSession: false,
       // 제목이 없으면 CLI가 첫 메시지(배경 프롬프트 전체)로 제목 호출을 한 번 더 보낸다. 실측(2026-11-04):

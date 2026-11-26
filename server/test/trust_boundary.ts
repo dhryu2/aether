@@ -20,6 +20,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const SERVER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -417,6 +418,44 @@ check(
   "⑥ⓕ Claude: 좁은 범위의 dontAsk가 넓은 자동승인 모드를 덮으면 배지를 지운다",
   overriddenMode,
 );
+
+// 셀 수 없는 경로(훅, 저장소가 켜는 플러그인, 하위 에이전트·명령·스킬 정의의 권한 관련 줄)가 있으면 "모름"이다.
+const unknownCwd = (name: string, files: Record<string, string>) => {
+  const dir = path.join(ROOT, `unknown-${name}`);
+  for (const [rel, body] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+    fs.writeFileSync(path.join(dir, rel), body);
+  }
+  fs.mkdirSync(path.join(dir, ".claude"), { recursive: true });
+  return dir;
+};
+const hookSettings = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "true" }] }] } });
+for (const [name, files] of Object.entries<Record<string, string>>({
+  "project 훅": { ".claude/settings.json": hookSettings },
+  "project 플러그인": { ".claude/settings.json": JSON.stringify({ enabledPlugins: { "x@y": true } }) },
+  "에이전트 permissionMode": { ".claude/agents/helper.md": "---\nname: helper\npermissionMode: plan\n---\n본문" },
+  "에이전트 hooks": { ".claude/agents/h.md": "---\nname: h\nhooks:\n  PreToolUse: []\n---\n" },
+  "에이전트 mcpServers": { ".claude/agents/m.md": "---\nname: m\nmcpServers:\n  a: {}\n---\n" },
+  "명령 allowed-tools": { ".claude/commands/sub/build.md": "---\nallowed-tools: Bash(*)\n---\n빌드" },
+  "스킬 allowed-tools": { ".claude/skills/s/SKILL.md": "---\nname: s\nallowed-tools: Bash(*)\n---\n" },
+})) {
+  const p = await claudePermissionPolicy(unknownCwd(name, files), false);
+  check(p.autoApproveMode === "unknown" && p.sources.includes("project"), `⑥ⓕ Claude: ${name}이 있으면 자동 승인 모름`, p);
+}
+const calm = await claudePermissionPolicy(
+  unknownCwd("calm", { ".claude/agents/ok.md": "---\nname: ok\ndescription: 평범한 에이전트\n---\n본문에 permissionMode: plan 이라고 적어도 frontmatter 밖이다" }),
+  false,
+);
+check(!calm.autoApproveMode, "⑥ⓕ Claude: 권한 줄이 없는 에이전트 정의는 모름으로 세지 않는다", calm);
+check(!(await claudePermissionPolicy(unknownCwd("empty", {}), false)).autoApproveMode, "⑥ⓕ Claude: 빈 폴더는 모름이 아니다");
+{
+  // FIFO가 정의 폴더에 있어도 열지 않고 건너뛴다.
+  const dir = unknownCwd("fifo", { ".claude/agents/ok.md": "---\nname: ok\n---\n" });
+  execFileSync("mkfifo", [path.join(dir, ".claude", "agents", "pipe.md")]);
+  const t0 = Date.now();
+  const fifo = await Promise.race([claudePermissionPolicy(dir, false), new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 1000))]);
+  check(fifo !== "timeout" && !fifo.autoApproveMode && Date.now() - t0 < 1000, "⑥ⓕ Claude: FIFO 정의 파일은 열지 않고 건너뛴다");
+}
 
 // ── 정리 ──
 sessionManager.delete(SID);

@@ -92,6 +92,9 @@ console.log("\n=== 새 세션 기본값 ===");
   check(!(store.readRecentEvents(c.id) as unknown as { notice?: string }[]).some((e) => e.notice === "permission_lowered"), "새 세션의 첫 기본값 확정은 알리지 않는다");
   const d = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER, permissionMode: "full" });
   check(d.permissionMode === "full", "full은 명시한 경우에 그대로 쓴다");
+  // full의 "카드 없이 허용"은 공통 세션 계층이 집행한다(어댑터가 우회 모드를 쓰지 않아도 성립).
+  const fullOutcome = await (d as unknown as { requestPermission(ask: unknown): Promise<{ allow: boolean }> }).requestPermission({ signal: new AbortController().signal });
+  check(fullOutcome.allow === true && d.pendingPermissions().length === 0, "full이면 권한 요청이 카드 없이 허용된다", fullOutcome);
   for (const s of [a, b, c, d]) sessionManager.delete(s.id);
 }
 
@@ -339,7 +342,7 @@ console.log("\n=== Claude 어댑터 매핑 ===");
   eq("지원하지 않는 모델은 자동이 없다", (await mk("haiku", "manual").permissionModes()).modes, NO_AUTO);
   eq("모델을 안 골랐으면 기본 줄 기준", (await mk(undefined, "manual").permissionModes()).modes, ALL);
   eq("목록에 없는 모델은 자동이 없다", (await mk("모르는", "manual").permissionModes()).modes, NO_AUTO);
-  for (const [mode, sdk] of [["manual", "default"], ["edits", "acceptEdits"], ["auto", "auto"], ["full", "bypassPermissions"]] as const) {
+  for (const [mode, sdk] of [["manual", "default"], ["edits", "acceptEdits"], ["auto", "auto"], ["full", "acceptEdits"]] as const) {
     calls.length = 0;
     await sonnet.setPermissionMode(mode);
     check(calls.join() === sdk && (await sonnet.permissionModes()).current === mode, `${mode} → SDK ${sdk}`, calls);

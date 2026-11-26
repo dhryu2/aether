@@ -64,7 +64,7 @@ const calls = seen.read();
 check(text === "받음: 한 줄로 요약해줘", "배경 작업이 모델 답을 돌려준다", text);
 
 // 옵션 없이 부르면 모델 고르기용 목록 조회(agent stdio)도 __spawn을 남기므로, 배경 작업 본 실행(-p)만 고른다.
-const spawn = calls.find((c) => c.method === "__spawn" && (c.params.argv as string[] | undefined)?.[0] === "-p");
+const spawn = calls.find((c) => c.method === "__spawn" && (c.params.argv as string[] | undefined)?.[0] === "--prompt-file");
 check(!!spawn, "프로세스 관측 기록이 남았다");
 const isolatedHome = String(spawn?.params?.grokHome ?? "");
 check(!!isolatedHome && isolatedHome !== SOURCE_HOME, "① 사용자 설정 폴더가 아니라 임시 폴더로 띄운다", { isolatedHome, SOURCE_HOME });
@@ -77,7 +77,10 @@ check(
 check(spawn?.params?.grokMemory === "0", "① GROK_MEMORY=0", spawn?.params?.grokMemory);
 
 const argv = (spawn?.params?.argv as string[]) ?? [];
-check(argv.includes("-p"), "② grok -p 로 뜬다");
+check(argv[0] === "--prompt-file" && !argv.includes("-p"), "② grok --prompt-file 로 뜬다(프롬프트를 명령줄에 싣지 않는다)");
+check(!argv.some((a) => a.includes("한 줄로 요약해줘")), "② 명령줄 어디에도 프롬프트 글자가 없다", argv);
+check(spawn?.params?.promptFileMode === "600" && spawn?.params?.promptDirMode === "700", "② 프롬프트 파일은 0600, 그 폴더는 0700이다", spawn?.params);
+check(!fs.existsSync(String(spawn?.params?.promptFile ?? "")) && !fs.existsSync(path.dirname(String(spawn?.params?.promptFile ?? ""))), "② 끝나면 프롬프트 폴더가 남지 않는다");
 check(argv.includes("--tools") && argv[argv.indexOf("--tools") + 1] === "todo_write", "② --tools todo_write");
 check(argv.includes("--disallowed-tools") && argv[argv.indexOf("--disallowed-tools") + 1] === DISTILL_DISALLOWED_TOOLS, "② 금지 도구 목록이 글자 그대로다");
 check(argv.includes("--no-subagents") && argv.includes("--disable-web-search") && argv.includes("--always-approve"), "② 하위 에이전트·웹 검색을 끈다");
@@ -85,7 +88,8 @@ check(argv.includes("--max-turns") && argv[argv.indexOf("--max-turns") + 1] === 
 check(argv.includes("-m") && argv[argv.indexOf("-m") + 1] === "grok-4.5", "② 못 박은 모델 grok-4.5");
 check(typeof argv[argv.indexOf("--cwd") + 1] === "string" && argv[argv.indexOf("--cwd") + 1] !== CWD, "③ 세션 작업 폴더가 아니라 빈 폴더에서 돈다");
 
-const recipe = distillArgv("x", "grok-4.5", "/tmp/empty");
+const recipe = distillArgv("/tmp/prompt-dir/prompt.txt", "grok-4.5", "/tmp/empty");
+check(recipe[0] === "--prompt-file" && recipe[1] === "/tmp/prompt-dir/prompt.txt", "② 레시피 첫 인자는 프롬프트 파일 경로다", recipe.slice(0, 2));
 const missing = [
   "run_terminal_cmd",
   "run_terminal_command",
@@ -136,6 +140,25 @@ check(metaOnly.toolAttempts.length === 0, "search_tool 메타 도구는 격리 �
 observe();
 const leaky = await runGrokDistillObserved("@@tool@@ 셸을 열어라", CWD);
 check(leaky.toolAttempts.includes("run_terminal_command"), "격리가 깨져 셸 시도가 있으면 관측에 잡힌다", leaky.toolAttempts);
+
+const viaUse = parseDistillStream(JSON.stringify({ type: "tool_call", toolName: "use_tool", rawInput: { name: "run_terminal_command" } }) + "\n");
+check(viaUse.toolAttempts.includes("use_tool"), "use_tool 줄은 대상과 무관하게 도구 시도로 센다", viaUse.toolAttempts);
+
+for (const [mark, label] of [["@@tool@@", "셸 실행"], ["@@tool-use@@", "use_tool"]] as const) {
+  observe();
+  let thrown = "";
+  try {
+    await runGrokDistill(`${mark} 도구를 써라`, CWD);
+  } catch (e) {
+    thrown = String((e as Error)?.message ?? e);
+  }
+  check(thrown.length > 0, `알려진 도구(${label}) 사용이 관측되면 결과를 버리고 오류를 던진다`, thrown);
+}
+observe();
+{
+  const out = await runGrokDistill("@@tool-unknown@@ 모르는 도구", CWD);
+  check(out.includes("받음:"), "모르는 종류의 도구 줄은 경고만 남기고 결과는 돌려준다", out);
+}
 
 const EMPTY_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "aether-grokhome-empty-"));
 process.env.GROK_HOME = EMPTY_HOME;

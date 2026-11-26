@@ -82,10 +82,15 @@ function stopStatus(stop: unknown): TurnStatus {
   return "ok";
 }
 
-function isAskUserQuestionUpdate(update: Record<string, unknown>): boolean {
-  const raw = asRecord(update.rawOutput) ?? asRecord(update.rawInput) ?? {};
-  const blob = [update.title, update.kind, update.toolName, raw.type, raw.variant].map((v) => String(v ?? "")).join(" ");
-  return /ask[_ ]?user[_ ]?question/i.test(blob);
+const ASK_USER_QUESTION_RE = /^ask[_ ]?user[_ ]?question$/i;
+
+/**
+ * 질문 도구의 알림인지. 칸마다 따로 전체 일치로 본다.
+ * 모델이 정하는 인자(rawInput)는 보지 않는다. 도구가 낸 값(rawOutput의 type, variant)만 본다.
+ */
+export function isGrokAskUserQuestion(update: Record<string, unknown>): boolean {
+  const out = asRecord(update.rawOutput) ?? {};
+  return [update.title, update.toolName, out.type, out.variant].some((v) => typeof v === "string" && ASK_USER_QUESTION_RE.test(v.trim()));
 }
 
 function toolName(update: Record<string, unknown>): string {
@@ -133,7 +138,7 @@ function toolTarget(input: Record<string, unknown> | undefined, name: string): s
 
 /** normalize가 파일 변경 도구 호출(tool_call)로 보는 알림이면 그 id와 인자. 아니면 null. codec이 같은 기준으로 조각을 내도록 export한다. */
 export function grokFileChangeCall(update: Record<string, unknown>): { toolId: string; input: Record<string, unknown> | undefined } | null {
-  if (isAskUserQuestionUpdate(update)) return null;
+  if (isGrokAskUserQuestion(update)) return null;
   const toolId = toolIdOf(update);
   if (!toolId || toolKindOf(toolName(update), typeof update.kind === "string" ? update.kind : undefined) !== "file_change") return null;
   return { toolId, input: rawInput(update) };
@@ -174,7 +179,7 @@ function normalizeUpdate(update: Record<string, unknown>): AgentEventContent[] {
       return [];
     case "tool_call": {
       // 질문 카드가 따로 있다. 같은 내용을 명령 줄에 한 번 더 그리지 않는다.
-      if (isAskUserQuestionUpdate(update)) return [];
+      if (isGrokAskUserQuestion(update)) return [];
       const id = toolIdOf(update);
       if (!id) return [];
       const name = toolName(update);
@@ -184,7 +189,7 @@ function normalizeUpdate(update: Record<string, unknown>): AgentEventContent[] {
       return [{ type: "tool_call", toolId: id, name, toolKind, target: toolTarget(input, name), ...paths, input }];
     }
     case "tool_call_update": {
-      if (isAskUserQuestionUpdate(update)) return [];
+      if (isGrokAskUserQuestion(update)) return [];
       const id = toolIdOf(update);
       if (!id) return [];
       const status = String(update.status ?? "");

@@ -103,13 +103,37 @@ function runFakeLogin() {
 }
 
 function promptOf(argv: string[]): string {
+  const f = argv.indexOf("--prompt-file");
+  if (f >= 0) {
+    try {
+      return fs.readFileSync(String(argv[f + 1] ?? ""), "utf8");
+    } catch {
+      return "";
+    }
+  }
   const i = argv.indexOf("-p");
   return i >= 0 ? String(argv[i + 1] ?? "") : "";
 }
 
+/** 프롬프트 파일의 권한을 관측용으로 남긴다. */
+function promptFileInfo(argv: string[]): Json {
+  const f = argv.indexOf("--prompt-file");
+  if (f < 0) return {};
+  const file = String(argv[f + 1] ?? "");
+  try {
+    return {
+      promptFile: file,
+      promptFileMode: (fs.statSync(file).mode & 0o777).toString(8),
+      promptDirMode: (fs.statSync(path.dirname(file)).mode & 0o777).toString(8),
+    };
+  } catch {
+    return { promptFile: file };
+  }
+}
+
 /** 배경 작업 `grok -p` 흉내. */
 function runFakeDistill(argv: string[]) {
-  recordSpawn(argv);
+  recordSpawn(argv, promptFileInfo(argv));
   const prompt = promptOf(argv);
   // 진짜 CLI의 "모르는 모델" 거부(2026-10-15 실측 문구와 종료 코드).
   const mi = argv.indexOf("-m");
@@ -136,6 +160,12 @@ function runFakeDistill(argv: string[]) {
   if (prompt.includes("@@tool@@")) {
     process.stdout.write(JSON.stringify({ type: "tool_call", toolName: "run_terminal_command" }) + "\n");
   }
+  if (prompt.includes("@@tool-use@@")) {
+    process.stdout.write(JSON.stringify({ type: "tool_call", toolName: "use_tool" }) + "\n");
+  }
+  if (prompt.includes("@@tool-unknown@@")) {
+    process.stdout.write(JSON.stringify({ type: "tool_call", toolName: "mystery_gadget" }) + "\n");
+  }
   if (prompt.includes("@@badjson@@")) {
     process.stdout.write("{not json\n");
   }
@@ -149,7 +179,7 @@ function main() {
     runFakeLogin();
     return;
   }
-  if (argv.includes("-p")) {
+  if (argv.includes("-p") || argv.includes("--prompt-file")) {
     runFakeDistill(argv);
     return;
   }
@@ -173,6 +203,7 @@ function main() {
     method: "__spawn",
     params: {
       argv,
+      pid: process.pid,
       aetherEnvNames: Object.keys(process.env).filter((n) => n.startsWith("AETHER_") || n.startsWith("GROK_")).sort(),
       envHasMcpToken: Boolean(process.env.AETHER_MCP_TOKEN),
       askTimeoutEnabled: process.env.GROK_ASK_USER_QUESTION_TIMEOUT_ENABLED ?? null,
@@ -543,6 +574,8 @@ function main() {
         return;
       case "session/resume":
         if (!initialized) return fail(id, "not initialized");
+        // 표식 파일이 있으면 이어받기를 거부한다(재기동 실패 시험용).
+        if (process.env.FAKE_GROK_RESUME_FAIL_FILE && fs.existsSync(process.env.FAKE_GROK_RESUME_FAIL_FILE)) return fail(id, "resume refused", -32000);
         sessionId = typeof params.sessionId === "string" ? params.sessionId : FAKE_GROK_SESSION_ID;
         ok(id, { sessionId });
         return;

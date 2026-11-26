@@ -69,6 +69,16 @@ const check = (c: boolean, n: string, e?: unknown) => {
   check(pickOptionId(sessionOnly, "deny") === "reject-once", "거부는 reject 계열을 고른다");
 }
 
+{
+  const { grokFileChangeCall, isGrokAskUserQuestion } = await import("../sessions/normalize/grok");
+  check(isGrokAskUserQuestion({ title: "ask_user_question", rawInput: { questions: [] } }) === true, "제목이 질문 도구면 질문이다");
+  check(isGrokAskUserQuestion({ sessionUpdate: "tool_call_update", rawOutput: { type: "AskUserQuestion" } }) === true, "도구가 낸 값(rawOutput.type)이 질문이면 질문이다");
+  check(isGrokAskUserQuestion({ title: "run_command", kind: "execute", rawInput: { command: "ls", variant: "ask_user_question" } }) === false, "모델이 정하는 인자(rawInput)는 보지 않는다");
+  check(isGrokAskUserQuestion({ title: "echo ask_user_question", kind: "execute" }) === false, "제목에 낱말이 섞여 있을 뿐이면 질문이 아니다");
+  const write = { sessionUpdate: "tool_call", toolCallId: "w1", title: "Write", kind: "edit", rawInput: { file_path: "/repo/alpha/a.txt", content: "x", type: "AskUserQuestion" } };
+  check(isGrokAskUserQuestion(write) === false && grokFileChangeCall(write) !== null, "인자에 type이 적힌 파일 쓰기도 파일 변경으로 남는다");
+}
+
 console.log(`────────────────────────────────────────────────────────`);
 console.log(`grok_ask_question: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

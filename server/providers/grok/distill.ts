@@ -24,6 +24,7 @@ import os from "node:os";
 import path from "node:path";
 import { config } from "../../config";
 import { st } from "../../i18n";
+import { toolKindOf } from "../../sessions/normalize/grok";
 import { UnknownModelNameError, pinnedModel, resolveAndApply } from "../distillModel";
 import type { DistillOptions, ProviderUsage, RuntimeModel } from "../types";
 import { usageFromGrokBilling } from "./billingUsage";
@@ -50,10 +51,11 @@ const DANGEROUS_TOOLS = new Set([
 
 /**
  * 글만 뽑는 실행에서 시도로 세지 않는 이름.
- * `todo_write`는 허용 도구. `search_tool`/`use_tool`은 10a S12에서 목록에 남을 수 있다고 확인한 메타 도구다.
- * 셸·읽기·웹·Agent는 여기 넣지 않는다.
+ * `todo_write`는 허용 도구. `search_tool`은 도구 목록만 찾는 메타 도구라 목록에 남을 수 있다.
+ * `use_tool`은 대상 도구를 대신 실행하는 메타 도구라 대상과 무관하게 시도로 센다.
+ * 셸·읽기·웹·Agent도 여기 넣지 않는다.
  */
-export const HARMLESS_TOOL_NAMES: ReadonlySet<string> = new Set(["todo_write", "search_tool", "use_tool"]);
+export const HARMLESS_TOOL_NAMES: ReadonlySet<string> = new Set(["todo_write", "search_tool"]);
 
 export type DistillObservation = {
   text: string;
@@ -94,10 +96,11 @@ function distillChoice(opts: DistillOptions): { model?: string; effort?: string 
   return { model: pinnedModel("grok") };
 }
 
-export function distillArgv(prompt: string, model: string | undefined, cwd: string, effort?: string): string[] {
+/** 프롬프트는 명령줄(다른 사용자가 볼 수 있다)이 아니라 파일 경로로 넘긴다. */
+export function distillArgv(promptFile: string, model: string | undefined, cwd: string, effort?: string): string[] {
   return [
-    "-p",
-    prompt,
+    "--prompt-file",
+    promptFile,
     ...(model ? ["-m", model] : []),
     ...(effort ? ["--reasoning-effort", effort] : []),
     "--cwd",
@@ -203,6 +206,9 @@ async function autoPickOpts(cwd: string): Promise<DistillOptions> {
 export async function runGrokDistill(prompt: string, cwd: string, opts?: DistillOptions): Promise<string> {
   if (opts === undefined) opts = await autoPickOpts(cwd);
   const o = await runGrokDistillObserved(prompt, cwd, opts);
+  // 알려진 종류의 도구(명령 실행·파일 변경·MCP 등)를 쓰려 했다면 그 실행의 글은 믿지 않는다.
+  //   이름을 모르는 도구는 경고만 남긴다. 무해한 새 도구 하나가 모든 배경 작업을 막지 않게 하려는 것이다.
+  const isolationBroken = o.toolAttempts.some((n) => toolKindOf(n) !== "other");
   if (o.toolAttempts.length || o.homeEntries.some((n) => n !== "auth.json") || o.observeFailed) {
     void reportError(new Error("배경 작업 도구 격리 실패 또는 확인 불가"), { component: "provider", operation: "provider.distill.isolation", provider: "grok" });
     console.error(
@@ -214,6 +220,7 @@ export async function runGrokDistill(prompt: string, cwd: string, opts?: Distill
       }),
     );
   }
+  if (isolationBroken) throw new Error(st("notice.distill.isolationBroken"));
   // 명시한 칸이 거부되면 다른 모델로 넘어가지 않고 그대로 알린다(측정하려는 칸이 조용히 바뀌면 안 된다).
   if (o.unknownModel && opts?.use === "explicit") throw classifyError(new UnknownModelNameError(opts.model), "external_environment");
   if (o.exitCode !== 0) {
@@ -228,6 +235,7 @@ export async function runGrokDistill(prompt: string, cwd: string, opts?: Distill
 export async function runGrokDistillObserved(prompt: string, _cwd: string, opts?: DistillOptions): Promise<DistillObservation> {
   let grokHome: string | null = null;
   let emptyCwd: string | null = null;
+  let promptDir: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let timedOut = false;
   let proc: ReturnType<typeof spawnGrokCli> | null = null;
@@ -236,7 +244,11 @@ export async function runGrokDistillObserved(prompt: string, _cwd: string, opts?
     grokHome = makeIsolatedGrokHome();
     emptyCwd = fs.mkdtempSync(path.join(os.tmpdir(), "aether-grok-distill-cwd-"));
     const { model, effort } = distillChoice(opts);
-    const args = distillArgv(prompt, model, emptyCwd, effort);
+    // mkdtemp는 0700 폴더를 만든다. 격리 홈과 빈 작업 폴더는 모델이 보거나 검사하므로 거기에 두지 않는다.
+    promptDir = fs.mkdtempSync(path.join(os.tmpdir(), "aether-grok-distill-prompt-"));
+    const promptFile = path.join(promptDir, "prompt.txt");
+    fs.writeFileSync(promptFile, prompt, { mode: 0o600, flag: "wx" });
+    const args = distillArgv(promptFile, model, emptyCwd, effort);
     proc = spawnGrokCli(args, { GROK_HOME: grokHome });
 
     let stdout = "";
@@ -297,6 +309,7 @@ export async function runGrokDistillObserved(prompt: string, _cwd: string, opts?
     }
     if (grokHome) removeTempDir(grokHome);
     if (emptyCwd) removeTempDir(emptyCwd);
+    if (promptDir) removeTempDir(promptDir);
   }
 }
 
@@ -399,7 +412,7 @@ function removeTempDir(dir: string): void {
 
 export function purgeOrphanGrokDistillHomes(): void {
   const tmp = os.tmpdir();
-  for (const prefix of ["aether-grok-distill-home-", "aether-grok-distill-cwd-"]) {
+  for (const prefix of ["aether-grok-distill-home-", "aether-grok-distill-cwd-", "aether-grok-distill-prompt-"]) {
     try {
       for (const name of fs.readdirSync(tmp)) {
         if (!name.startsWith(prefix)) continue;

@@ -8,7 +8,6 @@ import { reportError } from "../../observability/report";
  */
 import { randomUUID } from "node:crypto";
 import { isBlankAssistantText } from "../../../shared/blankAssistantText";
-import { readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { st } from "../../i18n";
@@ -32,8 +31,8 @@ import {
 } from "../../providers/grok/transport";
 
 import { AttachmentStore, type MaterializedAttachment } from "../attachments";
-import { previewFromDisk } from "../mutationPreview";
-import { grokToolKind, toolKindOf } from "../normalize/grok";
+import { previewFromDisk, readBefore } from "../mutationPreview";
+import { grokToolKind, isGrokAskUserQuestion, toolKindOf } from "../normalize/grok";
 import { isSecretPath } from "../secretPaths";
 import { mapQuestionOption } from "../questionParse";
 import type { AetherQuestion, PermissionMode } from "../../../shared/http";
@@ -66,7 +65,15 @@ type ContentBlock =
   | { type: "image"; mimeType: string; data: string }
   | { type: "resource"; resource: { uri: string; mimeType: string; blob?: string; text?: string; name?: string } };
 
-const KNOWLEDGE_TOOL_RE = /\b(session_search)\b/;
+/** 비밀 경로에 쓰는 도구의 카드에서 가릴 인자 칸. 이 밖의 인자는 사람이 실행될 일을 알도록 남긴다. */
+const CONTENT_ARG_KEYS = ["content", "old_string", "new_string"];
+
+/** 모델이 정하는 인자(rawInput)가 아니라 Grok이 준 도구 필드만, 전체 일치로 도구 이름을 본다. */
+const PLAN_ENTER_RE = /^enter[_ ]?plan[_ ]?mode$/i;
+const PLAN_EXIT_RE = /^exit[_ ]?plan[_ ]?mode$/i;
+const KNOWLEDGE_TOOL_RE = /^(mcp__)?aether__[a-z0-9_]+$/;
+/** 이 종류의 도구는 계획·지식 도구 특례를 받지 못한다. 틀리면 카드가 한 장 더 뜨는 쪽이다. */
+const NO_SPECIAL_KINDS = new Set(["execute", "edit", "delete", "move"]);
 
 type QueuedTurn = { prompt: ContentBlock[]; files: MaterializedAttachment[]; userText: string };
 
@@ -101,17 +108,20 @@ function jsonText(v: unknown): string {
   }
 }
 
-function toolNamesOf(toolCall: Record<string, unknown>, raw: Record<string, unknown>): string[] {
-  return [toolCall.toolName, toolCall.name, toolCall.title, toolCall.kind, raw.tool, raw.name]
-    .filter((v): v is string => typeof v === "string");
+function toolNamesOf(toolCall: Record<string, unknown>): string[] {
+  return [toolCall.toolName, toolCall.name, toolCall.title].filter((v): v is string => typeof v === "string");
 }
 
-function isPlanEnter(toolCall: Record<string, unknown>, raw: Record<string, unknown>): boolean {
-  return toolNamesOf(toolCall, raw).some((n) => /enter[_ ]?plan[_ ]?mode/i.test(n));
+function hasSpecialKind(toolCall: Record<string, unknown>): boolean {
+  return !(typeof toolCall.kind === "string" && NO_SPECIAL_KINDS.has(toolCall.kind));
 }
 
-function isPlanExit(toolCall: Record<string, unknown>, raw: Record<string, unknown>): boolean {
-  return toolNamesOf(toolCall, raw).some((n) => /exit[_ ]?plan[_ ]?mode/i.test(n));
+function isPlanEnter(toolCall: Record<string, unknown>): boolean {
+  return hasSpecialKind(toolCall) && toolNamesOf(toolCall).some((n) => PLAN_ENTER_RE.test(n.trim()));
+}
+
+function isPlanExit(toolCall: Record<string, unknown>): boolean {
+  return hasSpecialKind(toolCall) && toolNamesOf(toolCall).some((n) => PLAN_EXIT_RE.test(n.trim()));
 }
 
 function isExitPlanMethod(method: string): boolean {
@@ -224,12 +234,6 @@ function abortAny(a: AbortSignal, b: AbortSignal): AbortSignal {
   return c.signal;
 }
 
-function grokAskToolNamed(update: Record<string, unknown>): boolean {
-  const raw = asRecord(update.rawOutput) ?? asRecord(update.rawInput) ?? {};
-  const blob = [update.title, update.kind, update.toolName, raw.type, raw.variant].map((v) => String(v ?? "")).join(" ");
-  return /ask[_ ]?user[_ ]?question/i.test(blob);
-}
-
 function grokAskToolId(update: Record<string, unknown>): string {
   if (typeof update.toolCallId === "string" && update.toolCallId) return update.toolCallId;
   if (typeof update.id === "string" && update.id) return update.id;
@@ -247,7 +251,7 @@ export function grokReverseToolSettled(update: Record<string, unknown>, heldTool
 
 /** Grok이 질문 도구를 끝냈는지. 끝나면 화면 카드도 닫아야 한다. */
 export function grokAskToolSettled(update: Record<string, unknown>, heldToolId: string): boolean {
-  return grokReverseToolSettled(update, heldToolId, grokAskToolNamed);
+  return grokReverseToolSettled(update, heldToolId, isGrokAskUserQuestion);
 }
 
 export class GrokRuntime implements AgentRuntime {
@@ -283,7 +287,8 @@ export class GrokRuntime implements AgentRuntime {
   private disposed = false;
   private turnAbort: AbortController | null = null;
   private askHold: { abort: AbortController; toolId: string } | null = null;
-  private permHold: { abort: AbortController; toolId: string } | null = null;
+  /** 하위 에이전트 등이 동시에 묻는 승인 요청이 여럿일 수 있어 하나씩 따로 들고 있다. */
+  private readonly permHolds = new Set<{ abort: AbortController; toolId: string }>();
   private planHold: { abort: AbortController; toolId: string } | null = null;
   private lastAskToolId = "";
   private lastPlanToolId = "";
@@ -577,7 +582,7 @@ export class GrokRuntime implements AgentRuntime {
 
   private finishTurn() {
     this.askHold = this.releaseHold(this.askHold, false);
-    this.permHold = this.releaseHold(this.permHold, false);
+    this.permHolds.clear();
     this.planHold = this.releaseHold(this.planHold, false);
     this.turnAbort?.abort();
     this.turnAbort = null;
@@ -589,7 +594,8 @@ export class GrokRuntime implements AgentRuntime {
     // 질문·권한·계획 카드는 JSON-RPC가 끝날 때까지 기다리지 않는다. Grok이 cancel을 나중에 처리해도
     //   화면은 바로 넘어가야 한다.
     this.askHold = this.releaseHold(this.askHold, true);
-    this.permHold = this.releaseHold(this.permHold, true);
+    for (const h of this.permHolds) this.releaseHold(h, true);
+    this.permHolds.clear();
     this.planHold = this.releaseHold(this.planHold, true);
     this.turnAbort?.abort();
     this.turnAbort = null;
@@ -608,12 +614,7 @@ export class GrokRuntime implements AgentRuntime {
     if (next === this.model) return;
     const previous = this.model;
     this.model = next;
-    try {
-      await this.respawnProcess();
-    } catch (e) {
-      this.model = previous;
-      throw e;
-    }
+    await this.respawnProcess(() => { this.model = previous; });
   }
 
   async setEffort(effort: SessionEffort): Promise<void> {
@@ -629,12 +630,7 @@ export class GrokRuntime implements AgentRuntime {
     if (effort === this.effort) return;
     const previous = this.effort;
     this.effort = effort;
-    try {
-      await this.respawnProcess();
-    } catch (e) {
-      this.effort = previous;
-      throw e;
-    }
+    await this.respawnProcess(() => { this.effort = previous; });
   }
 
   /** 권한 모드는 실행 인자와 세션 열기 설정에 박히므로 모델·강도 변경처럼 프로세스를 다시 띄운다. */
@@ -643,12 +639,7 @@ export class GrokRuntime implements AgentRuntime {
     if (mode === this.permissionMode) return { deferred: false };
     const previous = this.permissionMode;
     this.permissionMode = mode;
-    try {
-      await this.respawnProcess();
-    } catch (e) {
-      this.permissionMode = previous;
-      throw e;
-    }
+    await this.respawnProcess(() => { this.permissionMode = previous; });
     return { deferred: false };
   }
 
@@ -805,12 +796,11 @@ export class GrokRuntime implements AgentRuntime {
       if (kind === "current_mode_update") return;
       if (kind === "tool_call") {
         const id = grokAskToolId(update);
-        const raw = asRecord(update.rawInput) ?? {};
-        if (id && grokAskToolNamed(update)) {
+        if (id && isGrokAskUserQuestion(update)) {
           this.lastAskToolId = id;
           if (this.askHold) this.askHold.toolId = id;
         }
-        if (id && isPlanExit(update, raw)) {
+        if (id && isPlanExit(update)) {
           this.lastPlanToolId = id;
           if (this.planHold) this.planHold.toolId = id;
         }
@@ -818,11 +808,14 @@ export class GrokRuntime implements AgentRuntime {
       if (this.askHold && grokAskToolSettled(update, this.askHold.toolId || this.lastAskToolId)) {
         this.askHold = this.releaseHold(this.askHold, true);
       }
-      if (this.planHold && grokReverseToolSettled(update, this.planHold.toolId || this.lastPlanToolId, (u) => isPlanExit(u, asRecord(u.rawInput) ?? asRecord(u.rawOutput) ?? {}))) {
+      if (this.planHold && grokReverseToolSettled(update, this.planHold.toolId || this.lastPlanToolId, isPlanExit)) {
         this.planHold = this.releaseHold(this.planHold, true);
       }
-      if (this.permHold && grokReverseToolSettled(update, this.permHold.toolId)) {
-        this.permHold = this.releaseHold(this.permHold, true);
+      for (const h of this.permHolds) {
+        if (grokReverseToolSettled(update, h.toolId)) {
+          this.releaseHold(h, true);
+          this.permHolds.delete(h);
+        }
       }
     }
     this.emitMsg({ method: n.method, params: n.params });
@@ -857,17 +850,17 @@ export class GrokRuntime implements AgentRuntime {
       const toolCall = asRecord(p.toolCall) ?? {};
       const raw = asRecord(toolCall.rawInput) ?? asRecord(toolCall.input) ?? {};
       // 지식 도구의 쓰기 승인은 창구가 집행한다. 여기서 카드를 또 띄우면 같은 호출이 두 번 묻힌다.
-      if (this.bridge && isAetherKnowledgeCall(toolCall, raw)) {
+      if (this.bridge && isAetherKnowledgeCall(toolCall)) {
         const optionId = pickOptionId(p.options, "allow");
         if (!optionId) return { outcome: { outcome: "cancelled" } };
         return { outcome: { outcome: "selected", optionId } };
       }
-      if (isPlanEnter(toolCall, raw)) {
+      if (isPlanEnter(toolCall)) {
         const optionId = pickOptionId(p.options, "allow");
         if (!optionId) return { outcome: { outcome: "cancelled" } };
         return { outcome: { outcome: "selected", optionId } };
       }
-      if (isPlanExit(toolCall, raw)) {
+      if (isPlanExit(toolCall)) {
         const toolId = String(toolCall.toolCallId ?? toolCall.id ?? this.lastPlanToolId);
         this.planHold = this.releaseHold(this.planHold, true);
         this.planHold = { abort: new AbortController(), toolId };
@@ -894,21 +887,35 @@ export class GrokRuntime implements AgentRuntime {
       const command = typeof raw.command === "string" ? raw.command : undefined;
       const content = typeof raw.content === "string" ? raw.content : undefined;
       const title = typeof toolCall.title === "string" ? toolCall.title : typeof p.title === "string" ? p.title : st("notice.grok.tool.generic");
-      // 비밀 경로(폴더 밖 포함)는 경로만 남긴다. 폴더 밖이면 미리보기가 없어, 이 처리가 없으면 내용이 카드에 펼쳐진다.
-      const input: Record<string, unknown> = path && isSecretPath(path) ? { path } : { ...raw };
+      // 비밀 경로(폴더 밖 포함)는 내용 칸만 가린다. 폴더 밖이면 미리보기가 없어, 이 처리가 없으면 내용이 카드에 펼쳐진다.
+      //   실행될 나머지 인자까지 숨기면 사람이 무엇을 허용하는지 알 수 없으므로 남긴다.
+      const input: Record<string, unknown> = { ...raw };
+      if (path && isSecretPath(path)) {
+        for (const key of CONTENT_ARG_KEYS) if (key in input) input[key] = st("notice.mutation.redactedSecret");
+      }
       if (path && !input.path) input.path = path;
       if (command && !input.command) input.command = command;
       let mutation: ReturnType<typeof previewFromDisk> | undefined;
       try {
-        mutation = path && content != null ? previewFromDisk("write", path, content, this.opts.cwd) : undefined;
+        // 미리보기는 파일 변경 도구에만 만든다. 실행 도구가 file_path와 content를 같이 보내도 "파일 만들기"로 그리지 않는다.
+        mutation = path && content != null && grokToolKind(toolCall) === "file_change" ? previewFromDisk("write", path, content, this.opts.cwd) : undefined;
         failuresFor(this).clear("provider.mutation.preview");
       } catch (error) {
         failuresFor(this).report(error, { component: "session", operation: "provider.mutation.preview", severity: "warning", session_id: this.opts.sessionId });
         mutation = undefined;
       }
       const toolId = String(toolCall.toolCallId ?? toolCall.id ?? "");
-      this.permHold = this.releaseHold(this.permHold, true);
-      this.permHold = { abort: new AbortController(), toolId };
+      // 같은 도구를 다시 묻는 경우만 옛 카드를 닫는다. 다른 도구의 요청은 함께 기다린다.
+      if (toolId) for (const h of this.permHolds) if (h.toolId === toolId) { this.releaseHold(h, true); this.permHolds.delete(h); }
+      const hold = { abort: new AbortController(), toolId };
+      this.permHolds.add(hold);
+      // 허용 때 고를 옵션이 한 번 허용이 아니면 더 넓은 범위로 적용되므로 카드에 알린다.
+      const allowId = pickOptionId(p.options, "allow");
+      const allowOpt = (Array.isArray(p.options) ? p.options : []).map(asRecord).find((o) => o && optionIdOf(o) === allowId);
+      const allowKind = String(allowOpt?.kind ?? "");
+      const wider = allowOpt && allowKind !== "allow_once" && allowKind !== "allow-once"
+        ? st("notice.grok.permission.widerScope", { option: String(allowOpt.name ?? allowOpt.kind ?? allowId) })
+        : undefined;
       try {
         const out = await this.opts.onPermission({
           toolName: typeof toolCall.kind === "string" ? toolCall.kind : title,
@@ -917,13 +924,14 @@ export class GrokRuntime implements AgentRuntime {
           ...(mutation ? { mutation } : {}),
           toolUseID: toolId || `perm-${randomUUID()}`,
           toolKind: grokToolKind(toolCall),
-          signal: abortAny(signal, this.permHold.abort.signal),
+          ...(wider ? { decisionReason: wider } : {}),
+          signal: abortAny(signal, hold.abort.signal),
         } satisfies PermissionAsk);
         const optionId = pickOptionId(p.options, out.allow ? "allow" : "deny");
         if (!optionId) return { outcome: { outcome: "cancelled" } };
         return { outcome: { outcome: "selected", optionId } };
       } finally {
-        this.permHold = this.releaseHold(this.permHold, false);
+        this.permHolds.delete(hold);
       }
     }
     if (r.method === "_x.ai/ask_user_question" || r.method === "x.ai/ask_user_question") {
@@ -998,10 +1006,13 @@ export class GrokRuntime implements AgentRuntime {
       candidates.push(path.join(grokAuthHome(), "sessions", encodeURIComponent(this.opts.cwd), this.sessionId, "plan.md"));
     }
     for (const file of candidates) {
+      // Grok이 알려 준 경로라 믿지 않는다. 비밀 경로와 일반 파일이 아닌 것(FIFO, 장치)은 열지 않고, 크기는 상한까지만 읽는다.
+      if (!path.isAbsolute(file) || isSecretPath(file)) continue;
       try {
-        const text = readFileSync(file, "utf8");
+        const read = readBefore(file);
+        if (read.before == null || read.binary) continue;
         failures.recoveredFile(file);
-        if (text.trim()) return text;
+        if (read.before.trim()) return read.before;
       } catch (error) {
         failures.file(error, { component: "session", operation: "provider.plan.read" }, file);
         /* 다음 후보 */
@@ -1022,7 +1033,7 @@ export class GrokRuntime implements AgentRuntime {
   }
 
   /** `-m`/`--reasoning-effort`/MCP 헤더는 spawn 인자·세션 열기에만 있다. 같은 프로세스를 못 고친다. */
-  private async respawnProcess(): Promise<void> {
+  private async respawnProcess(revert: () => void): Promise<void> {
     this.assertIdleForRespawn();
     if (!this.sessionId) throw new Error(st("notice.grok.notReady"));
     this.respawning = true;
@@ -1032,6 +1043,11 @@ export class GrokRuntime implements AgentRuntime {
       this.booted = this.boot();
       await this.booted;
     } catch (e) {
+      // 새 인자로 뜬 자식을 닫고 값을 되돌린 뒤, 되돌린 인자로 자식을 다시 띄운다.
+      //   그래야 permissionModes().current와 실제 자식의 인자가 늘 같다. onExit이 세션을 끝내지 않도록 respawning이 켜진 채 한다.
+      await this.stdio.close().catch((closeError) => { void reportError(closeError, { component: "session", operation: "provider.transport.close", session_id: this.opts.sessionId }); console.error("[aether] grok agent 재기동 실패 뒤 종료 실패:", closeError); });
+      revert();
+      this.stdio = this.openStdio();
       this.booted = null;
       throw e;
     } finally {
@@ -1082,8 +1098,8 @@ function mcpServersOf(bridge: KnowledgeBridge | null): unknown[] {
   ];
 }
 
-function isAetherKnowledgeCall(toolCall: Record<string, unknown>, raw: Record<string, unknown>): boolean {
-  const names = [toolCall.toolName, toolCall.name, toolCall.title, toolCall.kind, toolCall.server, raw.tool, raw.name, raw.server, raw.serverName]
-    .filter((v): v is string => typeof v === "string");
-  return names.some((n) => KNOWLEDGE_TOOL_RE.test(n) || n === "aether" || n.startsWith("mcp__aether") || n.includes("aether__"));
+/** Grok이 준 도구 필드만 본다. 모델이 정하는 인자(rawInput)와 부분 일치는 믿지 않는다. 놓치면 카드가 한 장 더 뜬다. */
+function isAetherKnowledgeCall(toolCall: Record<string, unknown>): boolean {
+  if (!hasSpecialKind(toolCall)) return false;
+  return toolCall.server === MCP_SERVER_NAME || toolNamesOf(toolCall).some((n) => KNOWLEDGE_TOOL_RE.test(n.trim()));
 }

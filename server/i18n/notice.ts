@@ -10,6 +10,12 @@ export const notice: Dict = {
     en: "⚙️ Background work (such as search summaries) now uses {model}",
   },
 
+  // 배경 작업이 도구를 쓰려 한 흔적이 보여 결과를 버렸을 때. 호출부는 요약 대신 원문을 쓴다.
+  "notice.distill.isolationBroken": {
+    ko: "백그라운드 작업이 도구를 쓰려고 해서 그 결과를 쓰지 않았어요.",
+    en: "Background work tried to use a tool, so its result was discarded.",
+  },
+
   // 모델을 바꾼 뒤 지금 권한 모드를 쓸 수 없어 수동으로 내렸을 때. 넓은 권한을 몰래 유지하지 않고 알린다.
   "notice.permission.lowered": {
     ko: "이 모델에서는 지금 권한 모드를 쓸 수 없어 수동으로 바꿨어요",
@@ -241,6 +247,10 @@ export const notice: Dict = {
   "notice.grok.questionNeedsExplanation": {
     ko: "사용자에게 보일 설명을 먼저 쓴 다음 다시 물어라. 설명 없는 질문 카드는 열지 않는다.",
     en: "Write the explanation the user will see, then ask again. A question card is not opened without that explanation.",
+  },
+  "notice.grok.permission.widerScope": {
+    ko: "이 허용은 한 번만이 아니라 Grok이 정한 범위({option})로 적용돼요.",
+    en: "This approval applies to a wider scope chosen by Grok ({option}), not just this once.",
   },
   "notice.grok.tool.generic": { ko: "도구 실행", en: "Run tool" },
   "notice.grok.tool.knowledge": { ko: "지식 도구 ({name})", en: "Knowledge tool ({name})" },

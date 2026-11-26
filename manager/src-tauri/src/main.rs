@@ -156,7 +156,11 @@ fn main() {
                     match id.as_str() {
                         "open" => {
                             if let Some(p) = port_of(state) {
-                                open(&format!("http://127.0.0.1:{p}/"));
+                                // 첫 설정 중에는 설정 서버가 일회용 값(자식에게 준 관리 토큰)을 요구한다.
+                                match state {
+                                    State::Setup(_) => open(&format!("http://127.0.0.1:{p}/?setup={token}")),
+                                    _ => open(&format!("http://127.0.0.1:{p}/")),
+                                }
                             }
                         }
                         "serve" => {

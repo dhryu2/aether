@@ -15,6 +15,11 @@ export const setup: Dict = {
   'setup.back': { ko: '뒤로', en: 'Back' },
   'setup.loading': { ko: '설정을 불러오는 중입니다.', en: 'Loading setup.' },
   'setup.loadFailed': { ko: '설정을 불러오지 못했습니다.', en: 'Could not load setup.' },
+  'setup.tokenRequired.title': { ko: '이 창에서는 설정을 이어 갈 수 없습니다.', en: "You can't continue setup in this window." },
+  'setup.tokenRequired.body': {
+    ko: "맥은 메뉴 막대의 Aether 아이콘에서 '웹 화면 열기'를 누르고, 윈도우는 바탕화면의 Aether 바로가기를 열어 주세요.",
+    en: "On a Mac, click the Aether icon in the menu bar and choose 'Open Web UI'. On Windows, open the Aether shortcut on your desktop.",
+  },
   'setup.retry': { ko: '다시 시도', en: 'Try again' },
 
   'setup.errorSummary': { ko: '입력을 확인해 주세요.', en: 'Please check your entries.' },
@@ -100,6 +105,8 @@ export const setup: Dict = {
   'setup.error.port_in_use': { ko: '이 포트는 이미 사용 중입니다. 다른 숫자를 입력해 주세요.', en: 'This port is already in use. Enter another number.' },
   'setup.error.terms_required': { ko: '계속하려면 사용 조건에 동의해야 합니다.', en: 'Agree to the terms of use to continue.' },
   'setup.error.already_saving': { ko: '이미 저장하고 있습니다. 잠시 기다려 주세요.', en: 'Already saving. Please wait a moment.' },
+  // 요약 자리에는 SetupScreen이 setup.tokenRequired 두 줄로 바꿔 그린다. 이 키는 목록 모양 대비용 첫 줄이다.
+  'setup.error.setup_token_required': { ko: '이 창에서는 설정을 이어 갈 수 없습니다.', en: 'You can\'t continue setup in this window.' },
   'setup.error.save_failed': { ko: '저장하지 못했습니다. 다시 시도해 주세요.', en: 'Could not save. Please try again.' },
 
   'setup.wait.title': { ko: 'Aether를 켜는 중입니다', en: 'Starting Aether' },

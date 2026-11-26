@@ -9,6 +9,7 @@ import { flushSync } from 'react-dom'
 import { ChevronRight, ExternalLink, Eye, EyeOff, Folder } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
+import { clearSetupToken } from '../../lib/clientAuth'
 import { useMediaQuery } from '../../lib/hooks'
 import { actions, getState } from '../../lib/store'
 import type { AvailabilityState } from '../../lib/newSessionProviders'
@@ -41,7 +42,8 @@ export function SetupScreen() {
   const browseBtnId = useId()
 
   const [defaults, setDefaults] = useState<Defaults | null>(null)
-  const [loadFailed, setLoadFailed] = useState(false)
+  // tokenRequired: 이 창에는 첫 설정 일회용 값이 없다(다시 시도해도 소용없다). failed: 그 밖의 불러오기 실패.
+  const [loadFailed, setLoadFailed] = useState<'tokenRequired' | 'failed' | null>(null)
   const [v, setV] = useState<SetupFormValues>({ password: '', confirm: '', port: '', dataDir: '', projectRoot: '', terms: false })
   const [shown, setShown] = useState(false)
   const [advOpen, setAdvOpen] = useState(false)
@@ -65,11 +67,11 @@ export function SetupScreen() {
   }, [locale])
 
   const loadDefaults = useCallback(() => {
-    setLoadFailed(false)
+    setLoadFailed(null)
     api.setupDefaults().then((d) => {
       setDefaults(d)
       setV((cur) => ({ ...cur, port: String(d.port), dataDir: d.dataDir, projectRoot: d.projectRoot }))
-    }).catch(() => setLoadFailed(true))
+    }).catch((err) => setLoadFailed(err instanceof Error && err.message === 'setup_token_required' ? 'tokenRequired' : 'failed'))
   }, [])
   useEffect(loadDefaults, [loadDefaults])
 
@@ -137,7 +139,9 @@ export function SetupScreen() {
       if (path === null) return void requestAnimationFrame(() => document.getElementById(browseBtnId)?.focus())
       set('projectRoot', path)
       focusField('projectRoot')
-    } catch {
+    } catch (err) {
+      // 이 창에 일회용 값이 없으면 폴더 창 문제가 아니므로 저장 때와 같은 안내를 요약 자리에 보인다.
+      if (err instanceof Error && err.message === 'setup_token_required') return showIssues([issueFromServerCode(err.message)])
       setIssues((cur) => [...cur.filter((i) => i.field !== 'projectRoot'), { field: 'projectRoot', key: 'picker_failed' }])
       focusField('projectRoot')
     } finally {
@@ -162,6 +166,7 @@ export function SetupScreen() {
       // 비밀번호는 더 이상 화면에 남기지 않는다.
       setV((cur) => ({ ...cur, password: '', confirm: '' }))
       setSavedPort(r.port)
+      clearSetupToken(window.sessionStorage) // 설정 서버는 곧 끝나므로 일회용 값은 더 쓸 데가 없다
     } catch (err) {
       // 응답만 잃었거나 409면 저장은 됐을 수 있다. 설정 서버가 이미 끝났다면 오류 대신 기다림으로 넘어간다.
       const status = (err as { status?: number } | null)?.status
@@ -205,14 +210,24 @@ export function SetupScreen() {
 
   if (!defaults) {
     return shell(
-      <div role="status" style={{ textAlign: 'center', color: C.label2, fontSize: 15 }}>
-        <p style={{ margin: 0 }}>{loadFailed ? t('setup.loadFailed') : t('setup.loading')}</p>
-        {loadFailed && (
+      // 상태가 바뀌면 role도 달라지므로 요소를 새로 그려 낭독기가 새 내용을 읽게 한다(key).
+      loadFailed === 'tokenRequired' ? (
+        <div key="tokenRequired" role="alert" style={{ textAlign: 'center', color: C.label2, fontSize: 15 }}>
+          <h1 style={{ margin: 0, fontSize: 'inherit', fontWeight: 'inherit' }}>{t('setup.tokenRequired.title')}</h1>
+          <p style={{ margin: 0 }}>{t('setup.tokenRequired.body')}</p>
+        </div>
+      ) : loadFailed === 'failed' ? (
+        <div key="failed" role="alert" style={{ textAlign: 'center', color: C.label2, fontSize: 15 }}>
+          <p style={{ margin: 0 }}>{t('setup.loadFailed')}</p>
           <Button type="button" tone="gray" height={h} paddingX={22} fontSize={15} style={{ marginTop: 12 }} onClick={loadDefaults}>
             {t('setup.retry')}
           </Button>
-        )}
-      </div>,
+        </div>
+      ) : (
+        <div key="loading" role="status" style={{ textAlign: 'center', color: C.label2, fontSize: 15 }}>
+          <p style={{ margin: 0 }}>{t('setup.loading')}</p>
+        </div>
+      ),
     )
   }
 
@@ -265,6 +280,12 @@ export function SetupScreen() {
           className="setup-reveal"
           style={{ background: C.delSoft, border: `1px solid ${C.delBorder}`, borderRadius: R.field, padding: '12px 14px', color: C.del }}
         >
+          {issues.length === 1 && issues[0].key === 'setup_token_required' ? (
+            <>
+              <p style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>{t('setup.tokenRequired.title')}</p>
+              <p style={{ margin: '6px 0 0', fontSize: 14, lineHeight: 1.5 }}>{t('setup.tokenRequired.body')}</p>
+            </>
+          ) : (<>
           <p style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>{t(issues.length === 1 ? 'setup.errorSummaryOne' : 'setup.errorSummary')}</p>
           <ul style={{ margin: '6px 0 0', paddingLeft: 18, fontSize: 14, lineHeight: 1.5 }}>
             {issues.map((i, n) => (
@@ -280,6 +301,7 @@ export function SetupScreen() {
               </li>
             ))}
           </ul>
+          </>)}
         </div>
       )}
 

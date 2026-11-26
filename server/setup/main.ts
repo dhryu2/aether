@@ -2,10 +2,11 @@
  * 설정 서버 시작. 127.0.0.1에만 묶고(환경변수 무시), 시작 포트부터 20개를 시도하다 안 되면 OS가 주는 포트를 쓴다.
  * 듣기 시작하면 바로가기를 쓰고 브라우저를 연다(AETHER_SETUP_NO_BROWSER=1이면 열지 않는다).
  */
+import crypto from "node:crypto";
 import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createSetupApp, type SetupAppOptions } from "./app";
-import { announceListening } from "../supervision";
+import { adminToken, announceListening } from "../supervision";
 import { openBrowser, writeShortcut } from "./desktop";
 
 const TRIES = 20;
@@ -20,10 +21,12 @@ function listenOn(app: ReturnType<typeof createSetupApp>, port: number): Promise
 }
 
 export async function startSetupServer(
-  o: Omit<SetupAppOptions, "getPort"> & { startPort: number; log: (m: string) => void },
+  o: Omit<SetupAppOptions, "getPort" | "setupToken"> & { setupToken?: string } & { startPort: number; log: (m: string) => void },
 ): Promise<Server> {
   let port = 0;
-  const app = createSetupApp({ ...o, getPort: () => port });
+  // 관리 앱이 띄웠으면 관리 앱이 아는 값을 그대로 쓴다(메뉴가 같은 값을 주소에 붙인다). 아니면 무작위 값.
+  const setupToken = o.setupToken ?? adminToken ?? crypto.randomBytes(32).toString("hex");
+  const app = createSetupApp({ ...o, setupToken, getPort: () => port });
   let server: Server | undefined;
   for (let i = 0; i <= TRIES && !server; i++) {
     // 마지막 시도(i === TRIES)는 0번 포트 = OS가 비어 있는 포트를 준다.
@@ -39,9 +42,10 @@ export async function startSetupServer(
   if (!server) throw new Error("설정 서버가 쓸 포트를 찾지 못했습니다.");
   port = (server.address() as AddressInfo).port;
   const url = `http://127.0.0.1:${port}/`;
-  writeShortcut(o.paths.configDir, port);
-  o.log(`첫 설정 서버가 ${url} 에서 기다립니다.`);
+  const openUrl = `${url}?setup=${setupToken}`;
+  writeShortcut(o.paths.configDir, port, process.platform, `?setup=${setupToken}`);
+  o.log(`첫 설정 서버가 ${url} 에서 기다립니다.`); // 일회용 값은 로그에 남기지 않는다
   announceListening(port, true);
-  if (process.env.AETHER_SETUP_NO_BROWSER !== "1") openBrowser(url);
+  if (process.env.AETHER_SETUP_NO_BROWSER !== "1") openBrowser(openUrl);
   return server;
 }

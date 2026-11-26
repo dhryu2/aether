@@ -113,7 +113,10 @@ try {
 // ── 첫 설정 ──
 const first = launch();
 check("첫 실행 부팅", !!(await waitHealth(first)), first.code);
-const saved = await req("POST", "/api/setup/complete", { terms: true, password, port: PORT, dataDir, projectRoot: work }, { origin: `http://127.0.0.1:${PORT}` });
+// 일회용 값은 설정 서버가 쓴 바로가기(Aether.url, 맥은 Aether.webloc)의 ?setup= 뒤에 있다.
+const shortcutText = ["Aether.url", "Aether.webloc"].map((n) => { try { return fs.readFileSync(path.join(base, n), "utf8"); } catch { return ""; } }).join("");
+const setupToken = /[?&]setup=([0-9a-f]+)/.exec(shortcutText)?.[1] ?? "";
+const saved = await req("POST", "/api/setup/complete", { terms: true, password, port: PORT, dataDir, projectRoot: work }, { origin: `http://127.0.0.1:${PORT}`, "x-aether-setup-token": setupToken });
 check("첫 설정 저장", saved.status === 200, saved.text);
 await within(first, 10000); if (first.code === undefined) first.child.kill();
 await within(first, 5000);

@@ -35,10 +35,13 @@ function mkPaths(): AppPaths {
 const dist = mk("dist");
 fs.writeFileSync(path.join(dist, "index.html"), "<html><body>setup</body></html>");
 
+// 시험용 더미 일회용 값. 값을 일부러 빼거나 바꾸는 시험만 headers로 덮어쓴다.
+const TOKEN = "t".repeat(64);
+
 interface Res { status: number; body: any; headers: http.IncomingHttpHeaders }
 function request(port: number, method: string, url: string, o: { host?: string | null; origin?: string | null; body?: unknown; headers?: Record<string, string> } = {}): Promise<Res> {
   return new Promise((resolve, reject) => {
-    const headers: Record<string, string> = { ...o.headers };
+    const headers: Record<string, string> = { "x-aether-setup-token": TOKEN, ...o.headers };
     if (o.host !== null) headers.host = o.host ?? `127.0.0.1:${port}`;
     if (o.origin) headers.origin = o.origin;
     const data = o.body === undefined ? undefined : JSON.stringify(o.body);
@@ -56,7 +59,7 @@ function request(port: number, method: string, url: string, o: { host?: string |
 async function boot(paths: AppPaths, saveDeps?: SaveDeps, pick?: (signal: AbortSignal) => Promise<string | null>) {
   const exits: number[] = [];
   let port = 0;
-  const app = createSetupApp({ paths, getPort: () => port, exit: (c) => exits.push(c), distDir: dist, saveDeps, pickFolder: pick, log: () => {} });
+  const app = createSetupApp({ setupToken: TOKEN, paths, getPort: () => port, exit: (c) => exits.push(c), distDir: dist, saveDeps, pickFolder: pick, log: () => {} });
   const server = await new Promise<http.Server>((r) => { const s = app.listen(0, "127.0.0.1", () => r(s)); });
   port = (server.address() as net.AddressInfo).port;
   const origin = `http://127.0.0.1:${port}`;
@@ -89,6 +92,29 @@ check((await request(a.port, "GET", "/api/health", { origin: a.origin, headers: 
 const cors = await request(a.port, "POST", "/api/setup/complete", { origin: "http://evil.example", body: {} });
 check(!Object.keys(cors.headers).some((k) => k.startsWith("access-control-")), "거절 응답에 Access-Control-* 헤더가 없다");
 check(!Object.keys((await request(a.port, "GET", "/api/health")).headers).some((k) => k.startsWith("access-control-")), "정상 응답에도 Access-Control-* 헤더가 없다");
+
+console.log("일회용 값");
+{
+  const tp = mkPaths();
+  const t = await boot(tp);
+  const hostOrigin = { origin: t.origin };
+  const goodBody = goodInput(mk("tokwork"), path.join(mk("tok"), "d"), t.port + 1);
+  const none = await request(t.port, "POST", "/api/setup/complete", { ...hostOrigin, body: goodBody, headers: { "x-aether-setup-token": "" } });
+  check(none.status === 403 && none.body.error === "setup_token_required" && !fs.existsSync(tp.configFile), "값이 없으면 complete는 403 setup_token_required이고 설정이 생기지 않는다", none.body);
+  const wrong = await request(t.port, "POST", "/api/setup/complete", { ...hostOrigin, body: goodBody, headers: { "x-aether-setup-token": "x".repeat(64) } });
+  check(wrong.status === 403 && wrong.body.error === "setup_token_required" && !fs.existsSync(tp.configFile), "틀린 값도 403이고 설정이 생기지 않는다");
+  // tailscale serve가 넘겨 주는 모양: Host와 Origin은 루프백 값, 값은 모름
+  const served = await request(t.port, "POST", "/api/setup/complete", { ...hostOrigin, body: goodBody, headers: { "x-forwarded-for": "192.0.2.9", "x-aether-setup-token": "" } });
+  check(served.status === 403 && !fs.existsSync(tp.configFile), "Host·Origin이 맞아도 값을 모르는 원격 요청은 설정을 끝낼 수 없다");
+  for (const url of ["/api/setup/defaults", "/api/providers", "/api/providers/availability"]) {
+    const r = await request(t.port, "GET", url, { headers: { "x-aether-setup-token": "" } });
+    check(r.status === 403 && r.body.error === "setup_token_required", `값 없는 GET ${url}은 403`);
+  }
+  check((await request(t.port, "POST", "/api/setup/pick-folder", { origin: t.origin, headers: { "x-aether-setup-token": "" } })).status === 403, "값 없는 폴더 창 요청은 403");
+  check((await request(t.port, "GET", "/api/health", { headers: { "x-aether-setup-token": "" } })).status === 200, "값 없이도 health는 200");
+  check((await request(t.port, "GET", "/", { headers: { "x-aether-setup-token": "" } })).status === 200, "값 없이도 정적 화면은 열린다");
+  t.server.close();
+}
 
 console.log("열린 길");
 const h = await request(a.port, "GET", "/api/health");
@@ -247,7 +273,7 @@ const dcData = path.join(mk("dc"), "newdata");
 const dcBody = JSON.stringify(goodInput(work, dcData, dc.port + 1));
 await new Promise<void>((resolve) => {
   const sock = net.connect(dc.port, "127.0.0.1", () => {
-    sock.write(`POST /api/setup/complete HTTP/1.1\r\nHost: 127.0.0.1:${dc.port}\r\nOrigin: ${dc.origin}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(dcBody)}\r\n\r\n${dcBody}`, () => { sock.destroy(); resolve(); });
+    sock.write(`POST /api/setup/complete HTTP/1.1\r\nHost: 127.0.0.1:${dc.port}\r\nOrigin: ${dc.origin}\r\nX-Aether-Setup-Token: ${TOKEN}\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(dcBody)}\r\n\r\n${dcBody}`, () => { sock.destroy(); resolve(); });
   });
   sock.on("error", () => {});
 });
@@ -256,6 +282,16 @@ await new Promise((r) => setTimeout(r, 200));
 check(fs.existsSync(p5.configFile) && dc.exits.length === 1 && dc.exits[0] === 1, "응답 전 연결이 끊겨도 저장되고 종료 콜백이 한 번 불린다", { cfg: fs.existsSync(p5.configFile), exits: dc.exits });
 if (process.platform !== "win32") check((fs.statSync(dcData).mode & 0o777) === 0o700, "새로 만든 데이터 폴더는 0700");
 dc.server.close();
+if (process.platform !== "win32") {
+  // 이미 있던 느슨한 폴더를 데이터 폴더로 고르면 소유자 전용으로 조인다
+  const loose = path.join(mk("loose"), "d");
+  fs.mkdirSync(loose, { mode: 0o777 });
+  fs.chmodSync(loose, 0o777);
+  const lz = await boot(mkPaths());
+  const lr = await lz.post(goodInput(mk("lw"), loose, lz.port + 1));
+  check(lr.status === 200 && (fs.statSync(loose).mode & 0o777) === 0o700, "이미 있던 777 데이터 폴더는 저장 뒤 0700", { status: lr.status, mode: (fs.statSync(loose).mode & 0o777).toString(8) });
+  lz.server.close();
+}
 
 const envCheck = spawnSync(process.execPath, ["-e", `process.loadEnvFile(${JSON.stringify(p3.envFile)}); process.stdout.write(String(Buffer.byteLength(process.env.AETHER_JWT_SECRET ?? "")))`], { encoding: "utf8" });
 check(Number(envCheck.stdout) >= 32, ".env가 loadEnvFile로 복원되고 시크릿이 32바이트 이상", envCheck.stdout);
@@ -308,12 +344,15 @@ const hold = net.createServer();
 await new Promise<void>((r) => hold.listen(0, "127.0.0.1", () => r()));
 const holdPort = (hold.address() as net.AddressInfo).port;
 const p4 = mkPaths();
-const m = await startSetupServer({ paths: p4, startPort: holdPort, log: () => {}, exit: () => {}, distDir: dist });
+const m = await startSetupServer({ setupToken: TOKEN, paths: p4, startPort: holdPort, log: () => {}, exit: () => {}, distDir: dist });
 const addr = m.address() as net.AddressInfo;
 check(addr.address === "127.0.0.1", "AETHER_HOST=0.0.0.0이어도 127.0.0.1에만 묶인다", addr.address);
 check(addr.port !== holdPort && addr.port > holdPort && addr.port <= holdPort + 20, "시작 포트가 차 있으면 다음 포트를 쓴다", addr.port);
 check((await request(addr.port, "GET", "/api/health")).status === 200, "고른 포트에서 응답한다");
 check(fs.readFileSync(path.join(p4.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url"), "utf8").includes(`127.0.0.1:${addr.port}`), "시작할 때 바로가기를 쓴다");
+const shortcutFile = path.join(p4.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url");
+check(fs.readFileSync(shortcutFile, "utf8").includes(`127.0.0.1:${addr.port}/?setup=${TOKEN}`), "시작할 때 쓰는 바로가기에는 일회용 값이 붙는다");
+if (process.platform !== "win32") check((fs.statSync(shortcutFile).mode & 0o777) === 0o600, "일회용 값이 든 바로가기는 0600");
 m.close();
 hold.close();
 if (savedHost === undefined) delete process.env.AETHER_HOST; else process.env.AETHER_HOST = savedHost;

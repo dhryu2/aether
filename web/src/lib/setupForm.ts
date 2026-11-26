@@ -71,6 +71,7 @@ export function issueFromServerCode(code: string): SetupIssue {
     case 'data_dir_unwritable': return { field: 'dataDir', key: 'data_dir_unwritable' }
     case 'project_root_invalid': return { field: 'projectRoot', key: 'projectRoot_invalid' }
     case 'project_root_missing': return { field: 'projectRoot', key: 'project_root_missing' }
+    case 'setup_token_required': return { field: null, key: 'setup_token_required' }
     case 'already_saving': return { field: null, key: 'already_saving' }
     default: return { field: null, key: 'save_failed' } // save_failed, invalid_body, 네트워크 실패 등
   }

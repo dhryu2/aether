@@ -109,11 +109,16 @@ check("health 버전이 묶음 package.json과 같다", health.version === versi
 check("첫 실행에서 DB 파일이 없다", !findSqlite(base));
 check("첫 실행에서 config.json이 없다", !fs.existsSync(path.join(base, "config.json")));
 
+// 일회용 값은 설정 서버가 쓴 바로가기(Aether.url, 맥은 Aether.webloc)의 ?setup= 뒤에 있다.
+const shortcutText = ["Aether.url", "Aether.webloc"].map((n) => { try { return fs.readFileSync(path.join(base, n), "utf8"); } catch { return ""; } }).join("");
+const setupToken = /[?&]setup=([0-9a-f]+)/.exec(shortcutText)?.[1];
+check("바로가기에 일회용 값이 들어 있다", !!setupToken);
+check("값 없는 설정 저장은 403 setup_token_required", (await req("POST", "/api/setup/complete", { headers: { origin }, body: {} })).json?.error === "setup_token_required");
 check("잘못된 Host의 GET은 403", (await get("/api/health", { host: "evil.example" })).status === 403);
 check("잘못된 Host의 /api/fs도 403", (await get("/api/fs/places", { host: "evil.example" })).status === 403);
 check("Origin 없는 POST는 403", (await req("POST", "/api/setup/complete", { body: {} })).status === 403);
 check("다른 Origin의 POST는 403", (await req("POST", "/api/setup/complete", { headers: { origin: "http://evil.example" }, body: {} })).status === 403);
-check("평소 서버 길(/api/sessions)은 404", (await get("/api/sessions")).status === 404);
+check("평소 서버 길(/api/sessions)은 404", (await get("/api/sessions", { "x-aether-setup-token": setupToken ?? "" })).status === 404);
 
 const web = await get("/");
 const webHtml = web.text;
@@ -122,11 +127,11 @@ const jsPath = /src="(\/[^"]+\.js)"/.exec(webHtml)?.[1];
 const js = jsPath ? await get(jsPath) : undefined;
 check("화면 JS가 제공된다", js?.status === 200 && /javascript/.test(js.headers["content-type"] ?? ""), js?.status ?? "script 태그 없음");
 
-const defaults = (await get("/api/setup/defaults")).json ?? {};
+const defaults = (await get("/api/setup/defaults", { "x-aether-setup-token": setupToken ?? "" })).json ?? {};
 check("setup/defaults가 포트와 폴더 기본값을 준다", defaults.port === PORT && typeof defaults.dataDir === "string" && typeof defaults.projectRoot === "string", JSON.stringify(defaults));
-checkAvailability((await get("/api/providers/availability")).json?.availability ?? {}, "첫 실행");
+checkAvailability((await get("/api/providers/availability", { "x-aether-setup-token": setupToken ?? "" })).json?.availability ?? {}, "첫 실행");
 
-const complete = (body) => req("POST", "/api/setup/complete", { headers: { origin }, body });
+const complete = (body) => req("POST", "/api/setup/complete", { headers: { origin, "x-aether-setup-token": setupToken ?? "" }, body });
 const input = { terms: true, password, port: PORT, dataDir, projectRoot: work };
 const noTerms = await complete({ ...input, terms: false });
 check("약관 미동의는 400", noTerms.status === 400 && noTerms.json?.error === "terms_required", noTerms.status);

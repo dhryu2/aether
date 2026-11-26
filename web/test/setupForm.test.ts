@@ -34,7 +34,7 @@ const codes: Record<string, [string | null, string]> = {
   terms_required: ['terms', 'terms_required'], password_invalid: ['password', 'tooShort'], port_invalid: ['port', 'port_invalid'],
   port_in_use: ['port', 'port_in_use'], data_dir_invalid: ['dataDir', 'data_dir_invalid'], data_dir_unwritable: ['dataDir', 'data_dir_unwritable'],
   project_root_invalid: ['projectRoot', 'projectRoot_invalid'], project_root_missing: ['projectRoot', 'project_root_missing'],
-  already_saving: [null, 'already_saving'], save_failed: [null, 'save_failed'], invalid_body: [null, 'save_failed'], 'Failed to fetch': [null, 'save_failed'], '': [null, 'save_failed'],
+  setup_token_required: [null, 'setup_token_required'], already_saving: [null, 'already_saving'], save_failed: [null, 'save_failed'], invalid_body: [null, 'save_failed'], 'Failed to fetch': [null, 'save_failed'], '': [null, 'save_failed'],
 }
 for (const [code, [field, key]] of Object.entries(codes)) {
   const i = issueFromServerCode(code)

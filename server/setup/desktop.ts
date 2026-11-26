@@ -93,9 +93,9 @@ export async function pickFolder(signal?: AbortSignal, platform: NodeJS.Platform
   }
 }
 
-/** <설정 폴더>/Aether.url(맥은 Aether.webloc)을 현재 포트로 다시 쓴다. 실패는 삼킨다. */
-export function writeShortcut(configDir: string, port: number, platform: NodeJS.Platform = process.platform): string | undefined {
-  const url = `http://127.0.0.1:${port}/`;
+/** <설정 폴더>/Aether.url(맥은 Aether.webloc)을 현재 포트로 다시 쓴다. query(예: "?setup=값")가 있으면 주소 끝에 붙이고 파일을 0600으로 둔다. 실패는 삼킨다. */
+export function writeShortcut(configDir: string, port: number, platform: NodeJS.Platform = process.platform, query = ""): string | undefined {
+  const url = `http://127.0.0.1:${port}/${query}`;
   const mac = platform === "darwin";
   const file = path.join(configDir, mac ? "Aether.webloc" : "Aether.url");
   const body = mac
@@ -103,7 +103,8 @@ export function writeShortcut(configDir: string, port: number, platform: NodeJS.
     : `[InternetShortcut]\r\nURL=${url}\r\n`;
   try {
     fs.mkdirSync(configDir, { recursive: true });
-    fs.writeFileSync(file, body);
+    fs.writeFileSync(file, body, { mode: 0o600 });
+    fs.chmodSync(file, 0o600); // 이미 644로 있던 파일도 고친다(윈도우에서는 아무 일도 하지 않는다)
     return file;
   } catch {
     return undefined;

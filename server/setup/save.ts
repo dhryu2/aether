@@ -89,6 +89,7 @@ export async function saveSetup(
   if (programDir && isInsideDir(projectRoot, programDir)) return fail(400, "project_root_invalid", "projectRoot");
   try {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+    fs.chmodSync(dataDir, 0o700); // 이미 있던 폴더도 소유자 전용으로. 남의 소유 폴더는 EPERM으로 거절된다
     const probe = path.join(dataDir, `.write-test-${crypto.randomBytes(4).toString("hex")}`);
     fs.writeFileSync(probe, "");
     fs.rmSync(probe);

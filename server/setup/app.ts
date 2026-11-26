@@ -2,10 +2,11 @@
  * 첫 설정 전용 서버의 Express 앱. 진짜 서버(index.ts)와 달리 DB·세션·인증 게이트가 없다.
  * 열어 두는 길: health, setup/defaults, setup/pick-folder, setup/complete, providers(AI 준비 확인), 정적 화면.
  * 127.0.0.1에만 묶이므로 첫 설정은 이 컴퓨터에서만 한다. 그래서 폴더는 운영체제의 폴더 창으로 고른다.
- * 모든 요청에 Host 검사를, GET이 아닌 요청에 Origin 검사를 건다.
+ * 모든 요청에 Host 검사를, GET이 아닌 요청에 Origin 검사를, health를 뺀 모든 /api에 일회용 값 검사를 건다.
  */
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
+import crypto from "node:crypto";
 import os from "node:os";
 import pkg from "../package.json" with { type: "json" };
 import { st } from "../i18n";
@@ -18,6 +19,8 @@ import { defaultSaveDeps, saveSetup, type SaveDeps } from "./save";
 
 export interface SetupAppOptions {
   paths: AppPaths;
+  /** 이 설치의 일회용 값. Aether가 여는 주소·바로가기·관리 앱 메뉴로만 전해지고, /api/health를 뺀 모든 /api가 헤더로 요구한다. */
+  setupToken: string;
   /** 실제로 듣는 포트(포트를 잡은 뒤에 정해지므로 함수로 받는다) */
   getPort: () => number;
   /** 저장 응답을 보낸 뒤 호출. 기본 process.exit(1) — 자동 실행 장치가 진짜 서버로 다시 띄운다. */
@@ -52,6 +55,14 @@ export function createSetupApp(opts: SetupAppOptions): Express {
     if (safeMethod ? (req.headers.origin !== undefined && !originOk) || req.headers["sec-fetch-site"] === "cross-site" : !originOk) {
       res.status(403).json({ error: "forbidden_origin" });
       return;
+    }
+    // 소유자 채널로만 전해지는 값. 같은 컴퓨터의 다른 계정이나 tailscale serve 너머의 기기는 Host·Origin을 흉내 내도 이 값을 모른다.
+    if (req.path.startsWith("/api/") && req.path !== "/api/health") {
+      const sha = (v: string) => crypto.createHash("sha256").update(v).digest();
+      if (!crypto.timingSafeEqual(sha(String(req.headers["x-aether-setup-token"] ?? "")), sha(opts.setupToken))) {
+        res.status(403).json({ error: "setup_token_required" });
+        return;
+      }
     }
     next();
   });

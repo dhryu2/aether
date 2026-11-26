@@ -1,8 +1,8 @@
 ﻿; Aether 윈도우 설치·제거 프로그램. 관리자 권한 없이 사용자 영역(%LOCALAPPDATA%\Programs\Aether)에 설치한다.
 ; 컴파일: makensis -DVERSION=0.0.1 -DSRC=<묶음 폴더> -DOUTFILE=<설치 exe> aether.nsi
-;   묶음 폴더에는 bin(AetherHost.exe 포함), node, server, web이 있어야 한다.
+;   묶음 폴더에는 bin(트레이 앱 AetherHost.exe 포함), node, server, web이 있어야 한다.
 ; 실행: Aether-<버전>-win-x64.exe [/S] [/TEST] [/UPDATE] [/D=<설치 폴더>]   (/D는 맨 끝)
-;   /UPDATE: 앱 안 업데이트(감시 프로그램이 실행). 이전 파일을 .old로 옮겨 두고, 새 서버가 뜨지 않거나 설치가 실패하면 되돌린다.
+;   /UPDATE: 앱 안 업데이트(트레이 앱이 실행). 이전 파일을 .old로 옮겨 두고, 새 서버가 뜨지 않거나 설치가 실패하면 되돌린다.
 ;   /TEST: 자동 실행 등록, 바탕화면 바로가기, 제거 등록, 프로세스 종료, 서버 시작을 모두 건너뛴다(시험용).
 Unicode true
 !include MUI2.nsh
@@ -14,6 +14,7 @@ Unicode true
 
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Aether"
 !define RUN_KEY "Software\Microsoft\Windows\CurrentVersion\Run"
+!define AUMID_KEY "Software\Classes\AppUserModelId\app.aether.manager"
 ; 앱 안 업데이트의 약속(server/update/install.ts): 새 서버는 뜨면 ok-<버전>을 쓰고, 되돌렸으면 rolled-back에 실패한 버전을 적는다.
 !define UPDATES_DIR "$APPDATA\Aether\updates"
 !define HEALTHY_WAIT_SECONDS 180
@@ -143,7 +144,7 @@ FunctionEnd
 !macroend
 !insertmacro DetectRunning ""
 
-; 감시자를 먼저 끈다(안 그러면 서버를 다시 띄운다). 그다음 서버를 자식 프로세스 트리째 끈다. 이름은 우리 것만, node.exe는 건드리지 않는다.
+; 트레이 앱을 먼저 끈다(안 그러면 서버를 다시 띄운다). 그다음 서버를 자식 프로세스 트리째 끈다. 이름은 우리 것만, node.exe는 건드리지 않는다.
 !macro StopAether un
 Function ${un}StopAether
   nsExec::Exec '"$SYSDIR\taskkill.exe" /F /IM AetherHost.exe'
@@ -263,7 +264,7 @@ Section "Aether"
     DetailPrint "$(MSG_REMOVING)"
     ${If} $UPDATE = 1
       ReadRegStr $OLDVER HKCU "${UNINST_KEY}" "DisplayVersion"
-      ; 감시 프로그램이 물려준 작업 폴더가 설치 폴더 안이면 옮기기가 잠긴다.
+      ; 트레이 앱이 물려준 작업 폴더가 설치 폴더 안이면 옮기기가 잠긴다.
       SetOutPath "$TEMP"
       ; shortcut: 전원이 꺼지는 등으로 설치가 중간에 끊긴 경우는 복구하지 않는다. 사용자가 설치 파일을 다시 실행하면 고쳐진다. 실제로 일어나면 시작 때 .old 복구를 더한다.
       RMDir /r "$INSTDIR\.old"
@@ -303,11 +304,15 @@ Section "Aether"
   ${EndIf}
 
   ${If} $TEST = 0
-    ; 로그인할 때 감시자가 서버를 띄운다.
+    ; 로그인할 때 트레이 앱이 서버를 띄운다.
     WriteRegStr HKCU "${RUN_KEY}" "Aether" '"$INSTDIR\bin\AetherHost.exe"'
     ; 바로가기는 설정 폴더의 Aether.url(서버가 현재 포트로 다시 씀)을 가리킨다.
     ; shortcut: 다른 프로그램이 만든 Aether.lnk도 덮어쓴다(대상 확인에 플러그인이 필요), 이름 충돌이 문제가 되면 대상 확인을 더한다.
     CreateShortCut "$DESKTOP\Aether.lnk" "$APPDATA\Aether\Aether.url"
+    ; 시작 메뉴 바로가기는 트레이 앱을 다시 띄우는 용도다(종료한 뒤 다시 켜기).
+    CreateShortCut "$SMPROGRAMS\Aether.lnk" "$INSTDIR\bin\AetherHost.exe"
+    ; 알림 제목에 이름이 보이도록 알림 보낸 앱의 식별자(tauri identifier)에 표시 이름을 등록한다.
+    WriteRegStr HKCU "${AUMID_KEY}" "DisplayName" "Aether"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "Aether"
     WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${VERSION}"
     WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "Aether"
@@ -356,6 +361,8 @@ Section "Uninstall"
     Call un.StopAether
     DeleteRegValue HKCU "${RUN_KEY}" "Aether"
     Delete "$DESKTOP\Aether.lnk"
+    Delete "$SMPROGRAMS\Aether.lnk"
+    DeleteRegKey HKCU "${AUMID_KEY}"
     DeleteRegKey HKCU "${UNINST_KEY}"
     RMDir /r "${UPDATES_DIR}"
   ${EndIf}

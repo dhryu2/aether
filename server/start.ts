@@ -81,7 +81,7 @@ try {
       startPort: Number.isInteger(setupPort) && setupPort >= 1024 && setupPort <= 65535 ? setupPort : 8787,
       log,
     });
-    // 저장이 끝나면 설정 서버가 코드 1로 끝난다. 자동 실행 장치(윈도우 AetherHost, 맥 LaunchAgent)가 진짜 서버로 다시 띄운다.
+    // 저장이 끝나면 설정 서버가 코드 1로 끝난다. 자동 실행 장치(윈도우 트레이 앱, 맥 메뉴 막대 앱)가 진짜 서버로 다시 띄운다.
     // 자동 실행 없이 수동으로 띄웠다면 재시작 없이 그냥 끝난다 — 저장 때 start.log에 그렇게 안내한다.
   } else {
     watchParent();

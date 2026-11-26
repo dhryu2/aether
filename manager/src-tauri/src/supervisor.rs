@@ -1,6 +1,8 @@
 //! 묶음 안의 Node 서버를 자식 프로세스로 띄우고 감시한다.
 //! 서버와의 약속: stdin 파이프를 닫으면 서버가 스스로 끝난다. stdout 한 줄로 포트를 알린다.
-use std::io::{BufRead, BufReader, Read};
+use std::io::{BufRead, BufReader};
+#[cfg(not(windows))]
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -59,10 +61,17 @@ pub fn parse_announce(line: &str) -> Option<(u16, bool)> {
 }
 
 /// 설정 폴더: AETHER_APP_BASE가 있으면 그 폴더, 없으면 ~/Library/Application Support/Aether
+/// (윈도우는 %APPDATA%\Aether. server/setup/paths.ts와 같은 규칙이다)
 pub fn config_dir() -> PathBuf {
     match std::env::var_os("AETHER_APP_BASE") {
         Some(b) => PathBuf::from(b),
+        #[cfg(not(windows))]
         None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Aether"),
+        #[cfg(windows)]
+        None => match std::env::var_os("APPDATA").filter(|a| !a.is_empty()) {
+            Some(a) => PathBuf::from(a).join("Aether"),
+            None => PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("AppData\\Roaming\\Aether"),
+        },
     }
 }
 
@@ -72,11 +81,35 @@ pub fn core_dir() -> PathBuf {
         return PathBuf::from(d);
     }
     let exe = std::env::current_exe().unwrap_or_default();
-    exe.parent().map(|p| p.join("../Resources/core")).unwrap_or_default()
+    #[cfg(not(windows))]
+    return exe.parent().map(|p| p.join("../Resources/core")).unwrap_or_default();
+    // 설치 폴더\bin\AetherHost.exe: 프로그램 폴더는 실행 파일 폴더의 부모다(설치 프로그램이 ..를 거절하므로 쓰지 않는다)
+    #[cfg(windows)]
+    return exe.parent().and_then(std::path::Path::parent).map(PathBuf::from).unwrap_or_default();
+}
+
+/// 서버가 설치 파일을 받아 두고 끝낼 때 쓰는 종료 코드(server/update/install.ts의 EXIT_CODE_INSTALL).
+#[cfg(windows)]
+const EXIT_CODE_INSTALL: i32 = 75;
+
+/// 설치 프로그램에 넘길 인자. /D=는 맨 끝이어야 하고 따옴표를 쓰지 않는다(NSIS 규칙).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn installer_args(dir: &std::path::Path) -> String {
+    format!("/S /UPDATE /D={}", dir.display())
+}
+
+/// 받아 둔 설치 파일을 띄운다. 띄웠으면 true. 작업 폴더를 updates로 두어 server 폴더가 잠기지 않게 한다.
+#[cfg(windows)]
+fn run_installer() -> bool {
+    let dir = config_dir().join("updates");
+    let exe = dir.join("Aether-update.exe");
+    exe.is_file()
+        && std::os::windows::process::CommandExt::raw_arg(Command::new(&exe).current_dir(&dir), installer_args(&core_dir())).spawn().is_ok()
 }
 
 /// 사용자의 로그인 셸이 쓰는 PATH. Finder가 띄운 앱은 PATH가 최소라서, 셸 설정으로 잡히는 도구
 /// (nvm의 node, 에이전트 CLI)를 서버와 그 아래 세션이 찾지 못한다. 앱이 뜰 때 한 번만 묻는다.
+#[cfg(not(windows))]
 fn login_shell_path() -> &'static str {
     static PATH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     PATH.get_or_init(|| {
@@ -107,9 +140,12 @@ fn login_shell_path() -> &'static str {
 
 fn new_token() -> String {
     let mut buf = [0u8; 32];
+    #[cfg(not(windows))]
     if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
         let _ = f.read_exact(&mut buf);
     }
+    #[cfg(windows)]
+    getrandom::fill(&mut buf).expect("난수를 얻지 못했습니다");
     buf.iter().map(|b| format!("{b:02x}")).collect()
 }
 
@@ -139,14 +175,21 @@ impl Worker {
         let token = new_token();
         let tmp = config_dir().join("tmp");
         let _ = std::fs::create_dir_all(&tmp);
+        #[cfg(not(windows))]
         let _ = std::fs::set_permissions(&tmp, std::os::unix::fs::PermissionsExt::from_mode(0o700));
+        #[cfg(not(windows))]
         let home = std::env::var("HOME").unwrap_or_default();
-        let spawned = Command::new(core.join("node/bin/node"))
-            .arg(core.join("server/index.mjs"))
-            .current_dir(core.join("server"))
-            .env("PATH", format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", login_shell_path()).trim_start_matches(':'))
+        #[cfg(not(windows))]
+        let mut cmd = Command::new(core.join("node/bin/node"));
+        #[cfg(windows)]
+        let mut cmd = Command::new(core.join("node\\AetherNode.exe"));
+        cmd.arg(core.join("server/index.mjs")).current_dir(core.join("server"));
+        #[cfg(not(windows))]
+        cmd.env("PATH", format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", login_shell_path()).trim_start_matches(':')).env("TMPDIR", &tmp);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW: 서버 콘솔 창을 띄우지 않는다
+        let spawned = cmd
             .env("NODE_ENV", "production")
-            .env("TMPDIR", &tmp)
             .env("AETHER_PARENT_WATCH", "1")
             .env("AETHER_ADMIN_TOKEN", &token)
             .env("AETHER_SUPERVISED", "1")
@@ -260,6 +303,13 @@ pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() 
         if let Some(r) = w.run.as_mut() {
             if let Ok(Some(status)) = r.child.try_wait() {
                 let up = r.started.elapsed();
+                // 코드 75는 서버가 서명을 확인한 설치 파일을 받아 두었다는 뜻이다(server/update/install.ts).
+                // 서버의 자식으로 실행하면 설치 프로그램이 프로세스 트리째 꺼지므로 이 앱이 실행하고 먼저 끝난다.
+                #[cfg(windows)]
+                if status.code() == Some(EXIT_CODE_INSTALL) && run_installer() {
+                    on_quit();
+                    return;
+                }
                 w.failed(up, status.code());
             }
         }
@@ -293,6 +343,11 @@ mod tests {
     fn 코드_0은_중지됨() {
         let mut f = 0;
         assert_eq!(next_action(S, Some(0), &mut f), Next::Stopped);
+    }
+    #[test]
+    fn 설치_프로그램_인자는_d가_맨_끝() {
+        let a = installer_args(std::path::Path::new("C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\Aether"));
+        assert_eq!(a, "/S /UPDATE /D=C:\\Users\\Jane Doe\\AppData\\Local\\Programs\\Aether");
     }
     #[test]
     fn 알림_줄_해석() {

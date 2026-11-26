@@ -10,10 +10,14 @@ delete process.env.AETHER_PARENT_WATCH;
 /** 관리 API 토큰. 32자보다 짧으면 없는 것으로 본다. */
 export const adminToken: string | undefined = rawToken && rawToken.length >= 32 ? rawToken : undefined;
 
-/** 부모가 죽어 stdin이 닫히면 스스로 끝난다(SIGTERM). */
+/** 부모가 죽어 stdin이 닫히면 스스로 끝난다(SIGTERM 처리기가 있으면 그것을 거친다). */
 export function watchParent(): void {
   if (!watching) return;
-  const stop = () => process.kill(process.pid, "SIGTERM");
+  // 윈도우에서 자기에게 SIGTERM을 보내면 처리기 없이 강제 종료되므로 처리기를 직접 부른다.
+  const stop = () => {
+    if (process.listenerCount("SIGTERM") > 0) process.emit("SIGTERM");
+    else process.exit(0);
+  };
   process.stdin.on("end", stop);
   process.stdin.on("close", stop);
   process.stdin.resume();

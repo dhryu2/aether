@@ -4,6 +4,8 @@
 # 환경: AETHER_BUILD_MAC_APP_ONLY=1이면 윈도우 대상을 건너뛰고 맥 서버 묶음(build-manager-app.sh의 입력)까지만 만든다.
 # 환경: AETHER_UPDATE_URL(선택) = 다운로드 사이트 주소. 있으면 설치본이 그 주소로 새 버전을 확인한다.
 # 필요: node, npm, rsync, curl, makensis(brew install makensis).
+# 윈도우 트레이 앱 교차 빌드(AETHER_BUILD_MAC_APP_ONLY가 아닐 때): cargo(rustup), cargo-xwin, llvm, lld, 윈도우 대상 x86_64-pc-windows-msvc
+#   (cargo install cargo-xwin; brew install llvm lld; rustup target add x86_64-pc-windows-msvc)
 # 운영 web/dist·server/data·.env는 건드리지 않는다: git이 아는 파일만 임시 폴더로 복사해 거기서 빌드한다.
 set -euo pipefail
 unset NODE_ENV  # 상위 환경이 production이면 npm이 개발 의존성(vite, esbuild)을 빼 버린다
@@ -17,6 +19,13 @@ source "$REPO/deploy/installer/node-version.env"
 VERSION="$(node -p "require('$REPO/server/package.json').aetherReleaseVersion")"
 
 [ -n "${AETHER_BUILD_MAC_APP_ONLY:-}" ] || command -v makensis >/dev/null || { echo "makensis가 없습니다. 'brew install makensis'로 설치한 뒤 다시 실행하세요." >&2; exit 1; }
+if [ -z "${AETHER_BUILD_MAC_APP_ONLY:-}" ]; then
+  export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:$PATH"
+  cargo xwin --version >/dev/null 2>&1 || { echo "cargo-xwin이 없습니다. 'cargo install cargo-xwin'과 'brew install llvm lld'로 설치한 뒤 다시 실행하세요." >&2; exit 1; }
+  # 트레이 앱 버전(tauri.conf.json)이 릴리스 버전과 다르면 설치본 안의 앱 버전이 어긋난다.
+  APP_VERSION="$(node -p "require('$REPO/manager/src-tauri/tauri.conf.json').version")"
+  [ "$APP_VERSION" = "$VERSION" ] || { echo "manager/src-tauri/tauri.conf.json 버전($APP_VERSION)이 server/package.json의 aetherReleaseVersion($VERSION)과 다릅니다." >&2; exit 1; }
+fi
 # makensis는 소스의 한글을 로캘로 읽는다. UTF-8이 아니면 "Bad text encoding"으로 실패한다.
 export LC_ALL=en_US.UTF-8
 
@@ -153,9 +162,12 @@ build_target() { # $1=이름(win-x64) $2=npm os $3=npm cpu
 
   echo "[8/9] 대상 $name: 설치 프로그램 재료"
   if [ "$os" = win32 ]; then
-    # 감시 프로그램은 묶음 안(bin)에 넣는다. 설치 exe와 시험용 zip이 같은 것을 쓴다.
+    # 트레이 앱은 묶음 안(bin)에 넣는다. 설치 exe와 시험용 zip이 같은 것을 쓴다.
+    # LNK4099: 윈도우 C 런타임 라이브러리의 디버그 정보 파일이 없다는 무해한 링커 경고라서 끈다.
     mkdir -p "$dir/bin"
-    makensis -V2 -WX -DOUTFILE="$dir/bin/AetherHost.exe" "$INST/windows/host.nsi"
+    (cd "$REPO/manager/src-tauri" && RUSTFLAGS="-C link-arg=/IGNORE:4099" cargo xwin build --release --target x86_64-pc-windows-msvc --features tauri/custom-protocol)
+    [ -s "$REPO/manager/src-tauri/target/x86_64-pc-windows-msvc/release/Aether.exe" ] || { echo "윈도우 트레이 앱 빌드 결과가 없습니다." >&2; exit 1; }
+    cp "$REPO/manager/src-tauri/target/x86_64-pc-windows-msvc/release/Aether.exe" "$dir/bin/AetherHost.exe"
     cp "$INST/windows/reset-password.cmd" "$dir/bin/"
   fi
 

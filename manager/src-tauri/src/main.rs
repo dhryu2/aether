@@ -1,5 +1,7 @@
-//! Aether 메뉴 막대 관리 앱. 창과 Dock 아이콘 없이 서버 자식 프로세스를 감시한다.
+//! Aether 메뉴 막대(윈도우는 알림 영역) 관리 앱. 창과 Dock 아이콘 없이 서버 자식 프로세스를 감시한다.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 mod admin;
+#[cfg(target_os = "macos")]
 mod login_item;
 mod supervisor;
 mod text;
@@ -10,6 +12,8 @@ use supervisor::{config_dir, core_dir, Cmd, State, Supervisor};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
+#[cfg(windows)]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, RunEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 use tauri_plugin_notification::NotificationExt;
@@ -34,16 +38,56 @@ impl Items {
         let _ = self.restart.set_enabled(m.restart);
         let _ = self.toggle.set_text(if m.start { tr("서버 시작", "Start Server") } else { tr("서버 중지…", "Stop Server…") });
         let warn = matches!(state, State::Stopped | State::Error);
-        let png: &[u8] = if warn { include_bytes!("../icons/tray-warn.png") } else { include_bytes!("../icons/tray-ok.png") };
+        let png: &[u8] = if warn { TRAY_WARN } else { TRAY_OK };
         if let Ok(img) = Image::from_bytes(png) {
             let _ = tray.set_icon(Some(img));
             let _ = tray.set_icon_as_template(true);
         }
+        // 윈도우는 메뉴 첫 줄을 열기 전에 상태를 보도록 툴팁에 글로 적는다
+        #[cfg(windows)]
+        let _ = tray.set_tooltip(Some(format!("Aether — {}", m.status)));
     }
 }
 
+// 맥은 단색 템플릿 아이콘, 윈도우는 컬러 앱 아이콘과 경고 점을 얹은 아이콘을 쓴다.
+#[cfg(not(windows))]
+const TRAY_OK: &[u8] = include_bytes!("../icons/tray-ok.png");
+#[cfg(not(windows))]
+const TRAY_WARN: &[u8] = include_bytes!("../icons/tray-warn.png");
+#[cfg(windows)]
+const TRAY_OK: &[u8] = include_bytes!("../icons/32x32.png");
+#[cfg(windows)]
+const TRAY_WARN: &[u8] = include_bytes!("../icons/tray-warn-win.png");
+
+#[cfg(not(windows))]
 fn open(target: &str) {
     let _ = std::process::Command::new("/usr/bin/open").arg(target).spawn();
+}
+
+/// 주소는 기본 브라우저로, 그 밖(폴더)은 탐색기로 연다.
+#[cfg(windows)]
+fn open(target: &str) {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = if target.starts_with("http") {
+        let mut c = std::process::Command::new("rundll32.exe");
+        c.args(["url.dll,FileProtocolHandler", target]);
+        c
+    } else {
+        let mut c = std::process::Command::new("explorer.exe");
+        c.arg(target);
+        c
+    };
+    let _ = cmd.creation_flags(0x0800_0000).spawn(); // CREATE_NO_WINDOW
+}
+
+/// 웹 화면을 연다. 첫 설정 중에는 설정 서버가 일회용 값(자식에게 준 관리 토큰)을 요구한다.
+fn open_web(state: State, token: &str) {
+    if let Some(p) = port_of(state) {
+        match state {
+            State::Setup(_) => open(&format!("http://127.0.0.1:{p}/?setup={token}")),
+            _ => open(&format!("http://127.0.0.1:{p}/")),
+        }
+    }
 }
 
 // 미확인: 널리 쓰이는 값이나 이 맥에서 열어 보지 않았다.
@@ -88,6 +132,18 @@ fn log_dir() -> std::path::PathBuf {
 }
 
 fn main() {
+    // 윈도우는 같은 사용자 세션에 하나만 띄운다. 이미 떠 있으면 조용히 끝낸다(프로세스가 끝나면 OS가 잠금을 푼다).
+    #[cfg(windows)]
+    let _single = {
+        let _ = std::fs::create_dir_all(config_dir());
+        let f = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(config_dir().join("manager.lock"));
+        if let Ok(f) = &f {
+            if matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
+                return;
+            }
+        }
+        f
+    };
     let serving = Arc::new(AtomicBool::new(false));
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -101,21 +157,36 @@ fn main() {
                 restart: MenuItem::with_id(h, "restart", tr("서버 재시작…", "Restart Server…"), false, None::<&str>)?,
                 toggle: MenuItem::with_id(h, "toggle", tr("서버 중지…", "Stop Server…"), true, None::<&str>)?,
             };
+            #[cfg(not(windows))]
             let update = MenuItem::with_id(h, "update", tr("업데이트 적용…", "Apply Update…"), true, None::<&str>)?;
             let logs = MenuItem::with_id(h, "logs", tr("로그 폴더 열기", "Open Logs Folder"), true, None::<&str>)?;
+            #[cfg(not(windows))]
             let perms = MenuItem::with_id(h, "perms", tr("권한 설정…", "Permissions…"), true, None::<&str>)?;
             let quit = MenuItem::with_id(h, "quit", tr("Aether 종료…", "Quit Aether…"), true, None::<&str>)?;
             let sep = || PredefinedMenuItem::separator(h);
+            // 윈도우에는 앱 교체 스크립트(맥)와 macOS 개인정보 보호 설정이 없다. 업데이트는 서버가 설치 파일로 한다.
+            #[cfg(not(windows))]
             let menu = Menu::with_items(h, &[
                 &items.status, &sep()?, &items.open, &items.serve, &sep()?,
                 &items.restart, &items.toggle, &update, &sep()?, &logs, &perms, &sep()?, &quit,
             ])?;
-            let tray = TrayIconBuilder::new()
+            #[cfg(windows)]
+            let menu = Menu::with_items(h, &[
+                &items.status, &sep()?, &items.open, &items.serve, &sep()?,
+                &items.restart, &items.toggle, &sep()?, &logs, &sep()?, &quit,
+            ])?;
+            #[allow(unused_mut)]
+            let mut builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("Aether")
-                .icon(Image::from_bytes(include_bytes!("../icons/tray-ok.png"))?)
-                .icon_as_template(true)
-                .build(h)?;
+                .icon(Image::from_bytes(TRAY_OK)?)
+                .icon_as_template(true);
+            // 윈도우: 왼쪽 클릭은 웹 화면 열기, 오른쪽 클릭이 메뉴
+            #[cfg(windows)]
+            {
+                builder = builder.show_menu_on_left_click(false);
+            }
+            let tray = builder.build(h)?;
 
             // 감시 스레드는 on_change를 만들 때 아직 없는 Supervisor가 필요 없다. 상태만 받는다.
             let (it, tr2, sv, hh) = (items.clone(), tray.clone(), serving.clone(), h.clone());
@@ -145,6 +216,19 @@ fn main() {
             let sup = supervisor::start(on_change, move || app_quit.exit(0));
             let _ = sup_cell.set(sup.clone());
 
+            #[cfg(windows)]
+            {
+                let (sup, open_item) = (sup.clone(), items.open.clone());
+                tray.on_tray_icon_event(move |_, ev| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev {
+                        let (state, token) = sup.info();
+                        if open_item.is_enabled().unwrap_or(false) {
+                            open_web(state, &token);
+                        }
+                    }
+                });
+            }
+
             let (items, sv) = (items.clone(), serving.clone());
             let h2 = h.clone();
             app.on_menu_event(move |_, ev| {
@@ -154,15 +238,7 @@ fn main() {
                 std::thread::spawn(move || {
                     let (state, token) = sup.info();
                     match id.as_str() {
-                        "open" => {
-                            if let Some(p) = port_of(state) {
-                                // 첫 설정 중에는 설정 서버가 일회용 값(자식에게 준 관리 토큰)을 요구한다.
-                                match state {
-                                    State::Setup(_) => open(&format!("http://127.0.0.1:{p}/?setup={token}")),
-                                    _ => open(&format!("http://127.0.0.1:{p}/")),
-                                }
-                            }
-                        }
+                        "open" => open_web(state, &token),
                         "serve" => {
                             // 눌린 항목은 muda가 이미 토글했으므로 지금 값이 원하는 값이다
                             let Some(port) = port_of(state) else { return };
@@ -222,6 +298,7 @@ fn main() {
                 });
             });
 
+            #[cfg(target_os = "macos")]
             login_item::register_once();
             Ok(())
         })

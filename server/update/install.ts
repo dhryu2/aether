@@ -19,7 +19,7 @@ import { appPaths, bundleProgramDir } from "../setup/paths";
 import { VersionMetaError, fetchVerifiedMeta, isNewerVersion, normalizeUpdateUrl, verifySignature } from "./check";
 import type { UpdateInstallFailure, UpdateInstallState } from "../../shared/http";
 
-/** 윈도우 감시 프로그램(host.nsi)과 맞춘 종료 코드. 이 코드로 끝나면 감시 프로그램이 설치 파일을 실행한다. */
+/** 윈도우 트레이 앱(manager/src-tauri/src/supervisor.rs)과 맞춘 종료 코드. 이 코드로 끝나면 트레이 앱이 설치 파일을 실행한다. */
 export const EXIT_CODE_INSTALL = 75;
 const MAX_FILE_BYTES = 1024 * 1024 * 1024;
 const STALL_MS = 30_000;

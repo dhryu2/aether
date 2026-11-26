@@ -4,8 +4,9 @@ version = 4
 
 [[package]]
 name = "Aether"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
+ "getrandom 0.3.4",
  "objc2-service-management",
  "serde_json",
  "sys-locale",

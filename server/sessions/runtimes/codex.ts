@@ -108,21 +108,10 @@ function isContextCompactionCompleted(n: CodexNotification): boolean {
  * ⚠️ 이 기능은 개발 중 표시가 붙어 있다(위험 R1·R14). codex 0.145.0에서 실동작을 확인했고,
  * 버전이 바뀌면 이름이나 동작이 달라질 수 있다. `test:boundary`가 설치된 CLI 버전이 핀과 같은지
  * 확인하고, 이 문자열이 통째로 바뀌면 같은 검사가 실패한다.
- *
- * **아래 다섯 줄은 가장 좁은 정책의 기본값이다.** 승인 정책(`approval_policy`)은 넣지 않는다 — 설치된 Codex 버전에 따라
- * 폐기된 값은 프로세스 시작을 막고, 양쪽 버전이 받는 값(`on-request`·`never`)은 사람 승인을 강제하지 못한다. 하위 에이전트 스레드는 Aether가 턴을 시작하지 않아
- * 턴 값(승인 정책·샌드박스)을 실을 수 없다. 이 실행 인자는 사용자 config.toml이나 신뢰한 폴더의
- * .codex/config.toml보다 우선하므로, 하위 스레드가 설정 층 값을 쓰더라도 판단 주체는 사람이고 샌드박스는 닫힌다.
- * 메인 스레드는 지금처럼 thread/start와 turn/start마다 모드 값을 실어 덮어쓴다.
  */
 export const SESSION_CONFIG_OVERRIDES: readonly string[] = [
   "tools.experimental_request_user_input.enabled=true",
   "features.default_mode_request_user_input=true",
-  'approvals_reviewer="user"',
-  'sandbox_mode="workspace-write"',
-  "sandbox_workspace_write.network_access=false",
-  "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-  "sandbox_workspace_write.exclude_slash_tmp=true",
 ];
 
 /** 첨부의 MIME 형식 → 파일 확장자. 모르는 형식은 확장자 없이 둔다(경로만 넘기므로 동작에 지장 없음). */

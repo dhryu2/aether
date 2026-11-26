@@ -157,16 +157,9 @@ async function main() {
       "① 질문 카드를 켜는 설정 두 개가 실제 프로세스 인자로 들어간다",
       spawnCfg.overrides,
     );
-    // 하위 에이전트 스레드는 턴 값을 못 싣는다 — 프로세스 기본값이 가장 좁은 값이어야 한다.
-    //   승인 정책은 넣지 않는다: 설치된 Codex 버전에 따라 폐기된 값은 시작을 막는다.
-    check(!spawnCfg.overrides.some((v) => v.startsWith("approval_policy")), "① 승인 정책은 실행 인자로 못 박지 않는다", spawnCfg.overrides);
-    for (const v of [
-      'approvals_reviewer="user"',
-      'sandbox_mode="workspace-write"',
-      "sandbox_workspace_write.network_access=false",
-      "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-      "sandbox_workspace_write.exclude_slash_tmp=true",
-    ]) check(spawnCfg.overrides.includes(v), `① 가장 좁은 기본값이 프로세스 인자로 들어간다: ${v}`, spawnCfg.overrides);
+    // 샌드박스와 승인 정책은 실행 인자로 못 박지 않는다: 스레드를 시작할 때 쓰기 가능한 샌드박스가 유효하면
+    //   Codex가 작업 폴더를 신뢰로 등록해 폴더 안 설정을 켜고, 설치된 버전에 따라 폐기된 값은 시작을 막는다.
+    check(!spawnCfg.overrides.some((v) => /^(approval_policy|approvals_reviewer|sandbox_mode|sandbox_workspace_write)/.test(v)), "① 샌드박스와 승인 정책은 실행 인자로 넣지 않는다", spawnCfg.overrides);
     await h.rt.dispose();
   }
 

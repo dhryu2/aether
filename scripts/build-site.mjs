@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// 다운로드 사이트 생성: build/installers의 맥 dmg + server/package.json 버전 + deploy/site/notes/<버전>.md
-// → build/site/{index.html, icon.png, 첫 화면 그림, 글꼴, version.json, dmg}. 빌드 도구 없이 정적 파일만 만든다. 네트워크 전송은 하지 않는다.
-// 공개 빌드 순서: AETHER_BUILD_MAC_APP_ONLY=1 AETHER_UPDATE_URL=<배포 주소> scripts/build-installers.sh
+// 다운로드 사이트 생성: build/installers의 윈도우 exe와 맥 dmg + server/package.json 버전 + deploy/site/notes/<버전>.md
+// → build/site/{index.html, icon.png, 첫 화면 그림, 글꼴, version.json, exe, dmg}. 빌드 도구 없이 정적 파일만 만든다. 네트워크 전송은 하지 않는다.
+// 공개 빌드 순서: AETHER_UPDATE_URL=<배포 주소> scripts/build-installers.sh
 //   → AETHER_SIGN_IDENTITY=<인증서 이름> scripts/build-manager-app.sh → scripts/build-mac-dmg.sh
 //   → AETHER_UPDATE_SIGNING_KEY=<개인키> node scripts/build-site.mjs
 // 사용: node scripts/build-site.mjs [--released-at <ISO 시각>]
@@ -34,8 +34,11 @@ const releasedRaw = new Date(arg("released-at") ?? Date.now());
 if (Number.isNaN(releasedRaw.getTime())) fail(`--released-at이 시각이 아닙니다: ${arg("released-at")}`);
 const releasedAt = releasedRaw.toISOString(); // 서버 스키마(문자열 40자 이하)와 형식을 맞춘다
 
-// 배포하는 파일은 build-mac-dmg.sh가 만드는 맥 dmg 하나다. 없으면 멈춘다.
-const targets = [{ os: "mac", arch: "arm64", name: `Aether-${version}-mac-arm64.dmg` }];
+// 배포하는 파일은 build-installers.sh가 만드는 윈도우 exe와 build-mac-dmg.sh가 만드는 맥 dmg다. 하나라도 없으면 멈춘다.
+const targets = [
+  { os: "win", arch: "x64", name: `Aether-${version}-win-x64.exe` },
+  { os: "mac", arch: "arm64", name: `Aether-${version}-mac-arm64.dmg` },
+];
 const heroes = ["ko", "en"].flatMap((l) => ["light", "dark"].map((m) => `hero-${l}-${m}.png`));
 const notesFile = path.join(notesDir, `${version}.md`);
 if (!fs.existsSync(notesFile)) fail(`이번 버전 내용 파일이 없습니다: ${notesFile}`);

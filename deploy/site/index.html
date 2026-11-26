@@ -202,10 +202,14 @@ footer{background:var(--tint);padding:0 0 28px}
   <section id="install">
     <h2 data-t="insH">Three steps to install</h2>
     <ol class="steps">
-      <li><h3 data-t="s1h">Move the app to Applications</h3><p data-t="s1p">Open the downloaded file and drag Aether into the Applications folder.</p></li>
+      <li><h3 data-t="s1h">Install the app</h3>
+        <p><b>Mac</b> <span data-t="s1p">Open the downloaded file and drag Aether into the Applications folder.</span></p>
+        <p><b>Windows</b> <span data-t="s1w">Run the downloaded file. It installs without administrator rights.</span></p>
+      </li>
       <li><h3 data-t="s2h">Get past the security warning</h3>
-        <p data-t="s2p">The app is not notarized by Apple, so a security warning appears the first time.</p>
-        <p><span data-t="s2m">If it will not open, go to Privacy &amp; Security in System Settings and choose “Open Anyway”.</span></p>
+        <p data-t="s2p">The app is not certified by Apple or Microsoft, so a security warning appears the first time.</p>
+        <p><b>Mac</b> <span data-t="s2m">If it will not open, go to Privacy &amp; Security in System Settings and choose “Open Anyway”.</span></p>
+        <p><b>Windows</b> <span data-t="s2w">In the blue warning window, choose “More info”, then “Run anyway”.</span></p>
       </li>
       <li><h3 data-t="s3h">Initial setup</h3><p data-t="s3p">When you first open the app, the setup page opens in your browser. Follow it and you are ready to go.</p></li>
     </ol>
@@ -254,19 +258,19 @@ var D=JSON.parse(document.getElementById('data').textContent);
 var ko=/^ko/i.test(navigator.language||'');
 // 영어 글은 HTML에 그대로 있다. 한국어 브라우저만 아래 한국어로 바꾼다.
 var KO={
- navFeatures:'기능',navInstall:'설치 방법',navDl:'다운로드',tagline:'채팅으로 다루는 AI 에이전트',fProduct:'제품',fRes:'자료',fChanges:'변경 사항',fIssues:'문제 신고',fTerms:'사용 조건',fProject:'프로젝트',fLicense:'라이선스',fOss:'오픈소스, Apache 2.0 라이선스',h1:'AI 에이전트를 터미널 대신 채팅으로',lead:'Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 채팅 화면에서 AI에게 작업을 맡기고, 승인 요청에도 바로 답할 수 있습니다. 계정은 필요 없습니다.',windowLabel:'Aether 화면 예시. 왼쪽에 작업 목록이 있고, 오른쪽 대화에 파일 수정 승인 요청이 떠 있습니다.',mModel:'모델 A',mS1:'로그인 테스트 고치기',mS1s:'승인 대기',mAge:'2분째',mS2:'결제 화면 다듬기',mS2s:'작업 중',mS3:'문서 정리',featH:'터미널을 지켜보지 않아도 AI가 뭘 하는지 보입니다',f1h:'터미널 대신 채팅 화면',f1p:'AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다. AI가 질문하거나 승인을 요청하면 그 자리에서 답하면 됩니다.',f1q:'테스트를 어디까지 실행할까요?',f1a:'변경된 파일 관련 테스트만',f1b:'전체 테스트',f2h:'계정 없이 내 컴퓨터에서',f2p:'회원가입이 필요 없고, 대화 기록은 내 컴퓨터에 저장됩니다. 설정 화면에서 백업과 복원도 할 수 있습니다.',f2k1:'계정',f2v1:'없음',f2k2:'대화 기록',f2v2:'내 컴퓨터',f2k3:'데이터 전송',f2v3:'내가 선택한 AI 서비스로만',f3h:'얼마나 기다렸는지 목록에서',f3p:'어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다.',f4h:'여러 AI를 한 화면에서',f4p:'작업마다 사용할 AI를 고르고, 여러 작업을 나란히 열어 둘 수 있습니다.',f4a:'AI 도구 A',f4b:'AI 도구 B',phH:'폰에서도 쓰고 싶다면',phP:'기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 컴퓨터가 잠들면 폰에서 열리지 않습니다.',insH:'설치는 세 단계면 끝납니다',s1h:'앱을 응용 프로그램 폴더로',s1p:'다운로드한 파일을 열고, Aether를 응용 프로그램 폴더로 끌어 넣습니다.',s2h:'보안 경고 넘어가기',s2p:'Apple의 인증을 받지 않은 앱이라 처음 실행할 때 보안 경고가 나타납니다.',s2m:'열리지 않으면 「시스템 설정」의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누릅니다.',s3h:'초기 설정',s3p:'앱을 처음 열면 브라우저에 초기 설정 화면이 열립니다. 안내를 따라 마치면 바로 쓸 수 있습니다.',needH:'사전 준비',need:'Aether에는 AI 도구가 포함되어 있지 않습니다. 사용할 AI 도구를 먼저 설치하고 로그인해 두세요.',updH:'업데이트',upd:'새 버전이 나오면 설정의 서버 정보에서 업데이트 버튼을 누르세요. 앱이 새 버전을 받아 스스로 교체하고 다시 열립니다. 대화와 설정은 그대로 유지되고, 교체하는 동안 실행 중인 세션은 멈춥니다.',notesH:'이번 버전 변경 사항',shaSum:'SHA256 체크섬 보기',endH:'계정 없이 설치해서 바로 쓸 수 있습니다'
+ navFeatures:'기능',navInstall:'설치 방법',navDl:'다운로드',tagline:'채팅으로 다루는 AI 에이전트',fProduct:'제품',fRes:'자료',fChanges:'변경 사항',fIssues:'문제 신고',fTerms:'사용 조건',fProject:'프로젝트',fLicense:'라이선스',fOss:'오픈소스, Apache 2.0 라이선스',h1:'AI 에이전트를 터미널 대신 채팅으로',lead:'Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 채팅 화면에서 AI에게 작업을 맡기고, 승인 요청에도 바로 답할 수 있습니다. 계정은 필요 없습니다.',windowLabel:'Aether 화면 예시. 왼쪽에 작업 목록이 있고, 오른쪽 대화에 파일 수정 승인 요청이 떠 있습니다.',mModel:'모델 A',mS1:'로그인 테스트 고치기',mS1s:'승인 대기',mAge:'2분째',mS2:'결제 화면 다듬기',mS2s:'작업 중',mS3:'문서 정리',featH:'터미널을 지켜보지 않아도 AI가 뭘 하는지 보입니다',f1h:'터미널 대신 채팅 화면',f1p:'AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다. AI가 질문하거나 승인을 요청하면 그 자리에서 답하면 됩니다.',f1q:'테스트를 어디까지 실행할까요?',f1a:'변경된 파일 관련 테스트만',f1b:'전체 테스트',f2h:'계정 없이 내 컴퓨터에서',f2p:'회원가입이 필요 없고, 대화 기록은 내 컴퓨터에 저장됩니다. 설정 화면에서 백업과 복원도 할 수 있습니다.',f2k1:'계정',f2v1:'없음',f2k2:'대화 기록',f2v2:'내 컴퓨터',f2k3:'데이터 전송',f2v3:'내가 선택한 AI 서비스로만',f3h:'얼마나 기다렸는지 목록에서',f3p:'어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다.',f4h:'여러 AI를 한 화면에서',f4p:'작업마다 사용할 AI를 고르고, 여러 작업을 나란히 열어 둘 수 있습니다.',f4a:'AI 도구 A',f4b:'AI 도구 B',phH:'폰에서도 쓰고 싶다면',phP:'기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 컴퓨터가 잠들면 폰에서 열리지 않습니다.',insH:'설치는 세 단계면 끝납니다',s1h:'앱 설치',s1p:'다운로드한 파일을 열고, Aether를 응용 프로그램 폴더로 끌어 넣습니다.',s2h:'보안 경고 넘어가기',s1w:'다운로드한 파일을 실행합니다. 관리자 권한 없이 설치됩니다.',s2p:'Apple과 Microsoft의 인증을 받지 않은 앱이라 처음 실행할 때 보안 경고가 나타납니다.',s2m:'열리지 않으면 「시스템 설정」의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누릅니다.',s2w:'파란색 경고 창에서 「추가 정보」를 누른 뒤 「실행」을 누릅니다.',s3h:'초기 설정',s3p:'앱을 처음 열면 브라우저에 초기 설정 화면이 열립니다. 안내를 따라 마치면 바로 쓸 수 있습니다.',needH:'사전 준비',need:'Aether에는 AI 도구가 포함되어 있지 않습니다. 사용할 AI 도구를 먼저 설치하고 로그인해 두세요.',updH:'업데이트',upd:'새 버전이 나오면 설정의 서버 정보에서 업데이트 버튼을 누르세요. 앱이 새 버전을 받아 스스로 교체하고 다시 열립니다. 대화와 설정은 그대로 유지되고, 교체하는 동안 실행 중인 세션은 멈춥니다.',notesH:'이번 버전 변경 사항',shaSum:'SHA256 체크섬 보기',endH:'계정 없이 설치해서 바로 쓸 수 있습니다'
 };
 var T=ko?{
- dl:{mac:'Mac용 다운로드'},
- osName:{mac:'Mac (Apple 칩)'},
- unsupported:'지금은 Apple 칩 Mac만 지원합니다.',
+ dl:{win:'Windows용 다운로드',mac:'Mac용 다운로드'},
+ osName:{win:'Windows (64비트)',mac:'Mac (Apple 칩)'},
+ unsupported:'이 기기에서는 설치할 수 없습니다. Windows(64비트) 또는 Apple 칩 Mac에서 다운로드하세요.',
  pick:'다운로드: ',ver:'버전',
  macNote:'Apple 칩(M1 이상) Mac 전용입니다. Intel Mac은 지원하지 않습니다.',
  others:'다른 운영체제: '
 }:{
- dl:{mac:'Download for Mac'},
- osName:{mac:'Mac (Apple silicon)'},
- unsupported:'Only Macs with Apple silicon are supported for now.',
+ dl:{win:'Download for Windows',mac:'Download for Mac'},
+ osName:{win:'Windows (64-bit)',mac:'Mac (Apple silicon)'},
+ unsupported:'This device is not supported. Download on Windows (64-bit) or a Mac with Apple silicon.',
  pick:'Download: ',ver:'Version',
  macNote:'For Macs with Apple silicon (M1 or later). Intel Macs are not supported.',
  others:'Other systems: '
@@ -311,7 +315,7 @@ if(f){
  if(f.os==='mac'){note.textContent=T.macNote;note.hidden=false}
  all('.others',function(el){links(el,T.others,D.files.filter(function(g){return g!==f}))});
 }else{
- // 폰·Linux 등: 큰 버튼 없이 안내 한 줄과 맥 다운로드 링크를 보여 준다.
+ // 폰·Linux 등: 큰 버튼 없이 안내 한 줄과 다운로드 링크를 보여 준다.
  meta.textContent=metaFor(null);
  note.textContent=T.unsupported;note.hidden=false;
  all('.others',function(el){links(el,T.pick,D.files)});

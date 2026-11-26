@@ -48,10 +48,6 @@ graphify-out/
 __pycache__/
 *.pyc
 
-# Tauri 빌드 산출
-desktop/src-tauri/target/
-desktop/src-tauri/gen/schemas/
-
 # 서버 켜질 때 자동 빌드의 임시 폴더
 web/.dist-build-*
 

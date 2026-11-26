@@ -5,11 +5,9 @@ import { createClientErrorReporter, createStorageErrorReporter } from './errors'
 import { useSyncExternalStore, type ReactNode } from 'react'
 import { api, classifyTransportError, reportApiResponseError, RequestTimeoutError } from './api'
 import { authHeaders } from './clientAuth'
-import { isDesktopShell, showDesktopNotification } from './desktopShell'
 import { pickClientMessageId } from './clientMessageId'
 import { applyContractReload } from './contractReload'
 import { openPresenceStream, openStream, type CaughtUpInfo, type StreamHandle } from './sse'
-import { openSse, type SseHandle } from './sseTransport'
 import { mergePresenceSnapshot, mergePresenceUpdate, mergeRoomPresenceSnapshot, mergeRoomPresenceUpdate } from './attention'
 import { handoffTransition, type HandoffTransition } from './handoff'
 import { drafts } from './drafts'
@@ -482,7 +480,6 @@ function refreshTaskQueueSoon(sessionId: string) {
     if (tqAgain) { tqAgain = false; refreshTaskQueueSoon(sessionId) }
   })
 }
-let desktopNotify: SseHandle | null = null
 const everCaughtUp = new Set<string>() // 세션별 초기 replay 완료 여부 — 재진입 시 로딩 스킵(convos가 이미 메모리에 있음)
 const loadingTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 const CAUGHT_UP_FALLBACK_MS = 20000 // caught_up 신호 누락(구버전 백엔드 등) 시 무한 스피너 방지용 강제 해제(순수 방어). 긴 세션의 정상 복원이 6초를 넘길 수 있어 20초로 둔다 — 일찍 풀면 복원 과정이 화면에 그대로 보인다
@@ -1712,29 +1709,6 @@ export const actions = {
           refreshTaskQueueSoon(row.id)
         },
       )
-    }
-    // 데스크톱 껍데기일 때만 알림 SSE. 웹 브라우저 경로에서는 열지 않는다.
-    // 창이 먼저 뜬 뒤 포커스를 잃을 여유를 위해 구독을 한 틱 미룬다(스모크·백그라운드 알림).
-    if (!desktopNotify && typeof window !== 'undefined' && isDesktopShell()) {
-      window.setTimeout(() => {
-        if (desktopNotify) return
-        const frameFailure = createClientErrorReporter({ component: 'desktop', operation: 'web.desktop_notify.frame', severity: 'warning' })
-        desktopNotify = openSse({
-          url: '/api/notify/stream',
-          onMessage: (data) => {
-            try {
-              const intent = JSON.parse(data) as { title?: string; body?: string }
-              frameFailure.reset()
-              if (!intent?.title) return
-              if (typeof document !== 'undefined' && document.hasFocus()) return
-              showDesktopNotification({ title: intent.title, body: intent.body ?? '' })
-            } catch (error) {
-              frameFailure.report(error)
-              /* 손상 프레임 무시 */
-            }
-          },
-        })
-      }, 400)
     }
     // 새로고침 전 대기 큐 복원(sessionStorage 미러) — 실행 id 기준.
     try {

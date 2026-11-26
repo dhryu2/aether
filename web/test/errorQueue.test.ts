@@ -313,7 +313,6 @@ await test('fetch 스트림의 연결 실패·취소는 제외하고 내부 콜�
 // 기능을 줄여 계속하는 지점은 warning 등급으로 큐에 들어가고, 반복은 억제하며, 외부 원인은 제외한다.
 await test('기능 축소 지점의 실패는 severity warning으로 수집한다', async () => {
   const { openStream, openPresenceStream } = await import('../src/lib/sse')
-  const { showDesktopNotification } = await import('../src/lib/desktopShell')
   const { setClientToken } = await import('../src/lib/clientAuth')
   const rows: ClientErrorInput[] = []
   const previousFetch = globalThis.fetch
@@ -351,20 +350,7 @@ await test('기능 축소 지점의 실패는 severity warning으로 수집한�
     assert.equal(rows[0].severity, 'warning')
     assert.equal(rows[0].session_id, 'warn-session')
 
-    // 데스크톱 껍데기 알림 실패: 외부 원인 표시가 있으면 제외한다.
     rows.length = 0
-    Object.defineProperty(globalThis, 'window', { value: { __TAURI__: { core: { invoke: async () => { throw new Error('알림 호출 결함') } } } }, configurable: true })
-    showDesktopNotification({ title: 't', body: 'b' })
-    await settle()
-    assert.equal(rows.length, 1)
-    assert.equal(rows[0].severity, 'warning')
-    assert.equal(rows[0].message, '알림 호출 결함')
-    rows.length = 0
-    Object.defineProperty(globalThis, 'window', { value: { __TAURI__: { core: { invoke: async () => { throw Object.assign(new Error('OS 알림 거부'), { errorOrigin: 'external_environment' }) } } } }, configurable: true })
-    showDesktopNotification({ title: 't', body: 'b' })
-    await settle()
-    assert.equal(rows.length, 0)
-
     // 등급을 지정하지 않은 일반 수집은 등급 필드가 없다(서버가 error로 저장한다).
     reportClientError(new Error('일반 실패'))
     await settle()

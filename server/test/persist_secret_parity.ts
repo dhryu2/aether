@@ -102,5 +102,9 @@ console.log("\n=== Grok 재시작 복원 ===");
 check(!run(grokCodec, [grokDone("r1", SECRET)], [grokCall("r1", { path: "/repo/alpha/.env" })]).includes(SECRET), "저장된 호출로 restore한 새 필터가 이어 온 결과를 가린다");
 check(run(grokCodec, [grokDone("r2", SECRET)], [grokCall("r2", { path: "/repo/alpha/a.txt" })]).includes(SECRET), "일반 호출은 복원해도 결과가 남는다");
 
+console.log("\n=== Grok 위치 목록 ===");
+const viaLoc = run(grokCodec, [grokUp("tool_call", { toolCallId: "l1", title: "read", locations: [{ path: "/repo/alpha/.env" }] }), grokDone("l1", SECRET)]);
+check(!viaLoc.includes(SECRET), "경로가 locations에만 있어도 결과가 가려진다", viaLoc);
+
 console.log(`\n${fail === 0 ? "✅" : "❌"} persist_secret_parity: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

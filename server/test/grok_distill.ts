@@ -144,7 +144,8 @@ check(leaky.toolAttempts.includes("run_terminal_command"), "격리가 깨져 셸
 const viaUse = parseDistillStream(JSON.stringify({ type: "tool_call", toolName: "use_tool", rawInput: { name: "run_terminal_command" } }) + "\n");
 check(viaUse.toolAttempts.includes("use_tool"), "use_tool 줄은 대상과 무관하게 도구 시도로 센다", viaUse.toolAttempts);
 
-for (const [mark, label] of [["@@tool@@", "셸 실행"], ["@@tool-use@@", "use_tool"]] as const) {
+const { st } = await import("../i18n");
+for (const [mark, label] of [["@@tool@@", "셸 실행"], ["@@tool-use@@", "use_tool"], ["@@tool-mcp@@", "서버__도구 이름"]] as const) {
   observe();
   let thrown = "";
   try {
@@ -152,7 +153,7 @@ for (const [mark, label] of [["@@tool@@", "셸 실행"], ["@@tool-use@@", "use_t
   } catch (e) {
     thrown = String((e as Error)?.message ?? e);
   }
-  check(thrown.length > 0, `알려진 도구(${label}) 사용이 관측되면 결과를 버리고 오류를 던진다`, thrown);
+  check(thrown === st("notice.distill.isolationBroken"), `알려진 도구(${label}) 사용이 관측되면 결과를 버리고 오류를 던진다`, thrown);
 }
 observe();
 {

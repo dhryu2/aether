@@ -207,8 +207,8 @@ export async function runGrokDistill(prompt: string, cwd: string, opts?: Distill
   if (opts === undefined) opts = await autoPickOpts(cwd);
   const o = await runGrokDistillObserved(prompt, cwd, opts);
   // 알려진 종류의 도구(명령 실행·파일 변경·MCP 등)를 쓰려 했다면 그 실행의 글은 믿지 않는다.
-  //   이름을 모르는 도구는 경고만 남긴다. 무해한 새 도구 하나가 모든 배경 작업을 막지 않게 하려는 것이다.
-  const isolationBroken = o.toolAttempts.some((n) => toolKindOf(n) !== "other");
+  //   `<서버>__<도구>` 이름은 MCP 도구로 보아 알려진 종류에 든다. 그 밖에 이름을 모르는 도구는 경고만 남긴다. 무해한 새 도구 하나가 모든 배경 작업을 막지 않게 하려는 것이다.
+  const isolationBroken = o.toolAttempts.some((n) => toolKindOf(n) !== "other" || n.includes("__"));
   if (o.toolAttempts.length || o.homeEntries.some((n) => n !== "auth.json") || o.observeFailed) {
     void reportError(new Error("배경 작업 도구 격리 실패 또는 확인 불가"), { component: "provider", operation: "provider.distill.isolation", provider: "grok" });
     console.error(

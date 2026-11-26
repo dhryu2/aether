@@ -128,7 +128,8 @@ export class GrokPersistFilter implements ProviderPersistFilter {
     const u = updateOf(ev);
     if (!u || (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update")) return;
     const id = u.toolCallId ?? u.id;
-    if (typeof id === "string" && argsTouchSecret(u.rawInput ?? u.input)) this.secretCalls.add(id);
+    const locations = Array.isArray(u.locations) ? u.locations.map((l) => (l as { path?: unknown } | null)?.path) : [];
+    if (typeof id === "string" && (argsTouchSecret(u.rawInput ?? u.input) || touchesSecret({ paths: locations }))) this.secretCalls.add(id);
   }
 
   apply(ev: AetherEvent): AetherEvent | null {

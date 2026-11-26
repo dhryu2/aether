@@ -192,6 +192,24 @@ async function main() {
     const inp = asks[1]?.input ?? {};
     check(!JSON.stringify(inp).includes("DUMMY") && typeof inp.content === "string" && inp.file_path === ".env", "내용 칸만 가림 문구로 바뀐다", inp);
     check(asks[1]?.mutation?.redacted === true, "미리보기도 가려진다", asks[1]?.mutation);
+    await perm(rt, { toolCallId: "t6b", title: "Edit", kind: "edit", rawInput: { path: ".env", edits: [{ new_string: "DUMMY-EDIT", line: 1 }], nested: { deep: "DUMMY-DEEP" } } });
+    const inp2 = asks[2]?.input ?? {};
+    check(!JSON.stringify(inp2).includes("DUMMY") && inp2.path === ".env" && "edits" in inp2 && "nested" in inp2, "낯선 칸(edits 배열, 객체)도 값은 가리고 칸 이름은 남는다", inp2);
+    await rt.dispose();
+  }
+
+  // 삭제 도구는 삭제 카드로 뜬다
+  {
+    const { rt, asks } = start();
+    await rt.handshake();
+    fs.writeFileSync(path.join(WORK, "gone.txt"), "line-a\nline-b\n");
+    await perm(rt, { toolCallId: "d1", title: "Delete", kind: "delete", rawInput: { path: "gone.txt" } });
+    const m = asks[0]?.mutation;
+    check(m?.isDelete === true && m.hunks?.length === 1 && m.deletions === 2, "지울 파일 내용이 삭제 카드에 보인다", m);
+    await perm(rt, { toolCallId: "d2", title: "Delete", kind: "delete", rawInput: { path: ".env" } });
+    check(asks[1]?.mutation?.isDelete === true && asks[1]?.mutation?.redacted === true, "비밀 경로 삭제는 내용 없는 삭제 카드다", asks[1]?.mutation);
+    await perm(rt, { toolCallId: "d3", title: "Delete", kind: "delete", rawInput: { path: "/etc/dummy-outside" } });
+    check(asks[2]?.mutation?.isDelete === true && !asks[2]?.mutation?.hunks, "폴더 밖 삭제도 내용 없는 삭제 카드다", asks[2]?.mutation);
     await rt.dispose();
   }
 

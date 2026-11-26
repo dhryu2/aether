@@ -163,6 +163,9 @@ function runFakeDistill(argv: string[]) {
   if (prompt.includes("@@tool-use@@")) {
     process.stdout.write(JSON.stringify({ type: "tool_call", toolName: "use_tool" }) + "\n");
   }
+  if (prompt.includes("@@tool-mcp@@")) {
+    process.stdout.write(JSON.stringify({ type: "tool_call", toolName: "my_server__lookup" }) + "\n");
+  }
   if (prompt.includes("@@tool-unknown@@")) {
     process.stdout.write(JSON.stringify({ type: "tool_call", toolName: "mystery_gadget" }) + "\n");
   }

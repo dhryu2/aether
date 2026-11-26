@@ -31,8 +31,9 @@ import {
 } from "../../providers/grok/transport";
 
 import { AttachmentStore, type MaterializedAttachment } from "../attachments";
-import { previewFromDisk, readBefore } from "../mutationPreview";
+import { previewFromDisk, previewFromUnifiedDiff, readBefore, type MutationPreview } from "../mutationPreview";
 import { grokToolKind, isGrokAskUserQuestion, toolKindOf } from "../normalize/grok";
+import { resolveFileUnderCwd } from "../safePath";
 import { isSecretPath } from "../secretPaths";
 import { mapQuestionOption } from "../questionParse";
 import type { AetherQuestion, PermissionMode } from "../../../shared/http";
@@ -65,8 +66,23 @@ type ContentBlock =
   | { type: "image"; mimeType: string; data: string }
   | { type: "resource"; resource: { uri: string; mimeType: string; blob?: string; text?: string; name?: string } };
 
-/** 비밀 경로에 쓰는 도구의 카드에서 가릴 인자 칸. 이 밖의 인자는 사람이 실행될 일을 알도록 남긴다. */
-const CONTENT_ARG_KEYS = ["content", "old_string", "new_string"];
+/** 비밀 경로에 쓰는 도구의 카드에서 값을 남겨도 되는 인자 칸(내용을 담지 않는 것으로 아는 칸). 이 밖의 칸은 이름만 남기고 값을 가린다. */
+const SAFE_ARG_KEYS = new Set(["path", "file_path", "command", "url"]);
+
+/** 삭제 카드의 미리보기. 지워질 내용을 읽을 수 있으면 보여 주고, 비밀·폴더 밖·읽기 실패면 내용 없는 삭제 카드로 낸다. */
+function deletePreview(filePath: string, cwd: string): MutationPreview {
+  const bare = () => previewFromUnifiedDiff([{ path: filePath, diff: "", isDelete: true }], cwd)!;
+  if (isSecretPath(filePath)) return bare();
+  try {
+    const b = readBefore(resolveFileUnderCwd(cwd, filePath).real);
+    if (b.before == null || b.binary || b.truncated || b.before === "") return bare();
+    const lines = b.before.replace(/\n$/, "").split("\n");
+    const diff = `@@ -1,${lines.length} +0,0 @@\n${lines.map((l) => `-${l}`).join("\n")}\n`;
+    return previewFromUnifiedDiff([{ path: filePath, diff, isDelete: true }], cwd)!;
+  } catch {
+    return bare();
+  }
+}
 
 /** 모델이 정하는 인자(rawInput)가 아니라 Grok이 준 도구 필드만, 전체 일치로 도구 이름을 본다. */
 const PLAN_ENTER_RE = /^enter[_ ]?plan[_ ]?mode$/i;
@@ -887,11 +903,11 @@ export class GrokRuntime implements AgentRuntime {
       const command = typeof raw.command === "string" ? raw.command : undefined;
       const content = typeof raw.content === "string" ? raw.content : undefined;
       const title = typeof toolCall.title === "string" ? toolCall.title : typeof p.title === "string" ? p.title : st("notice.grok.tool.generic");
-      // 비밀 경로(폴더 밖 포함)는 내용 칸만 가린다. 폴더 밖이면 미리보기가 없어, 이 처리가 없으면 내용이 카드에 펼쳐진다.
-      //   실행될 나머지 인자까지 숨기면 사람이 무엇을 허용하는지 알 수 없으므로 남긴다.
+      // 비밀 경로(폴더 밖 포함)는 내용을 담지 않는 것으로 아는 칸만 값을 남긴다. 나머지는 칸 이름만 남기고 값을 가린다.
+      //   내용이 edits 배열 같은 낯선 칸에 담겨도 새지 않고, 다른 인자가 있다는 사실은 카드에 보인다.
       const input: Record<string, unknown> = { ...raw };
       if (path && isSecretPath(path)) {
-        for (const key of CONTENT_ARG_KEYS) if (key in input) input[key] = st("notice.mutation.redactedSecret");
+        for (const key of Object.keys(input)) if (!SAFE_ARG_KEYS.has(key)) input[key] = st("notice.mutation.redactedSecret");
       }
       if (path && !input.path) input.path = path;
       if (command && !input.command) input.command = command;
@@ -899,6 +915,7 @@ export class GrokRuntime implements AgentRuntime {
       try {
         // 미리보기는 파일 변경 도구에만 만든다. 실행 도구가 file_path와 content를 같이 보내도 "파일 만들기"로 그리지 않는다.
         mutation = path && content != null && grokToolKind(toolCall) === "file_change" ? previewFromDisk("write", path, content, this.opts.cwd) : undefined;
+        if (path && toolCall.kind === "delete") mutation = deletePreview(path, this.opts.cwd);
         failuresFor(this).clear("provider.mutation.preview");
       } catch (error) {
         failuresFor(this).report(error, { component: "session", operation: "provider.mutation.preview", severity: "warning", session_id: this.opts.sessionId });

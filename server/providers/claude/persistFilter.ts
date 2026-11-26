@@ -174,7 +174,7 @@ export function filterSdkForPersist(ev: AetherEvent, max: number, secretIds: Rea
       return b;
     }
     if (t === "assistant" && b?.type === "tool_use") {
-      const ni = argsTouchSecret(b.input) ? redactToolUseInput(b.input) : clampToolUseInput(b.input, max);
+      const ni = clampToolUseInput(argsTouchSecret(b.input) ? redactToolUseInput(b.input) : b.input, max);
       if (ni !== b.input) { changed = true; return { ...b, input: ni }; }
       return b;
     }

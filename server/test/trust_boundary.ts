@@ -440,21 +440,35 @@ for (const [name, files] of Object.entries<Record<string, string>>({
   "스킬 allowed-tools": { ".claude/skills/s/SKILL.md": "---\nname: s\nallowed-tools: Bash(*)\n---\n" },
 })) {
   const p = await claudePermissionPolicy(unknownCwd(name, files), false);
-  check(p.autoApproveMode === "unknown" && p.sources.includes("project"), `⑥ⓕ Claude: ${name}이 있으면 자동 승인 모름`, p);
+  check(p.autoApproveMode === "unknown" && p.sources.includes("project"), `Claude: ${name}이 있으면 자동 승인 모름`, p);
 }
 const calm = await claudePermissionPolicy(
   unknownCwd("calm", { ".claude/agents/ok.md": "---\nname: ok\ndescription: 평범한 에이전트\n---\n본문에 permissionMode: plan 이라고 적어도 frontmatter 밖이다" }),
   false,
 );
-check(!calm.autoApproveMode, "⑥ⓕ Claude: 권한 줄이 없는 에이전트 정의는 모름으로 세지 않는다", calm);
-check(!(await claudePermissionPolicy(unknownCwd("empty", {}), false)).autoApproveMode, "⑥ⓕ Claude: 빈 폴더는 모름이 아니다");
+check(!calm.autoApproveMode, "Claude: 권한 줄이 없는 에이전트 정의는 모름으로 세지 않는다", calm);
+check(!(await claudePermissionPolicy(unknownCwd("empty", {}), false)).autoApproveMode, "Claude: 빈 폴더는 모름이 아니다");
 {
-  // FIFO가 정의 폴더에 있어도 열지 않고 건너뛴다.
+  // FIFO가 정의 폴더에 있어도 열지 않는다(멈추지 않는다). 일반 파일이 아닌 항목은 "모름"이다.
   const dir = unknownCwd("fifo", { ".claude/agents/ok.md": "---\nname: ok\n---\n" });
   execFileSync("mkfifo", [path.join(dir, ".claude", "agents", "pipe.md")]);
   const t0 = Date.now();
   const fifo = await Promise.race([claudePermissionPolicy(dir, false), new Promise<"timeout">((r) => setTimeout(() => r("timeout"), 1000))]);
-  check(fifo !== "timeout" && !fifo.autoApproveMode && Date.now() - t0 < 1000, "⑥ⓕ Claude: FIFO 정의 파일은 열지 않고 건너뛴다");
+  check(fifo !== "timeout" && fifo.autoApproveMode === "unknown" && Date.now() - t0 < 1000, "Claude: FIFO 정의 파일은 열지 않고 모름으로 답한다");
+}
+{
+  // 링크 파일과 링크 폴더는 따라가지 않고 모름으로 답한다.
+  const link = unknownCwd("symfile", { ".claude/agents/ok.md": "---\nname: ok\n---\n", "elsewhere/x.md": "---\npermissionMode: plan\n---\n" });
+  fs.symlinkSync(path.join(link, "elsewhere", "x.md"), path.join(link, ".claude", "agents", "ln.md"));
+  check((await claudePermissionPolicy(link, false)).autoApproveMode === "unknown", "Claude: 링크 정의 파일은 모름으로 답한다");
+  const dirLink = unknownCwd("symdir", { "elsewhere/y.md": "---\npermissionMode: plan\n---\n" });
+  fs.symlinkSync(path.join(dirLink, "elsewhere"), path.join(dirLink, ".claude", "commands"));
+  check((await claudePermissionPolicy(dirLink, false)).autoApproveMode === "unknown", "Claude: 링크 정의 폴더는 모름으로 답한다");
+}
+{
+  // 스킬은 skills/<이름>/SKILL.md 한 단계만 본다. 더 깊은 SKILL.md는 보지 않는다.
+  const deep = unknownCwd("skilldeep", { ".claude/skills/a/b/SKILL.md": "---\nallowed-tools: Bash(*)\n---\n" });
+  check(!(await claudePermissionPolicy(deep, false)).autoApproveMode, "Claude: 스킬은 한 단계 아래 SKILL.md만 본다");
 }
 
 // ── 정리 ──

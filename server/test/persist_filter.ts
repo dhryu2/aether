@@ -142,6 +142,15 @@ check(!JSON.stringify(rs).includes("EXAMPLE_SECRET_VALUE") && "tool_use_result" 
 const rs2 = filterSdkForPersist(res, 100000, empty) as any;
 check(rs2.msg.tool_use_result?.stdout === "EXAMPLE_SECRET_VALUE", "10d 일반 결과의 tool_use_result는 그대로");
 
+// ── 11. 비밀 호출도 가린 뒤 길이를 자른다 ──
+const secretBig = {
+  seq: 12, ts: 1, kind: "sdk",
+  msg: { type: "assistant", message: { role: "assistant", content: [{ type: "tool_use", id: "s3", name: "Bash", input: { command: "cat .env && " + big, content: big } }] } },
+} as unknown as AetherEvent;
+const r11 = filterSdkForPersist(secretBig, MAX, empty) as any;
+const in11 = r11.msg.message.content[0].input;
+check(in11.command.length < big.length && in11.command.includes("Aether:") && in11.content !== big && in11.content.length < big.length, "11a 비밀 호출의 긴 command도 길이 상한을 지킨다(content는 가림)");
+
 console.log("─".repeat(50));
 console.log(`persist filter: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

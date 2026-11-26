@@ -79,9 +79,23 @@ check(!denied(await hook({ agent_id: "a1", permission_mode: "plan" })), "하위 
 check(!denied(await hook({ agent_id: "a1", permission_mode: "default" })), "하위 에이전트 default는 통과");
 check(!denied(await hook({ permission_mode: "bypassPermissions" })), "메인 스레드(agent_id 없음)는 통과");
 await rt.setPermissionMode("edits");
-check(!denied(await hook({ agent_id: "a1", permission_mode: "bypassPermissions" })), "edits 세션으로 바꾸면 통과");
+check(denied(await hook({ agent_id: "a1", permission_mode: "bypassPermissions" })), "edits 세션: 더 넓은 bypass 하위 에이전트 거부");
+check(denied(await hook({ agent_id: "a1", permission_mode: "auto" })), "edits 세션: 더 넓은 auto 하위 에이전트 거부");
+check(!denied(await hook({ agent_id: "a1", permission_mode: "acceptEdits" })), "edits 세션: 같은 acceptEdits는 통과");
+(rt as unknown as { permissionMode: string }).permissionMode = "auto"; // 가짜 SDK는 자동 모드를 지원하지 않아 값을 직접 넣는다
+check(denied(await hook({ agent_id: "a1", permission_mode: "bypassPermissions" })), "auto 세션: bypass 하위 에이전트 거부");
+check(!denied(await hook({ agent_id: "a1", permission_mode: "auto" })), "auto 세션: 같은 auto는 통과");
 await rt.setPermissionMode("full");
 check(!denied(await hook({ agent_id: "a1", permission_mode: "bypassPermissions" })), "full 세션으로 바꾸면 통과");
+const allowed = (r: Record<string, any>) => r.hookSpecificOutput?.permissionDecision === "allow";
+check(allowed(await hook({ agent_id: "a1", tool_name: "Bash", permission_mode: "default" })), "full 세션: 하위 에이전트의 일반 도구는 허용");
+check(!allowed(await hook({ agent_id: "a1", tool_name: "AskUserQuestion" })), "full 세션: 질문 도구는 허용하지 않는다(기존 경로)");
+check(!allowed(await hook({ agent_id: "a1", tool_name: "ExitPlanMode" })), "full 세션: 계획 종료는 허용하지 않는다(기존 경로)");
+check(!allowed(await hook({ tool_name: "Bash" })), "full 세션: 메인 스레드는 기존 경로");
+for (const m of ["manual", "edits", "auto"] as const) {
+  (rt as unknown as { permissionMode: string }).permissionMode = m;
+  check(!allowed(await hook({ agent_id: "a1", tool_name: "Bash", permission_mode: "default" })), `${m} 세션: allow를 돌려주지 않는다`);
+}
 await rt.setPermissionMode("manual");
 check(denied(await hook({ agent_id: "a1", permission_mode: "bypassPermissions" })), "다시 manual이면 거부");
 

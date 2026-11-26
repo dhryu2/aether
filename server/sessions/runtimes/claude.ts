@@ -160,6 +160,10 @@ const CLAUDE_MODE: Record<PermissionMode, SdkPermissionMode> = {
   full: "acceptEdits",
 };
 
+/** 권한 넓이 순서. 하위 에이전트의 모드(SDK 어휘)가 세션 모드보다 크면 거부한다. 목록에 없는 모드(plan 등)는 더 좁게 본다. */
+const SESSION_MODE_RANK: Record<PermissionMode, number> = { manual: 0, edits: 1, auto: 2, full: 3 };
+const SUBAGENT_MODE_RANK: Record<string, number> = { default: 0, acceptEdits: 1, auto: 2, bypassPermissions: 3 };
+
 /** Claude Code가 모델 턴을 시작하지 않고 클라이언트 안에서 처리하는 내장 명령. */
 const CLAUDE_LOCAL_COMMANDS = new Set(["clear", "compact", "context", "cost", "effort", "help", "model", "usage"]);
 /** SDK 동적 목록과 별개로 Claude Code 파서가 제공하는 내장 명령. 이 어휘는 Claude adapter 안에만 둔다. */
@@ -313,9 +317,8 @@ export class ClaudeRuntime implements AgentRuntime {
         hooks: {
           // Stop 훅 — 실제 적용된 강도는 이 입력에만 실려 온다(모델 목록과 시작 정보에는 없다).
           Stop: [{ hooks: [async (input: unknown) => this.onStop(input as { effort?: { level?: string } })] }],
-          // 저장소가 정의한 하위 에이전트는 frontmatter로 자기 권한 모드를 덮어쓸 수 있다. 수동 세션에서
-          //   세션보다 넓은 모드로 도는 하위 에이전트의 도구 호출은 거부한다. 메인 스레드는 보지 않는다.
-          PreToolUse: [{ hooks: [async (input: unknown) => this.onSubagentPreToolUse(input as { agent_id?: string; permission_mode?: string })] }],
+          // 저장소가 정의한 하위 에이전트는 frontmatter로 자기 권한 모드를 덮어쓸 수 있다. 세션보다 넓은 모드로 도는 하위 에이전트의 도구 호출은 거부한다. 메인 스레드는 보지 않는다.
+          PreToolUse: [{ hooks: [async (input: unknown) => this.onSubagentPreToolUse(input as { agent_id?: string; permission_mode?: string; tool_name?: string })] }],
           ...(scope.turnHook
             ? { UserPromptSubmit: [{ hooks: [(input: unknown) => this.onUserPromptSubmit(input as { prompt?: string })] }] }
             : {}),
@@ -324,10 +327,19 @@ export class ClaudeRuntime implements AgentRuntime {
     });
   }
 
-  /** PreToolUse 훅 — 수동 세션의 하위 에이전트가 세션보다 넓은 권한 모드로 도구를 쓰려 하면 거부한다. */
-  private onSubagentPreToolUse(input: { agent_id?: string; permission_mode?: string }): Record<string, unknown> {
-    const wider = input.permission_mode === "acceptEdits" || input.permission_mode === "auto" || input.permission_mode === "bypassPermissions";
-    if (!input.agent_id || this.permissionMode !== "manual" || !wider) return {};
+  /**
+   * PreToolUse 훅. 하위 에이전트(agent_id가 있는 호출)만 다룬다. 메인 스레드는 기존 canUseTool 경로를 그대로 탄다.
+   *  - 권한 무시 세션: 일반 도구를 허용한다. SDK가 백그라운드 하위 에이전트의 "물어야 함"을 canUseTool 없이 거부할 수
+   *    있어서다. 사람의 답이 필요한 도구(질문, 계획 종료)는 허용하지 않아 기존 경로로 보낸다.
+   *  - 그 밖의 세션: 하위 에이전트의 모드가 세션 모드(수동 < 편집 자동 수락 < 자동)보다 넓으면 거부한다.
+   */
+  private onSubagentPreToolUse(input: { agent_id?: string; permission_mode?: string; tool_name?: string }): Record<string, unknown> {
+    if (!input.agent_id) return {};
+    if (this.permissionMode === "full") {
+      if (input.tool_name === "AskUserQuestion" || input.tool_name === "ExitPlanMode") return {};
+      return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow" } };
+    }
+    if ((SUBAGENT_MODE_RANK[input.permission_mode ?? ""] ?? -1) <= SESSION_MODE_RANK[this.permissionMode]) return {};
     return {
       hookSpecificOutput: {
         hookEventName: "PreToolUse",

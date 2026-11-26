@@ -37,7 +37,7 @@ const MAX_DEFINITION_FILES = 200;
 /** 카드 앞에서 권한을 바꾸거나 도구를 미리 허용할 수 있는 frontmatter 키. */
 const RISKY_FRONTMATTER = /^(permissionMode|hooks|mcpServers|allowed-tools)\s*:/m;
 
-/** 폴더 아래 `.md` 파일(only가 있으면 그 이름만)을 모은다. 심볼릭 링크는 따라가지 않는다. 폴더를 못 읽으면(없는 경우 제외) null. */
+/** 폴더 아래 `.md` 파일(only가 있으면 그 이름만)을 모은다. 링크나 일반 파일·폴더가 아닌 항목을 만나면 null이다(따라가지도 열지도 않는다). 폴더를 못 읽으면(없는 경우 제외) null. */
 async function collectDefinitions(dir: string, recursive: boolean, only?: string): Promise<string[] | null> {
   let entries: import("node:fs").Dirent[];
   try {
@@ -48,6 +48,8 @@ async function collectDefinitions(dir: string, recursive: boolean, only?: string
   const files: string[] = [];
   for (const entry of entries) {
     const full = path.join(dir, entry.name);
+    // 링크나 일반 파일·폴더가 아닌 항목은 따라가지도 열지도 않고 "모름"으로 답한다.
+    if (!entry.isDirectory() && !entry.isFile()) return null;
     if (entry.isDirectory() && recursive) {
       const sub = await collectDefinitions(full, recursive, only);
       if (!sub) return null;
@@ -56,6 +58,23 @@ async function collectDefinitions(dir: string, recursive: boolean, only?: string
     if (files.length > MAX_DEFINITION_FILES) return null;
   }
   return files;
+}
+
+/** 스킬은 `skills/<이름>/SKILL.md` 한 단계만 본다. 폴더를 못 읽거나 링크 등이 있으면 [null]. */
+async function collectSkills(dir: string): Promise<Array<string[] | null>> {
+  let entries: import("node:fs").Dirent[];
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch (e) {
+    return [(e as { code?: string }).code === "ENOENT" ? [] : null];
+  }
+  const groups: Array<string[] | null> = [];
+  for (const entry of entries) {
+    if (entry.isDirectory()) groups.push(await collectDefinitions(path.join(dir, entry.name), false, "SKILL.md"));
+    else if (!entry.isFile()) return [null];
+    if (groups.length > MAX_DEFINITION_FILES) return [null];
+  }
+  return groups;
 }
 
 /**
@@ -68,7 +87,7 @@ async function projectDefinitionsAreRisky(cwd: string): Promise<boolean> {
   const groups = [
     await collectDefinitions(path.join(base, "agents"), false),
     await collectDefinitions(path.join(base, "commands"), true),
-    await collectDefinitions(path.join(base, "skills"), true, "SKILL.md"),
+    ...(await collectSkills(path.join(base, "skills"))),
   ];
   if (groups.some((g) => g === null)) return true;
   const files = groups.flat() as string[];
@@ -76,7 +95,7 @@ async function projectDefinitionsAreRisky(cwd: string): Promise<boolean> {
   for (const file of files) {
     try {
       // 일반 파일만 연다. FIFO를 열면 쓰는 쪽이 올 때까지 멈춘다.
-      if (!(await fs.lstat(file)).isFile()) continue;
+      if (!(await fs.lstat(file)).isFile()) return true;
       const fh = await fs.open(file, "r");
       try {
         const buf = Buffer.alloc(FRONTMATTER_BYTES);

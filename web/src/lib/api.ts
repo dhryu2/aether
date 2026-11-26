@@ -230,7 +230,7 @@ export const api = {
   listProviders: () => req<ProvidersResponse>('/api/providers'),
   // 지금 고를 수 있는 서비스인지(프로그램 설치, 로그인, 모델 서버). 새 세션 창이 열릴 때마다 묻는다.
   providerAvailability: () => req<ProviderAvailabilityResponse>('/api/providers/availability'),
-  // AI 서비스의 인증 방식(구독/API 키). 방식을 고르는 서비스만 응답에 있다. 바꾼 방식은 새 세션부터 적용된다.
+  // AI 서비스의 인증 방식(구독/API 키). 방식을 고르는 서비스만 응답에 있다. 바꾸면 열린 세션도 하던 응답을 마친 뒤 새 방식으로 다시 뜬다.
   providerCredentials: () => req<ProviderCredentialsResponse>('/api/provider-credentials'),
   putCredentialMode: (provider: string, mode: CredentialMode) =>
     req<CredentialState>(`/api/provider-credentials/${encodeURIComponent(provider)}/mode`, { method: 'PUT', body: JSON.stringify({ mode }) }),

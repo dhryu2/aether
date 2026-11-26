@@ -195,10 +195,10 @@ export const settings: Dict = {
   'settings.cred.cancel': { ko: '취소', en: 'Cancel' },
   'settings.cred.delete': { ko: '삭제', en: 'Delete' },
   'settings.cred.deleteTitle': { ko: 'API 키를 삭제할까요?', en: 'Delete the API key?' },
-  'settings.cred.deleteMessage': { ko: '저장된 키가 지워지고 구독으로 돌아가요. 새 세션부터 적용돼요.', en: 'The saved key is removed and Aether goes back to your subscription. This applies from new sessions.' },
+  'settings.cred.deleteMessage': { ko: '저장된 키가 지워지고 구독으로 돌아가요.', en: 'The saved key is removed and Aether goes back to your subscription.' },
   'settings.cred.note': {
-    ko: 'API 키를 쓰면 그 서비스 계정에 사용한 만큼 요금이 나가요. 바꾼 방식은 새 세션부터 적용돼요. 이미 열려 있는 세션은 그대로예요.',
-    en: 'With an API key, usage is billed to your account with that service. A changed method applies from new sessions. Open sessions keep their current method.',
+    ko: 'API 키를 쓰면 그 서비스 계정에 사용한 만큼 요금이 나가요. 바꾼 방식은 바로 적용돼요. 응답 중인 세션은 그 응답을 마친 뒤부터 바뀌어요.',
+    en: 'With an API key, usage is billed to your account with that service. A change applies right away. A session that is responding switches once that response finishes.',
   },
   'settings.llm.failed': { ko: '상태를 확인하지 못했어요.', en: 'Could not check the status.' },
 

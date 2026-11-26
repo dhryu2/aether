@@ -214,6 +214,29 @@ async function main() {
       await sessionManager.sweepIdle(Date.now() + 16 * MIN);
       un();
       check(seen.join() === "ended,active,ended", "잠듦 → 깨움 → 잠듦마다 상태 알림이 나간다", seen);
+
+      // 인증 방식이 바뀌면 끄기 설정이어도 일이 끝나는 대로 그 provider 세션만 잠든다(다음 입력 때 새 인증으로 뜬다).
+      writeIdleSleepMinutes(0);
+      await post(`/api/sessions/${id}/wake`, {});
+      const other = sessionManager.create({ cwd, provider: ids.find((p) => p !== provider)! });
+      await turn(other, "다른 서비스");
+      sessionManager.switchCredentials(provider);
+      await waitUntil(() => !sessionManager.get(id));
+      check(sessionManager.hasDiskSession(id) && !!sessionManager.get(other.id), "방식이 바뀌면 쉬는 세션은 바로 잠들고 다른 provider 세션은 그대로다");
+      await post(`/api/sessions/${id}/wake`, {});
+      const busy = sessionManager.get(id)!;
+      await busy.push("ASK:/tmp/x");
+      await waitUntil(() => busy.pendingPermissions().length > 0);
+      sessionManager.switchCredentials(provider);
+      await sleep(20);
+      check((await sessionManager.sweepIdle(Date.now())) === 0 && sessionManager.get(id) === busy, "방식이 바뀌어도 일하는 세션은 잠재우지 않는다");
+      busy.resolvePermission(busy.pendingPermissions()[0].id, "deny");
+      await waitUntil(() => !busy.isTurnOpen);
+      check((await sessionManager.sweepIdle(Date.now())) === 1 && !sessionManager.get(id), "일이 끝나면 다음 훑기에 잠든다");
+      await post(`/api/sessions/${id}/wake`, {});
+      check((await sessionManager.sweepIdle(Date.now())) === 0 && !!sessionManager.get(id), "새 인증으로 깨어난 세션은 다시 잠재우지 않는다");
+      sessionManager.delete(other.id);
+      writeIdleSleepMinutes(15);
       sessionManager.delete(id);
     }
 

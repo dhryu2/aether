@@ -140,6 +140,17 @@ class SessionManager {
   /** 방금 잠든 세션의 실행기가 내려가기를 기다리는 약속. 같은 세션을 다시 띄우기 전에 기다려 프로세스가 둘 뜨지 않게 한다. */
   private sleepSettling = new Map<string, Promise<void>>();
   private sweeping = false;
+  /** 인증 방식이 바뀌기 전에 실행기를 띄운 세션. 잠들었다 깨면 새 세션 객체가 되어 여기서 빠진다. */
+  private credentialSwitch = new WeakSet<LiveSession>();
+
+  /**
+   * provider의 인증 방식이나 키가 바뀌었다. 실행기는 띄울 때의 인증을 계속 쓰므로, 열린 세션을 일이 끝나는 대로 잠재워
+   * 다음 입력 때 새 인증으로 다시 띄우게 한다. 대화는 잠재우기와 같은 길로 이어진다.
+   */
+  switchCredentials(provider: ProviderId): void {
+    for (const live of this.sessions.values()) if (live.provider === provider) this.credentialSwitch.add(live);
+    void this.sweepIdle(Date.now()).catch((e) => void reportError(e, { component: "session", operation: "session.sleep.credential_switch" }));
+  }
 
   setNotifyOut(fn: ((intent: NotifyIntent) => void) | undefined): void {
     this.notifyOut = fn;
@@ -1130,15 +1141,18 @@ class SessionManager {
   /**
    * 쉬는 시간이 지난 세션을 잠재운다. 60초마다 서버가 부른다. 잠재운 수를 돌려준다.
    * 대기 시간은 부를 때마다 설정에서 읽으므로 바꾼 값이 다음 훑기부터 적용된다. 0이면 아무것도 하지 않는다.
+   * 인증 방식이 바뀐 뒤의 세션은 대기 시간과 끄기 설정에 상관없이, 일하지 않으면 바로 잠재운다.
    */
   async sweepIdle(now: number): Promise<number> {
     const idleMs = readIdleSleepMs();
-    if (idleMs <= 0 || this.sweeping) return 0;
+    if (this.sweeping) return 0;
     this.sweeping = true;
     let slept = 0;
     try {
       for (const live of [...this.sessions.values()]) {
-        if (await this.sleepIfIdle(live, now, idleMs)) slept += 1;
+        const ms = this.credentialSwitch.has(live) ? 0 : idleMs;
+        if (ms <= 0 && !this.credentialSwitch.has(live)) continue;
+        if (await this.sleepIfIdle(live, now, ms)) slept += 1;
       }
     } finally {
       this.sweeping = false;

@@ -103,8 +103,9 @@ export function writeShortcut(configDir: string, port: number, platform: NodeJS.
     : `[InternetShortcut]\r\nURL=${url}\r\n`;
   try {
     fs.mkdirSync(configDir, { recursive: true });
-    fs.writeFileSync(file, body, { mode: 0o600 });
-    fs.chmodSync(file, 0o600); // 이미 644로 있던 파일도 고친다(윈도우에서는 아무 일도 하지 않는다)
+    const tmp = `${file}.${process.pid}.tmp`; // 0600 임시 파일에 쓴 뒤 바꿔 넣어, 644로 있던 파일에 값이 먼저 쓰이지 않게 한다
+    fs.writeFileSync(tmp, body, { mode: 0o600 });
+    fs.renameSync(tmp, file);
     return file;
   } catch {
     return undefined;

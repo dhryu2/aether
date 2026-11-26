@@ -193,8 +193,6 @@ app.use("/api/fs", fsRouter);
 app.use("/api/push", createAuthMiddleware(selectStrategy()));
 app.use("/api/push", pushRouter);
 
-// 데스크톱 알림 SSE(보호) — 판정부 의도를 구독자에게만 전달
-
 // provider 원격 재인증(보호) — 가장 민감(마스터 creds 통로). 인증 게이트 안쪽 + tailnet 경계.
 //   경로는 provider별 하나뿐이다. 구 경로 `/api/claude-auth/*`는 프론트 전환과 함께 8d-3에서 지웠다(D9).
 app.use("/api/provider-auth", createAuthMiddleware(selectStrategy()));

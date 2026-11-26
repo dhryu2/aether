@@ -45,7 +45,7 @@ authRouter.post("/login", async (req, res) => {
   }
   // 발급 목록에 있는 기기의 토큰이 실려 오면 전체 잠금을 건너뛰고 그 기기 칸으로 센다(주소는 상대가 고를 수 있다).
   const presented = req.cookies?.[COOKIE] || bearerToken(req);
-  const device = typeof presented === "string" && presented ? await knownDeviceKey(presented) : undefined;
+  const device = config.authMode === "password" && typeof presented === "string" && presented ? await knownDeviceKey(presented) : undefined;
   const wait = device ? limiter.acquire(`device:${device}`, { skipGlobal: true }) : limiter.acquire(req.ip ?? "");
   if (wait) {
     res.set("Retry-After", String(wait));

@@ -503,10 +503,18 @@ export function applyIsolatedWorkspace(cwd: string, workspaceSource: string): vo
       try {
         const o = fs.fstatSync(fd);
         if (!o.isFile() || o.dev !== dev || o.ino !== ino) throw new Error(rel); // 검사 뒤 다른 파일로 바뀜
-        const data = fs.readFileSync(fd); // shortcut: 파일 전체를 메모리에 올린다, 아주 큰 파일 반영이 문제가 되면 조각 복사로 바꾼다
-        fs.rmSync(to, { force: true }); // 대상을 지우고 새로 써서 읽기 전용·실행 권한이 그대로 동작한다
-        fs.writeFileSync(to, data, { flag: "wx" });
-        fs.chmodSync(to, o.mode & 0o777); // umask에 깎인 권한을 되돌린다
+        // 임시 이름에 조각으로 쓴 뒤 이름을 바꿔 넣는다. 중간에 실패해도 원 폴더에 반쯤 쓴 파일이 남지 않는다.
+        const tmp = `${to}.aether-apply-${process.pid}`;
+        const out = fs.openSync(tmp, "wx");
+        try {
+          try {
+            const buf = Buffer.allocUnsafe(1 << 20);
+            for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) fs.writeSync(out, buf, 0, n);
+            fs.fchmodSync(out, o.mode & 0o777); // umask에 깎인 권한을 되돌린다
+          } finally { fs.closeSync(out); }
+          fs.rmSync(to, { force: true }); // 대상을 지우고 새로 넣어 읽기 전용·실행 권한이 그대로 동작한다
+          fs.renameSync(tmp, to);
+        } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
       } finally { fs.closeSync(fd); }
     }
   } catch (e) {

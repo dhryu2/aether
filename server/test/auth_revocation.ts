@@ -409,6 +409,9 @@ try {
     const dev: number[] = [];
     for (let i = 0; i < 5; i++) dev.push((await login("wrong-example-pass", `198.51.100.${i + 1}`, expired)).status);
     check(dev.every((c) => c === 401) && (await login("example-pass-A1", "198.51.100.9", expired)).status === 429, "R6 알려진 기기도 자기 칸에서는 5번 실패하면 잠긴다(주소를 바꿔도)");
+    (config as { authMode: string }).authMode = "off";
+    check((await login("x", "203.0.113.1", expired)).status !== 500, "R7 비밀번호 모드가 아닐 때 쿠키를 실은 로그인이 500이 아니다");
+    (config as { authMode: string }).authMode = "password";
     server.close();
   }
 } finally {

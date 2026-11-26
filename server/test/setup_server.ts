@@ -13,7 +13,7 @@ import { config } from "../config";
 import { TERMS_VERSION } from "../../shared/terms";
 import type { AppPaths } from "../setup/paths";
 import { createSetupApp } from "../setup/app";
-import { pickFolder } from "../setup/desktop";
+import { pickFolder, writeShortcut } from "../setup/desktop";
 import { startSetupServer } from "../setup/main";
 import { defaultSaveDeps, type SaveDeps } from "../setup/save";
 
@@ -354,6 +354,14 @@ const shortcutFile = path.join(p4.configDir, process.platform === "darwin" ? "Ae
 check(fs.readFileSync(shortcutFile, "utf8").includes(`127.0.0.1:${addr.port}/?setup=${TOKEN}`), "시작할 때 쓰는 바로가기에는 일회용 값이 붙는다");
 if (process.platform !== "win32") check((fs.statSync(shortcutFile).mode & 0o777) === 0o600, "일회용 값이 든 바로가기는 0600");
 m.close();
+if (process.platform !== "win32") {
+  const sc = fs.mkdtempSync(path.join(os.tmpdir(), "aether-shortcut-"));
+  const old = path.join(sc, process.platform === "darwin" ? "Aether.webloc" : "Aether.url");
+  fs.writeFileSync(old, "old", { mode: 0o644 });
+  fs.chmodSync(old, 0o644);
+  const wrote = writeShortcut(sc, 8787, process.platform, "?setup=dummy");
+  check(wrote === old && (fs.statSync(old).mode & 0o777) === 0o600 && fs.readFileSync(old, "utf8").includes("?setup=dummy") && fs.readdirSync(sc).length === 1, "0644로 있던 바로가기도 0600으로 바뀌고 임시 파일이 남지 않는다");
+}
 hold.close();
 if (savedHost === undefined) delete process.env.AETHER_HOST; else process.env.AETHER_HOST = savedHost;
 

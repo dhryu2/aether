@@ -251,6 +251,12 @@ const tauriServerHits = files.filter((rel) => {
 });
 check(tauriServerHits.length === 0, `서버 생산 코드의 Tauri import 0건 (위반: ${tauriServerHits.join(", ") || "없음"})`);
 
+// 기능 본체 폴더에 tauri 낱말 0
+for (const dir of ["sessions", "providers", "memory", "search", "skill"]) {
+  const hits = files.filter((rel) => rel.startsWith(dir + path.sep) && /\btauri\b/i.test(read(rel)));
+  check(hits.length === 0, `서버 ${dir}/ tauri 낱말 0건 (위반: ${hits.join(", ") || "없음"})`);
+}
+
 // ── 잔여 목록 실재 ──
 check(RESIDUE.length > 0, `잔여 목록이 비어 있지 않다 (${RESIDUE.length}항)`);
 check(

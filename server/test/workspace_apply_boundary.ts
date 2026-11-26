@@ -161,11 +161,24 @@ console.log("검사 뒤 바꿔치기");
     (fs as any).mkdirSync = (...a: any[]) => { if (!done) { done = true; hook(); } return (orig as any)(...a); };
     try { return apply(d, src); } finally { (fs as any).mkdirSync = orig; }
   };
-  const src = setup(); w(path.join(src, "b.txt"), "B"); commit(src); const d = mk(src);
-  w(path.join(d, "b.txt"), "NEW");
-  const e = withSwap(src, d, () => { fs.rmSync(path.join(d, "b.txt")); fs.symlinkSync(path.join(outside, "keep.txt"), path.join(d, "b.txt")); });
-  const st = fs.lstatSync(path.join(src, "b.txt"), { throwIfNoEntry: false });
-  check(e !== null && !!st && !st.isSymbolicLink() && rd(path.join(src, "b.txt")) === "B", "검사 뒤 일반 파일이 링크로 바뀌면 거절하고 링크를 만들지 않는다", e);
+  // 원 폴더에 없는 새 파일을 검사 뒤 바꿔친다(원 폴더에 있는 파일이면 옛 코드도 다른 이유로 실패해 시험이 되지 않는다).
+  for (const [kind, swap] of [
+    ["밖을 가리키는 링크", (f: string) => fs.symlinkSync(path.join(outside, "keep.txt"), f)],
+    ["밖 파일의 하드 링크", (f: string) => fs.linkSync(path.join(outside, "keep.txt"), f)],
+  ] as const) {
+    const src = setup(); const d = mk(src);
+    w(path.join(d, "n.txt"), "NEW");
+    const e = withSwap(src, d, () => { fs.rmSync(path.join(d, "n.txt")); swap(path.join(d, "n.txt")); });
+    check(e !== null && !fs.existsSync(path.join(src, "n.txt")) && rd(path.join(outside, "keep.txt")) === "KEEP", `검사 뒤 새 일반 파일이 ${kind}로 바뀌면 거절하고 아무것도 만들지 않는다`, e);
+  }
+}
+{
+  const src = setup(); const d = mk(src);
+  const big = Buffer.alloc(3 * 1024 * 1024 + 123); for (let i = 0; i < big.length; i++) big[i] = (i * 31 + (i >> 8)) & 0xff;
+  fs.writeFileSync(path.join(d, "big.bin"), big);
+  const e = apply(d, src);
+  check(e === null && fs.readFileSync(path.join(src, "big.bin")).equals(big), "조각 크기보다 큰 파일도 내용이 그대로 옮겨진다", e);
+  check(fs.readdirSync(src).every((f) => !f.includes("aether-apply")), "옮긴 뒤 임시 파일이 남지 않는다");
 }
 {
   const src = setup(); const d = mk(src);

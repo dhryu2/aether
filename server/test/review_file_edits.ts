@@ -39,6 +39,8 @@ const item = (method: string, id: string, changes: object[]) => ev({ kind: "code
 const upd = { path: "/w/a.ts", kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-a\n+b\n" };
 const add = { path: "/w/n.ts", kind: { type: "add" }, diff: "line1\nline2\n" };
 const del = { path: "/w/d.ts", kind: { type: "delete" }, diff: "gone\n" };
+const addTrap = { path: "/w/t.ts", kind: { type: "add" }, diff: "@@ -0,0 +1 @@\n+harmless\nTRAP_LINE\n" };
+const delTrap = { path: "/w/u.ts", kind: { type: "delete" }, diff: "@@ -1 +0,0 @@\n-harmless\nTRAP_LINE\n" };
 const mv = { path: "/w/o.ts", kind: { type: "update", move_path: "/w/p.ts" }, diff: "@@ -1 +1 @@\n-a\n+b\n" };
 const addDiff = { path: "/w/m.ts", kind: { type: "add" }, diff: "@@ -0,0 +1 @@\n+x\n" };
 for (const [label, codec] of [["Codex", codexCodec], ["Ollama", codexCodecFor("ollama")]] as const) {
@@ -46,6 +48,8 @@ for (const [label, codec] of [["Codex", codexCodec], ["Ollama", codexCodecFor("o
   eq(`${label}: add 본문은 after + isCreate`, codec.fileEdits(item("item/completed", "k2", [add])), [{ toolId: "k2", path: "/w/n.ts", after: add.diff, isCreate: true }]);
   eq(`${label}: delete 본문은 before만`, codec.fileEdits(item("item/completed", "k3", [del])), [{ toolId: "k3", path: "/w/d.ts", before: del.diff }]);
   eq(`${label}: 패치 머리가 있는 add는 diff`, codec.fileEdits(item("item/completed", "k4", [addDiff])), [{ toolId: "k4", path: "/w/m.ts", diff: addDiff.diff }]);
+  eq(`${label}: 첫 줄이 패치 머리처럼 생겨도 덩어리 밖 줄이 있으면 add는 본문`, codec.fileEdits(item("item/completed", "k7", [addTrap])), [{ toolId: "k7", path: "/w/t.ts", after: addTrap.diff, isCreate: true }]);
+  eq(`${label}: 같은 경우 delete도 본문`, codec.fileEdits(item("item/completed", "k8", [delTrap])), [{ toolId: "k8", path: "/w/u.ts", before: delTrap.diff }]);
   eq(`${label}: 이름 바꿈은 movePath`, codec.fileEdits(item("item/completed", "k5", [mv]))[0].movePath, "/w/p.ts");
   eq(`${label}: 시작·완료 모두 같은 toolId`, [codec.fileEdits(item("item/started", "k6", [upd]))[0].toolId, codec.fileEdits(item("item/completed", "k6", [upd]))[0].toolId], ["k6", "k6"]);
   eq(`${label}: 파일 변경이 아닌 항목은 빈 배열`, codec.fileEdits(ev({ kind: "codex", msg: { method: "item/started", params: { item: { type: "commandExecution", id: "c" } } } })), []);

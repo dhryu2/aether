@@ -232,10 +232,30 @@ class CodexPersistFilter implements ProviderPersistFilter {
   }
 }
 
-/** diff 칸이 패치인가. 패치는 첫 줄(또는 ---/+++ 머리 다음 줄)이 @@ -숫자 로 시작한다. 새 파일 본문 속 @@ 줄에 속지 않는다. */
+/**
+ * diff 칸이 패치인가. 패치는 첫 줄(또는 ---/+++ 머리 다음 줄)이 @@ -숫자 로 시작하고, 그 덩어리들이 줄 수를 채운 뒤
+ * 남는 줄이 없다. 본문 첫 줄이 패치 머리처럼 생기고 뒤에 줄이 더 있는 경우를 패치로 오인하면 그 줄이 사라진다.
+ */
 export function codexDiffIsPatch(diff: string): boolean {
   const lines = diff.split("\n");
-  return /^@@ -\d/.test(lines[lines[0]?.startsWith("--- ") && lines[1]?.startsWith("+++ ") ? 2 : 0] ?? "");
+  if (lines.length && lines[lines.length - 1] === "") lines.pop();
+  let i = lines[0]?.startsWith("--- ") && lines[1]?.startsWith("+++ ") ? 2 : 0;
+  if (!/^@@ -\d/.test(lines[i] ?? "")) return false;
+  while (i < lines.length) {
+    const h = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(lines[i]);
+    if (!h) return false; // 덩어리가 끝난 뒤 남은 줄 — 패치가 아니라 본문이다
+    let oldLeft = h[1] === undefined ? 1 : Number(h[1]);
+    let newLeft = h[2] === undefined ? 1 : Number(h[2]);
+    i++;
+    while ((oldLeft > 0 || newLeft > 0) && i < lines.length) {
+      const c = lines[i][0] ?? " ";
+      if (c === "\\") { i++; continue; }
+      if (c === " ") { oldLeft--; newLeft--; } else if (c === "+") newLeft--; else if (c === "-") oldLeft--; else return false;
+      i++;
+    }
+    while (lines[i]?.startsWith("\\")) i++;
+  }
+  return true;
 }
 
 /** fileChange 항목의 changes[] → 조각. 추가·삭제인데 패치 머리(@@)가 없으면 diff 칸이 파일 본문 자체다. */

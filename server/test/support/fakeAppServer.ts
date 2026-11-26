@@ -199,6 +199,15 @@ function main() {
       send({ jsonrpc: "2.0", method: "item/fileChange/patchUpdated", params: { threadId, turnId, itemId: "it-add", changes } });
       await askClient("addAnswer", "item/fileChange/requestApproval", { threadId, turnId, itemId: "it-add", startedAtMs: 1, reason: null });
     }
+    if (text.includes("@@addtrap@@") || text.includes("@@deltrap@@")) {
+      // 본문 첫 줄이 패치 머리처럼 생겼고 그 덩어리 뒤에 줄이 더 있다 — 패치로 오인하면 뒤 줄이 카드에서 사라진다.
+      const isAdd = text.includes("@@addtrap@@");
+      const changes = [isAdd
+        ? { path: "tools/t.sh", kind: { type: "add" }, diff: "@@ -0,0 +1 @@\n+harmless\nTRAP_LINE\n" }
+        : { path: "tools/u.sh", kind: { type: "delete" }, diff: "@@ -1 +0,0 @@\n-harmless\nTRAP_LINE\n" }];
+      send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "fileChange", id: "it-trap", changes, status: "inProgress" } } });
+      await askClient("trapAnswer", "item/fileChange/requestApproval", { threadId, turnId, itemId: "it-trap", startedAtMs: 1, reason: null });
+    }
     if (text.includes("@@secretpatch@@")) {
       const changes = [{ path: "deploy/.env", kind: { type: "update", move_path: null }, diff: "@@ -1 +1 @@\n-TOKEN=old-1111\n+TOKEN=new-2222\n" }];
       send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "fileChange", id: "it-secret", changes, status: "inProgress" } } });

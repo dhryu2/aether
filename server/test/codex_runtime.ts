@@ -158,8 +158,9 @@ async function main() {
       spawnCfg.overrides,
     );
     // 하위 에이전트 스레드는 턴 값을 못 싣는다 — 프로세스 기본값이 가장 좁은 값이어야 한다.
+    //   승인 정책은 넣지 않는다: 설치된 Codex 버전에 따라 폐기된 값은 시작을 막는다.
+    check(!spawnCfg.overrides.some((v) => v.startsWith("approval_policy")), "① 승인 정책은 실행 인자로 못 박지 않는다", spawnCfg.overrides);
     for (const v of [
-      'approval_policy="untrusted"',
       'approvals_reviewer="user"',
       'sandbox_mode="workspace-write"',
       "sandbox_workspace_write.network_access=false",
@@ -606,6 +607,16 @@ async function main() {
     await h.rt.dispose();
   }
 
+  for (const [tag, mark, kind] of [["@@addtrap@@", "+", "추가"], ["@@deltrap@@", "-", "삭제"]] as const) {
+    const asks: PermissionAsk[] = [];
+    const h = start({ permissionMode: "manual", onPermission: async (a) => { asks.push(a); return { allow: false, message: "거부" }; } });
+    h.rt.push({ text: `${tag} 시험` });
+    await until(() => turnsDone(h) === 1, 8000);
+    const lines = (asks[0]?.mutation?.hunks ?? []).flatMap((hk) => hk.lines);
+    check(lines.includes(`${mark}TRAP_LINE`) && lines.includes(`${mark}${mark}harmless`) && lines.includes(`${mark}@@ -${mark === "+" ? "0,0 +1" : "1 +0,0"} @@`), `④f 패치 머리처럼 생긴 ${kind} 본문의 모든 줄이 카드에 보인다`, lines);
+    await h.rt.dispose();
+  }
+
   // ── ④g 줄이 버려진 프로세스는 편집 자동 수락을 하지 않는다(어느 항목이 빠졌는지 모른다) ──
   {
     const asks: PermissionAsk[] = [];
@@ -613,6 +624,7 @@ async function main() {
     h.rt.push({ text: "@@dropline@@ @@patch@@ 고쳐줘" });
     await until(() => turnsDone(h) === 1, 8000);
     check(asks.length === 1 && asks[0].toolName === "fileChange", "④g 줄 버림이 있으면 폴더 안 변경도 카드로 묻는다", asks.length);
+    check((asks[0]?.description ?? "").includes("자동으로 수락하지 않아요"), "④g 카드 설명에 자동 수락을 껐다는 안내가 실린다", asks[0]?.description);
     await h.rt.dispose();
   }
 

@@ -109,15 +109,15 @@ function isContextCompactionCompleted(n: CodexNotification): boolean {
  * 버전이 바뀌면 이름이나 동작이 달라질 수 있다. `test:boundary`가 설치된 CLI 버전이 핀과 같은지
  * 확인하고, 이 문자열이 통째로 바뀌면 같은 검사가 실패한다.
  *
- * **아래 여섯 줄은 가장 좁은 정책의 기본값이다.** 하위 에이전트 스레드는 Aether가 턴을 시작하지 않아
+ * **아래 다섯 줄은 가장 좁은 정책의 기본값이다.** 승인 정책(`approval_policy`)은 넣지 않는다 — 설치된 Codex 버전에 따라
+ * 폐기된 값은 프로세스 시작을 막고, 양쪽 버전이 받는 값(`on-request`·`never`)은 사람 승인을 강제하지 못한다. 하위 에이전트 스레드는 Aether가 턴을 시작하지 않아
  * 턴 값(승인 정책·샌드박스)을 실을 수 없다. 이 실행 인자는 사용자 config.toml이나 신뢰한 폴더의
- * .codex/config.toml보다 우선하므로, 하위 스레드가 설정 층 값을 쓰더라도 사람 승인과 닫힌 샌드박스가 된다.
+ * .codex/config.toml보다 우선하므로, 하위 스레드가 설정 층 값을 쓰더라도 판단 주체는 사람이고 샌드박스는 닫힌다.
  * 메인 스레드는 지금처럼 thread/start와 turn/start마다 모드 값을 실어 덮어쓴다.
  */
 export const SESSION_CONFIG_OVERRIDES: readonly string[] = [
   "tools.experimental_request_user_input.enabled=true",
   "features.default_mode_request_user_input=true",
-  'approval_policy="untrusted"',
   'approvals_reviewer="user"',
   'sandbox_mode="workspace-write"',
   "sandbox_workspace_write.network_access=false",
@@ -1091,17 +1091,18 @@ export class CodexRuntime implements AgentRuntime {
         // 승인 요청 payload에는 diff가 없다(8a 실측). diff는 같은 itemId의 파일 변경 항목에 실려 먼저 온다.
         const changes = this.fileChanges.get(p.itemId) ?? [];
         // 편집 자동 수락: 변경이 전부 작업 폴더 안이면 카드 없이 받는다. 폴더 밖이거나 경로를 모르면 카드로 묻는다.
+        const insideFolder = this.permissionMode === "edits" && !p.grantRoot && changesInsideFolder(this.opts.cwd, changes.flatMap((c) => (c.movePath ? [c.path, c.movePath] : [c.path])));
         // shortcut: 어느 항목의 줄이 버려졌는지 모르므로 버림이 한 번이라도 있으면 그 프로세스 동안 카드로 묻는다, 버림이 잦아지면 항목별로 무효화한다.
-        if (this.permissionMode === "edits" && this.server.diagnostics.droppedLines === 0 && !p.grantRoot && changesInsideFolder(this.opts.cwd, changes.flatMap((c) => (c.movePath ? [c.path, c.movePath] : [c.path])))) {
-          return { decision: "accept" };
-        }
+        const dropped = this.server.diagnostics.droppedLines > 0;
+        if (insideFolder && !dropped) return { decision: "accept" };
+        const droppedNote = insideFolder && dropped ? st("notice.codex.autoAcceptOffAfterDrop") : "";
         const out = await this.opts.onPermission({
           toolName: "fileChange",
           displayName: st("notice.codex.tool.fileChange"),
           input: { path: changes.map((c) => c.path).join(", ") },
           mutation: previewFromUnifiedDiff(changes, this.opts.cwd),
           toolUseID: p.itemId,
-          description: p.reason ?? undefined,
+          description: [p.reason, droppedNote].filter(Boolean).join("\n") || undefined,
           toolKind: itemToolKind("fileChange") ?? "file_change",
           signal,
         });

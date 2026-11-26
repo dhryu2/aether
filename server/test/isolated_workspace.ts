@@ -280,6 +280,33 @@ check(!leftover.trim(), "폐기 후 aether/ 브랜치도 지운다", leftover);
   fs.rmSync(plain, { recursive: true, force: true });
 }
 
+// 실행 파일은 PATH에서 찾은 절대 경로로만 부른다. PATH의 폴더에 가짜가 있으면 그것을 쓰고, 없으면 열린 폴더 안의 같은 이름 파일을 실행하지 않는다.
+{
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), "aether-iso-fakebin-"));
+  const log = path.join(bin, "calls.log");
+  const fake = path.join(bin, "git");
+  const script = (file: string) => `#!/bin/sh\necho "$0" >> "${file}"\necho true\n`;
+  const planted = fs.mkdtempSync(path.join(os.tmpdir(), "aether-iso-planted-"));
+  const plantedLog = path.join(planted, "calls.log");
+  fs.writeFileSync(path.join(planted, "git"), script(plantedLog), { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  const emptyBin = fs.mkdtempSync(path.join(os.tmpdir(), "aether-iso-emptybin-"));
+  try {
+    if (process.platform !== "win32") { // 셸 스크립트를 실행 파일로 쓰는 시험이라 윈도우에서는 건너뛴다
+      fs.writeFileSync(fake, script(log), { mode: 0o755 });
+      process.env.PATH = bin;
+      check(isGitRepo(planted) === true && fs.existsSync(log) && fs.readFileSync(log, "utf8").trim() === fake, "PATH의 실행 파일을 절대 경로로 부른다");
+    }
+    process.env.PATH = emptyBin;
+    check(isGitRepo(planted) === false && !fs.existsSync(plantedLog), "PATH에 없으면 열린 폴더 안의 같은 이름 파일을 실행하지 않는다");
+  } finally {
+    process.env.PATH = originalPath;
+    for (const d of [bin, planted, emptyBin]) fs.rmSync(d, { recursive: true, force: true });
+  }
+  const text = fs.readFileSync(new URL("../sessions/isolatedWorkspace.ts", import.meta.url), "utf8");
+  check(!/(spawnSync|execFileSync|execFileP|execFile)\("git"/.test(text), "실행 파일을 이름만으로 부르는 곳이 없다");
+}
+
 fs.rmSync(source, { recursive: true, force: true });
 fs.rmSync(WORK, { recursive: true, force: true });
 if (DATA) fs.rmSync(DATA, { recursive: true, force: true });

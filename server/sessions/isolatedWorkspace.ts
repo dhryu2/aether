@@ -14,6 +14,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { config } from "../config";
 import { st } from "../i18n";
+import { findOnPath } from "../providers/installed";
 import { modelEnv } from "../providers/modelEnv";
 import type { IsolatedWorkspace } from "../providers/types";
 import { countLines, parseUnifiedDiff, patch, readBefore, type MutationPreview } from "./mutationPreview";
@@ -21,6 +22,13 @@ import { resolveFileUnderCwd } from "./safePath";
 
 const failures = new FailureTracker();
 const execFileP = promisify(execFile);
+
+/** git 실행 파일의 절대 경로. 이름만 넘기면 윈도우가 현재 폴더에서 먼저 찾으므로, 없으면 이름으로 되돌아가지 않고 ENOENT로 실패한다. */
+function gitBin(): string {
+  const bin = findOnPath("git");
+  if (!bin) throw Object.assign(new Error("spawn git ENOENT"), { code: "ENOENT" });
+  return bin;
+}
 
 /** 작업 복사본을 만들거나 다룰 수 없는 사정. 문구는 경로나 git 출력 없이 사용자에게 그대로 보여도 된다. */
 export class WorkspaceCopyError extends Error {
@@ -101,26 +109,26 @@ function gitEnv(cwd: string): NodeJS.ProcessEnv {
 
 /** 바이트 그대로 받는 git 실행. 실행 자체의 실패(없음·시간 초과·버퍼 초과)는 던진다. */
 function gitBytes(args: string[], cwd: string, env: NodeJS.ProcessEnv, opts: { input?: string; maxBuffer?: number; timeout?: number } = {}) {
-  const r = spawnSync("git", args, { cwd, env, input: opts.input, maxBuffer: opts.maxBuffer, timeout: opts.timeout ?? 60_000 });
+  const r = spawnSync(gitBin(), args, { cwd, env, input: opts.input, maxBuffer: opts.maxBuffer, timeout: opts.timeout ?? 60_000 });
   if (r.error) throw r.error;
   return r;
 }
 
 /** gitEnv의 비동기판. 읽기 경로(목록)가 이벤트 루프를 막지 않게 한다. */
 async function gitEnvAsync(cwd: string): Promise<NodeJS.ProcessEnv> {
-  const { stdout } = await execFileP("git", FILTER_LIST_ARGS, { cwd, timeout: 15_000, env: guardEnv(), encoding: "buffer" });
+  const { stdout } = await execFileP(gitBin(), FILTER_LIST_ARGS, { cwd, timeout: 15_000, env: guardEnv(), encoding: "buffer" });
   return guardedEnvFrom(stdout);
 }
 
 // configCwd: 조건부 include는 위치에 따라 달라지므로 필터가 실제로 도는 폴더 기준으로 목록을 읽는다.
 function git(args: string[], cwd: string, configCwd = cwd): string {
-  return execFileSync("git", args, { cwd, encoding: "utf8", timeout: 60_000, env: gitEnv(configCwd) }).trim();
+  return execFileSync(gitBin(), args, { cwd, encoding: "utf8", timeout: 60_000, env: gitEnv(configCwd) }).trim();
 }
 
 /** git 저장소 상태. git 프로그램이 없는 것(no_git)과 저장소가 아닌 것(not_repo)을 구분한다. */
 function gitRepoState(cwd: string): "repo" | "not_repo" | "no_git" {
   try {
-    execFileSync("git", ["rev-parse", "--is-inside-work-tree"], { cwd, encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"], env: guardEnv() });
+    execFileSync(gitBin(), ["rev-parse", "--is-inside-work-tree"], { cwd, encoding: "utf8", timeout: 15_000, stdio: ["ignore", "pipe", "ignore"], env: guardEnv() });
     return "repo";
   } catch (error) {
     // Git 저장소 여부를 탐지하는 정상 경로다.
@@ -135,7 +143,7 @@ export function isGitRepo(cwd: string): boolean {
 /** isGitRepo의 비동기판. 폴더 목록 응답이 이벤트 루프를 막지 않게 한다. */
 export async function isGitRepoAsync(cwd: string): Promise<boolean> {
   try {
-    await execFileP("git", ["rev-parse", "--is-inside-work-tree"], { cwd, timeout: 15_000, env: guardEnv() });
+    await execFileP(gitBin(), ["rev-parse", "--is-inside-work-tree"], { cwd, timeout: 15_000, env: guardEnv() });
     return true;
   } catch {
     // Git 저장소 여부를 탐지하는 정상 경로다.
@@ -158,7 +166,7 @@ function porcelain(cwd: string): string | null {
 /** porcelain의 비동기판. 실패 기록 키와 의미는 같다. */
 async function porcelainAsync(cwd: string): Promise<string | null> {
   try {
-    const { stdout } = await execFileP("git", ["status", "--porcelain", "--ignore-submodules=dirty"], { cwd, encoding: "utf8", timeout: 60_000, env: await gitEnvAsync(cwd) });
+    const { stdout } = await execFileP(gitBin(), ["status", "--porcelain", "--ignore-submodules=dirty"], { cwd, encoding: "utf8", timeout: 60_000, env: await gitEnvAsync(cwd) });
     failures.clear(`status:${cwd}`);
     return stdout.trim();
   } catch (error) {
@@ -186,7 +194,7 @@ export async function folderReviewStateAsync(cwd: string, files: readonly string
   if (!(await isGitRepoAsync(cwd))) return null;
   try {
     const env = await gitEnvAsync(cwd);
-    const out = (args: string[]) => execFileP("git", args, { cwd, encoding: "utf8", timeout: 60_000, env, maxBuffer: 16 * 1024 * 1024 });
+    const out = (args: string[]) => execFileP(gitBin(), args, { cwd, encoding: "utf8", timeout: 60_000, env, maxBuffer: 16 * 1024 * 1024 });
     const root = (await out(["rev-parse", "--show-toplevel"])).stdout.trim();
     const status = (await out(["status", "--porcelain=v1", "-z", "--ignore-submodules=dirty"])).stdout.split("\0");
     failures.clear(`status:${cwd}`);
@@ -235,7 +243,7 @@ export async function folderGrepAsync(cwd: string, words: readonly string[], isS
   try {
     const env = await gitEnvAsync(cwd);
     const args = ["grep", "--null", "-n", "-I", "-w", "-F", "--untracked", "--no-color", ...names.flatMap((w) => ["-e", w])];
-    stdout = (await execFileP("git", args, { cwd, encoding: "utf8", timeout: 10_000, env, maxBuffer: GREP_MAX_BYTES })).stdout;
+    stdout = (await execFileP(gitBin(), args, { cwd, encoding: "utf8", timeout: 10_000, env, maxBuffer: GREP_MAX_BYTES })).stdout;
   } catch (error) {
     const e = error as { code?: unknown; killed?: boolean; stdout?: string };
     if (e.code === 1 && !e.stdout) return { hits: new Map(), incomplete: false }; // 일치 없음
@@ -270,7 +278,7 @@ export async function folderFileListAsync(cwd: string): Promise<string[] | null>
   if (!(await isGitRepoAsync(cwd))) return null;
   try {
     const env = await gitEnvAsync(cwd);
-    const { stdout } = await execFileP("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd, encoding: "utf8", timeout: 10_000, env, maxBuffer: 32 * 1024 * 1024 });
+    const { stdout } = await execFileP(gitBin(), ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], { cwd, encoding: "utf8", timeout: 10_000, env, maxBuffer: 32 * 1024 * 1024 });
     return [...new Set(stdout.split("\0").filter(Boolean))]; // 추적 중이면서 수정·삭제된 파일이 겹쳐 나올 수 있다
   } catch (error) {
     failures.report(error, { component: "session", operation: "session.workspace.list", severity: "warning" }, `list:${cwd}`);
@@ -281,7 +289,7 @@ export async function folderFileListAsync(cwd: string): Promise<string[] | null>
 /** git check-ignore로 무시된 파일을 가린다. 무시된 것이 없으면 git이 1로 끝나므로 그것은 빈 결과다. 그 밖의 실패는 null. */
 function ignoredAmong(cwd: string, env: NodeJS.ProcessEnv, files: readonly string[]): Promise<Set<string> | null> {
   return new Promise((resolve) => {
-    const child = execFile("git", ["check-ignore", "-z", "--stdin"], { cwd, env, encoding: "utf8", timeout: 30_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
+    const child = execFile(gitBin(), ["check-ignore", "-z", "--stdin"], { cwd, env, encoding: "utf8", timeout: 30_000, maxBuffer: 16 * 1024 * 1024 }, (error, stdout) => {
       const code = (error as { code?: unknown } | null)?.code;
       if (!error || code === 1) resolve(new Set(String(stdout).split("\0").filter(Boolean)));
       else resolve(null);
@@ -302,7 +310,7 @@ export async function folderFileDiffAsync(cwd: string, absPath: string): Promise
   try {
     const env = await gitEnvAsync(cwd);
     const run = (args: string[], maxBuffer = 1024 * 1024) =>
-      execFileP("git", ["--literal-pathspecs", ...args], { cwd, encoding: "utf8", timeout: 10_000, env, maxBuffer });
+      execFileP(gitBin(), ["--literal-pathspecs", ...args], { cwd, encoding: "utf8", timeout: 10_000, env, maxBuffer });
     const root = (await run(["rev-parse", "--show-toplevel"])).stdout.trim();
     const inRepo = path.relative(root, absPath);
     if (!inRepo || inRepo.startsWith("..") || path.isAbsolute(inRepo)) return null;
@@ -435,11 +443,12 @@ function assertPlainPath(root: string, rel: string, gitStat?: fs.Stats | undefin
 }
 
 /**
- * 복사본에서 원 폴더로 옮길 [원본, 대상] 쌍을 모두 검사한 뒤 돌려준다. 하나라도 어긋나면 아무것도 쓰기 전에 던진다.
+ * 복사본에서 원 폴더로 옮길 항목(원본, 대상, 검사 때 본 링크 값 또는 파일 식별자)을 모두 검사한 뒤 돌려준다. 하나라도 어긋나면 아무것도 쓰기 전에 던진다.
  * 후보는 복사본의 git 목록(추적+미추적, 무시 제외)이고, 무시 판정은 원 폴더 기준이다.
  * 복사본의 .gitignore·색인은 복사본 안의 모델이 바꿀 수 있어 판정에 쓰지 않는다.
  */
-function collectApplyTargets(cwd: string, workspaceSource: string): [string, string][] {
+type ApplyItem = { from: string; to: string; rel: string; link?: string; dev?: number; ino?: number };
+function collectApplyTargets(cwd: string, workspaceSource: string): ApplyItem[] {
   const listing = gitBytes(["ls-files", "-z", "-c", "-o", "--exclude-standard"], cwd, gitEnv(cwd), { maxBuffer: APPLY_LIST_MAX });
   if (listing.status !== 0) throw new Error("git ls-files failed");
   const listed = utf8.decode(listing.stdout).split("\0").filter(Boolean).filter((rel) => {
@@ -451,7 +460,7 @@ function collectApplyTargets(cwd: string, workspaceSource: string): [string, str
   if (checked.status !== 0 && checked.status !== 1) throw new Error(`git check-ignore failed: ${checked.stderr.toString().trim().slice(0, 80)}`);
   const ignored = new Set(utf8.decode(checked.stdout).split("\0").filter(Boolean));
   const gitStat = fs.lstatSync(path.join(workspaceSource, ".git"), { throwIfNoEntry: false });
-  const todo: [string, string][] = [];
+  const todo: ApplyItem[] = [];
   for (const rel of listed) {
     if (ignored.has(rel)) continue;
     assertPlainPath(cwd, rel);
@@ -465,15 +474,16 @@ function collectApplyTargets(cwd: string, workspaceSource: string): [string, str
       continue;
     }
     const t = fs.lstatSync(to, { throwIfNoEntry: false });
+    let link: string | undefined; // 검사 때 읽은 값을 복사에 그대로 쓴다
     if (f.isSymbolicLink()) {
-      const link = fs.readlinkSync(from);
+      link = fs.readlinkSync(from);
       if (t?.isSymbolicLink() && fs.readlinkSync(to) === link) continue; // 그대로인 링크
       const r = path.relative(workspaceSource, path.resolve(path.dirname(to), link));
       if (r === ".." || r.startsWith(`..${path.sep}`) || path.isAbsolute(r) || hasGitSegment(r)) throw new Error(rel);
     } else if (!f.isFile()) throw new Error(rel); // FIFO 같은 특수 파일을 읽다 멈추지 않게
     if (f.isSymbolicLink() && t) throw new Error(rel); // 값이 다른 링크로 바꾼 추적 파일: 복사 때 EEXIST로 실패해 앞선 파일만 쓰이는 것을 막는다
     if (t && (t.isSymbolicLink() || t.isDirectory())) throw new Error(rel);
-    todo.push([from, to]);
+    todo.push(link !== undefined ? { from, to, rel, link } : { from, to, rel, dev: f.dev, ino: f.ino });
   }
   return todo;
 }
@@ -485,9 +495,19 @@ export function applyIsolatedWorkspace(cwd: string, workspaceSource: string): vo
   if (sourceStatus === null) throw new Error(st("notice.workspace.gitCheckFailed"));
   if (sourceStatus.length) throw new Error(st("notice.workspace.sourceDirty"));
   try {
-    for (const [from, to] of collectApplyTargets(cwd, workspaceSource)) {
+    for (const { from, to, rel, link, dev, ino } of collectApplyTargets(cwd, workspaceSource)) {
       fs.mkdirSync(path.dirname(to), { recursive: true });
-      fs.cpSync(from, to, { verbatimSymlinks: true }); // cpSync는 대상을 지우고 새로 써서 읽기 전용·실행 권한이 그대로 동작한다
+      if (link !== undefined) { fs.symlinkSync(link, to); continue; } // 경로를 다시 읽지 않고 검사 때 본 값으로 만든다
+      // 링크 따라가기를 막고(NOFOLLOW), 바꿔치기된 FIFO에서 멈추지 않게(NONBLOCK) 연다. 윈도우에는 두 플래그가 없어 0이고 dev·ino 대조가 같은 일을 한다.
+      const fd = fs.openSync(from, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+      try {
+        const o = fs.fstatSync(fd);
+        if (!o.isFile() || o.dev !== dev || o.ino !== ino) throw new Error(rel); // 검사 뒤 다른 파일로 바뀜
+        const data = fs.readFileSync(fd); // shortcut: 파일 전체를 메모리에 올린다, 아주 큰 파일 반영이 문제가 되면 조각 복사로 바꾼다
+        fs.rmSync(to, { force: true }); // 대상을 지우고 새로 써서 읽기 전용·실행 권한이 그대로 동작한다
+        fs.writeFileSync(to, data, { flag: "wx" });
+        fs.chmodSync(to, o.mode & 0o777); // umask에 깎인 권한을 되돌린다
+      } finally { fs.closeSync(fd); }
     }
   } catch (e) {
     throw new Error(st("notice.workspace.applyFailed") + `: ${String((e as Error)?.message ?? e).slice(0, 200)}`);

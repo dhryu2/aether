@@ -153,6 +153,28 @@ console.log("커밋 없는 저장소와 링크 교체");
   check(apply(d, src) !== null, "추적 파일을 링크로 바꾸면 거절");
   check(!fs.existsSync(path.join(src, "a-first.txt")) && rd(path.join(src, "b.txt")) === "B", "원 폴더가 그대로(앞선 파일도 안 쓰임)");
 }
+console.log("검사 뒤 바꿔치기");
+{
+  // 검사를 통과한 뒤 복사 직전(mkdirSync 시점)에 hook이 복사본을 바꾼다.
+  const withSwap = (src: string, d: string, hook: () => void) => {
+    const orig = fs.mkdirSync; let done = false;
+    (fs as any).mkdirSync = (...a: any[]) => { if (!done) { done = true; hook(); } return (orig as any)(...a); };
+    try { return apply(d, src); } finally { (fs as any).mkdirSync = orig; }
+  };
+  const src = setup(); w(path.join(src, "b.txt"), "B"); commit(src); const d = mk(src);
+  w(path.join(d, "b.txt"), "NEW");
+  const e = withSwap(src, d, () => { fs.rmSync(path.join(d, "b.txt")); fs.symlinkSync(path.join(outside, "keep.txt"), path.join(d, "b.txt")); });
+  const st = fs.lstatSync(path.join(src, "b.txt"), { throwIfNoEntry: false });
+  check(e !== null && !!st && !st.isSymbolicLink() && rd(path.join(src, "b.txt")) === "B", "검사 뒤 일반 파일이 링크로 바뀌면 거절하고 링크를 만들지 않는다", e);
+}
+{
+  const src = setup(); const d = mk(src);
+  fs.symlinkSync("a.txt", path.join(d, "ok-link"));
+  const orig = fs.mkdirSync; let done = false;
+  (fs as any).mkdirSync = (...a: any[]) => { if (!done) { done = true; fs.rmSync(path.join(d, "ok-link")); fs.symlinkSync(path.join(outside, "keep.txt"), path.join(d, "ok-link")); } return (orig as any)(...a); };
+  try { apply(d, src); } finally { (fs as any).mkdirSync = orig; }
+  check(fs.readlinkSync(path.join(src, "ok-link")) === "a.txt", "링크는 검사 때 읽은 값으로 만든다");
+}
 console.log("윈도우 경로 구분자(순수 함수, 윈도우 실행은 못 했다)");
 {
   check(splitListedPath("sub\\.git\\config", true).some((x) => x === ".git"), "win32에서는 \\로도 나눈다");

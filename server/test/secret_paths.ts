@@ -5,7 +5,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { commandTokens, isSecretPath } from "../sessions/secretPaths";
+import { commandTokens, isSecretPath, touchesSecret } from "../sessions/secretPaths";
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), "aether-secret-paths-"));
 process.env.AETHER_DATA_DIR = data;
@@ -87,6 +87,15 @@ for (const cmd of ["echo a; ls | wc -l", "cat foo.env; echo done"]) check(comman
 for (const p of ["auth.json", "AUTH.JSON", "home/user/.codex/auth.json", "C:\\Users\\example\\.grok\\auth.json", "data/auth-password.json"]) check(isSecretPath(p) === true, `인증 파일은 비밀이다 ${p}`);
 for (const p of ["src/auth.ts", "author.json", "oauth.json", "auth.json.bak", "myauth.json"]) check(isSecretPath(p) === false, `비슷한 이름은 비밀이 아니다 ${p}`);
 check(commandTokens("cat home/user/.codex/auth.json;").some(isSecretPath), "셸 기호가 붙은 auth.json 명령도 비밀이다");
+
+// 중립 값 판정(저장본 가림 전용)
+for (const t of [
+  { paths: [".env"] }, { paths: ["/repo/alpha"], globs: [".env*"] }, { globs: ["**/*.pem"] }, { globs: ["{.env,.env.local}"] }, { command: "cat .env; echo" },
+]) check(touchesSecret(t) === true, `비밀을 가리킨다: ${JSON.stringify(t)}`);
+for (const t of [{ globs: ["src/*.ts"] }, { paths: ["/repo/alpha/a.txt"] }, { paths: [undefined, 3] }, { command: 5 }, {}]) {
+  check(touchesSecret(t) === false, `비밀이 아니다: ${JSON.stringify(t)}`);
+}
+check(isSecretPath(".env*") === false, "isSecretPath 자체는 glob 기호를 풀지 않는다(목록 불변)");
 
 console.log(`\n${fail === 0 ? "✅" : "❌"} secret_paths: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

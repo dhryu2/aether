@@ -12,7 +12,8 @@ import { FailureTracker } from "../../providers/failureTracking";
  * 라이브 화면에는 받은 그대로 흘리고, 디스크에는 줄인 것만 남긴다. 이 비대칭은 Claude 경로가 이미 쓰는
  * 규칙과 같다. 줄이는 대상은 셋이다.
  *   ① 커지는 값 — 명령 출력·파일 패치·MCP 인자와 결과. 상한을 넘으면 자르고 잘랐다는 표시를 남긴다.
- *   ② 비밀 파일 — 읽은 명령의 출력과 파일의 변경 내용은 통째로 지운다.
+ *   ② 비밀 파일 — 읽은 명령의 출력과 파일의 변경 내용은 통째로 지운다. 인자가 비밀 파일을 가리키는
+ *      MCP·동적 도구 호출의 인자 본문과 결과도 같다.
  *   ③ 세션 대화가 아닌 것 — 계정 알림은 세션 기록에 남기지 않는다. 단, 사용 한도 갱신은 대화 중 차단
  *      이유를 새로 고친 뒤에도 보여야 하므로 남긴다.
  *
@@ -24,7 +25,7 @@ import { isAuthError } from "../../auth/loginParse";
 import { st } from "../../i18n";
 import { isControlEvent, type AetherEvent } from "../../types";
 import { clampString } from "../persistFilter";
-import { commandTokens, isSecretPath } from "../secretPaths";
+import { commandTokens, isSecretPath, touchesSecret } from "../secretPaths";
 import { normalizeCodex } from "../normalize/codex";
 import type { EventShape, FileEdit, ProviderEventCodec, ProviderPersistFilter } from "./types";
 import type { Provider } from "../../../shared/agentEvent";
@@ -123,6 +124,22 @@ function clampJson(value: unknown, max: number): unknown {
   return text.length > max ? clampString(text, max) : value;
 }
 
+/** 이 도구 인자(레코드)에서 경로 칸, glob 칸, 명령을 뽑아 비밀 판정에 넘긴다. */
+const BODY_KEYS = ["content", "new_string", "old_string", "new_source", "blob", "data", "diff"];
+function argsTouchSecret(input: unknown): boolean {
+  if (!input || typeof input !== "object") return false;
+  const a = input as Record<string, unknown>;
+  return touchesSecret({ paths: [a.file_path, a.notebook_path, a.path, a.target_file], globs: [a.glob], command: a.command });
+}
+
+/** 비밀 호출의 인자에서 본문 칸을 가림 문구로 바꾼 사본. 레코드가 아니면 그대로. */
+function redactBodyKeys(args: unknown): unknown {
+  if (!args || typeof args !== "object") return args;
+  const out = { ...(args as Record<string, unknown>) };
+  for (const k of BODY_KEYS) if (typeof out[k] === "string") out[k] = redactedResult();
+  return out;
+}
+
 /** ThreadItem을 디스크용으로 줄인다. 바뀐 게 없으면 원본 참조를 그대로 돌려준다(불필요한 복사 방지). */
 function shrinkItem(item: ThreadItem, max: number): ThreadItem {
   switch (item.type) {
@@ -161,14 +178,19 @@ function shrinkItem(item: ThreadItem, max: number): ThreadItem {
       return changed ? { ...item, changes } : item;
     }
     case "mcpToolCall": {
-      const args = clampJson(item.arguments, max);
-      const result = clampJson(item.result, max) as typeof item.result;
+      const secret = argsTouchSecret(item.arguments);
+      const args = clampJson(secret ? redactBodyKeys(item.arguments) : item.arguments, max);
+      // 생성 타입(McpToolCallResult) 모양을 지킨다 — 정리 단계가 content를 그대로 읽는다.
+      const redacted = item.result && { ...item.result, content: [{ type: "text", text: redactedResult() }], structuredContent: null };
+      const result = clampJson(secret ? redacted : item.result, max) as typeof item.result;
       if (args === item.arguments && result === item.result) return item;
       return { ...item, arguments: args as typeof item.arguments, result };
     }
     case "dynamicToolCall": {
-      const args = clampJson(item.arguments, max);
-      const contentItems = clampJson(item.contentItems, max) as typeof item.contentItems;
+      const secret = argsTouchSecret(item.arguments);
+      const args = clampJson(secret ? redactBodyKeys(item.arguments) : item.arguments, max);
+      const redacted = item.contentItems && [{ type: "inputText", text: redactedResult() }];
+      const contentItems = clampJson(secret ? redacted : item.contentItems, max) as typeof item.contentItems;
       if (args === item.arguments && contentItems === item.contentItems) return item;
       return { ...item, arguments: args as typeof item.arguments, contentItems };
     }

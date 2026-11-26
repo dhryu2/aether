@@ -16,7 +16,7 @@
  *   공통 파일에 두고 여기서 가져다 쓴다 — 두 벌이 되면 한쪽만 고치는 순간 다른 쪽이 비밀을 평문으로 남긴다.
  */
 import { isControlEvent, type AetherEvent } from "../../types";
-import { commandTokens, isSecretPath } from "../../sessions/secretPaths";
+import { touchesSecret } from "../../sessions/secretPaths";
 import { clampString, imageStub } from "../../sessions/persistFilter";
 import { CLAUDE_CONTENT_FIELDS } from "./mutationPreview";
 import { st } from "../../i18n";
@@ -32,6 +32,29 @@ const EPHEMERAL_SYSTEM_SUBTYPES = new Set(["thinking_tokens", "task_progress"]);
 
 /** tool_use.input에서 클램프할 거대 문자열 후보 필드(시크릿/대용량이 담길 수 있음). */
 const BIG_INPUT_FIELDS = ["content", "new_string", "old_string", "new_source", "command"];
+
+/** 이 도구 인자(레코드)에서 경로 칸, glob 칸, 명령을 뽑아 비밀 판정에 넘긴다. */
+const BODY_KEYS = ["content", "new_string", "old_string", "new_source", "blob", "data", "diff"];
+function argsTouchSecret(input: unknown): boolean {
+  if (!input || typeof input !== "object") return false;
+  const a = input as Record<string, unknown>;
+  return touchesSecret({ paths: [a.file_path, a.notebook_path, a.path, a.target_file], globs: [a.glob], command: a.command });
+}
+
+/** 비밀 파일을 가리키는 tool_use의 입력 본문 칸(content, old_string 등과 edits[])을 가림 문구로 바꾼 사본. */
+function redactToolUseInput(input: unknown): unknown {
+  const src = input as Record<string, unknown>;
+  const out = { ...src };
+  for (const k of BODY_KEYS) if (typeof out[k] === "string") out[k] = redactedResult();
+  if (Array.isArray(src.edits)) {
+    out.edits = (src.edits as Array<Record<string, unknown>>).map((e) => {
+      const eo = { ...e };
+      for (const k of ["old_string", "new_string"]) if (typeof eo[k] === "string") eo[k] = redactedResult();
+      return eo;
+    });
+  }
+  return out;
+}
 
 /** tool_result.content(문자열 또는 블록 배열)를 클램프. text는 절단, base64 이미지는 stub 치환(디스크만). 변경 없으면 동일 참조 반환(no-op). */
 function clampResultContent(content: unknown, max: number): unknown {
@@ -87,19 +110,6 @@ function clampToolUseInput(input: unknown, max: number): unknown {
   return out;
 }
 
-/** tool_use input에서 시크릿 판정 대상 문자열(경로/명령 토큰) 추출. */
-function toolTargets(name: unknown, input: unknown): string[] {
-  if (!input || typeof input !== "object") return [];
-  const src = input as Record<string, unknown>;
-  const out: string[] = [];
-  for (const k of ["file_path", "notebook_path", "path"]) if (typeof src[k] === "string") out.push(src[k] as string);
-  // Bash: command를 토큰화해 각 토큰을 시크릿 경로로 검사(.env·id_rsa·*.key·credentials 등).
-  if (name === "Bash" && typeof src.command === "string") {
-    for (const tok of commandTokens(src.command as string)) out.push(tok);
-  }
-  return out;
-}
-
 /** assistant 메시지의 tool_use 중 '시크릿 경로를 읽는' 것의 id 목록(그 tool_result를 영속단에서 redact하기 위함). */
 export function collectSecretToolUseIds(msg: unknown): string[] {
   const m = msg as { type?: string; message?: { content?: unknown } };
@@ -107,7 +117,7 @@ export function collectSecretToolUseIds(msg: unknown): string[] {
   const ids: string[] = [];
   for (const b of m.message.content as Array<Record<string, unknown>>) {
     if (b?.type !== "tool_use" || typeof b.id !== "string") continue;
-    if (toolTargets(b.name, b.input).some(isSecretPath)) ids.push(b.id);
+    if (argsTouchSecret(b.input)) ids.push(b.id);
   }
   return ids;
 }
@@ -155,20 +165,23 @@ export function filterSdkForPersist(ev: AetherEvent, max: number, secretIds: Rea
   const content = msg.message?.content;
   if (!Array.isArray(content)) return ev;
   let changed = false;
+  let secretResult = false;
   const next = (content as Array<Record<string, unknown>>).map((b) => {
     if (t === "user" && b?.type === "tool_result") {
-      if (typeof b.tool_use_id === "string" && secretIds.has(b.tool_use_id)) { changed = true; return { ...b, content: redactedResult() }; }
+      if (typeof b.tool_use_id === "string" && secretIds.has(b.tool_use_id)) { changed = true; secretResult = true; return { ...b, content: redactedResult() }; }
       const c = clampResultContent(b.content, max);
       if (c !== b.content) { changed = true; return { ...b, content: c }; }
       return b;
     }
     if (t === "assistant" && b?.type === "tool_use") {
-      const ni = clampToolUseInput(b.input, max);
+      const ni = argsTouchSecret(b.input) ? redactToolUseInput(b.input) : clampToolUseInput(b.input, max);
       if (ni !== b.input) { changed = true; return { ...b, input: ni }; }
       return b;
     }
     return b; // text·thinking·image 등 보존
   });
   if (!changed) return ev;
-  return { ...ev, msg: { ...msg, message: { ...msg.message, content: next } } } as unknown as AetherEvent;
+  // 최상위 tool_use_result는 도구의 전체 출력 객체라 비밀 결과면 같이 가린다.
+  const top = secretResult && "tool_use_result" in msg ? { tool_use_result: redactedResult() } : {};
+  return { ...ev, msg: { ...msg, ...top, message: { ...msg.message, content: next } } } as unknown as AetherEvent;
 }

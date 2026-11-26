@@ -8,7 +8,7 @@ import { config } from "../../config";
 import { st } from "../../i18n";
 import { isControlEvent, type AetherEvent } from "../../types";
 import { clampString } from "../../sessions/persistFilter";
-import { commandTokens, isSecretPath } from "../../sessions/secretPaths";
+import { isSecretPath, touchesSecret } from "../../sessions/secretPaths";
 import type { ProviderPersistFilter } from "../../sessions/codec/types";
 
 const jsonFailures = new FailureTracker();
@@ -29,17 +29,25 @@ function clampJson(value: unknown, max: number): unknown {
   return text.length > max ? clampString(text, max) : value;
 }
 
+/** 이 도구 인자(레코드)에서 경로 칸, glob 칸, 명령을 뽑아 비밀 판정에 넘긴다. */
+const BODY_KEYS = ["content", "new_string", "old_string", "new_source", "blob", "data", "diff"];
+function argsTouchSecret(input: unknown): boolean {
+  if (!input || typeof input !== "object") return false;
+  const a = input as Record<string, unknown>;
+  return touchesSecret({ paths: [a.file_path, a.notebook_path, a.path, a.target_file], globs: [a.glob], command: a.command });
+}
+
 function looksSecretPath(v: unknown): boolean {
   return typeof v === "string" && isSecretPath(v);
 }
 
 /** ACP diff 블록의 본문을 가린다. 블록 자신의 경로, 입력 경로, 알림의 locations 중 하나라도 비밀이면 대상이다. */
-function redactSecretDiffs(update: Record<string, unknown>): unknown {
+function redactSecretDiffs(update: Record<string, unknown>, secretCall: boolean): unknown {
   const content = update.content;
   if (!Array.isArray(content)) return content;
   const raw = update.rawInput as Record<string, unknown> | undefined;
   const locations = Array.isArray(update.locations) ? update.locations.map((l) => (l as { path?: unknown } | null)?.path) : [];
-  const updateSecret = [raw?.file_path, raw?.path, raw?.target_file, ...locations].some(looksSecretPath);
+  const updateSecret = secretCall || [raw?.file_path, raw?.path, raw?.target_file, ...locations].some(looksSecretPath);
   let changed = false;
   const next = content.map((block) => {
     const b = block as { type?: unknown; path?: unknown; oldText?: unknown; newText?: unknown } | null;
@@ -51,7 +59,7 @@ function redactSecretDiffs(update: Record<string, unknown>): unknown {
   return changed ? next : content;
 }
 
-function shrinkUpdate(update: Record<string, unknown>, max: number): Record<string, unknown> {
+function shrinkUpdate(update: Record<string, unknown>, max: number, secretCall: boolean): Record<string, unknown> {
   const next: Record<string, unknown> = { ...update };
   let changed = false;
   for (const key of ["title", "kind", "status"] as const) {
@@ -64,13 +72,8 @@ function shrinkUpdate(update: Record<string, unknown>, max: number): Record<stri
   }
   if (next.rawInput && typeof next.rawInput === "object") {
     const raw = { ...(next.rawInput as Record<string, unknown>) };
-    const path = raw.file_path ?? raw.path ?? raw.command;
-    if (looksSecretPath(path) || (typeof raw.command === "string" && commandTokens(String(raw.command)).some((t) => isSecretPath(t)))) {
-      if ("content" in raw) raw.content = redactedResult();
-      if ("new_string" in raw) raw.new_string = redactedResult();
-      if ("old_string" in raw) raw.old_string = redactedResult();
-      if ("blob" in raw) raw.blob = redactedResult();
-      if ("data" in raw) raw.data = redactedResult();
+    if (secretCall) {
+      for (const k of BODY_KEYS) if (k in raw) raw[k] = redactedResult();
       changed = true;
     }
     if (typeof raw.command === "string") {
@@ -80,26 +83,27 @@ function shrinkUpdate(update: Record<string, unknown>, max: number): Record<stri
         changed = true;
       }
     }
-    for (const k of Object.keys(raw)) {
-      if (typeof raw[k] === "string" && (k === "content" || k === "blob" || k === "data" || k === "diff")) {
-        const v = looksSecretPath(raw.file_path ?? raw.path) ? redactedResult() : clampString(raw[k] as string, max);
-        if (v !== raw[k]) {
-          raw[k] = v;
-          changed = true;
-        }
+    for (const k of ["content", "blob", "data", "diff"]) {
+      if (typeof raw[k] !== "string") continue;
+      const v = clampString(raw[k] as string, max);
+      if (v !== raw[k]) {
+        raw[k] = v;
+        changed = true;
       }
     }
     next.rawInput = raw;
   }
   if ("content" in next) {
-    const c = clampJson(redactSecretDiffs(next), max);
+    // 비밀 호출이면 diff 아닌 블록(읽은 파일 본문)도 통째로 가린다.
+    const blocks = redactSecretDiffs(next, secretCall);
+    const c = clampJson(secretCall && Array.isArray(blocks) ? blocks.map((b) => ((b as { type?: unknown } | null)?.type === "diff" ? b : redactedResult())) : blocks, max);
     if (c !== next.content) {
       next.content = c;
       changed = true;
     }
   }
   if ("rawOutput" in next) {
-    const o = clampJson(next.rawOutput, max);
+    const o = secretCall && next.rawOutput != null ? redactedResult() : clampJson(next.rawOutput, max);
     if (o !== next.rawOutput) {
       next.rawOutput = o;
       changed = true;
@@ -108,12 +112,27 @@ function shrinkUpdate(update: Record<string, unknown>, max: number): Record<stri
   return changed ? next : update;
 }
 
+function updateOf(ev: AetherEvent): Record<string, unknown> | undefined {
+  if (ev.kind !== "grok") return undefined;
+  const msg = ev.msg as { method?: unknown; params?: { update?: unknown } };
+  const u = msg?.method === "session/update" ? msg.params?.update : undefined;
+  return u && typeof u === "object" ? (u as Record<string, unknown>) : undefined;
+}
+
 export class GrokPersistFilter implements ProviderPersistFilter {
-  restore(): void {
-    /* Grok는 호출과 결과가 같은 항목 계열로 오거나, 시크릿 추적이 rawInput 경로로 한 이벤트 안에서 끝난다. */
+  /** 비밀 파일을 가리킨 호출의 id. 결과(tool_call_update)는 호출과 다른 사건으로 오므로 기억해 둔다. */
+  private readonly secretCalls = new Set<string>();
+
+  /** 재시작 때 저장본의 호출 사건으로 상태를 되살린다(저장본의 rawInput은 경로와 명령을 남긴다). */
+  restore(ev: AetherEvent): void {
+    const u = updateOf(ev);
+    if (!u || (u.sessionUpdate !== "tool_call" && u.sessionUpdate !== "tool_call_update")) return;
+    const id = u.toolCallId ?? u.id;
+    if (typeof id === "string" && argsTouchSecret(u.rawInput ?? u.input)) this.secretCalls.add(id);
   }
 
   apply(ev: AetherEvent): AetherEvent | null {
+    this.restore(ev);
     if (isControlEvent(ev, "permission_request")) {
       const input = ev.req.input ?? {};
       const next = { ...input };
@@ -143,7 +162,8 @@ export class GrokPersistFilter implements ProviderPersistFilter {
     const params = msg.params as { update?: Record<string, unknown> } | undefined;
     const update = params?.update;
     if (!update || typeof update !== "object") return ev;
-    const shrunk = shrinkUpdate(update, config.persistMaxFieldChars);
+    const id = update.toolCallId ?? update.id;
+    const shrunk = shrinkUpdate(update, config.persistMaxFieldChars, typeof id === "string" && this.secretCalls.has(id));
     if (shrunk === update) return ev;
     return { ...ev, msg: { ...msg, params: { ...params, update: shrunk } } } as AetherEvent;
   }

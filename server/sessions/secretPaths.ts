@@ -43,3 +43,18 @@ export const isSecretPath = (p: string) => typeof p === "string" && SECRET_DENY.
  */
 export const commandTokens = (command: string): string[] =>
   command.split(/[\s'"=,();|&<>`]+/).flatMap((t) => t.split(/:(?![\\/])|(?<!(?:^|:)[A-Za-z]):/)).filter(Boolean);
+
+/** 중립 값으로 맞춘 도구 호출 — 어댑터가 자기 도구 인자에서 경로, glob, 명령을 뽑아 넘긴다. */
+export type ToolTargets = { paths?: unknown[]; globs?: unknown[]; command?: unknown };
+
+/**
+ * 도구 호출이 비밀 파일을 가리키는가 — 경로, glob, 명령의 낱말 중 하나라도 비밀 경로면 true.
+ * 도구 종류(내장·MCP·동적)와 provider에 상관없다. 저장본 가림 전용이다(승인 카드·되돌리기·파일 열람은 isSecretPath를 그대로 쓴다).
+ * glob은 `*`와 `?`를 뺀 조각으로 판정한다(".env*"는 ".env", "*.pem"은 ".pem").
+ * 문자열이 아닌 값은 무시한다.
+ */
+export function touchesSecret({ paths = [], globs = [], command }: ToolTargets): boolean {
+  if (paths.some((p) => typeof p === "string" && isSecretPath(p))) return true;
+  if (typeof command === "string" && commandTokens(command).some(isSecretPath)) return true;
+  return globs.some((g) => typeof g === "string" && g.split(/[{},\s]+/).some((x) => isSecretPath(x.replace(/[*?]/g, ""))));
+}

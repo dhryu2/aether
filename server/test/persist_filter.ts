@@ -131,6 +131,17 @@ check((filterSdkForPersist(thinking, MAX, empty) as any).msg.estimated_tokens ==
 const sysInit = { seq: 13, ts: 1, kind: "sdk", msg: { type: "system", subtype: "init", tools: ["a", "b"] } } as unknown as AetherEvent;
 check(filterSdkForPersist(sysInit, MAX, empty) === sysInit, "9e init 등 비휘발성 system은 보존(동일 참조)");
 
+// ── 10. 비밀 호출: glob·입력 본문·tool_use_result ──
+const useMsg = (id: string, name: string, input: unknown) => ({ seq: 20, ts: 1, kind: "sdk", msg: { type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } } }) as unknown as AetherEvent;
+check(collectSecretToolUseIds(((useMsg("g1", "Grep", { path: "/repo/alpha", glob: ".env*" }) as any).msg)).join() === "g1", "10a glob이 비밀이면 id로 잡힌다");
+const wr = filterSdkForPersist(useMsg("w1", "Write", { file_path: "/repo/alpha/.env", content: "EXAMPLE_SECRET_VALUE" }), MAX, empty) as any;
+check(!JSON.stringify(wr).includes("EXAMPLE_SECRET_VALUE") && wr.msg.message.content[0].input.file_path === "/repo/alpha/.env", "10b 비밀 파일에 쓰는 본문은 가려지고 경로는 남는다");
+const res = { seq: 21, ts: 1, kind: "sdk", msg: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "s1", content: "EXAMPLE_SECRET_VALUE" }] }, tool_use_result: { stdout: "EXAMPLE_SECRET_VALUE" } } } as unknown as AetherEvent;
+const rs = filterSdkForPersist(res, MAX, new Set(["s1"])) as any;
+check(!JSON.stringify(rs).includes("EXAMPLE_SECRET_VALUE") && "tool_use_result" in rs.msg, "10c 비밀 결과의 tool_use_result 칸은 가려지되 칸은 남는다");
+const rs2 = filterSdkForPersist(res, 100000, empty) as any;
+check(rs2.msg.tool_use_result?.stdout === "EXAMPLE_SECRET_VALUE", "10d 일반 결과의 tool_use_result는 그대로");
+
 console.log("─".repeat(50));
 console.log(`persist filter: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail === 0 ? 0 : 1);

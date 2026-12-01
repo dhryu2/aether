@@ -251,7 +251,8 @@ export function QuestionnaireCard({
                 {!continued && (
                   <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, marginTop: 2 }}>
                     <span style={{ fontSize: 14, color: row.status === 'needed' ? C.label3 : C.label2, overflowWrap: 'anywhere' }}>
-                      {row.status === 'needed' && !readOnly ? '' : answerText}
+                      {/* 펼친 동안은 아래 입력란이 답을 보여 주므로 같은 글을 위에 또 그리지 않는다(길어지면 입력란이 밀려 내려간다). */}
+                      {open || (row.status === 'needed' && !readOnly) ? '' : answerText}
                     </span>
                     {showTag && (
                       <span style={{ fontSize: 12.5, fontWeight: 600, color: TAG_COLOR[row.status] }}>{t(TAG_KEY[row.status])}</span>

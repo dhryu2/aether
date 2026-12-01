@@ -724,6 +724,9 @@ a,
 .seg-flash .work-note {
   animation: seg-flash-kf 2.4s ease-out 1;
 }
+/* 검색어 위치 강조 — 검색 결과의 <mark>와 같은 색이다. */
+::highlight(jump-term),
+::highlight(search-term) { background-color: var(--c-tint-soft); }
 @media (prefers-reduced-motion: reduce) {
   .seg-flash .bubble-assistant,
   .seg-flash .bubble-user,

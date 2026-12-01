@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronUp, ChevronDown, X, TextSearch } from 'lucide-react'
 import { actions, chromeSessionId, focusedTurn, isSplit, useStore, type ConvoItem } from '../lib/store'
+import { clearJumpTerm, paintJumpTerm, termRanges } from './stream/scrollAnchor'
 import { useAutoFocus, useDismiss } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { buildStreamSegments } from '../lib/streamSegments'
@@ -62,8 +63,19 @@ export function FindBar({ pane }: { pane?: boolean }) {
   //     useEffect 미발화 → 화면이 매 프레임 끌려가며 하단추적이 깨지는 버그 방지.
   const target = matches.length ? matches[Math.min(idx, matches.length - 1)].seq : -1
   useEffect(() => {
-    if (s.findOpen && target >= 0) actions.jumpInSession(target)
+    if (s.findOpen && target >= 0) actions.jumpInSession(target, undefined, q.trim())
   }, [target, s.findOpen])
+  // 찾는 말만 바뀌고 대상이 같으면 이동은 없으므로 강조만 새 말로 다시 칠한다. 바를 닫거나 말을 지우면 강조도 지운다.
+  useEffect(() => {
+    if (!chromeId) return
+    const term = q.trim()
+    if (!s.findOpen || !term) return clearJumpTerm(chromeId)
+    if (target < 0) return
+    for (const cls of ['.bubble-user', '.bubble-assistant', '.work-note', '.action-card']) {
+      const box = document.querySelector<HTMLElement>(`[data-seq="${target}"] ${cls}`)
+      if (box) return paintJumpTerm(chromeId, termRanges(box, term)[0])
+    }
+  }, [s.findOpen, q]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!s.findOpen || !chromeId || isSplit(s) !== !!pane) return null
 

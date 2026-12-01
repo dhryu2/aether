@@ -426,9 +426,11 @@ export const api = {
     req<ReviewRequestResponse>(`/api/review/${encodeURIComponent(id)}/request`, { method: 'POST', body: JSON.stringify({ provider } satisfies ReviewRequestBody) }),
 
   // ── Agent Brain(7e) ──
-  /** 지운 세션의 대화 글 한 쪽(검색 색인, 읽기 전용). after는 앞 쪽 마지막 줄의 id. */
-  deletedSessionPage: (id: string, after = 0) =>
-    req<{ rows: DeletedSessionRow[] }>(`/api/search/session/${encodeURIComponent(id)}?after=${after}`),
+  /** 지운 세션의 대화 글 한 쪽(검색 색인, 읽기 전용). after는 그 id 뒤, before는 그 id 앞의 줄이다. */
+  deletedSessionPage: (id: string, opts: { after?: number; before?: number } = {}) =>
+    req<{ rows: DeletedSessionRow[] }>(
+      `/api/search/session/${encodeURIComponent(id)}?${opts.before !== undefined ? `before=${opts.before}` : `after=${opts.after ?? 0}`}`,
+    ),
   search: (
     q: string,
     opts?: {

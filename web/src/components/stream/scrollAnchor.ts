@@ -63,3 +63,72 @@ export function findJumpIdx(segs: { seq: number }[], seq: number): number {
   }
   return best
 }
+
+export type TermSpan = { startIdx: number; startOff: number; endIdx: number; endOff: number }
+
+/** 조각 목록을 이어 붙인 글에서 term의 모든 등장 위치(대소문자 무시). 조각 경계를 넘는 등장도 찾는다. */
+export function findTermSpans(texts: readonly string[], term: string): TermSpan[] {
+  if (!term) return []
+  const joined = texts.join('')
+  const lower = joined.toLowerCase()
+  const needle = term.toLowerCase()
+  // 소문자화로 길이가 바뀌면(예: İ) 위치가 어긋나므로 원문에서 대소문자 그대로 비교한다.
+  const same = lower.length === joined.length && needle.length === term.length
+  const hay = same ? lower : joined
+  const key = same ? needle : term
+  const starts: number[] = []
+  let sum = 0
+  for (const t of texts) {
+    starts.push(sum)
+    sum += t.length
+  }
+  const locate = (pos: number, isEnd: boolean): [number, number] => {
+    for (let i = texts.length - 1; i >= 0; i--) {
+      if (isEnd ? pos > starts[i] || i === 0 : pos >= starts[i]) return [i, pos - starts[i]]
+    }
+    return [0, pos]
+  }
+  const out: TermSpan[] = []
+  for (let at = hay.indexOf(key); at >= 0; at = hay.indexOf(key, at + key.length)) {
+    const [startIdx, startOff] = locate(at, false)
+    const [endIdx, endOff] = locate(at + key.length, true)
+    out.push({ startIdx, startOff, endIdx, endOff })
+  }
+  return out
+}
+
+/** root 안 텍스트 노드에서 term이 있는 곳마다 Range를 만든다. */
+export function termRanges(root: Node, term: string): Range[] {
+  const nodes: Text[] = []
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n as Text)
+  return findTermSpans(nodes.map((n) => n.data), term).map((sp) => {
+    const r = document.createRange()
+    r.setStart(nodes[sp.startIdx], sp.startOff)
+    r.setEnd(nodes[sp.endIdx], sp.endOff)
+    return r
+  })
+}
+
+/** rect의 가운데가 scroller 가시 영역의 가운데에 오도록 scrollTop을 옮긴다. */
+export function centerOn(scroller: HTMLElement, rect: DOMRect): void {
+  const box = scroller.getBoundingClientRect()
+  scroller.scrollTop += rect.top + rect.height / 2 - (box.top + scroller.clientHeight / 2)
+}
+
+// jump-term 강조는 화면 전체에 하나다. 칸이 둘이어도 서로의 강조를 지우지 않게 마지막으로 칠한 쪽(세션 id)을 기억한다.
+let jumpTermOwner: string | null = null
+
+export function paintJumpTerm(owner: string, range: Range | undefined): void {
+  if (!('highlights' in CSS)) return
+  CSS.highlights.delete('jump-term')
+  jumpTermOwner = owner
+  if (range) CSS.highlights.set('jump-term', new Highlight(range))
+}
+
+/** owner가 칠한 강조일 때만 지운다. */
+export function clearJumpTerm(owner: string): void {
+  if (!('highlights' in CSS) || jumpTermOwner !== owner) return
+  CSS.highlights.delete('jump-term')
+  jumpTermOwner = null
+}

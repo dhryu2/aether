@@ -93,7 +93,7 @@ const hunks = [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-a
   check('카드가 화면에 없으면 그 카드 seq로 이동을 요청한다', jumps.length === 1 && jumps[0][0] === 7 && jumps[0][1] === 's1', jumps)
   const fs = await import('node:fs')
   const src = fs.readFileSync(path.join(ROOT, 'src/components/stream/useStreamScroll.ts'), 'utf8')
-  check('이동 대상 선택자에 .action-card가 있다', src.includes('[data-seq="${tseq}"] .action-card'))
+  check('이동 대상 선택자에 .action-card가 있다', src.includes("'.action-card'") && src.includes('[data-seq="${tseq}"] ${cls}'))
   const narrow = renderToStaticMarkup(createElement(PermissionQuickBar, { perm: { ...base, toolName: 'Bash', input: { command: 'ls' } }, isNarrow: true }))
   check('좁은 화면의 승인 줄 버튼은 높이 44', narrow.includes('height:44px') && !narrow.includes('height:40px'), narrow.match(/height:\d+px/g))
   const long = text(card({ ...base, toolName: 'mcp__' + 'long_server_name__'.repeat(6) + 'tool', input: { a: 1 } }))

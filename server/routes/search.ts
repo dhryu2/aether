@@ -4,7 +4,7 @@ import { reportError } from "../observability/report";
  * 과거이력 검색 라우트.
  *   GET /api/search?q=<검색어>&sessionId=<id>&limit=<n>&sort=newest|oldest
  *   + fromTs·toTs (선택)
- *   GET /api/search/session/:id?after=<id>  — 지운 세션의 대화 글(검색 색인, 읽기 전용)
+ *   GET /api/search/session/:id?after=<id> 또는 ?before=<id>  — 지운 세션의 대화 글(검색 색인, 읽기 전용)
  * 인증 게이트 뒤(보호). 검색 비활성(config.search=false)이면 index.ts에서 미등록.
  * 세션 글자 색인만 읽는다. 검색 파일은 열지 않는다.
  */
@@ -86,10 +86,14 @@ searchRouter.get("/session/:id", async (req: Request, res: Response) => {
   const id = String(req.params.id ?? "");
   if (!SESSION_ID_RE.test(id)) return res.status(400).json({ error: st("routes.search.failed") });
   const after = optFinite(req.query.after) ?? 0;
+  const before = optFinite(req.query.before);
+  if (req.query.before !== undefined && (req.query.after !== undefined || before === undefined || !Number.isSafeInteger(before) || before <= 0)) {
+    return res.status(400).json({ error: st("routes.search.failed") });
+  }
   if (sessionManager.isExternal(id)) return res.json({ rows: [] });
   try {
     if (!sessionLetterReady()) throw new Error("세션 글자 색인을 열지 못했다");
-    const rows = await getLetterSessionPage(id, after, 100);
+    const rows = await getLetterSessionPage(id, after, 100, undefined, before);
     res.json({ rows });
   } catch (err) {
     void reportResponseError(res, err, { component: "routes", operation: "search.deleted_session.read" }); console.error("[aether] 지운 세션 글 읽기 실패:", err instanceof Error ? err.message : "unknown");

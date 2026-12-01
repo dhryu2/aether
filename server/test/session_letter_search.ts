@@ -451,6 +451,16 @@ try {
       const page2 = (await (await fetch(`${base}/session/${gone}?after=${page1.rows[0].id}`)).json()) as { rows: { seq: number }[] };
       check(page2.rows.map((r) => r.seq).join(",") === "2", "after 뒤 글만 돌려준다", page2.rows);
       check((await fetch(`${base}/session/not-a-session`)).status === 400, "세션 ID 모양이 아니면 거절한다");
+      const big = "1f0e0d0c-0b0a-4908-8706-050403020100";
+      const docs = Array.from({ length: 250 }, (_, i) => ({ seq: i + 1, part: 0, role: "user" as const, ts: i + 1, content: `지어낸 글 ${i + 1}` }));
+      await replaceSessionLetter(big, docs, [250], { displayName: "긴 세션", cwd: "/tmp/big", model: null, createdAt: 1, lineageId: big });
+      const bp = async (q: string) => (await (await fetch(`${base}/session/${big}?${q}`)).json()) as { rows: { id: number; seq: number }[] };
+      const b1 = await bp(`before=${150 * 100_000 + 1}`);
+      check(b1.rows.length === 100 && b1.rows[0].seq === 51 && b1.rows[99].seq === 150, "before는 기준 줄까지 앞쪽 100줄을 오름차순으로 돌려준다", b1.rows.length);
+      const b2 = await bp(`before=${b1.rows[0].id}`);
+      check(b2.rows.length === 50 && b2.rows[0].seq === 1 && b2.rows[49].seq === 50, "이어서 앞쪽을 읽으면 남은 50줄이 나온다", b2.rows.length);
+      check((await fetch(`${base}/session/${big}?before=5&after=1`)).status === 400, "before와 after를 함께 주면 거절한다");
+      check((await fetch(`${base}/session/${big}?before=0`)).status === 400 && (await fetch(`${base}/session/${big}?before=abc`)).status === 400, "before가 양의 정수가 아니면 거절한다");
     } finally {
       server.close();
     }

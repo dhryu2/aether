@@ -19,7 +19,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 import { actions, getState } from '../../lib/store'
 import { useSignal } from '../../lib/hooks'
 import type { StreamSeg } from '../../lib/streamSegments'
-import { captureAnchor, createAnchorFixer, findJumpIdx, spinnerRemovalShift, type PrependAnchor } from './scrollAnchor'
+import { t } from '../../lib/i18n'
+import { captureAnchor, centerOn, clearJumpTerm, createAnchorFixer, findJumpIdx, paintJumpTerm, spinnerRemovalShift, termRanges, type PrependAnchor } from './scrollAnchor'
 import { emptyHistorySearchCursor } from './olderHistorySearch'
 import { canFetchOlder, OLDER_IDLE, olderLoadNext, type OlderLoadEvent } from './olderLoadMachine'
 
@@ -407,7 +408,7 @@ type JumpCtx = { segs: StreamSeg[]; start: number; older: OlderPaging | undefine
  */
 export function useJumpToSeq({ ref, jumpToSeq, id, renderId, showSkeleton, itemCount, frozenKey, leaveBottom, setFrozenKey }: {
   ref: RefObject<HTMLDivElement | null>
-  jumpToSeq: { id: string; seq: number; nonce: number } | null
+  jumpToSeq: { id: string; seq: number; nonce: number; term?: string; fromSearch?: true } | null
   id: string | null
   renderId: string | null
   showSkeleton: boolean
@@ -441,30 +442,62 @@ export function useJumpToSeq({ ref, jumpToSeq, id, renderId, showSkeleton, itemC
     const target = findJumpIdx(segs, j.seq)
     if (target < 0) {
       jumpConsumedRef.current = j.nonce
+      if (j.fromSearch) actions.showNotice({ title: t('brain.search.jumpMissing') })
       return
     }
     if (target < start) {
       setFrozenKey(segs[Math.max(0, target - 3)].key) // 창 확장 → frozenKey 변경으로 이 효과 재실행
       return
     }
+    const scroller = ref.current
+    if (!scroller) return
     const tseq = segs[target].seq
     // 찾을 수 있는 것 = 화면에 남는 말 전부. 작업 중 알림(`.work-note`)은 말풍선이 없으므로 따로 적어 준다 —
-    //   빠뜨리면 검색 결과에는 나오는데 눌러도 아무 일이 안 일어난다.
-    const box = ref.current?.querySelector(
-      `[data-seq="${tseq}"] .bubble-assistant, [data-seq="${tseq}"] .bubble-user, [data-seq="${tseq}"] .work-note, [data-seq="${tseq}"] .action-card`,
-    ) as HTMLElement | null
+    //   빠뜨리면 검색 결과에는 나오는데 눌러도 아무 일이 안 일어난다. 같은 seq에 여럿이면 이 순서로 먼저 있는 것을 고른다.
+    let box: HTMLElement | null = null
+    for (const cls of ['.bubble-user', '.bubble-assistant', '.work-note', '.action-card']) {
+      box = scroller.querySelector<HTMLElement>(`[data-seq="${tseq}"] ${cls}`)
+      if (box) break
+    }
+    // 검색 이동만: 가까운 곳으로 갔으면 알리고, 아무것도 못 찾으면 끝낸다.
+    let approx = j.fromSearch === true && tseq !== j.seq
+    if (!box && j.fromSearch) {
+      box = Array.from(scroller.querySelectorAll<HTMLElement>(`[data-seq="${tseq}"]`)).find((el) => el.getBoundingClientRect().height > 0) ?? null
+      approx = true
+      if (!box) {
+        jumpConsumedRef.current = j.nonce
+        actions.showNotice({ title: t('brain.search.jumpMissing') })
+        return
+      }
+    }
     if (box) {
-      box.scrollIntoView({ block: 'center' })
+      const range = j.term ? termRanges(box, j.term)[0] : undefined
+      const rect = range?.getBoundingClientRect()
+      if (range && rect && rect.height > 0) centerOn(scroller, rect)
+      else box.scrollIntoView({ block: 'center' })
+      // 검색어 강조는 다음 이동이나 세션 변경 때까지 둔다.
+      if (id) paintJumpTerm(id, range)
       if (box.classList.contains('action-card')) {
         // 결정 카드로 이동했으면 초점도 옮긴다(키보드·스크린리더 사용자가 길을 잃지 않게).
         if (!box.hasAttribute('tabindex')) box.setAttribute('tabindex', '-1')
         box.focus({ preventScroll: true })
+      } else if (j.fromSearch && (box.classList.contains('bubble-user') || box.classList.contains('bubble-assistant'))) {
+        // 검색 창이 닫히며 초점을 되돌리는 것보다 늦게 옮긴다.
+        const el = box
+        if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1')
+        requestAnimationFrame(() => el.focus({ preventScroll: true }))
       }
+      if (approx) actions.showNotice({ title: t('brain.search.jumpNear') })
       leaveBottom() // 위로 점프 — 자동 하단추적 해제(하단 버튼 노출) + 직전 scrollTop 비교값 리셋
       setFlashSeq(tseq)
       jumpConsumedRef.current = j.nonce
     }
   }, [jumpToSeq, renderId, showSkeleton, itemCount, frozenKey, olderNow?.oldestSeq, olderNow?.loading, olderNow?.hasOlder])
+
+  // 세션이 바뀌면 검색어 강조를 지운다.
+  useEffect(() => () => {
+    if (id) clearJumpTerm(id)
+  }, [id])
 
   // 강조는 잠깐만(2.5s) — 애니메이션이 끝난 뒤 클래스 제거.
   useEffect(() => {

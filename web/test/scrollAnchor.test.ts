@@ -1,4 +1,4 @@
-import { createAnchorFixer, spinnerRemovalShift } from '../src/components/stream/scrollAnchor'
+import { createAnchorFixer, findTermSpans, spinnerRemovalShift } from '../src/components/stream/scrollAnchor'
 
 let pass = 0
 let fail = 0
@@ -54,6 +54,16 @@ check(spinnerRemovalShift(true, false, 39, 3, 8) === 0, '바닥에 붙어 있으
 check(spinnerRemovalShift(true, true, 39, 500, 8) === 0, '줄이 그대로면 보정 없음')
 check(spinnerRemovalShift(false, false, 39, 500, 8) === 0, '줄이 없었으면 보정 없음')
 check(spinnerRemovalShift(true, false, 0, 500, 8) === 0, '높이를 못 쟀으면 보정 없음')
+
+{
+  const j = JSON.stringify
+  check(j(findTermSpans(['Hello foo'], 'FOO')) === j([{ startIdx: 0, startOff: 6, endIdx: 0, endOff: 9 }]), '대소문자를 무시한다')
+  check(j(findTermSpans(['foo **', 'ba', 'r** baz'], 'bar')) === j([{ startIdx: 1, startOff: 0, endIdx: 2, endOff: 1 }]), '조각 경계를 넘는 등장을 찾는다')
+  check(findTermSpans(['aa a', 'a'], 'a').length === 4, '여러 번 나오면 모두 찾는다')
+  check(findTermSpans(['abc'], '').length === 0, '빈 낱말은 빈 목록')
+  check(findTermSpans(['abc'], 'zzz').length === 0, '없으면 빈 목록')
+  check(j(findTermSpans(['İx İ'], 'İ')) === j([{ startIdx: 0, startOff: 0, endIdx: 0, endOff: 1 }, { startIdx: 0, startOff: 3, endIdx: 0, endOff: 4 }]), '소문자화로 길이가 바뀌면 원문으로 비교한다')
+}
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} scrollAnchor: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

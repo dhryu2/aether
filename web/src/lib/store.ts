@@ -49,7 +49,8 @@ import { agentEventsOf, commandsAvailableOf, modelInfoOf, turnCompletedOf } from
 import { createSearchCoordinator } from './searchCoordinator'
 import { Archive, type LucideIcon } from 'lucide-react'
 import type { AetherEvent, ConnState, HandoffRequestBody, ImageAttachment, DocAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
-import type { SearchHit, BrainTab } from './brain'
+import { hitTerm, type SearchHit, type BrainTab } from './brain'
+import { openBlockReason } from './searchPalette'
 import type { Locale } from './i18n/types'
 import type { TaskQueueResponse } from '@shared/http'
 import { parseTranscriptView, nextTranscriptView, type TranscriptView } from './transcriptView'
@@ -347,7 +348,7 @@ export type State = {
     fromTs?: string
     toTs?: string
   }
-  jumpToSeq: { id: string; seq: number; nonce: number } | null // 검색 결과 → 세션 점프(Stream이 best-effort 스크롤)
+  jumpToSeq: { id: string; seq: number; nonce: number; term?: string; fromSearch?: true } | null // 검색 결과 → 세션 점프(Stream이 best-effort 스크롤)
   findOpen: boolean // 세션 내 찾기 바(Cmd/Ctrl+F) 열림 여부
   /**
    * Esc를 한 번 눌러 "다음 Esc면 중단" 상태로 들어갔는가.
@@ -2952,6 +2953,12 @@ export const actions = {
     if (next.query.trim()) void actions.runSearch(next.query, next.sort)
   },
   openSessionAt(sessionId: string, seq: number, hit?: SearchHit) {
+    // 열 수 없는 세션이면 검색 창을 그대로 두고 까닭만 알린다.
+    const blocked = openBlockReason(findRoom(state.rooms, hit?.sessionId ?? sessionId))
+    if (blocked) {
+      actions.showNotice({ title: t(blocked === 'corrupted' ? 'brain.search.openCorrupted' : 'brain.search.openMissing') })
+      return
+    }
     // 결과 클릭으로 팝업이 닫히는 것도 '닫힘' — 검색도 초기화(닫으면 빈값 규칙과 일관).
     brainSearch.cancel()
     set({
@@ -2960,7 +2967,7 @@ export const actions = {
     })
     const roomId = hit?.sessionId ?? sessionId
     actions.selectSession(roomId)
-    set({ jumpToSeq: { id: roomId, seq, nonce: Date.now() } })
+    set({ jumpToSeq: { id: roomId, seq, nonce: Date.now(), fromSearch: hit ? true : undefined, term: hit ? hitTerm(hit) : undefined } })
   },
 
   // 세션 내 찾기 바(Cmd/Ctrl+F) — 지금 클릭한 세션 대화 안에서 검색·점프.
@@ -3070,9 +3077,9 @@ export const actions = {
 
   // 지금 클릭한 세션 내 특정 seq로 점프(Stream이 스크롤+플래시). 세션 전환 없음.
   // id를 주면 그 칸의 세션으로 간다(분할 화면에서 지금 고른 칸이 아닐 수 있다).
-  jumpInSession(seq: number, id: string | null = chromeId()) {
+  jumpInSession(seq: number, id: string | null = chromeId(), term?: string) {
     if (!id) return
-    set({ jumpToSeq: { id, seq, nonce: Date.now() } })
+    set({ jumpToSeq: { id, seq, nonce: Date.now(), term } })
   },
 
   // 유저 메시지 재전송·편집 — 컴포저에 텍스트를 채운다(Composer가 관측해 로드+포커스). 실제 전송은 사용자가.

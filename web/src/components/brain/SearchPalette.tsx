@@ -8,7 +8,7 @@ import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { startOfLocalDay, type SearchHit } from '../../lib/brain'
 import { swallowEnter } from '../../lib/questionnaire'
-import { hitOptionId, recentRooms, stepActive } from '../../lib/searchPalette'
+import { hitOptionId, openBlockReason, recentRooms, stepActive } from '../../lib/searchPalette'
 import { actions, useStore } from '../../lib/store'
 import type { WorkspaceRoom } from '../../lib/types'
 import { IconButton, ModalCard, ModalShell, SegmentedControl, Skeleton } from '../ui'
@@ -135,6 +135,11 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
     else actions.openSessionAt(hit.sessionId, hit.seq, hit)
   }
   function openRoom(room: WorkspaceRoom) {
+    const blocked = openBlockReason(room)
+    if (blocked) {
+      actions.showNotice({ title: t(blocked === 'corrupted' ? 'brain.search.openCorrupted' : 'brain.search.openMissing') })
+      return
+    }
     actions.closeSearch()
     actions.selectSession(room.id)
   }

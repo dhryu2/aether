@@ -1,5 +1,7 @@
 // Agent Brain REST 응답 모양은 shared/brain.ts 한 벌이다. 탭 이름과 하이라이트 분해만 화면에 남긴다.
 
+import type { SearchHit } from '@shared/brain'
+
 export type { DeletedSessionRow, SearchHit } from '@shared/brain'
 
 export type BrainTab = 'review' | 'queue'
@@ -33,4 +35,10 @@ export function splitHighlight(s: string): { text: string; mark: boolean }[] {
     i = close + 1
   }
   return out.filter((seg) => seg.text.length)
+}
+
+/** 결과 조각에서 강조된 첫 낱말. 대화 칸이 그 자리를 찾아 표시하는 데 쓴다. */
+export function hitTerm(hit: SearchHit): string | undefined {
+  const mark = splitHighlight(hit.snippet).find((seg) => seg.mark)?.text.trim()
+  return mark || undefined
 }

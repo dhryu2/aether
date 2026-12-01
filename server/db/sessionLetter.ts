@@ -337,14 +337,17 @@ export async function getLetterSessionPage(
   afterId = 0,
   limit = 40,
   role?: LetterSearchOpts["role"],
+  /** 있으면 이 id보다 앞의 줄을 뒤에서부터 limit개 읽고 오름차순으로 돌려준다. */
+  beforeId?: number,
 ): Promise<LetterCtxRow[]> {
   assertOpen();
   assertSessionId(sessionId);
   const after = Number.isSafeInteger(afterId) && afterId > 0 ? afterId : 0;
+  const backward = beforeId !== undefined && Number.isSafeInteger(beforeId) && beforeId > 0;
   const size = clamp(limit, 40, 100);
   const picked = cleanRole(role);
-  const params: SqlParam[] = [sessionId, after];
-  const where = [`session_id = ?`, `${idExpr()} > ?`, `role IN ('user','assistant','tool')`];
+  const params: SqlParam[] = [sessionId, backward ? beforeId : after];
+  const where = [`session_id = ?`, `${idExpr()} ${backward ? "<" : ">"} ?`, `role IN ('user','assistant','tool')`];
   if (picked) {
     params.push(picked);
     where.push(`role = ?`);
@@ -355,11 +358,11 @@ export async function getLetterSessionPage(
       `SELECT seq, part, role, ts, content
        FROM session_letter
        WHERE ${where.join(" AND ")}
-       ORDER BY seq ASC, part ASC
+       ORDER BY ${backward ? "seq DESC, part DESC" : "seq ASC, part ASC"}
        LIMIT ?`,
     )
     .all(...params) as SqlCtx[];
-  return found.map(mapCtx);
+  return (backward ? found.reverse() : found).map(mapCtx);
 }
 
 export async function replaceSessionLetter(

@@ -24,7 +24,7 @@ import { MenuItem, WorkMenu } from './WorkMenu'
 import { sessionContextMenu, sessionMenuProps } from './sessionMenu'
 import { onContextMenuFor, menuOf, copyItem } from './contextMenuFor'
 import { WaitAge } from './WaitAge'
-import { C, R, alpha } from '../design/tokens'
+import { C, MS, R, alpha } from '../design/tokens'
 
 function statusPhrase(room: WorkspaceRoom, live: boolean, turn: TurnState): string {
   if (room.status === 'corrupted') return t('nav.session.status.unreachable')
@@ -382,6 +382,19 @@ export function Sidebar() {
   const total = groups.reduce((n, g) => n + g.rooms.length, 0) + archivedRooms.length
   // 검색에 걸린 보관 줄이 있으면 저장값과 관계없이 펼쳐 보여 준다.
   const archiveExpanded = archiveOpen || (query.trim() !== '' && archivedShown.length > 0)
+  // 지금 보는 세션이 보관됨이면 그 목록을 펼치고 줄이 보이게 한다(저장값은 바꾸지 않는다).
+  const currentId = focusedSessionId(s.focusedId, s.activeId, s.sideIds, visibleCapacity(s.isWide, s.paneW, s.paneH))
+  const currentArchived = !!currentId && archivedRooms.some((r) => r.id === currentId)
+  useEffect(() => {
+    if (currentArchived) setArchiveOpen(true)
+  }, [currentId, currentArchived])
+  useEffect(() => {
+    if (!currentId || !currentArchived || !archiveExpanded) return
+    const show = () => document.querySelector(`[data-room-id="${CSS.escape(currentId)}"]`)?.scrollIntoView({ block: 'nearest' })
+    const f = requestAnimationFrame(show)
+    const timer = window.setTimeout(show, MS.out) // 펼침 애니메이션이 끝난 뒤 한 번 더 맞춘다
+    return () => { cancelAnimationFrame(f); window.clearTimeout(timer) }
+  }, [currentId, archiveExpanded, currentArchived])
   // 폰 서랍에서 Brain·설정을 열면 서랍은 닫는다 — 안 닫으면 창을 닫은 뒤 서랍이 다시 보인다.
   const leaveDrawer = () => {
     if (narrow) actions.toggleDrawer(false)

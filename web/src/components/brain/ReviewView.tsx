@@ -9,6 +9,8 @@ import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { flatReview, groupReview, nextAfterDone, rowSubtitle, stepReview } from '../../lib/review'
 import { actions, useStore } from '../../lib/store'
+import { openBlockReason } from '../../lib/searchPalette'
+import { findRoom } from '../../lib/workspaceRooms'
 import { Button, EmptyState, Skeleton } from '../ui'
 import { ReviewDetail } from './ReviewDetail'
 import { useBrainChrome } from './useBrainChrome'
@@ -101,6 +103,8 @@ export function ReviewView() {
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function openSession(row: ReviewRow, seq?: number) {
+    // 열 수 없는 세션이면 Brain 창을 닫지 않고 알림만 받는다(openSessionAt이 알린다).
+    if (seq !== undefined && openBlockReason(findRoom(s.rooms, row.id))) return actions.openSessionAt(row.id, seq)
     actions.closeBrain()
     if (seq === undefined) actions.selectSession(row.id)
     else actions.openSessionAt(row.id, seq)

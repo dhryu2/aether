@@ -20,6 +20,9 @@ async function main() {
     { seq: 2, ts: 2, kind: 'status', status: 'completed' },
   ] as unknown as Parameters<typeof __ingestForTest>[1][]
   for (const ev of events) __ingestForTest(sid, ev)
+  // 입력창은 방 id(dm:…)로 자기 몫을 고른다. 실행 id와 다른 방을 둬야 그 어긋남이 드러난다.
+  api.listSessions = async () => ({ rooms: [{ id: `dm:${sid}`, kind: 'dm', title: 'R', sourceSessionId: sid, status: 'active' }], sessions: [] }) as unknown as Awaited<ReturnType<typeof api.listSessions>>
+  await actions.refreshSessions()
   const images = [{ media_type: 'image/png', data: 'AAAA' }]
   const sent: boolean[] = []
   api.rewind = async (_id, _seq, restoreFiles = false) => {
@@ -40,6 +43,7 @@ async function main() {
   eq('대화와 파일을 고르면 파일 복원을 요청한다', sent, [true])
   eq('고른 말은 화면에서 사라진다', (getState().convos[sid] ?? []).some((item) => item.seq === 1), false)
   eq('글과 첨부가 입력창으로 돌아온다', [getState().composerFill?.text, getState().composerFill?.images], ['A 검토해줘', images])
+  eq('글은 방 id로 입력창에 간다', getState().composerFill?.id, `dm:${sid}`)
 
   // 복원할 파일이 없으면 하나만 묻고 파일은 건드리지 않는다.
   api.rewindPreview = async () => ({ restore: [], skipped: [] })

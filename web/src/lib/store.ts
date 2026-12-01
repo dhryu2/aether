@@ -3052,9 +3052,10 @@ export const actions = {
       // 서버가 숨김 범위 밖에 남긴 완료와 같은 순번이다. 새로고침하면 그 사건이 다시 온다.
       const arr = withRewindIdle(kept, result.idleSeq)
       // 그 사이 다른 세션으로 옮겼어도 글은 되돌린 세션의 입력창으로만 간다.
+      //   입력창은 방 id로 자기 몫을 고르므로 실행 id를 방 id로 바꿔 넣는다.
       set({
         convos: { ...state.convos, [execId]: arr },
-        ...(message ? { composerFill: { id: execId, text: message.text, nonce: Date.now(), images: message.images, documents: message.documents } } : {}),
+        ...(message ? { composerFill: { id: roomOf(execId), text: message.text, nonce: Date.now(), images: message.images, documents: message.documents } } : {}),
       })
       if (result.skipped.length) {
         actions.showNotice({

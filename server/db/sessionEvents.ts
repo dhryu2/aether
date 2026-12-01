@@ -136,6 +136,14 @@ export function eventRowsInSeqRange(sessionId: string, from: number, before = Nu
   return queryRows(sessionId, "AND seq >= ? AND seq < ?", "ASC", from, before);
 }
 
+/** 순번이 after 초과 until 이하인 kind 사건의 개수. 같은 순번이 두 줄일 수 있어 순번 기준으로 센다. */
+export function countKindInSeqRange(sessionId: string, kind: string, after: number, until: number): number {
+  const row = database()
+    .prepare("SELECT COUNT(DISTINCT seq) AS n FROM session_event WHERE session_id = ? AND kind = ? AND seq > ? AND seq <= ?")
+    .get(sessionId, kind, after, until) as { n: number | bigint };
+  return Number(row.n);
+}
+
 /** 최신 행부터 거꾸로(+seq는 색인을 못 쓰게 막아 기본키 역순으로 읽게 한다. 색인을 쓰면 앞 행을 전부 읽고 정렬한다) 하나씩 넘긴다. 호출부가 필요한 만큼 읽고 멈추면 나머지는 읽지 않는다. before가 있으면 그 순번 미만만. */
 export function eventRowsNewestFirst(sessionId: string, before?: number): Generator<StoredSessionEvent> {
   return before === undefined ? queryRows(sessionId, "", "DESC") : queryRows(sessionId, "AND +seq < ?", "DESC", before);

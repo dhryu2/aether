@@ -42,6 +42,7 @@ export const routes: Dict = {
   "routes.sessions.beforeRequired": { ko: "before가 필요합니다", en: "before is required" },
   "routes.sessions.eventsReadFailed": { ko: "이벤트를 읽을 수 없어요", en: "Could not read events" },
   "routes.sessions.rewindBadSeq": { ko: "되돌릴 메시지의 번호가 올바르지 않아요", en: "That message number cannot be rewound" },
+  "routes.sessions.hiddenRangeBad": { ko: "숨긴 대화 구간이 아니에요", en: "That is not a rewound part of the conversation" },
   "routes.sessions.rewind.busy": { ko: "작업 중에는 되돌릴 수 없어요", en: "Wait until the current turn finishes before rewinding" },
   "routes.sessions.rewind.missing": { ko: "세션을 찾을 수 없어요", en: "Session not found" },
   "routes.sessions.rewind.notfound": { ko: "되돌릴 메시지를 찾지 못했어요", en: "Could not find that message to rewind" },

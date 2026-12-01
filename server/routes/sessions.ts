@@ -8,6 +8,7 @@ import { reportError } from "../observability/report";
  *   POST   /api/sessions/:id/message      턴 입력 {text, brief?}
  *   POST   /api/sessions/:id/wake         잠든 세션 깨우기(대화 없음)
  *   GET    /api/sessions/:id/rewind-preview?seq=  되돌릴 때 복원할 수 있는 파일 목록
+ *   GET    /api/sessions/:id/hidden-events?after=&until=  되돌려서 숨긴 구간의 대화(읽기 전용)
  *   POST   /api/sessions/:id/rewind      고른 사용자 말부터 대화 되돌리기, restoreFiles면 저장해 둔 파일도 {seq, restoreFiles}
  *   POST   /api/sessions/:id/interrupt    진행 중 턴 중단
  *   POST   /api/sessions/:id/background-tasks/:taskId/stop  백그라운드 작업 하나 중지
@@ -38,7 +39,7 @@ import { HANDOFF_FOCUS_MAX } from "../sessions/handoff";
 import { resolveWorkFolder } from "../sessions/safePath";
 import { WorkspaceCopyError } from "../sessions/isolatedWorkspace";
 import { PermissionModeConflictError, PermissionModeUnavailableError, SessionReadyTimeoutError, type LiveSession } from "../sessions/LiveSession";
-import { dataDirBytes, diaryAcceptsInput, readEventsPage } from "../sessions/persistence";
+import { dataDirBytes, diaryAcceptsInput, readEventsPage, readHiddenEvents } from "../sessions/persistence";
 import { toWireEvent } from "../sessions/wireEvent";
 import { availableProviders, listProviders, providerAvailability } from "../providers/registry";
 import type { QuestionAnswer } from "../providers/types";
@@ -46,7 +47,7 @@ import type { SessionEffort, ImageAttachment, DocAttachment, AetherQuestion } fr
 import { st } from "../i18n";
 import { parseIsolation } from "../sessions/isolation";
 import { PERMISSION_MODES } from "../../shared/http";
-import { isHiddenSeq, RewindError } from "../sessions/rewind";
+import { isHiddenSeq, RewindError, summarizeHiddenRanges } from "../sessions/rewind";
 import { AUTO_RESUME_TEXT_MAX } from "../sessions/autoResume";
 
 export const sessionsRouter = Router();
@@ -304,6 +305,26 @@ sessionsRouter.get("/:id/events", async (req: Request, res: Response) => {
   }
 });
 
+// 되돌려서 숨긴 구간의 사건. 숨김 범위 하나에 통째로 들어가는 구간만 읽는다. 보관 세션도 읽는다.
+sessionsRouter.get("/:id/hidden-events", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  if (!sessionManager.get(id) && !sessionManager.hasDiskSession(id)) return res.status(404).json({ error: st("routes.common.sessionNotFound") });
+  const after = Number(req.query.after);
+  const until = Number(req.query.until);
+  const ranges = sessionManager.hiddenRangesOf(id);
+  if (!Number.isInteger(after) || !Number.isInteger(until) || until <= after || !ranges.some((r) => r.after <= after && until <= r.until)) {
+    return res.status(400).json({ error: st("routes.sessions.hiddenRangeBad") });
+  }
+  try {
+    const codec = sessionManager.codecOf(id);
+    const { events, truncated } = readHiddenEvents(id, after, until, 1000);
+    res.json({ events: events.map((ev) => toWireEvent(ev, codec)), truncated });
+  } catch (err) {
+    void reportResponseError(res, err, { component: "routes", operation: "session.hiddenEvents.read", session_id: id });
+    res.status(500).json({ error: st("routes.sessions.eventsReadFailed") });
+  }
+});
+
 // 운영 진단(인증 뒤) — data/ 총 크기 + 세션 수. 설정 패널 표시용. dataDirBytes는 fs 재귀라 자주 호출 금물(패널 오픈 시 1회).
 sessionsRouter.get("/stats", (_req: Request, res: Response) => {
   res.json({ dataBytes: dataDirBytes(), sessions: sessionManager.list().length });
@@ -490,7 +511,14 @@ sessionsRouter.post("/:id/rewind", async (req: Request, res: Response) => {
   if (!Number.isInteger(seq) || seq <= 0) return res.status(400).json({ error: st("routes.sessions.rewindBadSeq") });
   try {
     const result = await sessionManager.rewind(id, seq, req.body?.restoreFiles === true);
-    res.json(result);
+    // 되돌리기는 이미 끝났다. 요약 세기가 실패해도 성공으로 답하고 이 칸만 뺀다(화면이 범위 하나를 대신 붙인다).
+    let hiddenRanges: ReturnType<typeof summarizeHiddenRanges> | undefined;
+    try {
+      hiddenRanges = summarizeHiddenRanges(id, sessionManager.hiddenRangesOf(id));
+    } catch (error) {
+      void reportError(error, { component: "routes", operation: "session.hiddenRanges.summary", session_id: id });
+    }
+    res.json({ ...result, hiddenRanges });
   } catch (err) {
     if (err instanceof RewindError) {
       const status = err.code === "busy" ? 409 : err.code === "missing" ? 404 : 400;

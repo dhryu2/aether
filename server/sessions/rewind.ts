@@ -11,6 +11,7 @@ import path from "node:path";
 import { config } from "../config";
 import { deleteLetterRanges } from "../db/sessionLetter";
 import { reportError } from "../observability/report";
+import type { HiddenRangeSummary } from "../../shared/http";
 import type { AetherEvent, MutationPreview, SessionMeta } from "../types";
 import { readBefore } from "./mutationPreview";
 import * as store from "./persistence";
@@ -58,6 +59,17 @@ export function parseHiddenRanges(raw: unknown): HiddenRange[] {
 export function sessionWasRewound(meta: Pick<SessionMeta, "rewound" | "hiddenRanges" | "reseedText"> | null | undefined): boolean {
   if (!meta) return false;
   return meta.rewound === true || (meta.hiddenRanges?.length ?? 0) > 0 || !!meta.reseedText?.trim();
+}
+
+/** 다른 범위에 통째로 들어가지 않는 범위만, after 순으로. 범위끼리는 부분 겹침이 없다. */
+export function outerRanges(ranges: readonly HiddenRange[]): HiddenRange[] {
+  const out = ranges.filter((r, i) => !ranges.some((o, j) => j !== i && o.after <= r.after && r.until <= o.until && (o.after < r.after || r.until < o.until || j < i)));
+  return out.sort((a, b) => a.after - b.after);
+}
+
+/** 화면에 접힌 표시줄로 보일 바깥 범위마다 사용자 말 개수를 채운다. */
+export function summarizeHiddenRanges(id: string, ranges: readonly HiddenRange[]): HiddenRangeSummary[] {
+  return outerRanges(ranges).map((r) => ({ ...r, messages: store.countUserMessages(id, r.after, r.until) }));
 }
 
 /** 화면이 아직 서버 번호를 받기 전에 붙인 음수 순번은 숨기지 않는다. */

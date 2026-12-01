@@ -13,7 +13,10 @@ import type { AgentEvent, BackgroundTask, ToolKind } from "./agentEvent";
 export type ApiErrorBody = { error: string };
 
 /** `caught_up` 표지. 계약 버전이 없거나 다른 타입이면 화면이 구버전 서버로 보고 안내를 보류한다. */
-export type CaughtUpInfo = { contractVersion?: unknown };
+export type CaughtUpInfo = { contractVersion?: unknown; hiddenRanges?: HiddenRangeSummary[] };
+
+/** 되돌려서 숨긴 대화 구간 하나. messages는 그 안의 사용자 말 개수다. */
+export type HiddenRangeSummary = { after: number; until: number; messages: number };
 
 /** `backlog_info` — 초기 replay가 꼬리를 잘랐을 때 무한스크롤 상태. */
 export type BacklogInfo = { oldestSeq: number; hasOlder: boolean };
@@ -575,6 +578,9 @@ export type EventsPageResponse = {
   hasOlder: boolean;
   oldestSeq: number;
 };
+
+/** 숨긴 구간의 사건. 앞에서부터 한도까지만 싣고 넘치면 truncated다. */
+export type HiddenEventsResponse = { events: EventsPageResponse["events"]; truncated: boolean };
 
 /** 서버 정보(읽기 전용). 비밀값은 싣지 않는다. */
 /** 설정 > 서버 정보의 「폰에서 쓰기」 상태. unsupported면 화면에 보이지 않는다. */

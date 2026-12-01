@@ -11,7 +11,7 @@
  *
  * 실제 모듈을 import한다(로직 복제본이 아니다 — 8c에서 어겼던 규칙). 프레임워크 없는 독립 tsx.
  */
-import { buildStreamSegments, type StreamSeg } from '../src/lib/streamSegments'
+import { buildStreamSegments, withRewoundMarkers, type StreamSeg } from '../src/lib/streamSegments'
 import { INITIAL_PRESENCE, nextWake, stepPresence, tickPresence } from '../src/lib/chamdingPresence'
 import type { ConvoItem } from '../src/lib/store'
 import type { AgentEvent, ChamdingPhase } from '../src/lib/types'
@@ -825,6 +825,21 @@ check('자식 작업이 없으면 팀 조각을 안 만든다', !noTask.segs.som
   const r = buildStreamSegments({ items: [u, sub, main], turn: 'idle', providerName: 'MockProvider', answers: {}, t })
   const texts = r.segs.flatMap((seg) => ('text' in seg && typeof seg.text === 'string' ? [seg.text] : []))
   check('하위 작업 발화는 숨기고 메인 발화는 남는다', !texts.includes('보조 발화') && texts.includes('메인 발화'), texts)
+}
+
+// ── 되돌린 구간 표시줄 끼우기 ──
+{
+  const seg = (seq: number): StreamSeg => ({ key: `s${seq}`, seq, convo: true, kind: 'text', text: `t${seq}` })
+  const order = (xs: StreamSeg[]) => xs.map((x) => (x.kind === 'rewound' ? `R${x.until}` : String(x.seq)))
+  const r = (after: number, until: number) => ({ after, until, messages: 1 })
+  const base = [seg(1), seg(10), seg(11)]
+  check('범위가 없으면 같은 배열이다', withRewoundMarkers(base, []) === base)
+  eq('숨긴 구간 끝 뒤 첫 조각 앞에 들어간다', order(withRewoundMarkers(base, [r(1, 9)])), ['1', 'R9', '10', '11'])
+  eq('뒤 조각이 없으면 맨 끝이다', order(withRewoundMarkers([seg(1)], [r(1, 9)])), ['1', 'R9'])
+  eq('위쪽이 더 남았고 구간 끝이 불러온 범위 위면 넣지 않는다', order(withRewoundMarkers(base, [r(1, 9)], { oldestSeq: 59, hasOlder: true })), ['1', '10', '11'])
+  eq('불러온 범위 바로 위까지면 맨 앞에 들어간다', order(withRewoundMarkers([seg(10)], [r(1, 9)], { oldestSeq: 10, hasOlder: true })), ['R9', '10'])
+  eq('떨어진 두 범위는 순서대로 들어간다', order(withRewoundMarkers([seg(1), seg(6), seg(12)], [r(1, 4), r(7, 10)])), ['1', 'R4', '6', 'R10', '12'])
+  eq('보내는 중인 임시 말은 표시줄 뒤다', order(withRewoundMarkers([seg(1), seg(-5)], [r(1, 9)])), ['1', 'R9', '-5'])
 }
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} streamSegments: ${pass} PASS / ${fail} FAIL`)

@@ -73,8 +73,18 @@ export const stream: Dict = {
   'stream.userBubble.autoSent': { ko: 'Aether가 자동으로 보냄', en: 'Sent automatically by Aether' },
   'stream.userBubble.autoStop': { ko: '중단', en: 'Stop' },
   'stream.userBubble.copy': { ko: '메시지 복사', en: 'Copy my message' },
-  'stream.userBubble.rewind': { ko: '여기서 다시 시작', en: 'Restart from here' },
-  'stream.userBubble.rewindTitle': { ko: '이 메시지부터 되돌리고 글을 입력창으로 가져와요', en: 'Rewind from this message and bring its text back to the composer' },
+  'stream.userBubble.rewind': { ko: '이 메시지부터 되돌리기', en: 'Rewind from here' },
+  'stream.userBubble.rewindTitle': { ko: '이 메시지부터 대화를 되돌리고 글을 입력창으로 가져와요', en: 'Rewind from this message and bring its text back to the composer' },
+
+  // 되돌린 구간 표시줄
+  'stream.rewound.label': { ko: '메시지 {n}개를 되돌렸어요', en: '{n} messages rewound' },
+  'stream.rewound.labelPlain': { ko: '여기서 대화를 되돌렸어요', en: 'Conversation rewound here' },
+  'stream.rewound.show': { ko: '보기', en: 'Show' },
+  'stream.rewound.hide': { ko: '접기', en: 'Hide' },
+  'stream.rewound.heading': { ko: '되돌린 대화', en: 'Rewound conversation' },
+  'stream.rewound.loading': { ko: '불러오는 중…', en: 'Loading…' },
+  'stream.rewound.failed': { ko: '불러오지 못했어요. 다시 눌러 보세요', en: 'Could not load it. Tap to try again' },
+  'stream.rewound.truncated': { ko: '앞부분 {n}건만 보여요', en: 'Showing only the first {n} items' },
 
   // 대기 큐 버블
   'stream.queued.cancel': { ko: '대기 취소', en: 'Cancel queued message' },

@@ -402,7 +402,7 @@ async function main() {
     for (const ev of evs) __ingestForTest(sid, ev)
     const stateAfterAnswer = () => build(getState().convos[sid] ?? []).segs.find((s) => s.kind === 'questionnaire')
     eq('저장소: 답 글이 들어오면 답함', (stateAfterAnswer() as { state: { status: string } }).state.status, 'answered')
-    api.rewind = async () => ({ restored: [], skipped: [], after: 4, until: 5 })
+    api.rewind = async () => ({ restored: [], skipped: [], after: 4, until: 5, hiddenRanges: [{ after: 4, until: 5, messages: 1 }] })
     await actions.rewind(sid, 5)
     eq('저장소: 답 글을 되돌리기로 숨기면 다시 열림', (stateAfterAnswer() as { state: { status: string } }).state.status, 'open')
     eq('저장소: 다시 열린 질문지가 열린 질문지로 잡힌다', pendingQuestionnaire(getState().convos[sid])?.id, 'qn-r')

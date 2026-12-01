@@ -69,6 +69,8 @@ export type StreamSeg = { key: string; seq: number; convo: boolean } & (
   | { kind: 'result'; turn: TurnCompleted; ts: number }
   | { kind: 'commandOutput'; text: string }
   | { kind: 'operation'; state: 'started' | 'completed' | 'failed'; text: string }
+  /** 되돌려서 숨긴 구간의 접힌 표시줄. 서버가 준 숨김 요약에서 만들고, 눌러야 숨긴 대화가 펼쳐진다. */
+  | { kind: 'rewound'; after: number; until: number; messages: number }
 )
 
 /** 자동 재시도 진행 표시(꼬리에만 뜨는 라이브 인디케이터 — 히스토리에 쌓지 않는다). */
@@ -653,4 +655,25 @@ export function collapseRestartBanners(segs: StreamSeg[]): void {
     segs.splice(i, end - i, ...run)
     i += run.length
   }
+}
+
+/**
+ * 되돌린 구간마다 접힌 표시줄을 끼운다. 표시줄은 숨긴 구간의 끝(until) 바로 뒤, 즉 until보다 큰 순번의 첫 조각 앞이다.
+ * 보내는 중인 임시 말(음수 순번)도 표시줄 뒤다. 그런 조각이 없으면 맨 끝이다.
+ * 위쪽이 아직 안 불러온 세션에서 구간 끝이 불러온 범위보다 위면 자리를 찾을 수 없어 넣지 않는다.
+ */
+export function withRewoundMarkers(
+  segs: StreamSeg[],
+  ranges: readonly { after: number; until: number; messages: number }[],
+  older?: { oldestSeq: number; hasOlder: boolean },
+): StreamSeg[] {
+  if (!ranges.length) return segs
+  const out = [...segs]
+  for (const range of ranges) {
+    if (older?.hasOlder && older.oldestSeq > range.until + 1) continue
+    const marker: StreamSeg = { key: `rewound:${range.after}`, seq: range.until, convo: true, kind: 'rewound', after: range.after, until: range.until, messages: range.messages }
+    const at = out.findIndex((seg) => seg.kind !== 'rewound' && (seg.seq > range.until || seg.seq < 0))
+    out.splice(at < 0 ? out.length : at, 0, marker)
+  }
+  return out
 }

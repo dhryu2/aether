@@ -24,7 +24,7 @@ import type {
 } from './types'
 import type { DeletedSessionRow, SearchHit } from './brain'
 import type { FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewFileDiffResponse, ReviewListResponse, ReviewMarkResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TaskQueueResponse, TaskQueueItem } from '@shared/http'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TaskQueueResponse, TaskQueueItem } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 
@@ -294,7 +294,7 @@ export const api = {
     req<{ restore: string[]; skipped: { path: string; reason: string }[] }>(`/api/sessions/${id}/rewind-preview?seq=${seq}`),
 
   rewind: (id: string, seq: number, restoreFiles = false) =>
-    req<{ restored: string[]; skipped: { path: string; reason: string }[]; after: number; until: number; idleSeq?: number }>(
+    req<{ restored: string[]; skipped: { path: string; reason: string }[]; after: number; until: number; idleSeq?: number; hiddenRanges?: HiddenRangeSummary[] }>(
       `/api/sessions/${id}/rewind`,
       { method: 'POST', body: JSON.stringify({ seq, restoreFiles }) },
     ),
@@ -329,6 +329,9 @@ export const api = {
     req<EventsPageResponse>(
       `/api/sessions/${id}/events?before=${p.before}${p.limit != null ? `&limit=${p.limit}` : ''}${p.from != null ? `&from=${p.from}` : ''}`,
     ),
+  // 되돌려서 숨긴 구간의 대화(읽기 전용).
+  getHiddenEvents: (id: string, after: number, until: number) =>
+    req<HiddenEventsResponse>(`/api/sessions/${id}/hidden-events?after=${after}&until=${until}`),
   getCommands: (id: string) => req<{ commands: SlashCommandInfo[] }>(`/api/sessions/${id}/commands`),
   executeCommand: (id: string, command: string, args: string) =>
     req<CommandExecutionResult>(`/api/sessions/${id}/commands`, {

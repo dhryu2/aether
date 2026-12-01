@@ -11,7 +11,7 @@ import { useRef } from 'react'
 import { actions, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, useStore } from '../../lib/store'
 import { sessionWorkTitle } from '../../lib/workTitle'
 import { useT } from '../../lib/i18n'
-import { buildStreamSegments, type StreamSeg } from '../../lib/streamSegments'
+import { buildStreamSegments, withRewoundMarkers, type StreamSeg } from '../../lib/streamSegments'
 import {
   ChatLoadingMask,
   NoticeBanner,
@@ -77,8 +77,9 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
   const built = showSkeleton
     ? null
     : buildStreamSegments({ items, turn, providerName: providerName(s, s.sessions.find((x) => x.id === id)?.provider), answers: s.answers, view: s.transcriptView, t })
-  const segs: StreamSeg[] = built?.segs ?? []
-  const hasConvo = built?.hasConvo ?? false
+  const segs: StreamSeg[] = built ? withRewoundMarkers(built.segs, cardsOnly ? [] : s.rewound[id] ?? [], older) : []
+  // 첫 말까지 되돌려도 표시줄이 있으면 빈 세션 안내가 가리지 않는다.
+  const hasConvo = (built?.hasConvo ?? false) || segs.some((x) => x.kind === 'rewound')
   const retry = built?.retry ?? null
   const chamdingPhase = built?.chamdingPhase ?? 'idle'
   const turnKey = built?.turnKey ?? null

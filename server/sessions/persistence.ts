@@ -25,7 +25,7 @@ import {
 import { database, transaction } from "../db/sqlite";
 import { deleteLetterRows, deleteLetterSession } from "../db/sessionLetter";
 import { removeSessionFromAudit } from "../db/searchAudit";
-import { deleteSessionRows, eventRowsInSeqRange, eventRowsNewestFirst, eventRowsOfKindNewestFirst, eventRowsOfKinds, firstEventSeq, storedRowEvent } from "../db/sessionEvents";
+import { countKindInSeqRange, deleteSessionRows, eventRowsInSeqRange, eventRowsNewestFirst, eventRowsOfKindNewestFirst, eventRowsOfKinds, firstEventSeq, storedRowEvent } from "../db/sessionEvents";
 import type { ProviderEventCodec } from "./codec/types";
 import type { AetherEvent, SessionMeta } from "../types";
 
@@ -195,6 +195,23 @@ export function readEventsPage(id: string, before: number, limit: number, from?:
   const first = events.length > 0 ? firstEventSeq(id) : null;
   const hasOlder = first !== null && first < events[0].seq;
   return { events, hasOlder };
+}
+
+/** 숨긴 구간 안의 사용자 말 개수. */
+export function countUserMessages(id: string, after: number, until: number): number {
+  assertReadable(id);
+  return countKindInSeqRange(id, "user_msg", after, until);
+}
+
+/** 숨긴 구간의 사건을 앞에서부터 limit개까지 읽는다. 더 있으면 truncated. */
+export function readHiddenEvents(id: string, after: number, until: number, limit: number): { events: AetherEvent[]; truncated: boolean } {
+  assertReadable(id);
+  const events: AetherEvent[] = [];
+  for (const row of eventRowsInSeqRange(id, after + 1, until + 1)) {
+    if (events.length >= limit) return { events, truncated: true };
+    events.push(storedRowEvent(row));
+  }
+  return { events, truncated: false };
 }
 
 /** 공개된 마지막 순번(재시작 후 seq 이어가기). 없으면 0. 저장된 최대 순번, 저장에 실패한 빈 번호, seq-high 파일 중 큰 값이다. */

@@ -1,7 +1,7 @@
-// 「여기서 다시 시작」: 확인창의 선택, 파일 복원 여부, 입력창 복원을 저장소 수준에서 본다.
+// 「되돌리기」: 확인창의 선택, 파일 복원 여부, 입력창 복원을 저장소 수준에서 본다.
 import { api } from '../src/lib/api'
 import { drafts } from '../src/lib/drafts'
-import { actions, getState, __ingestForTest } from '../src/lib/store'
+import { actions, getState, __caughtUpForTest, __ingestForTest } from '../src/lib/store'
 
 let pass = 0
 let fail = 0
@@ -27,7 +27,7 @@ async function main() {
   const sent: boolean[] = []
   api.rewind = async (_id, _seq, restoreFiles = false) => {
     sent.push(restoreFiles)
-    return { restored: [], skipped: [], after: 0, until: 2, idleSeq: 3 }
+    return { restored: [], skipped: [], after: 0, until: 2, idleSeq: 3, hiddenRanges: [{ after: 0, until: 2, messages: 1 }] }
   }
 
   // 복원할 파일이 있으면 두 선택을 묻고, 쓰던 글이 바뀐다고 알린다.
@@ -36,7 +36,10 @@ async function main() {
   await actions.requestRewind(sid, 1, { text: 'A 검토해줘', images })
   const asked = getState().dialog
   eq('파일이 있으면 두 번째 선택이 있다', !!asked?.secondary, true)
-  eq('안내에 파일과 쓰던 글이 나온다', ['a.ts', 'b.bin', '\n'].every((word) => asked?.message.includes(word)), true)
+  eq('안내에 복원할 파일과 쓰던 글 문구가 나온다', asked?.message.includes('a.ts') && asked.message.includes('입력창의 글을 이 글로'), true)
+  eq('못 되돌리는 파일은 개수로 나온다', asked?.message.includes('못 되돌리는 파일 1개'), true)
+  eq('안내는 두 줄 이하다', (asked?.message.split('\n').length ?? 9) <= 2, true)
+  eq('버튼 이름이 되돌리기로 통일된다', [asked?.confirmLabel, asked?.secondary?.label], ['대화만 되돌리기', '파일까지 되돌리기'])
   actions.closeDialog()
   asked?.secondary?.onClick()
   await new Promise((resolve) => setTimeout(resolve, 0))
@@ -44,6 +47,11 @@ async function main() {
   eq('고른 말은 화면에서 사라진다', (getState().convos[sid] ?? []).some((item) => item.seq === 1), false)
   eq('글과 첨부가 입력창으로 돌아온다', [getState().composerFill?.text, getState().composerFill?.images], ['A 검토해줘', images])
   eq('글은 방 id로 입력창에 간다', getState().composerFill?.id, `dm:${sid}`)
+  eq('숨긴 구간 요약이 저장소에 남는다', getState().rewound[sid], [{ after: 0, until: 2, messages: 1 }])
+  __caughtUpForTest(sid, { contractVersion: 1 })
+  eq('hiddenRanges 없는 caught_up은 값을 지우지 않는다', getState().rewound[sid]?.length, 1)
+  __caughtUpForTest(sid, { hiddenRanges: [] })
+  eq('caught_up이 준 값으로 교체된다', getState().rewound[sid], [])
 
   // 복원할 파일이 없으면 하나만 묻고 파일은 건드리지 않는다.
   api.rewindPreview = async () => ({ restore: [], skipped: [] })
@@ -51,6 +59,7 @@ async function main() {
   await actions.requestRewind(sid, 1, { text: 'A 검토해줘' })
   const plain = getState().dialog
   eq('파일이 없으면 두 번째 선택이 없다', !!plain?.secondary, false)
+  eq('파일이 없으면 그대로 남는다고 알린다', plain?.message.includes('파일은 그대로 남아요'), true)
   actions.closeDialog()
   plain?.onConfirm?.()
   await new Promise((resolve) => setTimeout(resolve, 0))

@@ -52,7 +52,7 @@ import type { AetherEvent, ConnState, HandoffRequestBody, ImageAttachment, DocAt
 import { hitTerm, type SearchHit, type BrainTab } from './brain'
 import { openBlockReason } from './searchPalette'
 import type { Locale } from './i18n/types'
-import type { TaskQueueResponse } from '@shared/http'
+import type { HiddenRangeSummary, TaskQueueResponse } from '@shared/http'
 import { parseTranscriptView, nextTranscriptView, type TranscriptView } from './transcriptView'
 import { deriveWorkTitle } from '../../../shared/workTitle'
 import { mergeOlderPageEvents, nextOlderBoundary } from '../components/stream/olderHistorySearch'
@@ -287,6 +287,7 @@ export type State = {
   lastSeq: Record<string, number>
   pendingSend: Record<string, boolean>
   loadingConvo: Record<string, boolean> // 세션 첫 진입 시 초기 replay(백로그) 로딩 중 여부 — caught_up까지 true(그동안 Stream은 스피너만, 무거운 빌드 스킵).
+  rewound: Record<string, HiddenRangeSummary[]> // 되돌려서 숨긴 구간 요약(바깥 범위만). caught_up와 되돌리기 응답으로 채우고, 숨긴 사건 거르기와 접힌 표시줄이 같이 쓴다.
   older: Record<string, { oldestSeq: number; hasOlder: boolean; loading: boolean }> // 무한스크롤 페이징 — 초기 replay가 꼬리만 온 세션의 미로드 과거 구간 상태(backlog_info로 세팅)
   slashCommands: Record<string, string[]> // 세션 이벤트에서 관측한 명령 이름. REST 카탈로그 갱신 신호·잠든 세션 replay 보조용.
   slashRich: Record<string, SlashCommandInfo[]> // provider adapter가 돌려준 실행 가능 명령 카탈로그. 슬래시 메뉴의 정본.
@@ -406,6 +407,7 @@ let state: State = {
   lastSeq: {},
   pendingSend: {},
   loadingConvo: {},
+  rewound: {},
   older: {},
   slashCommands: {},
   slashRich: {},
@@ -1042,12 +1044,11 @@ export function oldestPendingCardSeq(items: ConvoItem[] | undefined): number | n
 const pendingEvents: Record<string, AetherEvent[]> = {}
 let flushScheduled = false
 const flushAfterStop = new Set<string>()
-const hiddenRanges: Record<string, { after: number; until: number }[]> = {}
 const userCursor = new Map<string, number | null>()
 
 function hiddenSeq(id: string, seq: number): boolean {
   if (seq < 0) return false
-  return (hiddenRanges[id] ?? []).some((range) => seq > range.after && seq <= range.until)
+  return (state.rewound[id] ?? []).some((range) => seq > range.after && seq <= range.until)
 }
 function scheduleFlush() {
   if (flushScheduled) return
@@ -1185,6 +1186,7 @@ function reloadBusy(): boolean {
 function markCaughtUp(id: string, info?: CaughtUpInfo) {
   // 한 번 확인된 불일치는 이 빌드가 바뀌기 전에는 해소될 수 없다. 재연결의 우연한 값으로 안내를 숨기지 않는다.
   if (!state.contractMismatch && applyContractReload(info?.contractVersion, AGENT_EVENT_CONTRACT_VERSION, reloadBusy())) set({ contractMismatch: true })
+  if (Array.isArray(info?.hiddenRanges)) set({ rewound: { ...state.rewound, [id]: info.hiddenRanges } })
   const t = loadingTimers[id]
   if (t) { clearTimeout(t); delete loadingTimers[id] }
   everCaughtUp.add(id)
@@ -1235,6 +1237,10 @@ function pushLocal(id: string, item: LocalEvent) {
 }
 
 /** 시험이 사건 수신을 ingest와 flushIngest로 태운다. */
+export function __caughtUpForTest(id: string, info?: CaughtUpInfo): void {
+  markCaughtUp(id, info)
+}
+
 export function __ingestForTest(id: string, ev: AetherEvent): void {
   ingest(id, ev)
   flushIngest()
@@ -3029,13 +3035,15 @@ export const actions = {
       return
     }
     const fileList = (paths: string[]) =>
-      paths.length > 5 ? `${paths.slice(0, 5).join(', ')} ${t('session.rewind.moreFiles', { n: paths.length - 5 })}` : paths.join(', ')
-    const notes = [
-      t('session.rewind.message'),
-      drafts.get(execId).trim() ? t('session.rewind.draftNote') : '',
-      preview.restore.length ? t('session.rewind.filesNote', { files: fileList(preview.restore) }) : '',
-      preview.skipped.length ? t('session.rewind.skippedNote', { files: fileList(preview.skipped.map((item) => item.path)) }) : '',
-    ]
+      paths.length > 3 ? `${paths.slice(0, 3).join(', ')} ${t('session.rewind.moreFiles', { n: paths.length - 3 })}` : paths.join(', ')
+    // 안내는 두 줄까지: 대화에 일어나는 일, 파일에 일어나는 일.
+    const skippedPaths = preview.skipped.map((item) => item.path)
+    const filesLine = preview.restore.length
+      ? t('session.rewind.filesNote', { files: fileList(preview.restore) }) + (skippedPaths.length ? t('session.rewind.skippedCount', { n: skippedPaths.length }) : '')
+      : skippedPaths.length
+        ? t('session.rewind.skippedNote', { files: fileList(skippedPaths) })
+        : t('session.rewind.filesKept')
+    const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine]
     const run = (restoreFiles: boolean) => {
       void actions.rewind(execId, seq, restoreFiles, message)
     }
@@ -3053,8 +3061,8 @@ export const actions = {
   async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: ImageAttachment[]; documents?: DocAttachment[] }) {
     try {
       const result = await api.rewind(execId, seq, restoreFiles)
-      const ranges = hiddenRanges[execId] ?? (hiddenRanges[execId] = [])
-      ranges.push({ after: result.after, until: result.until })
+      const ranges = result.hiddenRanges ?? [...(state.rewound[execId] ?? []), { after: result.after, until: result.until, messages: 0 }]
+      set({ rewound: { ...state.rewound, [execId]: ranges } })
       const kept = (state.convos[execId] ?? []).filter((item) => !hiddenSeq(execId, item.seq))
       // 서버가 숨김 범위 밖에 남긴 완료와 같은 순번이다. 새로고침하면 그 사건이 다시 온다.
       const arr = withRewindIdle(kept, result.idleSeq)

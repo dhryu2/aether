@@ -25,7 +25,7 @@ import { toWireEvent } from "../sessions/wireEvent";
 import { st } from "../i18n";
 import { AGENT_EVENT_CONTRACT_VERSION } from "../../shared/agentEvent";
 import { isConversationContentEvent, isConversationSeedEvent } from "../sessions/eventSemantics";
-import { isHiddenSeq } from "../sessions/rewind";
+import { isHiddenSeq, summarizeHiddenRanges } from "../sessions/rewind";
 
 export const streamRouter = Router();
 
@@ -318,7 +318,14 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
   if (!closed) {
     let markingViewer = false;
     try {
-      res.write(`event: caught_up\ndata: ${JSON.stringify({ contractVersion: AGENT_EVENT_CONTRACT_VERSION })}\n\n`);
+      // 되돌려서 숨긴 구간 요약. 세기에 실패하면 이 칸만 빼고 스트림은 잇는다.
+      let hiddenRanges: ReturnType<typeof summarizeHiddenRanges> | undefined;
+      try {
+        hiddenRanges = summarizeHiddenRanges(id, sessionManager.hiddenRangesOf(id));
+      } catch (error) {
+        void reportError(error, { component: "routes", operation: "session.hiddenRanges.summary", session_id: id });
+      }
+      res.write(`event: caught_up\ndata: ${JSON.stringify({ contractVersion: AGENT_EVENT_CONTRACT_VERSION, hiddenRanges })}\n\n`);
       if (!viewing) {
         markingViewer = true;
         sessionManager.addViewer(id);

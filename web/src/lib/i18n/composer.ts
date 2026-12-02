@@ -43,7 +43,10 @@ export const composer: Dict = {
   'composer.attach.previewAlt': { ko: '첨부 미리보기', en: 'Attachment preview' },
   'composer.attach.remove': { ko: '첨부 제거', en: 'Remove attachment' },
   'composer.attach.text': { ko: '텍스트', en: 'Text' },
-  'composer.attach.inlinePrefix': { ko: '첨부: {name}', en: 'Attachment: {name}' },
+  'composer.attach.expand': { ko: '입력칸에 펼치기', en: 'Expand into input' },
+  'composer.attach.pastedName': { ko: '붙여넣은 텍스트.txt', en: 'Pasted text.txt' },
+  'composer.attach.dropHere': { ko: '여기에 놓아 첨부', en: 'Drop to attach' },
+  'composer.attach.pasteTooLarge': { ko: '붙여넣은 글이 너무 길어요(256KB 이하만 첨부돼요)', en: 'The pasted text is too long (256KB max)' },
 
   // 중단(Stop) 버튼
   'composer.interrupt.aria': { ko: '중단', en: 'Stop' },

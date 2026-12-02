@@ -11,6 +11,7 @@ export type {
   DerivedStatus,
   ImageAttachment,
   DocAttachment,
+  TextAttachment,
   SessionEffort,
   ProviderInfo,
   ProviderList,

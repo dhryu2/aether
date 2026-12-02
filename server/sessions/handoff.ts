@@ -204,9 +204,10 @@ export function latestTodoItems(events: readonly AetherEvent[], codec: Normalize
 export function recentUserTexts(events: readonly AetherEvent[]): string[] {
   const out: string[] = [];
   for (let i = events.length - 1; i >= 0 && out.length < RECENT_USER_TEXTS; i--) {
-    const ev = events[i] as { kind: string; text?: string; clientMessageId?: string; sentBy?: string };
-    if (ev.kind !== "user_msg" || !ev.text?.trim() || ev.sentBy || ev.clientMessageId?.startsWith(HANDOFF_CLIENT_ID_PREFIX)) continue;
-    out.unshift(ev.text.slice(0, RECENT_USER_TEXT_MAX));
+    const ev = events[i] as { kind: string; text?: string; texts?: { name?: string }[]; clientMessageId?: string; sentBy?: string };
+    const shown = ev.text?.trim() ? ev.text : ev.texts?.[0]?.name?.trim() ? ev.texts[0].name : "";
+    if (ev.kind !== "user_msg" || !shown || ev.sentBy || ev.clientMessageId?.startsWith(HANDOFF_CLIENT_ID_PREFIX)) continue;
+    out.unshift(shown.slice(0, RECENT_USER_TEXT_MAX));
   }
   return out;
 }

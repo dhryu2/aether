@@ -18,6 +18,7 @@ type TranscriptEvent = {
   kind?: string;
   text?: string;
   images?: unknown[];
+  texts?: { name?: string }[];
   events?: Array<{ type?: string; text?: string; name?: string; target?: string }>;
 };
 
@@ -28,7 +29,8 @@ export function eventsToMarkdown(events: readonly TranscriptEvent[], labels: Tra
       const text = event.text?.trim() ?? "";
       const count = event.images?.length ?? 0;
       const imageLine = count > 0 ? labels.images(count) : "";
-      const body = [text, imageLine].filter(Boolean).join("\n\n");
+      const fileLines = (event.texts ?? []).map((f) => f.name?.trim()).filter(Boolean).map((name) => `- ${name}`).join("\n");
+      const body = [text, imageLine, fileLines].filter(Boolean).join("\n\n");
       if (body) blocks.push(`## ${labels.user}\n\n${body}`);
       continue;
     }

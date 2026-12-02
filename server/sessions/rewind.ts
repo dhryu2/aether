@@ -12,7 +12,8 @@ import { config } from "../config";
 import { deleteLetterRanges } from "../db/sessionLetter";
 import { reportError } from "../observability/report";
 import type { HiddenRangeSummary } from "../../shared/http";
-import type { AetherEvent, MutationPreview, SessionMeta } from "../types";
+import type { AetherEvent, MutationPreview, SessionMeta, TextAttachment } from "../types";
+import { appendTexts } from "./textAttachments";
 import { readBefore } from "./mutationPreview";
 import * as store from "./persistence";
 import { resolveFileUnderCwd } from "./safePath";
@@ -196,9 +197,13 @@ export function linesForReseed(
   const lines: { role: "user" | "assistant"; text: string }[] = [];
   for (const event of events) {
     if (isHiddenSeq(event.seq, ranges)) continue;
-    if (event.kind === "user_msg" && "text" in event && typeof event.text === "string" && event.text.trim()) {
-      lines.push({ role: "user", text: event.text.trim() });
-      continue;
+    if (event.kind === "user_msg" && "text" in event && typeof event.text === "string") {
+      // 글자 파일 첨부는 모델이 받았던 모양 그대로 붙여 새 실행기도 내용을 본다.
+      const full = appendTexts(event.text, (event as { texts?: TextAttachment[] }).texts).trim();
+      if (full) {
+        lines.push({ role: "user", text: full });
+        continue;
+      }
     }
     const assistant: string[] = [];
     let user = "";

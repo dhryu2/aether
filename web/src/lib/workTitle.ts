@@ -15,12 +15,14 @@ function clampPreview(text: string): string {
 
 /** 지금 열린 대화에서 마지막 말을 뽑아 카드 미리보기를 즉시 갱신한다. */
 export function previewFromConvo(
-  items: Array<{ kind?: string; text?: string; events?: Array<{ type?: string; text?: string }> }> | undefined,
+  items: Array<{ kind?: string; text?: string; texts?: Array<{ name?: string }>; events?: Array<{ type?: string; text?: string }> }> | undefined,
 ): string {
   if (!items?.length) return ''
   for (let i = items.length - 1; i >= 0; i--) {
     const ev = items[i]
     if (ev.kind === 'user_msg' && ev.text?.trim()) return clampPreview(ev.text)
+    const fileName = ev.kind === 'user_msg' ? ev.texts?.[0]?.name : undefined // 파일만 보낸 말은 첫 파일 이름
+    if (fileName?.trim()) return clampPreview(fileName)
     const parts = ev.events
     if (!Array.isArray(parts)) continue
     for (let j = parts.length - 1; j >= 0; j--) {

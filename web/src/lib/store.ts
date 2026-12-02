@@ -48,7 +48,7 @@ import { UPDATE_DONE_KEY } from './updateFlow'
 import { agentEventsOf, commandsAvailableOf, modelInfoOf, turnCompletedOf } from './agentEvents'
 import { createSearchCoordinator } from './searchCoordinator'
 import { Archive, type LucideIcon } from 'lucide-react'
-import type { AetherEvent, ConnState, HandoffRequestBody, ImageAttachment, DocAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
+import type { AetherEvent, ConnState, HandoffRequestBody, ImageAttachment, DocAttachment, TextAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
 import { hitTerm, type SearchHit, type BrainTab } from './brain'
 import { openBlockReason } from './searchPalette'
 import type { Locale } from './i18n/types'
@@ -163,6 +163,7 @@ type QueuedItem = {
   text: string
   images?: ImageAttachment[]
   documents?: DocAttachment[]
+  texts?: TextAttachment[]
   /** 이번 대기 글만 브리프다. 없으면 일반 전송이다. */
   brief?: boolean
 } // 첨부는 sessionStorage 미러 시 제외(용량)
@@ -244,6 +245,7 @@ export type LocalEvent =
       text: string
       images?: ImageAttachment[]
       documents?: DocAttachment[]
+      texts?: TextAttachment[]
       clientMessageId?: string
       /** 넘기기로 이어 받은 첫 말을 보내는 순간. 접힌 카드가 펼친 글로 잠깐 보이지 않게 미리 싣는다. */
       handoffFrom?: string
@@ -359,7 +361,7 @@ export type State = {
    * 이렇게 두 번으로 나눈 이유: Esc는 습관적으로 누르는 키라, 한 번에 중단되면 긴 작업이 실수로 날아간다.
    */
   interruptArmed: boolean
-  composerFill: { id: string; text: string; nonce: number; images?: ImageAttachment[]; documents?: DocAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
+  composerFill: { id: string; text: string; nonce: number; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
   // 활성 세션이 실제로 고를 수 있는 모델 목록(GET /api/sessions/:id/models). 예비 목록은 없다 — 못 받으면 빈 손이다.
   availableModels: ModelInfo[] | null
   // 그 목록을 받아오는 중에 무슨 일이 있었는지. 화면이 세 가지 다른 안내를 해야 해서 실패를 한 덩어리로 뭉치지 않는다.
@@ -608,7 +610,8 @@ function saveQueued() {
     const lean: Record<string, QueuedItem[]> = {}
     for (const [id, q] of Object.entries(state.queued)) {
       const keep = q.filter((it) => !it.images?.length && !it.documents?.length)
-      if (keep.length) lean[id] = keep.map(({ qid, text, brief }) => ({ qid, text, ...(brief === true ? { brief: true } : {}) }))
+      // 글자 파일(texts)은 원문이고 상한이 있어 함께 남긴다. 용량이 넘으면 아래 try/catch가 미러만 생략한다.
+      if (keep.length) lean[id] = keep.map(({ qid, text, brief, texts }) => ({ qid, text, ...(brief === true ? { brief: true } : {}), ...(texts?.length ? { texts } : {}) }))
     }
     sessionStorage.setItem(QUEUED_KEY, JSON.stringify(lean))
     queueWriteFailure.reset()
@@ -1170,7 +1173,7 @@ function flushQueue(execId: string, explicit = false) {
   if (!q || q.length === 0) return
   const next = q[0]
   set({ queued: { ...state.queued, [id]: q.slice(1) } }) // 낙관적 제거
-  void actions.sendTo(id, next.text, next.images, next.documents, next.brief).then((ok) => {
+  void actions.sendTo(id, next.text, next.images, next.documents, next.brief, next.texts).then((ok) => {
     // 전송 실패 시 큐 앞으로 되돌림(유실 방지). 자동 재시도는 안 함(무한루프 방지) — 다음 정상 턴 종료 때 재flush.
     if (!ok) set({ queued: { ...state.queued, [id]: [next, ...(state.queued[id] ?? [])] } })
   })
@@ -1998,11 +2001,12 @@ export const actions = {
     documents?: DocAttachment[],
     sessionId?: string,
     brief?: boolean,
+    texts?: TextAttachment[],
   ) {
     const id = paneTargetId(sessionId)
     if (!id) return
     signalScrollBottom(id) // 전송 즉시 최하단으로(위로 스크롤해 있어도)
-    await actions.sendTo(id, text, images, documents, brief)
+    await actions.sendTo(id, text, images, documents, brief, texts)
   },
 
   /** 카탈로그가 화면 동작이라고 표시한 슬래시 명령. 명령 이름은 보지 않는다. */
@@ -2084,9 +2088,10 @@ export const actions = {
     images?: ImageAttachment[],
     documents?: DocAttachment[],
     brief?: boolean,
+    texts?: TextAttachment[],
   ): Promise<boolean> {
     const trimmed = text.trim()
-    if (!id || (!trimmed && !images?.length && !documents?.length)) return false
+    if (!id || (!trimmed && !images?.length && !documents?.length && !texts?.length)) return false
     const room = findRoom(state.rooms, id) ?? state.rooms.find((r) => r.sourceSessionId === id)
     const roomKey = room?.id ?? id
     const exec = roomExecutionId(room)
@@ -2103,6 +2108,7 @@ export const actions = {
       text: trimmed,
       images,
       documents,
+      texts,
       clientMessageId,
       ...(room?.handoffDraftPending && room.handoffFrom ? { handoffFrom: room.handoffFrom } : {}),
     })
@@ -2115,7 +2121,7 @@ export const actions = {
     try {
       // 브리프도 일반 전송처럼 잠든 세션을 깨운다.
       if (isSessionAsleep(state.sessions, sid)) await actions.wakeSession(sid)
-      const sent = await api.sendMessage(sid, trimmed, images, documents, clientMessageId, brief === true)
+      const sent = await api.sendMessage(sid, trimmed, images, documents, clientMessageId, brief === true, undefined, texts)
       // 서버가 이미 받은 같은 식별자라 새 사건이 오지 않는다 — 방금 넣은 임시 말풍선을 걷고 생각 중 표시를 푼다.
       // 재전달 성공은 새 user_msg가 오지 않는다 — 같은 식별자의 user_msg가 이미 있으면 임시 말풍선이 같은 말을 두 번 보이게 하므로 걷는다.
       const echoed = (state.convos[sid] ?? []).some((it) => it.kind === 'user_msg' && (it as { clientMessageId?: string }).clientMessageId === clientMessageId)
@@ -2136,7 +2142,7 @@ export const actions = {
         error: e instanceof RequestTimeoutError ? t('session.send.timeout') : errMsg(e),
         pendingSend: { ...state.pendingSend, [sid]: false },
         convos: { ...state.convos, [sid]: (state.convos[sid] ?? []).filter((it) => !(it.kind === 'local_user' && it.seq === lseq)) },
-        composerFill: { id, text: trimmed, nonce: Date.now(), images, documents, clientMessageId },
+        composerFill: { id, text: trimmed, nonce: Date.now(), images, documents, texts, clientMessageId },
       })
       return false
     }
@@ -2168,16 +2174,18 @@ export const actions = {
     documents?: DocAttachment[],
     sessionId?: string,
     brief?: boolean,
+    texts?: TextAttachment[],
   ) {
     const id = paneTargetId(sessionId)
     const trimmed = text.trim()
-    if (!id || (!trimmed && !images?.length && !documents?.length)) return
+    if (!id || (!trimmed && !images?.length && !documents?.length && !texts?.length)) return
     signalScrollBottom(id) // 큐에 넣을 때도 최하단으로(큐 버블이 보이게)
     const item: QueuedItem = {
       qid: `q${queueSeq++}`,
       text: trimmed,
       images,
       documents,
+      texts,
       ...(brief === true ? { brief: true } : {}),
     }
     set({ queued: { ...state.queued, [id]: [...(state.queued[id] ?? []), item] } })
@@ -2210,7 +2218,7 @@ export const actions = {
     if (!item || !q) return
     set({
       queued: { ...state.queued, [id]: q.filter((it) => it.qid !== qid) },
-      composerFill: { id, text: item.text, nonce: Date.now(), images: item.images, documents: item.documents },
+      composerFill: { id, text: item.text, nonce: Date.now(), images: item.images, documents: item.documents, texts: item.texts },
     })
   },
 
@@ -3019,7 +3027,7 @@ export const actions = {
     }
   },
 
-  async requestRewind(execId: string, seq: number, message: { text: string; images?: ImageAttachment[]; documents?: DocAttachment[] }) {
+  async requestRewind(execId: string, seq: number, message: { text: string; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[] }) {
     if (!execId || seq <= 0) return
     const items = state.convos[execId]
     const turn = sessionTurn(state, execId)
@@ -3058,7 +3066,7 @@ export const actions = {
     })
   },
 
-  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: ImageAttachment[]; documents?: DocAttachment[] }) {
+  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[] }) {
     try {
       const result = await api.rewind(execId, seq, restoreFiles)
       const ranges = result.hiddenRanges ?? [...(state.rewound[execId] ?? []), { after: result.after, until: result.until, messages: 0 }]
@@ -3070,7 +3078,7 @@ export const actions = {
       //   입력창은 방 id로 자기 몫을 고르므로 실행 id를 방 id로 바꿔 넣는다.
       set({
         convos: { ...state.convos, [execId]: arr },
-        ...(message ? { composerFill: { id: roomOf(execId), text: message.text, nonce: Date.now(), images: message.images, documents: message.documents } } : {}),
+        ...(message ? { composerFill: { id: roomOf(execId), text: message.text, nonce: Date.now(), images: message.images, documents: message.documents, texts: message.texts } } : {}),
       })
       if (result.skipped.length) {
         actions.showNotice({

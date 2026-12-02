@@ -4,6 +4,7 @@ import type {
   AetherEvent,
   ImageAttachment,
   DocAttachment,
+  TextAttachment,
   ModelInfo,
   PermissionPolicy,
   PermissionRequest,
@@ -263,6 +264,7 @@ export const api = {
     brief?: boolean,
     // 브리프 질문지 카드의 답. 있으면 서버가 열린 질문지를 닫고, 글은 서버가 답에서 만든다.
     questionnaire?: { id: string; answers: Record<string, QuestionnaireAnswerValue> },
+    texts?: TextAttachment[],
   ) =>
     req<{ ok: true; duplicate?: boolean }>(`/api/sessions/${id}/message`, {
       method: 'POST',
@@ -271,6 +273,7 @@ export const api = {
         text,
         ...(images?.length ? { images } : {}),
         ...(documents?.length ? { documents } : {}),
+        ...(texts?.length ? { texts } : {}),
         ...(clientMessageId ? { clientMessageId } : {}),
         // 불리언 true만 보낸다. 문자열 "true"는 서버가 일반 전송으로 본다.
         ...(brief === true ? { brief: true } : {}),

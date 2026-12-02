@@ -25,6 +25,8 @@ export type DerivedStatus = "active" | "ended" | "crashed" | "interrupted" | "co
 
 export type ImageAttachment = { media_type: string; data: string };
 export type DocAttachment = { name: string; media_type: string; data: string };
+/** 글자 파일 첨부. data는 UTF-8 원문이다. 대화창에는 칩으로 보이고 모델에는 서버가 본문 뒤에 붙여 보낸다. */
+export type TextAttachment = { name: string; data: string };
 
 /**
  * 권한 모드(중립). 어느 모드가 있는지는 provider가 알려 준다 — 공통 코드는 받은 목록만 본다.
@@ -505,6 +507,7 @@ export type AetherEvent =
       text: string;
       images?: ImageAttachment[];
       documents?: DocAttachment[];
+      texts?: TextAttachment[];
       clientMessageId?: string;
       /** Aether가 대신 보낸 글(자동 재개). 없으면 사람이 쓴 글이다. */
       sentBy?: "aether";

@@ -104,6 +104,15 @@ const subtaskLines = linesForReseed(
   ],
 );
 check(subtaskLines.length === 1 && subtaskLines[0].text === "본문", "하위 작업 글은 재주입 글에 넣지 않는다", subtaskLines);
+const textLines = linesForReseed(
+  [
+    { seq: 1, ts: 1, kind: "user_msg", text: "", texts: [{ name: "a.csv", data: "1,2" }] } as never,
+    { seq: 2, ts: 2, kind: "user_msg", text: "봐 줘", texts: [{ name: "b.md", data: "x" }] } as never,
+  ],
+  [],
+  () => [],
+);
+check(textLines.length === 2 && textLines[0].text.includes("a.csv") && textLines[0].text.includes("1,2") && textLines[1].text.startsWith("봐 줘") && textLines[1].text.includes("b.md"), "texts만 있거나 함께 있는 말도 재주입 글에 내용이 들어간다", textLines);
 
 {
   const gone = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-rewind-gone-"))), "dropped-copy");

@@ -1,14 +1,14 @@
 // 대화 말풍선 — 유저(보낸 것·대기 중)와 어시스턴트.
 import { memo, useMemo, type CSSProperties } from 'react'
 import { Copy, Pencil, Send, Undo2, X } from 'lucide-react'
-import type { ImageAttachment, DocAttachment } from '../../lib/types'
+import type { ImageAttachment, DocAttachment, TextAttachment } from '../../lib/types'
 import { actions, sessionTurn, useSessionArchived, useStore } from '../../lib/store'
 import { bubbleBlocks } from '../../lib/composerBlocks'
 import { useCopy } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
 import { CodeBlock } from '../Markdown'
-import { Attachments, DocChips } from './Attachments'
+import { Attachments, DocChips, TextChips } from './Attachments'
 import { HandoffCard } from './HandoffCard'
 import { MenuItem } from '../WorkMenu'
 import { copyItem, menuOf, onContextMenuFor } from '../contextMenuFor'
@@ -37,6 +37,7 @@ export const UserBubble = memo(function UserBubble({
   text,
   images,
   documents,
+  texts,
   autoSent,
   handoffFrom,
 }: {
@@ -45,6 +46,7 @@ export const UserBubble = memo(function UserBubble({
   text: string
   images?: ImageAttachment[]
   documents?: DocAttachment[]
+  texts?: TextAttachment[]
   /** Aether가 자동 재개로 대신 보낸 글. */
   autoSent?: boolean
   /** 넘기기로 이어 받은 첫 말이면 이전 세션 id. 접힌 카드로 그린다. */
@@ -59,6 +61,7 @@ export const UserBubble = memo(function UserBubble({
     <div className="bubble-max self-end flex flex-col" style={{ gap: 6, alignItems: 'flex-end' }}>
       {images && images.length > 0 && <Attachments images={images} />}
       {documents && documents.length > 0 && <DocChips documents={documents} />}
+      {texts && texts.length > 0 && <TextChips texts={texts} />}
       {autoSent && <AutoSentNote sessionId={sessionId} seq={seq} />}
       {text && (
         // 버튼은 말풍선 아래에 가로로 오른쪽 끝을 맞춰 둔다. 답변 아래 복사 줄과 같은 자리다.
@@ -73,38 +76,40 @@ export const UserBubble = memo(function UserBubble({
               style={USER_TEXT}
               onContextMenu={onContextMenuFor(() => menuOf(
                 copyItem(text, t('stream.userBubble.copy')),
-                canRewind && <MenuItem onClick={() => void actions.requestRewind(sessionId, seq, { text, images, documents })}>{t('stream.userBubble.rewind')}</MenuItem>,
+                canRewind && <MenuItem onClick={() => void actions.requestRewind(sessionId, seq, { text, images, documents, texts })}>{t('stream.userBubble.rewind')}</MenuItem>,
               ))}
             >
               <UserText text={text} />
             </div>
           )}
-          <div className="flex items-center" style={{ gap: 4, '--hit-w': '32px', '--hit-h': '40px' } as CSSProperties}>
-            {canCopy && (
-              <button
-                type="button"
-                onClick={() => copy(text)}
-                aria-label={copied ? t('stream.copied') : t('stream.userBubble.copy')}
-                title={t('stream.userBubble.copy')}
-                className="msg-action lift hit-44 inline-flex items-center justify-center"
-                style={{ width: 28, height: 28, borderRadius: R.sm, color: copied ? C.ok : C.label3 }}
-              >
-                <Copy size={15} />
-              </button>
-            )}
-            {canRewind && (
-              <button
-                type="button"
-                onClick={() => void actions.requestRewind(sessionId, seq, { text, images, documents })}
-                aria-label={t('stream.userBubble.rewind')}
-                title={t('stream.userBubble.rewindTitle')}
-                className="msg-action lift hit-44 inline-flex items-center justify-center"
-                style={{ width: 28, height: 28, borderRadius: R.sm, color: C.label3 }}
-              >
-                <Undo2 size={15} />
-              </button>
-            )}
-          </div>
+        </div>
+      )}
+      {(text || canRewind) && (
+        <div className="flex items-center" style={{ gap: 4, '--hit-w': '32px', '--hit-h': '40px' } as CSSProperties}>
+          {canCopy && (
+            <button
+              type="button"
+              onClick={() => copy(text)}
+              aria-label={copied ? t('stream.copied') : t('stream.userBubble.copy')}
+              title={t('stream.userBubble.copy')}
+              className="msg-action lift hit-44 inline-flex items-center justify-center"
+              style={{ width: 28, height: 28, borderRadius: R.sm, color: copied ? C.ok : C.label3 }}
+            >
+              <Copy size={15} />
+            </button>
+          )}
+          {canRewind && (
+            <button
+              type="button"
+              onClick={() => void actions.requestRewind(sessionId, seq, { text, images, documents, texts })}
+              aria-label={t('stream.userBubble.rewind')}
+              title={t('stream.userBubble.rewindTitle')}
+              className="msg-action lift hit-44 inline-flex items-center justify-center"
+              style={{ width: 28, height: 28, borderRadius: R.sm, color: C.label3 }}
+            >
+              <Undo2 size={15} />
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -149,6 +154,7 @@ function AutoSentNote({ sessionId, seq }: { sessionId: string; seq?: number }) {
 export function QueuedBubble({
   text,
   imageCount = 0,
+  textCount = 0,
   onCancel,
   onEdit,
   onSendNow,
@@ -156,6 +162,7 @@ export function QueuedBubble({
 }: {
   text: string
   imageCount?: number
+  textCount?: number
   onCancel: () => void
   onEdit: () => void
   onSendNow: () => void
@@ -211,6 +218,7 @@ export function QueuedBubble({
         ))}
       >
         {imageCount > 0 && <span style={{ opacity: 0.8 }}>{t('stream.queued.images', { count: imageCount })}{text ? ' ' : ''}</span>}
+        {textCount > 0 && <span style={{ opacity: 0.8 }}>{t('stream.queued.texts', { count: textCount })}{text ? ' ' : ''}</span>}
         <UserText text={text} />
       </div>
     </div>

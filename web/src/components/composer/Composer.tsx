@@ -6,6 +6,8 @@
 //  · 슬래시 메뉴(⑥): "/" 입력 시 명령 목록(필터·↑↓·Enter/Tab 채우기·Esc 닫기)으로 발견성 제공.
 //  화면 조각은 composer/ 아래로, 순수 로직은 lib/attachments.ts·lib/slashCommands.ts·lib/composerBlocks.ts로 분리했다.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
+import { Upload } from 'lucide-react'
 import { actions, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore, isSplit } from '../../lib/store'
 import { drafts } from '../../lib/drafts'
 import { useDismiss, useSignal } from '../../lib/hooks'
@@ -26,7 +28,8 @@ import {
 } from '../../lib/composerBlocks'
 import { useT } from '../../lib/i18n'
 import { reloadGuard } from '../../lib/contractReload'
-import { MAX_ATTACH, parseFiles, type Attachment } from '../../lib/attachments'
+import { C, Z, alpha } from '../../design/tokens'
+import { MAX_ATTACH, parseFiles, pasteDecision, pastedName, type Attachment } from '../../lib/attachments'
 import { buildSlashCmds, parseSlashCommand, withBriefAlias, type SlashCmd } from '../../lib/slashCommands'
 import { ctxOf } from '../ctxOf'
 import { CTX_WARN_PCT } from '../UsageChip'
@@ -52,7 +55,7 @@ import { AutoResumeBar } from './AutoResumeBar'
 import { HandoffNote } from './HandoffNote'
 import { QueueAddButton } from './QueueAddButton'
 import { QueueNote } from './QueueNote'
-import type { BackgroundTask, HandoffSource, ImageAttachment, DocAttachment } from '../../lib/types'
+import type { BackgroundTask, HandoffSource, ImageAttachment, DocAttachment, TextAttachment } from '../../lib/types'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
 
 const NO_TASKS: BackgroundTask[] = [] // 빈 목록을 렌더마다 새로 만들지 않는다(효과 의존성 안정)
@@ -198,6 +201,32 @@ export function Composer({ sessionId }: { sessionId: string }) {
     setAttachNote(rejected ? t('composer.attachNote.rejected') : overflow ? t('composer.attachNote.overflow', { max: MAX_ATTACH }) : '')
   }
   const removeAttach = (i: number) => setAttach((prev) => prev.filter((_, j) => j !== i))
+  // 긴 붙여넣기를 글자 파일 첨부로 더한다. 이름은 이미 붙여넣은 개수에 맞춰 번호를 붙인다.
+  const addPastedText = (data: string) => {
+    let overflow = false
+    setAttach((prev) => {
+      if (prev.length >= MAX_ATTACH) { overflow = true; return prev }
+      const n = prev.filter((a) => a.pasted).length + 1
+      return [...prev, { kind: 'text', name: pastedName(t('composer.attach.pastedName'), n), media_type: 'text/plain', data, pasted: true }]
+    })
+    setAttachNote(overflow ? t('composer.attachNote.overflow', { max: MAX_ATTACH }) : '')
+  }
+  // 붙여넣은 글자 파일을 지우고 그 글을 마지막 글 칸 끝에 넣는다(빈 칸이면 그대로).
+  const expandAttach = (i: number) => {
+    const target = attach[i]
+    if (!target || target.kind !== 'text') return
+    setAttach((prev) => prev.filter((_, j) => j !== i))
+    const last = [...blocks].reverse().find((block) => block.kind === 'text')
+    if (!last || last.kind !== 'text') {
+      const block = textBlock(target.data)
+      commit([...blocks, block])
+      armFocus(block.id, target.data.length)
+      return
+    }
+    const value = last.value ? `${last.value}${last.value.endsWith('\n') ? '' : '\n'}${target.data}` : target.data
+    commit(setBlockValue(blocks, last.id, value))
+    armFocus(last.id, value.length)
+  }
   const btn = s.coarsePointer ? 44 : 36 // 터치 타깃 ≥44(폰·아이패드), 마우스는 36 — 넓이가 아닌 입력수단으로 판정
 
   // 슬래시 메뉴 표시 판정 — 글 칸 하나의 내용이 "/명령어"(공백 전)일 때만. 이름 문법은 provider가 소유하므로 여기서 제한하지 않는다.
@@ -272,6 +301,12 @@ export function Composer({ sessionId }: { sessionId: string }) {
         media_type: doc.media_type,
         data: doc.data,
       })),
+      ...(fill.texts ?? []).map((tf) => ({
+        kind: 'text' as const,
+        name: tf.name,
+        media_type: 'text/plain',
+        data: tf.data,
+      })),
     ]
     setAttach(restored)
   })
@@ -299,6 +334,52 @@ export function Composer({ sessionId }: { sessionId: string }) {
     return () => {
       ro.disconnect()
       pane.style.removeProperty('--composer-h')
+    }
+  }, [])
+
+  // 대화 칸 전체가 파일 끌어다 놓기 영역이다. 'Files'가 든 끌기에만 반응하고, 입력이 막힌 동안은 첨부하지 않는다.
+  //   dragenter/dragleave는 자식 요소를 넘나들 때마다 쌍으로 오므로 깊이 카운터로 오버레이 깜빡임을 막는다.
+  const [dropping, setDropping] = useState(false)
+  const dropState = useRef({ addFiles, blocked: loading })
+  dropState.current = { addFiles, blocked: loading }
+  useEffect(() => {
+    const pane = outerRef.current?.parentElement
+    if (!pane) return
+    let depth = 0
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files')
+    const enter = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth++
+      if (!dropState.current.blocked) setDropping(true)
+    }
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault() // 막지 않으면 브라우저가 놓은 파일을 열어 버린다
+      if (e.dataTransfer) e.dataTransfer.dropEffect = dropState.current.blocked ? 'none' : 'copy'
+    }
+    const leave = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      depth = Math.max(0, depth - 1)
+      if (depth === 0) setDropping(false)
+    }
+    const drop = (e: DragEvent) => {
+      if (!hasFiles(e)) return
+      e.preventDefault()
+      depth = 0
+      setDropping(false)
+      const files = Array.from(e.dataTransfer?.files ?? [])
+      if (files.length && !dropState.current.blocked) void dropState.current.addFiles(files)
+    }
+    pane.addEventListener('dragenter', enter)
+    pane.addEventListener('dragover', over)
+    pane.addEventListener('dragleave', leave)
+    pane.addEventListener('drop', drop)
+    return () => {
+      pane.removeEventListener('dragenter', enter)
+      pane.removeEventListener('dragover', over)
+      pane.removeEventListener('dragleave', leave)
+      pane.removeEventListener('drop', drop)
     }
   }, [])
 
@@ -332,21 +413,20 @@ export function Composer({ sessionId }: { sessionId: string }) {
 
   const pack = () => {
     const trimmed = messageText.trim()
-    // 첨부를 종류별로 분리: 이미지→image 블록, PDF→document 블록, 텍스트/코드→메시지에 코드펜스로 인라인 주입(확실히 동작).
+    // 첨부를 종류별로 분리: 이미지→image 블록, PDF→document 블록, 텍스트/코드→texts(모델 입력에 붙이는 일은 서버가 한다).
     const imgs = attach.filter((a) => a.kind === 'image')
     const pdfs = attach.filter((a) => a.kind === 'pdf')
-    const texts = attach.filter((a) => a.kind === 'text')
+    const textFiles = attach.filter((a) => a.kind === 'text')
     const images: ImageAttachment[] | undefined = imgs.length ? imgs.map(({ media_type, data }) => ({ media_type, data })) : undefined
     const documents: DocAttachment[] | undefined = pdfs.length ? pdfs.map(({ name, media_type, data }) => ({ name, media_type, data })) : undefined
-    let finalText = trimmed
-    for (const tf of texts) finalText += `${finalText ? '\n\n' : ''}${t('composer.attach.inlinePrefix', { name: tf.name })}\n\`\`\`\n${tf.data}\n\`\`\``
-    return { finalText, images, documents }
+    const texts: TextAttachment[] | undefined = textFiles.length ? textFiles.map(({ name, data }) => ({ name, data })) : undefined
+    return { finalText: trimmed, images, documents, texts }
   }
-  const deliver = (finalText: string, images?: ImageAttachment[], documents?: DocAttachment[], asBrief = false) => {
+  const deliver = (finalText: string, images?: ImageAttachment[], documents?: DocAttachment[], asBrief = false, texts?: TextAttachment[]) => {
     // idle이면 즉시 전송, 진행 중(running·카드 대기·압축 같은 명령 작업)이면 큐에 쌓아 다음 턴에 순차 자동 전송.
     if (finalText.trim()) rememberPrompt(sessionId, finalText)
-    if (turn === 'idle') void actions.send(finalText, images, documents, sessionId, asBrief)
-    else actions.enqueue(finalText, images, documents, sessionId, asBrief)
+    if (turn === 'idle') void actions.send(finalText, images, documents, sessionId, asBrief, texts)
+    else actions.enqueue(finalText, images, documents, sessionId, asBrief, texts)
     setBrowse({ cursor: null, draft: '' })
     reset()
   }
@@ -374,7 +454,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
       return
     }
     const packed = pack()
-    deliver(packed.finalText, packed.images, packed.documents, false)
+    deliver(packed.finalText, packed.images, packed.documents, false, packed.texts)
   }
   // 갈래는 입력 전체를 요구로 보낸다. 슬래시 명령으로 실행하지 않고, 다음 글에 남지 않는다.
   const submitBrief = () => {
@@ -462,12 +542,19 @@ export function Composer({ sessionId }: { sessionId: string }) {
   }
   const onCodeChange = (id: string, value: string) => commit(setBlockValue(blocks, id, value))
   const onToggleCode = (id: string) => commit(toggleCodeCollapsed(blocks, id))
-  const onPasteTA = (_id: string, e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+  const onPasteTA = (id: string, e: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    // 클립보드의 파일은 종류를 가리지 않고 넘긴다. 못 쓰는 종류는 parseFiles가 거르고 안내한다.
     const files = Array.from(e.clipboardData.items)
-      .filter((it) => it.kind === 'file' && it.type.startsWith('image/'))
+      .filter((it) => it.kind === 'file')
       .map((it) => it.getAsFile())
       .filter((f): f is File => !!f)
-    if (files.length) { e.preventDefault(); void addFiles(files) }
+    // 코드 상자 안은 사람이 일부러 코드를 넣는 자리라 긴 글도 그대로 붙인다(첨부로 바꾸지 않는다).
+    const inCode = blocks.find((block) => block.id === id)?.kind === 'code'
+    const text = inCode ? '' : e.clipboardData.getData('text/plain')
+    const decision = pasteDecision(text, files.length > 0)
+    if (decision === 'files') { e.preventDefault(); void addFiles(files) }
+    else if (decision === 'attach') { e.preventDefault(); addPastedText(text) }
+    else if (decision === 'tooLarge') { e.preventDefault(); setAttachNote(t('composer.attach.pasteTooLarge')) }
   }
   // 글 칸과 코드 상자가 같은 단축키를 쓴다. 진행 중이면 대기열에 넣은 뒤 그 턴을 멈추고 바로 보낸다.
   const onCtrlEnter = (e: React.KeyboardEvent) => {
@@ -479,7 +566,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
       if (canSend) {
         const packed = pack()
         if (packed.finalText.trim()) rememberPrompt(sessionId, packed.finalText)
-        actions.enqueue(packed.finalText, packed.images, packed.documents, sessionId)
+        actions.enqueue(packed.finalText, packed.images, packed.documents, sessionId, false, packed.texts)
         reset()
       }
       actions.sendQueuedNow(execId)
@@ -647,6 +734,17 @@ export function Composer({ sessionId }: { sessionId: string }) {
     // 재설계 4단계: 붙박이 띠 대신 대화 칸 바닥에 뜬 유리 알약이다. 바깥 틀은 투명하고 누름을 통과시킨다(index.css .aether-composer).
     //   높이를 재서 --composer-h로 대화 칸에 알린다 — 마지막 글과 '맨 아래로' 버튼이 이 알약 밑에 숨지 않게 한다.
     <div ref={outerRef} className="aether-composer">
+      {dropping && !loading && outerRef.current?.parentElement && createPortal(
+        <div
+          className="scrim-in"
+          aria-hidden="true"
+          style={{ position: 'absolute', inset: 0, zIndex: Z.inApp.picker, pointerEvents: 'none', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 10, background: alpha.tint(0.14), border: `2px dashed ${C.tint}`, borderRadius: 'inherit', color: C.tint, fontSize: 15, fontWeight: 600 }}
+        >
+          <Upload size={28} />
+          {t('composer.attach.dropHere')}
+        </div>,
+        outerRef.current.parentElement,
+      )}
       <div
         className="mx-auto flex flex-col"
         style={{
@@ -688,18 +786,12 @@ export function Composer({ sessionId }: { sessionId: string }) {
           {showMention && <SlashMenu cmds={mentionRows} sel={mentionIdx} onHover={setMentionSel} onPick={(r) => acceptMention(r.name)} />}
           {/* 알약 하나가 두 줄이다. 윗줄은 글 칸이 폭을 다 쓰고, 아랫줄 왼쪽에 ＋, 오른쪽에 마이크·중단·전송이 있다.
               한때 이 버튼들이 글 칸과 한 줄에 있어서 폰에서는 글 칸이 손가락 두 개 폭으로 줄었다(2026-10-06 사용자 판단).
-              첨부 미리보기는 알약 안 맨 위에 붙는다. 알약 어디에 파일을 끌어 놓아도 첨부된다. */}
+              첨부 미리보기는 알약 안 맨 위에 붙는다. 대화 칸 어디에 파일을 끌어 놓아도 첨부된다(칸 전체 리스너는 위의 outerRef 효과). */}
           <div
             className="glass composer-box flex flex-col"
             style={{ padding: 6, minWidth: 0 }}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault()
-              const files = Array.from(e.dataTransfer.files)
-              if (files.length) void addFiles(files)
-            }}
           >
-            {(attach.length > 0 || attachNote) && <AttachmentPreview items={attach} note={attachNote} onRemove={removeAttach} />}
+            {(attach.length > 0 || attachNote) && <AttachmentPreview items={attach} note={attachNote} onRemove={removeAttach} onExpand={expandAttach} />}
             {/* 여백을 눌러도 마지막 글 칸이 켜진다. hit-44-under = 넓힌 누름 범위를 글 칸 밑에 깐다(index.css). */}
             <div
               className="hit-44 hit-44-under flex flex-col justify-center"

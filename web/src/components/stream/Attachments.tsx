@@ -1,10 +1,13 @@
 // 유저 메시지에 딸린 첨부 — 이미지 썸네일과 문서(PDF) 칩.
 //   두 칩은 모양이 사실상 같았다(같은 여백·모서리·배경, 테두리 색과 글자 크기만 다름) → AttachChip 하나로 모았다.
-import type { ImageAttachment, DocAttachment } from '../../lib/types'
+import { useMemo, useState, createElement } from 'react'
+import type { ImageAttachment, DocAttachment, TextAttachment } from '../../lib/types'
+import { byteLength, formatBytes, kindLabel, lineCount, textIconKind } from '../../lib/attachments'
 import { useT } from '../../lib/i18n'
 import { onCopyMenu } from '../contextMenuFor'
 import { C, R } from '../../design/tokens'
-import { ImageOff, FileText } from 'lucide-react'
+import { ImageOff, FileText, FileSpreadsheet, FileJson, FileCode } from 'lucide-react'
+import { TextAttachmentViewer } from './TextAttachmentViewer'
 
 // 디스크 stub 이미지 판정 — 영속본은 base64 대신 "[Aether: … 비영속]" 마커로 치환됨(라이브만 full).
 const isStubImage = (data: string) => data.startsWith('[Aether')
@@ -19,8 +22,10 @@ function AttachRow({ children }: { children: React.ReactNode }) {
 }
 
 /** 첨부 한 개를 나타내는 칩. 비영속(stub)이면 테두리가 점선이다. */
-function AttachChip({ dashed, borderColor, fontSize, color, title, fill, onContextMenu, children }: {
+function AttachChip({ dashed, borderColor, fontSize, color, title, fill, onContextMenu, onClick, children }: {
   onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void
+  /** 있으면 칩이 button이 된다(접근성 이름은 안의 글). */
+  onClick?: () => void
   dashed?: boolean
   borderColor: string
   fontSize: number
@@ -30,10 +35,11 @@ function AttachChip({ dashed, borderColor, fontSize, color, title, fill, onConte
   fill?: boolean
   children: React.ReactNode
 }) {
-  return (
-    <div
-      className="inline-flex items-center"
-      style={{
+  return createElement(
+    onClick ? 'button' : 'div',
+    {
+      className: onClick ? 'inline-flex items-center press' : 'inline-flex items-center',
+      style: {
         gap: 6,
         ...(fill && { maxWidth: '100%' }),
         padding: '8px 11px',
@@ -42,12 +48,13 @@ function AttachChip({ dashed, borderColor, fontSize, color, title, fill, onConte
         border: `1px ${dashed ? 'dashed' : 'solid'} ${borderColor}`,
         fontSize,
         color,
-      }}
-      title={title}
-      onContextMenu={onContextMenu}
-    >
-      {children}
-    </div>
+        ...(onClick && { cursor: 'pointer', textAlign: 'left' }),
+      },
+      title,
+      onContextMenu,
+      ...(onClick && { type: 'button', onClick }),
+    },
+    children,
   )
 }
 
@@ -98,6 +105,54 @@ export function DocChips({ documents }: { documents: DocAttachment[] }) {
           </AttachChip>
         )
       })}
+    </AttachRow>
+  )
+}
+
+/** 글자 파일 종류별 아이콘 — 입력칸 미리보기와 대화창 칩이 같이 쓴다. */
+export function TextFileIcon({ name, size = 14 }: { name: string; size?: number }) {
+  const props = { size, style: { color: C.label2, flexShrink: 0 } }
+  switch (textIconKind(name)) {
+    case 'sheet': return <FileSpreadsheet {...props} />
+    case 'json': return <FileJson {...props} />
+    case 'code': return <FileCode {...props} />
+    default: return <FileText {...props} />
+  }
+}
+
+/** `CSV · 42줄 · 3.1KB` 한 줄. 확장자가 없으면 종류 칸에 '텍스트'를 쓴다. */
+export function TextMeta({ name, data, style }: { name: string; data: string; style?: React.CSSProperties }) {
+  const t = useT()
+  const meta = useMemo(
+    () => [kindLabel(name) || t('composer.attach.text'), t('stream.attachment.lines', { n: lineCount(data) }), formatBytes(byteLength(data))].join(' · '),
+    [name, data, t],
+  )
+  return <span style={{ fontSize: 10, color: C.label3, flexShrink: 0, ...style }}>{meta}</span>
+}
+
+// 첨부 글자 파일 칩 — 누르면 내용 보기 창이 열린다. 내용은 기록에 원문으로 남아 있어 새로고침 뒤에도 열린다.
+export function TextChips({ texts }: { texts: TextAttachment[] }) {
+  const t = useT()
+  const [open, setOpen] = useState<TextAttachment | null>(null)
+  return (
+    <AttachRow>
+      {texts.map((f, i) => (
+        <AttachChip
+          key={i}
+          fill
+          borderColor={C.sep}
+          fontSize={12}
+          color={C.label2}
+          title={f.name}
+          onClick={() => setOpen(f)}
+          onContextMenu={onCopyMenu(f.name, t('menu.copyFileName'))}
+        >
+          <TextFileIcon name={f.name} />
+          <span className="truncate" style={{ fontWeight: 600 }}>{f.name}</span>
+          <TextMeta name={f.name} data={f.data} />
+        </AttachChip>
+      ))}
+      {open && <TextAttachmentViewer name={open.name} data={open.data} onClose={() => setOpen(null)} />}
     </AttachRow>
   )
 }

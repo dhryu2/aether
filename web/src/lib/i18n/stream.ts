@@ -68,6 +68,7 @@ export const stream: Dict = {
   'stream.attachment.docEphemeral': { ko: '이 문서는 저장되지 않아 보낸 화면에서만 볼 수 있어요', en: 'This document is not persisted to disk (shown live only at send time).' },
   'stream.attachment.docLabel': { ko: 'PDF (저장 안 됨)', en: 'PDF · not persisted' },
   'stream.attachment.pdf': { ko: 'PDF', en: 'PDF' },
+  'stream.attachment.lines': { ko: '{n}줄', en: '{n} lines' },
 
   // 유저 버블
   'stream.userBubble.autoSent': { ko: 'Aether가 자동으로 보냄', en: 'Sent automatically by Aether' },
@@ -89,6 +90,7 @@ export const stream: Dict = {
   // 대기 큐 버블
   'stream.queued.cancel': { ko: '대기 취소', en: 'Cancel queued message' },
   'stream.queued.images': { ko: '사진 {count}장', en: 'Images: {count}' },
+  'stream.queued.texts': { ko: '글자 파일 {count}개', en: 'Text files: {count}' },
   'stream.queued.title': { ko: '대기 중: 현재 응답이 끝나면 자동으로 전송돼요', en: 'Queued — will send automatically once the current turn finishes' },
   'stream.queued.edit': { ko: '대기 메시지 수정', en: 'Edit queued message' },
   'stream.queued.sendNow': { ko: '지금 보내기', en: 'Send queued messages now' },

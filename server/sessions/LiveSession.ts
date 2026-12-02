@@ -14,6 +14,7 @@ import { reportError } from "../observability/report";
  */
 import { randomUUID } from "node:crypto";
 import { config } from "../config";
+import { appendTexts } from "./textAttachments";
 import * as store from "./persistence";
 import type { Published, SessionEventLog } from "./eventLog";
 import { HOLD_EVENT_KINDS, orphanHoldResolves } from "./orphanHolds";
@@ -24,7 +25,7 @@ import { waitingFromPending } from "../notify/worthNotifying";
 import { isBlankAssistantText } from "../../shared/blankAssistantText";
 import { st } from "../i18n";
 import { isAuthError } from "../auth/loginParse";
-import { isControlEvent, stripMutationForPersist, type AetherEvent, type AetherEventBody, type ImageAttachment, type DocAttachment, type PermissionRequest, type PlanRequest, type QuestionRequest, type SessionMeta, type SessionEffort } from "../types";
+import { isControlEvent, stripMutationForPersist, type AetherEvent, type AetherEventBody, type ImageAttachment, type DocAttachment, type TextAttachment, type PermissionRequest, type PlanRequest, type QuestionRequest, type SessionMeta, type SessionEffort } from "../types";
 import {
   appendCheckpoint,
   applyRestore,
@@ -485,6 +486,7 @@ export class LiveSession {
     text: string,
     images?: ImageAttachment[],
     documents?: DocAttachment[],
+    texts?: TextAttachment[],
     clientMessageId?: string,
     questionnaireAnswer?: QuestionnaireAnswerRecord,
     sentBy?: "aether",
@@ -494,6 +496,7 @@ export class LiveSession {
       text,
       images,
       documents,
+      ...(texts?.length ? { texts } : {}),
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(sentBy ? { sentBy } : {}),
       // 넘기기 초안이 남아 있는 동안의 첫 말은 이어 받은 말이다(사람이 고쳐 보냈어도).
@@ -507,11 +510,12 @@ export class LiveSession {
     text: string,
     images?: ImageAttachment[],
     documents?: DocAttachment[],
+    texts?: TextAttachment[],
     clientMessageId?: string,
     questionnaireAnswer?: QuestionnaireAnswerRecord,
     sentBy?: "aether",
   ): Promise<void> {
-    return this.commitUserTurnDurable(text, images, documents, clientMessageId, questionnaireAnswer, sentBy);
+    return this.commitUserTurnDurable(text, images, documents, texts, clientMessageId, questionnaireAnswer, sentBy);
   }
 
   /** 데이터베이스 기록이 끝나고 공개된 뒤에만 턴을 연다. 실패하면 그 순번은 빈 번호로 남고 예외를 던진다. */
@@ -519,12 +523,13 @@ export class LiveSession {
     text: string,
     images?: ImageAttachment[],
     documents?: DocAttachment[],
+    texts?: TextAttachment[],
     clientMessageId?: string,
     questionnaireAnswer?: QuestionnaireAnswerRecord,
     sentBy?: "aether",
   ): Promise<void> {
     if (this.disposed) throw new Error("session disposed");
-    const body = this.userTurnBody(text, images, documents, clientMessageId, questionnaireAnswer, sentBy);
+    const body = this.userTurnBody(text, images, documents, texts, clientMessageId, questionnaireAnswer, sentBy);
     const written = await this.eventLog.writeDurable(body, (ev) => {
       const stripped = stripMutationForPersist(ev);
       const toPersist = filterUserMsgForPersist(stripped);
@@ -568,7 +573,7 @@ export class LiveSession {
     images?: ImageAttachment[],
     documents?: DocAttachment[],
     clientMessageId?: string,
-    opts?: { modelText?: string; brief?: boolean; sentBy?: "aether" },
+    opts?: { modelText?: string; brief?: boolean; sentBy?: "aether"; texts?: TextAttachment[] },
   ): void | "duplicate" | Promise<void | "duplicate"> {
     return this.serialInput<void | "duplicate">(() => this.pushInGate(text, images, documents, clientMessageId, opts));
   }
@@ -656,14 +661,15 @@ export class LiveSession {
     images?: ImageAttachment[],
     documents?: DocAttachment[],
     clientMessageId?: string,
-    opts?: { modelText?: string; brief?: boolean; sentBy?: "aether" },
+    opts?: { modelText?: string; brief?: boolean; sentBy?: "aether"; texts?: TextAttachment[] },
   ): void | "duplicate" | Promise<void> {
     // 되돌리는 중이면 꺼지는 중인 실행기로 들어가면 안 된다. 거절 문구는 되돌리기 거절과 같다.
     if (this.rewinding) throw new RewindError("busy");
     if (!store.diaryAcceptsInput(this.id)) throw new Error(st("routes.sessions.diaryBusy"));
     if (this.blockingCommandOperations.size) throw new Error(st("notice.command.busy"));
     // 사건에는 사람이 쓴 글을 남긴다. 모델 입력은 따로 있을 때만 runtime으로 간다.
-    const modelText = opts?.modelText ?? text;
+    const texts = opts?.texts?.length ? opts.texts : undefined;
+    const modelText = appendTexts(opts?.modelText ?? text, texts);
     if (opts?.brief === true && !this.briefOpen) {
       this.briefOpen = true;
       this.persistMeta("브리프 세션");
@@ -678,7 +684,7 @@ export class LiveSession {
       // 이미 기록된 식별자다. 넘기지 못한 입력이 남아 있을 때만 그 값을 다시 넘기고, 아니면 중복이라 아무것도 하지 않는다.
       return this.redeliver(id) ? undefined : "duplicate";
     }
-    const committed = this.commitUserTurn(text, images, documents, id || undefined, undefined, opts?.sentBy);
+    const committed = this.commitUserTurn(text, images, documents, texts, id || undefined, undefined, opts?.sentBy);
     if (committed) {
       return committed.then(() => {
         this.deliver(id || undefined, runtimeInput);
@@ -732,7 +738,7 @@ export class LiveSession {
     const checked = validateQuestionnaireAnswers(open.questions, answers);
     if (!checked.ok) return { ok: false, status: 400, error: checked.error };
     const text = buildQuestionnaireAnswerText(open.questions, checked.answers);
-    const committed = this.commitUserTurn(text, undefined, undefined, clientMessageId, { id: open.id, answers: checked.answers });
+    const committed = this.commitUserTurn(text, undefined, undefined, undefined, clientMessageId, { id: open.id, answers: checked.answers });
     if (committed) await committed;
     this.deliver(clientMessageId, { text: `${text}\n${questionnaireFollowupHint()}` });
     return { ok: true };

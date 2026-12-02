@@ -43,7 +43,7 @@ import { dataDirBytes, diaryAcceptsInput, readEventsPage, readHiddenEvents } fro
 import { toWireEvent } from "../sessions/wireEvent";
 import { availableProviders, listProviders, providerAvailability } from "../providers/registry";
 import type { QuestionAnswer } from "../providers/types";
-import type { SessionEffort, ImageAttachment, DocAttachment, AetherQuestion } from "../types";
+import type { SessionEffort, ImageAttachment, DocAttachment, TextAttachment, AetherQuestion } from "../types";
 import { st } from "../i18n";
 import { parseIsolation } from "../sessions/isolation";
 import { PERMISSION_MODES } from "../../shared/http";
@@ -372,6 +372,23 @@ function parseDocs(raw: unknown): DocAttachment[] | { error: string } {
   return out;
 }
 
+const MAX_TEXT_CHARS = 256 * 1024; // 글자 파일 개당 원문 길이(웹의 한도와 같다)
+/** req.body.texts 검증 → TextAttachment[] 또는 에러. */
+export function parseTexts(raw: unknown): TextAttachment[] | { error: string } {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) return { error: st("routes.sessions.textsMustBeArray") };
+  if (raw.length > MAX_IMAGES) return { error: st("routes.sessions.maxTexts", { max: MAX_IMAGES }) };
+  const out: TextAttachment[] = [];
+  for (const it of raw) {
+    const data = (it as { data?: unknown })?.data;
+    const name = (it as { name?: unknown })?.name;
+    if (typeof data !== "string" || !data) return { error: st("routes.sessions.textDataEmpty") };
+    if (data.length > MAX_TEXT_CHARS) return { error: st("routes.sessions.textTooLarge") };
+    out.push({ name: typeof name === "string" && name ? name.slice(0, 200) : "attachment.txt", data });
+  }
+  return out;
+}
+
 sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
   // 입력 검증 먼저 — getOrResume(디스크 세션 lazy resume = claude spawn 부수효과) 전에 차단(불필요 spawn 방지).
   const rawText = typeof req.body?.text === "string" ? req.body.text : "";
@@ -379,6 +396,8 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
   if (!Array.isArray(images)) return res.status(400).json({ error: images.error });
   const documents = parseDocs(req.body?.documents);
   if (!Array.isArray(documents)) return res.status(400).json({ error: documents.error });
+  const texts = parseTexts(req.body?.texts);
+  if (!Array.isArray(texts)) return res.status(400).json({ error: texts.error });
   // 질문지 카드 답은 글이 비어도 된다. 빈 글 검사보다 먼저 가른다.
   const rawQuestionnaire = req.body?.questionnaire;
   const questionnaire =
@@ -392,7 +411,7 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
     return res.status(400).json({ error: st("routes.sessions.questionnaire.shape") });
   }
   // 텍스트·첨부 모두 없으면 거부(빈 턴 방지).
-  if (!questionnaire && !rawText.trim() && images.length === 0 && documents.length === 0) return res.status(400).json({ error: st("routes.sessions.textOrAttachmentRequired") });
+  if (!questionnaire && !rawText.trim() && images.length === 0 && documents.length === 0 && texts.length === 0) return res.status(400).json({ error: st("routes.sessions.textOrAttachmentRequired") });
   // idempotency 키 — 모델에 안 가고 서버 조회에만 쓴다(trust_boundary 표는 허용 목록 밖이라 지역 변수로 읽는다).
   const messageBody = req.body ?? {};
   const clientMessageId =
@@ -402,13 +421,13 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
   const brief = isBriefRequest(rawText, req.body?.brief);
   if (questionnaire && brief) return res.status(400).json({ error: st("routes.sessions.questionnaire.withBrief") });
   // 카드 답은 첨부를 싣지 않는다. 조용히 버리지 않고 거절한다.
-  if (questionnaire && (images.length > 0 || documents.length > 0)) return res.status(400).json({ error: st("routes.sessions.questionnaire.withAttachments") });
+  if (questionnaire && (images.length > 0 || documents.length > 0 || texts.length > 0)) return res.status(400).json({ error: st("routes.sessions.questionnaire.withAttachments") });
   if (questionnaire && !clientMessageId) return res.status(400).json({ error: st("routes.sessions.questionnaire.idRequired") });
   let text = rawText;
   let modelText: string | undefined;
   if (brief) {
     text = stripBriefAlias(rawText);
-    if (!text.trim() && images.length === 0 && documents.length === 0) {
+    if (!text.trim() && images.length === 0 && documents.length === 0 && texts.length === 0) {
       return res.status(400).json({ error: st("routes.sessions.textOrAttachmentRequired") });
     }
     modelText = briefModelText(text);
@@ -444,7 +463,7 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
         images.length ? images : undefined,
         documents.length ? documents : undefined,
         clientMessageId || undefined,
-        { modelText, brief: true },
+        { modelText, brief: true, texts: texts.length ? texts : undefined },
       );
     } else {
       pushed = await s.push(
@@ -452,6 +471,7 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
         images.length ? images : undefined,
         documents.length ? documents : undefined,
         clientMessageId || undefined,
+        { texts: texts.length ? texts : undefined },
       );
     }
     res.json(pushed === "duplicate" ? { ok: true, duplicate: true } : { ok: true });

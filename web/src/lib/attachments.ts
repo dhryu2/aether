@@ -1,5 +1,5 @@
 // 파일 첨부 규칙 — 컴포저에서 떼어낸 순수 로직(React 비의존, 그래서 단위 테스트가 된다).
-// 제약은 백엔드(routes/sessions.ts)와 정합. 이미지(vision)·PDF(document)·텍스트/코드(메시지에 인라인 주입).
+// 제약은 백엔드(routes/sessions.ts)와 정합. 이미지(vision)·PDF(document)·텍스트/코드(texts로 보내면 서버가 모델 입력에 붙인다).
 
 export const ACCEPT_IMAGE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
 // 텍스트/코드: mime이 비어있는 코드파일이 많아 확장자로도 허용.
@@ -9,11 +9,13 @@ export const ACCEPT_ALL = [...ACCEPT_IMAGE, 'application/pdf', 'text/*', ...TEXT
 export const MAX_ATTACH = 20
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 이미지 개당 5MB
 export const MAX_PDF_BYTES = 10 * 1024 * 1024 // PDF 개당 10MB
-export const MAX_TEXT_BYTES = 256 * 1024 // 텍스트/코드는 프롬프트에 인라인 → 작게(256KB)
+export const MAX_TEXT_BYTES = 256 * 1024 // 텍스트/코드는 프롬프트에 붙으므로 작게(256KB)
+/** 이 글자 수 이상 붙여넣으면 입력칸에 넣지 않고 글자 파일 첨부로 바꾼다. */
+export const PASTE_TO_ATTACH_CHARS = 5000
 
 export type AttachKind = 'image' | 'pdf' | 'text'
 // 통합 첨부: image/pdf는 data=base64, text는 data=원문 텍스트. url=이미지 미리보기용.
-export type Attachment = { kind: AttachKind; name: string; media_type: string; data: string; url?: string }
+export type Attachment = { kind: AttachKind; name: string; media_type: string; data: string; url?: string; pasted?: true }
 
 export function classify(file: File): AttachKind | null {
   if (ACCEPT_IMAGE.includes(file.type)) return 'image'
@@ -67,4 +69,68 @@ export async function parseFiles(files: File[]): Promise<{ parsed: Attachment[];
   if (all.some((a) => !a)) rejected = true
   const parsed = all.filter((a): a is Attachment => !!a)
   return { parsed, rejected }
+}
+
+// ── 글자 파일 칩에 쓰는 표시 규칙 ──
+export type TextIconKind = 'sheet' | 'json' | 'code' | 'text'
+const SHEET_EXTS = new Set(['csv', 'tsv'])
+const JSON_EXTS = new Set(['json', 'jsonc', 'jsonl', 'ndjson', 'yaml', 'yml', 'toml'])
+const CODE_EXTS = new Set(['js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'php', 'swift', 'scala', 'sh', 'bash', 'zsh', 'sql', 'html', 'htm', 'css', 'scss', 'less', 'xml', 'svg', 'vue', 'svelte', 'astro'])
+
+/** 소문자 확장자. 점이 없거나 이름이 점으로만 시작하면(.env 같은 것) 빈 문자열이다. */
+export function extOf(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot + 1).toLowerCase() : ''
+}
+
+export function textIconKind(name: string): TextIconKind {
+  const ext = extOf(name)
+  if (SHEET_EXTS.has(ext)) return 'sheet'
+  if (JSON_EXTS.has(ext)) return 'json'
+  if (CODE_EXTS.has(ext)) return 'code'
+  return 'text'
+}
+
+/** 종류 라벨 — 확장자 대문자. 없으면 빈 문자열(호출하는 쪽이 '텍스트' 문구로 바꾼다). */
+export function kindLabel(name: string): string {
+  return extOf(name).toUpperCase()
+}
+
+/** 줄 수. 끝의 줄바꿈 하나는 새 줄로 세지 않는다. 빈 글은 0. */
+export function lineCount(data: string): number {
+  if (!data) return 0
+  const n = data.split('\n').length
+  return data.endsWith('\n') ? n - 1 : n
+}
+
+/** UTF-8 바이트 수. */
+export function byteLength(data: string): number {
+  return new TextEncoder().encode(data).length
+}
+
+/** 1.0KB 같은 짧은 크기 표기. 1KB 미만은 바이트로 적는다. */
+export function formatBytes(n: number): string {
+  if (n < 1024) return `${n}B`
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)}KB`
+  return `${(n / 1024 / 1024).toFixed(1)}MB`
+}
+
+/** 코드 보기 창에서 색을 입힐 언어. 이 글자 수를 넘으면 색 입히기를 끈다(폰에서 느려진다). */
+export const HIGHLIGHT_MAX = 100_000
+export function highlightLanguage(name: string, data: string): string {
+  return data.length > HIGHLIGHT_MAX ? '' : extOf(name)
+}
+
+/** 붙여넣은 글자 파일 이름. 첫 번째는 base 그대로, 두 번째부터 확장자 앞에 번호를 붙인다. */
+export function pastedName(base: string, n: number): string {
+  if (n <= 1) return base
+  const dot = base.lastIndexOf('.')
+  return dot > 0 ? `${base.slice(0, dot)} ${n}${base.slice(dot)}` : `${base} ${n}`
+}
+
+/** 붙여넣기 처리 방식. files=클립보드 파일을 첨부, attach=긴 글을 글자 파일로 첨부, tooLarge=첨부 한도 초과라 안내만, inline=기본 붙여넣기. */
+export function pasteDecision(text: string, hasFiles: boolean): 'files' | 'attach' | 'tooLarge' | 'inline' {
+  if (hasFiles) return 'files'
+  if (text.length < PASTE_TO_ATTACH_CHARS) return 'inline'
+  return byteLength(text) > MAX_TEXT_BYTES ? 'tooLarge' : 'attach'
 }

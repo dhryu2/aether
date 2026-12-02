@@ -172,6 +172,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
                 key={q.qid}
                 text={q.text}
                 imageCount={q.images?.length ?? 0}
+                textCount={q.texts?.length ?? 0}
                 canSendNow={turn === 'running'}
                 onCancel={() => id && actions.dequeue(id, q.qid)}
                 onEdit={() => id && actions.editQueued(id, q.qid)}

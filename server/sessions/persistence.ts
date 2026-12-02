@@ -327,7 +327,10 @@ const DIARY_READ_ERROR = "일기 데이터베이스를 읽을 수 없다. 파일
 function eventUserText(ev: AetherEvent): string | null {
   if (ev.kind !== "user_msg") return null;
   const text = (ev as { text?: unknown }).text;
-  return typeof text === "string" && text.trim() ? text : null;
+  if (typeof text === "string" && text.trim()) return text;
+  // 파일만 보낸 말은 첫 파일 이름이 대신한다(제목·목록 미리보기가 비지 않게).
+  const first = (ev as { texts?: { name?: unknown }[] }).texts?.[0]?.name;
+  return typeof first === "string" && first.trim() ? first : null;
 }
 
 function eventStatus(ev: AetherEvent): string | undefined {

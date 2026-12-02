@@ -54,7 +54,7 @@ function renderSeg(seg: StreamSeg, sessionId: string, readOnly = false): ReactNo
   switch (seg.kind) {
     case 'user':
       // 읽기 전용이면 seq를 안 넘겨 되돌리기 버튼·메뉴가 빠지고 복사만 남는다.
-      return <UserBubble sessionId={sessionId} seq={readOnly ? undefined : seg.seq} text={seg.text} images={seg.images} documents={seg.documents} autoSent={readOnly ? undefined : seg.autoSent} handoffFrom={seg.handoffFrom} />
+      return <UserBubble sessionId={sessionId} seq={readOnly ? undefined : seg.seq} text={seg.text} images={seg.images} documents={seg.documents} texts={seg.texts} autoSent={readOnly ? undefined : seg.autoSent} handoffFrom={seg.handoffFrom} />
     case 'banner':
       return <NoticeBanner variant={seg.variant} text={seg.text} />
     case 'reasoning':

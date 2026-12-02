@@ -239,7 +239,7 @@ export const config = {
 
   /** 이미지 첨부(vision) 메시지 라우트 전용 body 한도 — base64 이미지 수용(전역은 256kb 유지).
    *  정합: 최대 5장 × 개당 base64 7MB = ~35MB < 40MB. 개당·개수 검증을 통과한 페이로드가 body단에서 413되지 않게 여유. */
-  imageBodyLimit: envStr("AETHER_IMAGE_BODY_LIMIT", "imageBodyLimit") ?? "40mb",
+  imageBodyLimit: envStr("AETHER_IMAGE_BODY_LIMIT", "imageBodyLimit") ?? "150mb",
 
   /** 빌드된 프론트 단일포트 서빙 플래그. 기본 ON. 경로·CSP는 static 설치 함수가 가진다. */
   serveStatic: flag("AETHER_SERVE_STATIC", "serveStatic", true),

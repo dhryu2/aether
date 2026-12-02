@@ -6,7 +6,7 @@ export const ACCEPT_IMAGE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp
 const TEXT_EXTS = ['txt', 'md', 'markdown', 'json', 'jsonc', 'jsonl', 'ndjson', 'yaml', 'yml', 'toml', 'ini', 'conf', 'csv', 'tsv', 'log', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'php', 'swift', 'scala', 'sh', 'bash', 'zsh', 'sql', 'html', 'htm', 'css', 'scss', 'less', 'xml', 'svg', 'vue', 'svelte', 'astro', 'env', 'gitignore', 'dockerfile', 'makefile']
 export const TEXT_EXT = new RegExp(`\\.(${TEXT_EXTS.join('|')})$`, 'i')
 export const ACCEPT_ALL = [...ACCEPT_IMAGE, 'application/pdf', 'text/*', ...TEXT_EXTS.map((e) => `.${e}`)].join(',')
-export const MAX_ATTACH = 5
+export const MAX_ATTACH = 20
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 이미지 개당 5MB
 export const MAX_PDF_BYTES = 10 * 1024 * 1024 // PDF 개당 10MB
 export const MAX_TEXT_BYTES = 256 * 1024 // 텍스트/코드는 프롬프트에 인라인 → 작게(256KB)

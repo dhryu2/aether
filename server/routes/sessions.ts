@@ -331,9 +331,9 @@ sessionsRouter.get("/stats", (_req: Request, res: Response) => {
 });
 
 // 이미지 첨부(vision) 검증 상수 — 허용 타입·개수·크기(base64 문자열 길이 기준).
-//   정합: 5장 × 7MB = 35MB < config.imageBodyLimit(40mb) → 개당·개수 통과분이 body단 413로 안 떨어짐. 프론트(Composer)와 동일.
+//   정합: 20장 × 7MB = 140MB < config.imageBodyLimit(150mb) → 개당·개수 통과분이 body단 413로 안 떨어짐. 프론트(Composer)와 동일.
 const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
-const MAX_IMAGES = 5;
+const MAX_IMAGES = 20;
 const MAX_IMAGE_B64 = 7 * 1024 * 1024; // 개당 base64 ~7MB(원본 파일 ~5MB → base64 약 4/3배)
 
 /** req.body.images 검증 → 정상 ImageAttachment[] 또는 에러 문자열. 미첨부(undefined)면 []. */

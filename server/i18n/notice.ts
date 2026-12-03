@@ -268,6 +268,61 @@ export const notice: Dict = {
   "notice.grok.tool.generic": { ko: "도구 실행", en: "Run tool" },
   "notice.grok.tool.knowledge": { ko: "지식 도구 ({name})", en: "Knowledge tool ({name})" },
 
+  // Antigravity 세션
+  "notice.antigravity.modelUnknown": {
+    ko: '"{model}"은(는) 이 계정에서 쓸 수 있는 Antigravity 모델 이름이 아니에요.',
+    en: '"{model}" is not an Antigravity model available on this account.',
+  },
+  "notice.antigravity.effortUnavailable": {
+    ko: "Antigravity는 강도를 따로 고르지 않아요. 강도가 들어 있는 모델 이름을 고르세요.",
+    en: "Antigravity has no separate effort setting. Pick a model whose name includes the effort.",
+  },
+  "notice.antigravity.notReady": { ko: "Antigravity 세션이 아직 준비되지 않았어요.", en: "The Antigravity session is not ready yet." },
+  "notice.antigravity.noUsageYet": { ko: "아직 사용량 정보를 받지 못했어요(첫 응답 이후에 확인돼요).", en: "No usage information yet (available after the first turn)." },
+  "notice.antigravity.noSessionId": { ko: "Antigravity가 세션 식별자를 돌려주지 않았어요.", en: "Antigravity did not return a session id." },
+  "notice.antigravity.turnFailed": {
+    ko: "이 메시지를 Antigravity에 전달하지 못했어요(대화에 반영되지 않았어요): {error}",
+    en: "This message could not be delivered to Antigravity (it is not part of the conversation): {error}",
+  },
+  "notice.antigravity.modeFailed": {
+    ko: "Antigravity의 권한 모드를 바꾸지 못했어요: {error}",
+    en: "Could not change the Antigravity permission mode: {error}",
+  },
+  "notice.antigravity.distillTimeout": {
+    ko: "Antigravity 백그라운드 작업이 {ms}ms를 넘겨 중단했어요.",
+    en: "Antigravity background work was stopped after exceeding {ms}ms.",
+  },
+  "notice.antigravity.distillProcessGone": {
+    ko: "Antigravity 백그라운드 작업 프로세스가 끝나기 전에 종료됐어요.",
+    en: "The Antigravity background work process ended before finishing.",
+  },
+  "notice.antigravity.distillEmpty": {
+    ko: "Antigravity 백그라운드 작업이 빈 결과를 돌려줬어요.",
+    en: "Antigravity background work returned an empty result.",
+  },
+  "notice.antigravity.distillFailed": {
+    ko: "Antigravity 백그라운드 작업이 실패했어요({detail}).",
+    en: "Antigravity background work failed ({detail}).",
+  },
+  "notice.antigravity.loginOutputMissing": {
+    ko: "로그인을 시작했지만 로그인 주소를 읽지 못했어요.",
+    en: "Login started but the login URL could not be read.",
+  },
+  "notice.antigravity.loginCodePending": {
+    ko: "아직 확인 중이에요. 잠시 뒤 다시 확인해 보고, 계속 안 되면 코드를 다시 확인해 주세요.",
+    en: "Still checking. Wait a moment, and if it does not finish, check the code again.",
+  },
+  "notice.antigravity.loginCodeRejected": {
+    ko: "인증 코드를 받아들이지 않았어요. 코드를 다시 확인해 주세요.",
+    en: "The authorization code was not accepted. Please check the code and try again.",
+  },
+  "notice.antigravity.loginVerifyFailed": {
+    ko: "로그인은 끝났지만 계정 확인에 실패했어요. 잠시 뒤 다시 시도해 주세요.",
+    en: "Login finished but the account check failed. Please try again shortly.",
+  },
+  "notice.antigravity.tool.generic": { ko: "도구 실행", en: "Run tool" },
+  "notice.antigravity.tool.knowledge": { ko: "지식 도구 ({name})", en: "Knowledge tool ({name})" },
+
   // 영속단 축소/redact(디스크 전용 — 라이브/SSE는 원본)
   "notice.persist.redactedResult": { ko: "[비밀 정보라 저장하지 않음]", en: "[redacted: secret-path result — shown live only]" },
   "notice.persist.clampMark": { ko: "…[Aether: {origLen}자 중 {keptK}K자만 저장]", en: "…[Aether: kept {keptK}K of {origLen} chars]" },

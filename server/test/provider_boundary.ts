@@ -41,7 +41,7 @@ const KNOWLEDGE_NEUTRAL = ["knowledge/types.ts", "knowledge/tools.ts", "knowledg
  * provider 원본 이벤트 모양(`kind === "sdk"`·`msg.type`)을 검사해도 되는 곳.
  * provider 구현 자리 + 테스트(원본 fixture를 손으로 짜는 게 일이라 이 검사의 대상이 아니다).
  */
-const RAW_SHAPE_IMPL_DIRS = ["sessions/codec", "sessions/normalize", "providers/claude", "providers/grok", "test"];
+const RAW_SHAPE_IMPL_DIRS = ["sessions/codec", "sessions/normalize", "providers/claude", "providers/grok", "providers/antigravity", "test"];
 /** 유니온 태그 정의 자체(`RawProviderEventBody`)라 원본 모양이 나올 수밖에 없다. */
 const RAW_SHAPE_IMPL_FILES = ["types.ts"];
 /**
@@ -179,12 +179,12 @@ check(
   kinds.length === 3 && kinds[0].dynamic === false && !kinds[0].typeOnly && kinds.some((k) => k.dynamic) && kinds.some((k) => k.typeOnly),
   "importsFromSource가 정적·동적·타입 전용 import를 구분",
 );
-// node-pty의 실행용 import는 auth/claudeLogin.ts의 동적 import 한 곳뿐이어야 한다.
+// node-pty의 실행용 import는 PTY 로그인을 하는 두 곳(Claude, Antigravity)의 동적 import뿐이어야 한다.
 const ptyUsers = files.filter((rel) => importsOf(rel).some((im) => im.spec === NODE_PTY && !im.typeOnly));
 const ptyStatic = ptyUsers.filter((rel) => importsOf(rel).some((im) => im.spec === NODE_PTY && !im.typeOnly && !im.dynamic));
 check(
-  ptyUsers.length === 1 && ptyUsers[0] === "auth/claudeLogin.ts" && ptyStatic.length === 0,
-  `node-pty 실행용 import는 auth/claudeLogin.ts의 동적 import뿐 (실행용: ${ptyUsers.join(", ") || "없음"}, 정적: ${ptyStatic.join(", ") || "없음"})`,
+  ptyUsers.length === 2 && ptyUsers.includes("auth/claudeLogin.ts") && ptyUsers.includes("providers/antigravity/auth.ts") && ptyStatic.length === 0,
+  `node-pty 실행용 import는 로그인 두 곳(auth/claudeLogin.ts, providers/antigravity/auth.ts)의 동적 import뿐 (실행용: ${ptyUsers.join(", ") || "없음"}, 정적: ${ptyStatic.join(", ") || "없음"})`,
 );
 
 // ── 2. provider 원본 이벤트 모양 직접 검사 금지(D2.6 — 판정은 codec 안에서만) ──
@@ -394,10 +394,14 @@ const MODEL_SPAWN_SITES = [
   "providers/grok/distill.ts", // 배경 작업 grok -p
   "providers/grok/control.ts", // 인증 전용 로그인 프로세스
   "providers/grok/env.ts", // spawnGrokCli — 로그인·배경 작업 spawn 한곳
+  "sessions/runtimes/antigravity.ts", // 세션당 agy acp stdio
+  "providers/antigravity/distill.ts", // 배경 작업 agy 한 번 실행
+  "providers/antigravity/auth.ts", // PTY 로그인
+  "providers/antigravity/env.ts", // spawnAntigravityCli와 runAntigravityCli — 목록·사용량·상태 조회 spawn 한곳
 ];
 const envOffenders = MODEL_SPAWN_SITES.filter((rel) => {
   const src = stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"));
-  return !/\bmodelEnv\s*\(/.test(src) && !/\bclaudeModelEnv\s*\(/.test(src) && !/\bgrokChildEnv\s*\(/.test(src) && !/\bspawnGrokCli\s*\(/.test(src);
+  return !/\bmodelEnv\s*\(/.test(src) && !/\bclaudeModelEnv\s*\(/.test(src) && !/\bgrokChildEnv\s*\(/.test(src) && !/\bspawnGrokCli\s*\(/.test(src) && !/\bantigravityChildEnv\s*\(/.test(src) && !/\bspawnAntigravityCli\s*\(/.test(src);
 });
 check(envOffenders.length === 0, `자식 프로세스를 띄우는 자리가 전부 환경을 걸러서 넘긴다 (빠진 곳: ${envOffenders.join(", ") || "없음"})`);
 // 목록이 실재하는 파일을 가리키는지(이름이 바뀌면 게이트가 조용히 헐거워진다).
@@ -405,7 +409,7 @@ const missingSpawnSites = MODEL_SPAWN_SITES.filter((rel) => !fs.existsSync(path.
 check(missingSpawnSites.length === 0, `자식 프로세스 목록의 경로가 전부 실재 (없음: ${missingSpawnSites.join(", ") || "-"})`);
 // ★ 손으로 적은 목록을 **자동 발견 결과와 대조한다.** 모델을 띄우는 구문을 저장소에서 직접 찾아, 목록에
 //   없는 파일이 나오면 실패한다. 이게 없으면 새 자리가 생겼을 때 목록을 안 고쳐도 초록불이 뜬다.
-const SPAWN_SYNTAX = /\bquery\s*\(\s*\{|\bnew\s+CodexAppServer\s*\(|\bnew\s+GrokStdio\s*\(|\bpty\s*\.\s*spawn\s*\(|\bspawnGrokCli\s*\(/;
+const SPAWN_SYNTAX = /\bquery\s*\(\s*\{|\bnew\s+CodexAppServer\s*\(|\bnew\s+GrokStdio\s*\(|\bnew\s+AntigravityStdio\s*\(|\bpty\s*\.\s*spawn\s*\(|\bspawnGrokCli\s*\(|\bspawnAntigravityCli\s*\(/;
 //   `codex/appServer.ts`는 통신선 자체라 목록에 없다 — 여기선 `env` 기본값이 걸러진 환경인지를 따로 본다.
 //   테스트·스파이크는 프로덕션 경로가 아니므로 제외한다(가짜 서버를 띄우는 자리가 여럿 있다).
 const discovered = files.filter(
@@ -422,6 +426,8 @@ const appServerSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "cod
 check(/env\s*:\s*opts\.env\s*\?\?\s*modelEnv\s*\(\)/.test(appServerSource), "app-server spawn의 env 기본값이 걸러진 환경이다(잊어도 비밀이 안 샌다)");
 const grokStdioSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "providers/grok/transport.ts"), "utf8"));
 check(/env\s*:\s*opts\.env\s*\?\?\s*modelEnv\s*\(\)/.test(grokStdioSource), "grok stdio spawn의 env 기본값이 걸러진 환경이다(잊어도 비밀이 안 샌다)");
+const antigravityStdioSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "providers/antigravity/transport.ts"), "utf8"));
+check(/env\s*:\s*opts\.env\s*\?\?\s*modelEnv\s*\(\)/.test(antigravityStdioSource), "agy stdio spawn의 env 기본값이 걸러진 환경이다(잊어도 비밀이 안 샌다)");
 
 // ── 4a-2. 질문 카드를 켜는 스위치와 codex 버전 핀(D5.4 · 위험 R1/R14 · 8g) ──
 // 질문 카드는 개발 중 표시가 붙은 기능 위에 서 있다. 우리가 매번 켜는 설정 문자열과, 그 문자열이
@@ -494,17 +500,24 @@ function isGrokAdapterPath(rel: string): boolean {
   return GROK_ADAPTER_PREFIXES.some((p) => rel === p || rel.startsWith(p + path.sep) || rel === `${p}.ts`);
 }
 
+const ANTIGRAVITY_ADAPTER_PREFIXES = ["providers/antigravity", "sessions/runtimes/antigravity", "sessions/codec/antigravity", "sessions/normalize/antigravity"];
+function isAntigravityAdapterPath(rel: string): boolean {
+  return ANTIGRAVITY_ADAPTER_PREFIXES.some((p) => rel === p || rel.startsWith(p + path.sep) || rel === `${p}.ts`);
+}
+/** ACP를 말하는 어댑터. 이 안에서만 ACP 메서드 이름이 나와도 된다. */
+const isAcpAdapterPath = (rel: string) => isGrokAdapterPath(rel) || isAntigravityAdapterPath(rel);
+
 // ── 4a-2. 지식 도구 창구는 중립이고, 어댑터끼리 서로의 폴더를 가져오지 않는다 ──
 // 창구가 Codex 폴더에 있을 때 Grok 실행부가 그 폴더를 import해 어댑터 간 결합이 생겼다. 다시 그리되지 않게 고정한다.
 // (Ollama가 Codex 실행부·프로그램을 재사용하는 것은 사용자 결정이므로 Ollama는 검사하지 않는다.)
-const PROVIDER_WORD_RE = /codex|grok|claude|ollama/i;
+const PROVIDER_WORD_RE = /codex|grok|claude|ollama|antigravity/i;
 check(
   PROVIDER_WORD_RE.test(stripComments("// c\nconst x = 1;\n/* c */ const codexThing = 2;")) &&
     !PROVIDER_WORD_RE.test(stripComments("// codex\n/* grok */ const y = 1;")),
   "창구 provider 이름 검사가 주석은 무시하고 코드는 잡는다",
 );
 const neutralBridgeCode = stripComments(fs.readFileSync(path.join(SERVER_DIR, "providers/knowledgeBridge.ts"), "utf8"));
-check(!PROVIDER_WORD_RE.test(neutralBridgeCode), "providers/knowledgeBridge.ts 코드에 codex·grok·claude·ollama 문자열이 없다");
+check(!PROVIDER_WORD_RE.test(neutralBridgeCode), "providers/knowledgeBridge.ts 코드에 codex·grok·claude·ollama·antigravity 문자열이 없다");
 
 const IMPORT_SPEC_RE = /(?:from\s*|import\s*\(\s*|import\s+)["']([^"']+)["']/g;
 /** 파일이 가져오는 상대경로를 서버 루트 기준으로 풀어 준다(확장자 없음). */
@@ -533,8 +546,15 @@ const claudeFiles = files.filter((rel) => !rel.startsWith("test" + path.sep) && 
 check(grokFiles.length >= 4 && claudeFiles.length >= 4, `어댑터 파일을 찾았다 (grok ${grokFiles.length}, claude ${claudeFiles.length})`);
 const grokToCodex = grokFiles.flatMap((rel) => importsInto(rel, CODEX_SIDE).map((r) => `${rel} -> ${r}`));
 check(grokToCodex.length === 0, `Grok 어댑터가 Codex 폴더를 import하지 않는다 (위반: ${grokToCodex.join(", ") || "없음"})`);
-const claudeToOthers = claudeFiles.flatMap((rel) => importsInto(rel, [...CODEX_SIDE, ...GROK_SIDE]).map((r) => `${rel} -> ${r}`));
-check(claudeToOthers.length === 0, `Claude 어댑터가 Codex·Grok 폴더를 import하지 않는다 (위반: ${claudeToOthers.join(", ") || "없음"})`);
+const ANTIGRAVITY_SIDE = ["providers/antigravity", "sessions/runtimes/antigravity", "sessions/codec/antigravity", "sessions/normalize/antigravity"];
+const claudeToOthers = claudeFiles.flatMap((rel) => importsInto(rel, [...CODEX_SIDE, ...GROK_SIDE, ...ANTIGRAVITY_SIDE]).map((r) => `${rel} -> ${r}`));
+check(claudeToOthers.length === 0, `Claude 어댑터가 Codex·Grok·Antigravity 폴더를 import하지 않는다 (위반: ${claudeToOthers.join(", ") || "없음"})`);
+const antigravityFiles = files.filter((rel) => !rel.startsWith("test" + path.sep) && isAntigravityAdapterPath(rel));
+check(antigravityFiles.length >= 4, `Antigravity 어댑터 파일을 찾았다 (${antigravityFiles.length})`);
+const antigravityToOthers = antigravityFiles.flatMap((rel) => importsInto(rel, [...CODEX_SIDE, ...GROK_SIDE]).map((r) => `${rel} -> ${r}`));
+check(antigravityToOthers.length === 0, `Antigravity 어댑터가 Codex·Grok 폴더를 import하지 않는다 (위반: ${antigravityToOthers.join(", ") || "없음"})`);
+const othersToAntigravity = [...grokFiles, ...claudeFiles].flatMap((rel) => importsInto(rel, ANTIGRAVITY_SIDE).map((r) => `${rel} -> ${r}`));
+check(othersToAntigravity.length === 0, `Grok·Claude 어댑터가 Antigravity 폴더를 import하지 않는다 (위반: ${othersToAntigravity.join(", ") || "없음"})`);
 
 // ── 4a-3. Grok에 넘기는 환경 이름·CLI 플래그는 공식 목록에만 있다(10h · 8i 교훈) ──
 // Grok도 없는 키를 오류 없이 무시할 수 있다. disable_codebase_upload 같은 지어낸 이름을 보내면
@@ -678,17 +698,17 @@ check(ACP_LEAK_RE.test('c.request("session/prompt")') && ACP_LEAK_RE.test("x.ai/
 const acpOffenders = files.filter(
   (rel) =>
     !rel.startsWith("test" + path.sep) &&
-    !isGrokAdapterPath(rel) &&
+    !isAcpAdapterPath(rel) &&
     ACP_LEAK_RE.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))),
 );
 check(acpOffenders.length === 0, `공통 계층에 ACP 메서드·grok agent 문자열 0건 (위반: ${acpOffenders.join(", ") || "없음"})`);
 
-const GROK_CLI_LEAK_RE = /grok login|--device-auth|\bGROK_HOME\b/;
+const GROK_CLI_LEAK_RE = /grok login|--device-auth|\bGROK_HOME\b|agy acp|--dangerously-skip-permissions/;
 check(GROK_CLI_LEAK_RE.test("grok login --device-auth") && GROK_CLI_LEAK_RE.test("GROK_HOME"), "Grok 로그인·홈 경로 검사가 실제로 잡는다");
 const grokCliOffenders = files.filter(
   (rel) =>
     !rel.startsWith("test" + path.sep) &&
-    !isGrokAdapterPath(rel) &&
+    !isAcpAdapterPath(rel) &&
     GROK_CLI_LEAK_RE.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))),
 );
 check(grokCliOffenders.length === 0, `공통 계층에 grok login·GROK_HOME 분기 0건 (위반: ${grokCliOffenders.join(", ") || "없음"})`);
@@ -706,6 +726,11 @@ const webGrokOffenders = walkWeb(WEB_SRC)
   .filter((abs) => GROK_NAME_BRANCH.test(stripComments(fs.readFileSync(abs, "utf8"))))
   .map((abs) => path.relative(WEB_SRC, abs));
 check(webGrokOffenders.length === 0, `웹 생산 코드에 grok 이름 분기 0건 (위반: ${webGrokOffenders.join(", ") || "없음"})`);
+const ANTIGRAVITY_NAME_BRANCH = /(?:provider|id)\s*===?\s*["']antigravity["']|["']antigravity["']\s*===?\s*(?:provider|id)|case\s+["']antigravity["']/;
+const webAntigravityOffenders = walkWeb(WEB_SRC)
+  .filter((abs) => ANTIGRAVITY_NAME_BRANCH.test(stripComments(fs.readFileSync(abs, "utf8"))))
+  .map((abs) => path.relative(WEB_SRC, abs));
+check(webAntigravityOffenders.length === 0, `웹 생산 코드에 antigravity 이름 분기 0건 (위반: ${webAntigravityOffenders.join(", ") || "없음"})`);
 
 // ── 6b. 공통 파일에는 "claude" 문자열이 없다(기본 provider 가정 금지 — 옛 데이터 해석은 registry의 storedProviderId 한 곳) ──
 const CLAUDE_LITERAL_RE = /["']claude["']/;
@@ -725,7 +750,7 @@ const claudeLiteralOffenders = CLAUDE_FREE_COMMON.filter(
 check(claudeLiteralOffenders.length === 0, `공통 파일에 "claude" 문자열 0건 (위반 또는 없음: ${claudeLiteralOffenders.join(", ") || "없음"})`);
 
 // ── 6c. index.ts는 provider 구현 폴더를 직접 import하지 않는다(부팅 정리는 services.cleanupAtBoot로 부른다) ──
-const PROVIDER_DIR_IMPORT_RE = /providers\/(claude|codex|grok|ollama)\//;
+const PROVIDER_DIR_IMPORT_RE = /providers\/(claude|codex|grok|antigravity|ollama)\//;
 check(
   importsFromSource('import { a } from "./providers/codex/distill";').some((i) => PROVIDER_DIR_IMPORT_RE.test(i.spec)) &&
     !importsFromSource('import { a } from "./providers/registry";').some((i) => PROVIDER_DIR_IMPORT_RE.test(i.spec)),
@@ -748,7 +773,7 @@ const BACKGROUND_NEUTRAL = [
   "providers/backgroundDistill.ts",
   "providers/modelCatalogMemory.ts",
 ];
-const PROVIDER_NAME_RE = /claude|codex|grok|ollama|anthropic|openai|\bxai\b|haiku|sonnet|opus|\bgpt-/i;
+const PROVIDER_NAME_RE = /claude|codex|grok|ollama|antigravity|gemini|anthropic|openai|\bxai\b|haiku|sonnet|opus|\bgpt-/i;
 check(PROVIDER_NAME_RE.test('if (p === "codex")') && PROVIDER_NAME_RE.test("haiku"), "provider 이름 검사가 실제로 잡는다");
 const bgOffenders = BACKGROUND_NEUTRAL.filter(
   (rel) => !fs.existsSync(path.join(SERVER_DIR, rel)) || PROVIDER_NAME_RE.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))),

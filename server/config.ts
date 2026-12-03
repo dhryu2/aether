@@ -401,6 +401,26 @@ export const config = {
    */
   grokControlIdleMs: envNumber("AETHER_GROK_CONTROL_IDLE_MS", "grokControlIdleMs", 60_000, { min: 1000 }),
 
+  // ── Antigravity(agy ACP stdio) ──
+
+  /** agy 실행 파일 절대경로 override(미설정 시 PATH 탐색, 없으면 설치 프로그램 기본 위치). 시험은 가짜 스크립트를 가리킨다. */
+  antigravityBin: envStr("AETHER_ANTIGRAVITY_BIN", "antigravityBin", true),
+
+  /** Antigravity 세션의 기본 모델. 비우면 agy가 세션을 열 때 알려 주는 기본 모델을 쓴다. */
+  antigravityDefaultModel: envStr("AETHER_ANTIGRAVITY_MODEL", "antigravityDefaultModel"),
+
+  /** agy ACP 요청 1건의 응답 대기 상한(ms). `session/prompt`처럼 턴 전체는 0(무제한)으로 보낸다. */
+  antigravityRequestTimeoutMs: envNumber("AETHER_ANTIGRAVITY_REQUEST_TIMEOUT_MS", "antigravityRequestTimeoutMs", 120_000, { min: 1000 }),
+
+  /** agy 표준출력 한 줄의 크기 상한(바이트). 넘으면 그 줄을 버린다. */
+  antigravityMaxLineBytes: envNumber("AETHER_ANTIGRAVITY_MAX_LINE_BYTES", "antigravityMaxLineBytes", 8 * 1024 * 1024, { min: 64 * 1024 }),
+
+  /** 정상 종료를 기다리는 시간(ms). 이 시간이 지나면 강제 종료한다. */
+  antigravityShutdownGraceMs: envNumber("AETHER_ANTIGRAVITY_SHUTDOWN_GRACE_MS", "antigravityShutdownGraceMs", 3000, { min: 100 }),
+
+  /** Antigravity 배경 작업에 쓸 모델 이름을 못 박는다. 비우면 공통 고르기가 정한다. */
+  antigravityDistillModel: envStr("AETHER_ANTIGRAVITY_DISTILL_MODEL", "antigravityDistillModel"),
+
   // ── Ollama(로컬 모델) ──
   //   Ollama는 모델 서버일 뿐 도구를 돌리지 않는다. 그래서 세션은 Codex 실행기를 띄우고 모델 공급처만
   //   Ollama로 바꿔 쓴다(파일 수정·명령 실행·승인 카드·이어가기가 Codex 세션과 같다). 로그인은 없다.

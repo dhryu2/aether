@@ -33,6 +33,7 @@ function fake(id: string, extra: Partial<ProviderServices>): void {
 fake("claude", { usage: async () => { calls.claude++; return claudeUsage(); } });
 fake("codex", { usage: async () => { calls.codex++; throw new Error("읽기 실패"); } });
 fake("grok", { availability: async () => ({ available: false, reason: "logged_out" }), usage: async () => { calls.grok++; return ok; } });
+fake("antigravity", { availability: async () => ({ available: false, reason: "logged_out" }) });
 fake("ollama", {});
 
 __resetAccountUsageForTest();

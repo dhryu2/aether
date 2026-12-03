@@ -40,6 +40,10 @@
     "test:grok-sanitize": "tsx test/grok_sanitize.ts",
     "test:grok-auth": "tsx test/grok_auth.ts",
     "test:grok-distill": "tsx test/grok_distill.ts",
+    "test:antigravity-runtime": "tsx test/antigravity_runtime.ts",
+    "test:antigravity-codec": "tsx test/antigravity_codec.ts",
+    "test:antigravity-auth": "tsx test/antigravity_auth.ts",
+    "test:antigravity-distill": "tsx test/antigravity_distill.ts",
     "db:backup": "node --env-file-if-exists=.env --import tsx db/backup.ts",
     "db:purge-deleted": "node --env-file-if-exists=.env --import tsx scripts/purge-deleted-session-events.ts"
   },

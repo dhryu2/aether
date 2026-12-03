@@ -13,6 +13,7 @@ process.env.AETHER_PERSIST_MAX_FIELD_CHARS = "4096";
 const { claudeCodec } = await import("../sessions/codec/claude");
 const { codexCodec, codexCodecFor } = await import("../sessions/codec/codex");
 const { grokCodec } = await import("../sessions/codec/grok");
+const { antigravityCodec } = await import("../sessions/codec/antigravity");
 type AetherEvent = import("../types").AetherEvent;
 type ProviderEventCodec = import("../sessions/codec/types").ProviderEventCodec;
 
@@ -51,6 +52,12 @@ const cmdItem = (command: string, out: string) =>
 
 const grokUp = (sessionUpdate: string, extra: Record<string, unknown>) =>
   ({ seq: ++seq, ts: seq, kind: "grok", msg: { method: "session/update", params: { sessionId: "s", update: { sessionUpdate, ...extra } } } }) as AetherEvent;
+// Antigravity는 같은 인자를 args와 rawInput에 두 번 싣는다. 시험은 둘을 함께 만든다.
+const agyUp = (sessionUpdate: string, extra: Record<string, unknown>) =>
+  ({ seq: ++seq, ts: seq, kind: "antigravity", msg: { method: "session/update", params: { sessionId: "s", update: { sessionUpdate, ...extra } } } }) as AetherEvent;
+const agyCall = (id: string, input: unknown) => agyUp("tool_call", { toolCallId: id, name: "read_file", title: "read", args: input, rawInput: input });
+const agyDone = (id: string, text: string) =>
+  agyUp("tool_call_update", { toolCallId: id, status: "completed", content: [{ type: "content", content: { type: "text", text } }], rawOutput: { output: text } });
 const grokCall = (id: string, rawInput: unknown) => grokUp("tool_call", { toolCallId: id, title: "read", rawInput });
 const grokDone = (id: string, text: string) =>
   grokUp("tool_call_update", { toolCallId: id, status: "completed", content: [{ type: "content", content: { type: "text", text } }], rawOutput: { out: text } });
@@ -72,6 +79,7 @@ for (const c of cases) {
     codex: run(codexCodec, codexEvents()),
     ollama: run(codexCodecFor("ollama"), codexEvents()),
     grok: run(grokCodec, [grokCall("g1", c.input), grokDone("g1", SECRET)]),
+    antigravity: run(antigravityCodec, [agyCall("a1", c.input), agyDone("a1", SECRET)]),
   };
   if (!isCmd) results.codexDynamic = run(codexCodec, [dyn("d1", c.input, SECRET)]);
   for (const [p, out] of Object.entries(results)) {
@@ -88,6 +96,7 @@ const w = {
   ]),
   codex: run(codexCodec, [codexItem({ type: "fileChange", id: "f1", status: "completed", changes: [{ path: "/repo/alpha/.env", kind: { type: "add" }, diff: SECRET }] })]),
   grok: run(grokCodec, [grokCall("g2", { file_path: "/repo/alpha/.env", content: SECRET })]),
+  antigravity: run(antigravityCodec, [agyCall("a2", { Path: "/repo/alpha/.env", Content: SECRET })]),
 };
 for (const [p, out] of Object.entries(w)) check(!out.includes(SECRET), `${p}: 쓰는 본문이 저장본에 없다`, out);
 check(run(claudeCodec, [claudeUse("w4", "Write", { file_path: "/repo/alpha/a.txt", content: SECRET })]).includes(SECRET), "claude: 일반 파일에 쓰는 본문은 그대로");
@@ -101,6 +110,10 @@ check(topOpen.includes(SECRET), "일반 결과의 tool_use_result 칸은 남는�
 console.log("\n=== Grok 재시작 복원 ===");
 check(!run(grokCodec, [grokDone("r1", SECRET)], [grokCall("r1", { path: "/repo/alpha/.env" })]).includes(SECRET), "저장된 호출로 restore한 새 필터가 이어 온 결과를 가린다");
 check(run(grokCodec, [grokDone("r2", SECRET)], [grokCall("r2", { path: "/repo/alpha/a.txt" })]).includes(SECRET), "일반 호출은 복원해도 결과가 남는다");
+
+console.log("\n=== Antigravity 재시작 복원 ===");
+check(!run(antigravityCodec, [agyDone("r3", SECRET)], [agyCall("r3", { Path: "/repo/alpha/.env" })]).includes(SECRET), "저장된 호출로 restore한 새 필터가 이어 온 결과를 가린다");
+check(run(antigravityCodec, [agyDone("r4", SECRET)], [agyCall("r4", { Path: "/repo/alpha/a.txt" })]).includes(SECRET), "일반 호출은 복원해도 결과가 남는다");
 
 console.log("\n=== Grok 위치 목록 ===");
 const viaLoc = run(grokCodec, [grokUp("tool_call", { toolCallId: "l1", title: "read", locations: [{ path: "/repo/alpha/.env" }] }), grokDone("l1", SECRET)]);

@@ -10,13 +10,16 @@ import { st } from "../i18n";
 import { ClaudeRuntime } from "../sessions/runtimes/claude";
 import { CodexRuntime } from "../sessions/runtimes/codex";
 import { GrokRuntime } from "../sessions/runtimes/grok";
+import { AntigravityRuntime } from "../sessions/runtimes/antigravity";
 import { claudeCodec } from "../sessions/codec/claude";
 import { codexCodec, codexCodecFor } from "../sessions/codec/codex";
 import { grokCodec } from "../sessions/codec/grok";
+import { antigravityCodec } from "../sessions/codec/antigravity";
 import { withAetherEvents } from "../sessions/codec/aetherEvents";
 import { claudeServices, isValidClaudeResumeKey } from "./claude/services";
 import { codexServices, isValidCodexResumeKey } from "./codex/services";
 import { grokServices, isValidGrokResumeKey } from "./grok/services";
+import { antigravityServices, isValidAntigravityResumeKey } from "./antigravity/services";
 import { ollamaBackend } from "./ollama/backend";
 import { isValidOllamaResumeKey, ollamaServices } from "./ollama/services";
 import type { ProviderEventCodec } from "../sessions/codec/types";
@@ -92,6 +95,16 @@ const PROVIDERS: Partial<Record<ProviderId, ProviderEntry>> = {
     codec: withAetherEvents(grokCodec),
     isValidResumeKey: isValidGrokResumeKey,
     createRuntime: (opts) => new GrokRuntime(opts),
+  },
+  antigravity: {
+    id: "antigravity",
+    services: antigravityServices,
+    defaultModel: config.antigravityDefaultModel,
+    distillModel: config.antigravityDistillModel,
+    distillModelPinSource: "AETHER_ANTIGRAVITY_DISTILL_MODEL",
+    codec: withAetherEvents(antigravityCodec),
+    isValidResumeKey: isValidAntigravityResumeKey,
+    createRuntime: (opts) => new AntigravityRuntime(opts),
   },
   // 실행기는 Codex이고 모델만 로컬 Ollama다. 이벤트 모양이 Codex와 같아 Codex codec을 쓰되 이름만 ollama로 찍는다.
   ollama: {

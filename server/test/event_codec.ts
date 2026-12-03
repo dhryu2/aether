@@ -70,6 +70,11 @@ check(grokCodec.isLiveOnly(grok({ method: "session/update", params: { update: { 
 check(grokCodec.isAuthExpired(grok({ method: "error", params: { message: "OAuth token has expired" } })), "Grok 만료 문구 → 인증 만료");
 check(!grokCodec.isAuthExpired(grok({ method: "session/prompt_result", params: { stopReason: "end_turn" } })), "Grok 정상 종료는 만료가 아니다");
 check(grokCodec.provider === "grok", "Grok codec이 자기 provider를 밝힌다");
+const { antigravityCodec } = await import("../sessions/codec/antigravity");
+const agy = (msg: unknown) => ({ seq: 1, ts: 1, kind: "antigravity", msg });
+check(antigravityCodec.endsTurn(agy({ method: "session/prompt_result", params: { stopReason: "end_turn" } })), "Antigravity prompt_result → 턴 종료");
+check(antigravityCodec.isLiveOnly(agy({ method: "session/update", params: { update: { sessionUpdate: "agent_message_chunk" } } })), "Antigravity 청크 → 라이브 전용");
+check(antigravityCodec.provider === "antigravity", "Antigravity codec이 자기 provider를 밝힌다");
 
 // ── Codex 한도 오류 → rate_limit/blocked(Ollama도 같은 실행기·codec을 쓴다) ──
 {
@@ -121,15 +126,15 @@ check(
   "다른 세션의 축소기는 그 판정을 물려받지 않는다(축소기는 세션당 1개)",
 );
 
-// ── ④ 등록된 네 codec이 같은 할 일 사건을 같은 내용으로 바꾼다(공통 기능은 provider와 무관하게 동일) ──
+// ── ④ 등록된 다섯 codec이 같은 할 일 사건을 같은 내용으로 바꾼다(공통 기능은 provider와 무관하게 동일) ──
 {
   const { providerEntry } = await import("../providers/registry");
   const todo = { seq: 7, ts: 70, kind: "todo_list", items: [{ text: "읽기", status: "completed" }, { text: "고치기", status: "in_progress" }] } as unknown as AnyEvent;
   const strip = (evs: { provider: string }[]) => evs.map(({ provider: _p, ...rest }) => rest);
-  const results = ["claude", "codex", "grok", "ollama"].map((id) => ({ id, out: providerEntry(id).codec.normalize(todo) }));
+  const results = ["claude", "codex", "grok", "antigravity", "ollama"].map((id) => ({ id, out: providerEntry(id).codec.normalize(todo) }));
   const base = JSON.stringify(strip(results[0].out));
-  check(results.every((r) => r.out.length === 1 && r.out[0].type === "plan_update"), "네 provider 모두 todo_list → plan_update 1건");
-  check(results.every((r) => JSON.stringify(strip(r.out)) === base), "네 결과가 provider 이름만 다르고 내용(type·items·seq·part)이 같다");
+  check(results.every((r) => r.out.length === 1 && r.out[0].type === "plan_update"), "다섯 provider 모두 todo_list → plan_update 1건");
+  check(results.every((r) => JSON.stringify(strip(r.out)) === base), "다섯 결과가 provider 이름만 다르고 내용(type·items·seq·part)이 같다");
   check(results.every((r) => r.out[0].provider === r.id), "provider 이름은 각자 자기 것으로 찍힌다");
   check(providerEntry("claude").codec.normalize(sdk({ type: "result" })).every((e) => e.type !== "plan_update"), "감싸도 원래 사건 변환은 그대로 위임된다");
 }

@@ -29,9 +29,9 @@ function check(cond: boolean, name: string, detail?: unknown) {
   cond ? pass++ : fail++;
 }
 
-// 네 provider id를 모두 가짜 항목으로 덮는다. 가용성은 시험이 정한다.
-const IDS = ["claude", "codex", "grok", "ollama"] as const;
-const avail: Record<string, boolean> = { claude: false, codex: false, grok: false, ollama: false };
+// provider id를 모두 가짜 항목으로 덮는다. 가용성은 시험이 정한다.
+const IDS = ["claude", "codex", "grok", "antigravity", "ollama"] as const;
+const avail: Record<string, boolean> = { claude: false, codex: false, grok: false, antigravity: false, ollama: false };
 const unregister = IDS.map((id) =>
   __registerProviderForTest({
     ...mock.mockEntry,

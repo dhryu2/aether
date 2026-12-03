@@ -122,10 +122,10 @@ check(h.status === 200 && h.body.ok === true && h.body.setup === true && h.body.
 const d = await request(a.port, "GET", "/api/setup/defaults");
 check(d.body.port === a.port && d.body.dataDir === paths.defaultDataDir && d.body.projectRoot === os.homedir(), "defaults", d.body);
 const pr = await request(a.port, "GET", "/api/providers");
-check(pr.status === 200 && Array.isArray(pr.body.providers) && pr.body.providers.length === 4, "providers 목록 네 곳", pr.body.providers?.length);
+check(pr.status === 200 && Array.isArray(pr.body.providers) && pr.body.providers.length === 5, "providers 목록 다섯 곳", pr.body.providers?.length);
 const av = await request(a.port, "GET", "/api/providers/availability");
 const ids = Object.keys(av.body.availability ?? {});
-check(av.status === 200 && ids.length === 4 && ids.every((id) => av.body.availability[id].available === true || typeof av.body.availability[id].reason === "string"), "availability 네 곳 형식");
+check(av.status === 200 && ids.length === 5 && ids.every((id) => av.body.availability[id].available === true || typeof av.body.availability[id].reason === "string"), "availability 다섯 곳 형식");
 check((await request(a.port, "GET", `/api/fs/list?path=${encodeURIComponent(os.tmpdir())}`)).status === 404, "폴더 목록 길은 열지 않는다");
 check((await request(a.port, "POST", "/api/setup/pick-folder", {})).status === 403, "Origin 없는 폴더 창 요청은 403");
 check((await request(a.port, "POST", "/api/setup/pick-folder", { origin: "http://evil.example" })).status === 403, "다른 Origin의 폴더 창 요청은 403");

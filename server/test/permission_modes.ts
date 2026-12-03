@@ -1,7 +1,7 @@
 /**
  * 권한 모드(manual·edits·auto·full) — 가짜 provider와 가짜 SDK, 모델 호출 0.
  * 옛 저장값 변환, 라이브·잠든 세션 API, 목록에 없는 값 거부, 새 세션 기본값, 모델 변경 뒤 수동으로 내림,
- * 그리고 어댑터 매핑(Claude 모드 문자열·Grok 인자·Codex 정책과 폴더 안 판정). Ollama 목록은 ollama_provider에서 본다.
+ * 그리고 어댑터 매핑(Claude 모드 문자열·Grok 인자·Antigravity 인자·Codex 정책과 폴더 안 판정). Ollama 목록은 ollama_provider에서 본다.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -17,6 +17,7 @@ const mock = await import("./support/mockProvider");
 const { __registerProviderForTest } = await import("../providers/registry");
 const { ClaudeRuntime } = await import("../sessions/runtimes/claude");
 const { grokAgentArgs } = await import("../providers/grok/args");
+const { antigravityAcpArgs, ANTIGRAVITY_MODE_ID } = await import("../providers/antigravity/args");
 const { codexModePolicy, changesInsideFolder } = await import("../providers/codex/permissionPolicy");
 const express = (await import("express")).default;
 const { sessionsRouter } = await import("../routes/sessions");
@@ -377,6 +378,12 @@ console.log("\n=== Grok 인자 ===");
   eq("edits", flag("edits").slice(0, 4), ["--permission-mode", "acceptEdits", "--sandbox", "workspace"]);
   eq("auto", flag("auto").slice(0, 4), ["--permission-mode", "auto", "--sandbox", "workspace"]);
   eq("full은 전역 인자 없이 --always-approve", flag("full"), ["agent", "--no-leader", "--always-approve", "-m", "m", "stdio"]);
+}
+
+console.log("\n=== Antigravity 인자 ===");
+{
+  eq("full만 권한 우회 인자를 붙인다", [antigravityAcpArgs("full"), antigravityAcpArgs("manual"), antigravityAcpArgs("edits"), antigravityAcpArgs("auto")], [["acp", "--dangerously-skip-permissions"], ["acp"], ["acp"], ["acp"]]);
+  eq("나머지 모드는 세션을 연 뒤 모드 이름으로 바꾼다", ANTIGRAVITY_MODE_ID, { manual: "default", edits: "accept-edits", auto: "auto" });
 }
 
 console.log("\n=== 잠든(해제된) 세션의 변경은 성공으로 답하지 않는다 ===");

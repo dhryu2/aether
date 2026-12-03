@@ -16,7 +16,7 @@ fs.mkdirSync(BIN, { recursive: true });
 fs.mkdirSync(HOME, { recursive: true });
 
 const saved = { PATH: process.env.PATH, HOME: process.env.HOME, PATHEXT: process.env.PATHEXT };
-for (const k of ["AETHER_CLAUDE_BIN", "AETHER_CODEX_BIN", "AETHER_GROK_BIN"]) delete process.env[k];
+for (const k of ["AETHER_CLAUDE_BIN", "AETHER_CODEX_BIN", "AETHER_GROK_BIN", "AETHER_ANTIGRAVITY_BIN"]) delete process.env[k];
 delete process.env.PATHEXT;
 process.env.PATH = BIN;
 process.env.HOME = HOME;
@@ -52,6 +52,7 @@ try {
   const { resolveClaudeBin } = await import("../auth/claudeLogin");
   const { resolveCodexBin } = await import("../codex/appServer");
   const { resolveGrokBin, resetGrokBinCache } = await import("../providers/grok/transport");
+  const { resolveAntigravityBin, resetAntigravityBinCache } = await import("../providers/antigravity/env");
   const { ollamaAvailability } = await import("../providers/ollama/models");
   const express = (await import("express")).default;
   const { sessionsRouter } = await import("../routes/sessions");
@@ -79,6 +80,16 @@ try {
   fs.rmSync(path.join(HOME, ".grok"), { recursive: true, force: true });
   resetGrokBinCache();
 
+  // 2-2. Antigravity도 PATH에 없으면 설치 프로그램의 기본 위치(~/.local/bin)를 어댑터가 직접 찾는다
+  check(resolveAntigravityBin() === "agy", "agy가 없으면 이름만 돌려준다", resolveAntigravityBin());
+  fs.mkdirSync(path.join(HOME, ".local", "bin"), { recursive: true });
+  const homeAgy = path.join(HOME, ".local", "bin", "agy");
+  fs.writeFileSync(homeAgy, "#!/bin/sh\nexit 0\n");
+  fs.chmodSync(homeAgy, 0o755);
+  check(resolveAntigravityBin() === homeAgy, "PATH에 없어도 ~/.local/bin의 agy를 찾는다", resolveAntigravityBin());
+  fs.rmSync(path.join(HOME, ".local"), { recursive: true, force: true });
+  resetAntigravityBinCache();
+
   // 3. Codex가 없으면 모델을 주는 Ollama 서버가 있어도 Codex가 필요하다고 답한다
   const missing = await ollamaAvailability();
   check(!missing.available && missing.reason === "not_installed" && missing.requires === "Codex", "Codex가 없으면 ollama는 requires: Codex를 준다", missing);
@@ -96,7 +107,7 @@ try {
   check(res.status === 409 && !!body.error?.includes("Codex"), "ollama 세션 요청은 409이고 문구에 Codex가 들어 있다", { status: res.status, body });
 
   // 5. 로그인 시작도 409이고, 세션 생성 문구가 아니라 로그인 문구가 나온다
-  for (const provider of ["grok"]) {
+  for (const provider of ["grok", "antigravity"]) {
     const login = await fetch(`${base}/api/provider-auth/${provider}/start`, { method: "POST" });
     const loginBody = (await login.json()) as { error?: string };
     check(login.status === 409 && !!loginBody.error?.includes("로그인") && !loginBody.error?.includes("세션"), `${provider} 로그인 시작은 409이고 문구에 로그인이 들어 있다`, { status: login.status, loginBody });
@@ -106,9 +117,11 @@ try {
   const claude = makeExecutable("claude");
   const codex = makeExecutable("codex");
   const grok = makeExecutable("grok");
+  const agy = makeExecutable("agy");
   check(resolveClaudeBin() === claude, "claude를 설치하면 다시 불러 절대경로를 준다", resolveClaudeBin());
   check(resolveCodexBin() === codex, "codex를 설치하면 다시 불러 절대경로를 준다", resolveCodexBin());
   check(resolveGrokBin() === grok, "grok을 설치하면 다시 불러 절대경로를 준다", resolveGrokBin());
+  check(resolveAntigravityBin() === agy, "agy를 설치하면 다시 불러 절대경로를 준다", resolveAntigravityBin());
   const found = await ollamaAvailability();
   check(found.available === true, "Codex가 생기면 ollama를 쓸 수 있다", found);
 } finally {

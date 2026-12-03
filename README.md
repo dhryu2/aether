@@ -83,6 +83,7 @@ Aether does not include any AI tool. Install and sign in to the ones you want to
 - Claude Code
 - Codex
 - Grok
+- Antigravity
 - Ollama
 
 ## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> Getting started

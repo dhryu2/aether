@@ -83,6 +83,7 @@ Aether에는 AI 도구가 포함되어 있지 않습니다. 아래 중 쓸 도�
 - Claude Code
 - Codex
 - Grok
+- Antigravity
 - Ollama
 
 ## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> 시작하기

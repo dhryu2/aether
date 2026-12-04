@@ -75,13 +75,14 @@ function toneIcon(tone: Tone, kind: WorkspaceRoom['attentionKind']): LucideIcon 
   return null
 }
 
-const PROJECT_COLLAPSE_KEY = 'aether.projectCollapsed.v1'
+// 그룹은 기본으로 닫혀 있고, 사용자가 연 그룹만 저장한다
+const PROJECT_EXPAND_KEY = 'aether.projectExpanded.v1'
 const readFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.project_collapse.read' })
 const writeFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.project_collapse.write' })
 
-function loadCollapsed(): Record<string, boolean> {
+function loadExpanded(): Record<string, boolean> {
   try {
-    const raw = localStorage.getItem(PROJECT_COLLAPSE_KEY)
+    const raw = localStorage.getItem(PROJECT_EXPAND_KEY)
     readFailure.reset()
     if (!raw) return {}
     const v: unknown = JSON.parse(raw)
@@ -287,7 +288,7 @@ export function Sidebar() {
   const s = useStore()
   const t = useT()
   const [query, setQuery] = useState('')
-  const [collapsed, setCollapsed] = useState<Record<string, boolean>>(loadCollapsed)
+  const [expanded, setExpanded] = useState<Record<string, boolean>>(loadExpanded)
   const [archiveOpen, setArchiveOpen] = useState(loadArchiveOpen)
   const { active: activeRooms, archived: archivedRooms } = useMemo(() => splitArchived(s.rooms), [s.rooms])
   const groups = useMemo(() => groupRoomsByProject(activeRooms, s.sessions), [activeRooms, s.sessions])
@@ -321,12 +322,12 @@ export function Sidebar() {
   const railMore = waitingRooms.length - railShown.length
 
   const toggleProject = (key: string) => {
-    setCollapsed((prev) => {
+    setExpanded((prev) => {
       const next = { ...prev }
       if (next[key]) delete next[key]
       else next[key] = true
       try {
-        localStorage.setItem(PROJECT_COLLAPSE_KEY, JSON.stringify(next))
+        localStorage.setItem(PROJECT_EXPAND_KEY, JSON.stringify(next))
         writeFailure.reset()
       } catch (error) {
         writeFailure.report(error)
@@ -594,7 +595,8 @@ export function Sidebar() {
           </div>
         ) : (
           filtered.map((group, i) => {
-            const open = !collapsed[group.key]
+            // 검색 중에는 결과가 가려지지 않게 모두 연다
+            const open = !!expanded[group.key] || query.trim() !== ''
             const name = group.title || t('nav.sidebar.unknownProject')
             const panelId = `project-panel-${i}`
             return (

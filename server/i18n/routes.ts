@@ -301,6 +301,10 @@ export const routes: Dict = {
     ko: "코드가 올바르지 않아요. 전체 코드를 복사해 다시 시도하세요.",
     en: "The code is invalid. Copy the full code and try again.",
   },
+  "routes.claudeAuth.codeRejected": {
+    ko: "코드가 맞지 않거나 만료됐어요. 로그인을 다시 시작해 새 코드를 받아 주세요.",
+    en: "The code was incorrect or expired. Start the login again to get a new code.",
+  },
   "routes.claudeAuth.exchangeFailed": {
     ko: "로그인 처리에 실패했어요. 다시 시작해 주세요.",
     en: "Authentication exchange failed. Please start again.",

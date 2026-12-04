@@ -105,18 +105,31 @@ function loginEnv(): Record<string, string> {
   return modelEnv({ BROWSER: "true", PATH: extra + (process.env.PATH ?? "") }) as Record<string, string>;
 }
 
+function parseAuthStatus(out: string): AuthStatus {
+  const j = JSON.parse(out) as { loggedIn?: boolean; email?: string; subscriptionType?: string };
+  return { loggedIn: !!j.loggedIn, email: j.email, subscriptionType: j.subscriptionType };
+}
+
 /** `claude auth status` 1회 조회(캐시 없음). 판정 불가(프로세스 오류/타임아웃/파싱실패)면 null. */
 function probeAuthStatus(): AuthStatus | null {
   try {
     const launch = resolveLaunch(findClaudeBin());
     const out = execFileSync(launch.command, [...launch.args, "auth", "status"], { encoding: "utf8", timeout: 12_000, env: loginEnv() });
-    const j = JSON.parse(out) as { loggedIn?: boolean; email?: string; subscriptionType?: string };
+    const data = parseAuthStatus(out);
     failures.clear("auth.status.probe");
-    return { loggedIn: !!j.loggedIn, email: j.email, subscriptionType: j.subscriptionType };
+    return data;
   } catch (error) {
-    const e = error as NodeJS.ErrnoException & { status?: number; killed?: boolean };
-    // auth status의 미인증 종료와 응답 지연은 정상 미확인 상태다.
-    if (e.status !== 1 && !e.killed && e.code !== "ETIMEDOUT") failures.report(error, { component: "auth", operation: "auth.status.probe", severity: "warning" });
+    const e = error as NodeJS.ErrnoException & { status?: number; killed?: boolean; stdout?: string };
+    // 미로그인이면 CLI가 답을 출력하고 종료 코드 1로 끝난다. 이를 "판정 불가"로 보면 저장 안 된 로그인이 성공으로 통과한다.
+    if (e.status === 1) {
+      try {
+        return parseAuthStatus(e.stdout ?? "");
+      } catch {
+        return null; // 답 없이 실패했으면 판정 불가다.
+      }
+    }
+    // 응답 지연은 정상 미확인 상태다.
+    if (!e.killed && e.code !== "ETIMEDOUT") failures.report(error, { component: "auth", operation: "auth.status.probe", severity: "warning" });
     return null;
   }
 }
@@ -249,7 +262,7 @@ export const claudeLogin = {
     }
     s.phase = "error";
     dispose(s);
-    const message = st("routes.claudeAuth.exchangeFailed");
+    const message = st(outcome === "code_rejected" ? "routes.claudeAuth.codeRejected" : "routes.claudeAuth.exchangeFailed");
     lastOutcome = { id: s.id, status: "error", message };
     return { status: "error", message };
   },

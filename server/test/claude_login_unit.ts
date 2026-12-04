@@ -19,10 +19,21 @@ check(url === "https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c25
 check(!/Paste/.test(url ?? ""), "T1b 뒤 'Paste' 흡수 안 함");
 check(extractAuthUrl("아무 URL 없음") === null, "T2 URL 없으면 null");
 
+// 링크 표시(OSC 8)로 감싸 같은 주소를 두 번 찍는 출력(주소 값은 지어낸 것)
+const aiUrl = "https://claude.ai/oauth/authorize?code=true&state=XYZ789";
+const linked = `visit:\r\n\x1b]8;;${aiUrl}\x07\x1b[94m${aiUrl}\x1b[39m\x1b]8;;\x07\r\nPaste code here if prompted > `;
+check(extractAuthUrl(linked) === aiUrl, "T2b 링크로 감싼 claude.ai 주소를 한 번만 정확히 추출");
+check(extractAuthUrl(linked.replaceAll("\x07", "\x1b\\")) === aiUrl, "T2c 링크 끝 표시가 ESC 역슬래시여도 같다");
+const early = [...linked].map((_, i) => extractAuthUrl(linked.slice(0, i))).filter((u) => u !== null && u !== aiUrl);
+check(early.length === 0, "T2d 어디서 끊겨 도착해도 잘린 주소를 내지 않는다", String(early[0]));
+check(extractAuthUrl("https://claude.ai.example.com/oauth/authorize?x=1\r\n") === null, "T2e 호스트가 다른 주소는 거부");
+
 // ── classifyLoginOutput ──
 check(classifyLoginOutput("...\r\nLogin successful.\r\n") === "success", "T3 'Login successful' → success");
 check(classifyLoginOutput("Invalid code. Please make sure the full code was copied.") === "invalid_code", "T4 'Invalid code' → invalid_code");
 check(classifyLoginOutput("Paste code here if prompted > ") === null, "T5 코드 대기 중(마커 없음) → null");
+
+check(classifyLoginOutput("Couldn't log in: That code wasn't accepted. It may be incomplete, expired, already used") === "code_rejected", "T5b CLI가 종료하는 코드 거절 → code_rejected");
 
 // ── isAuthError (positive) ──
 for (const [t, why] of [

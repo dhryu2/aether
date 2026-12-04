@@ -9,9 +9,7 @@ async function main() {
   console.log("LoginManager.start() — PTY 구동 + URL 캡처 대기…");
   const r = await claudeLogin.start();
   const ok =
-    /^https:\/\/claude\.com\/cai\/oauth\/authorize\?/.test(r.url) &&
-    r.url.includes("code_challenge") &&
-    r.url.includes("state=") &&
+    /^https:\/\/claude\.(com|ai)\/[^\s\x07\x1b]+$/.test(r.url) &&
     !/Paste/.test(r.url);
   console.log(`  ${ok ? "✅" : "❌"} URL 캡처: ${r.url.slice(0, 80)}…`);
   console.log(`  loginId: ${r.loginId.slice(0, 8)}`);

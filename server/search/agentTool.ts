@@ -411,8 +411,8 @@ async function summarizeHits(query: string, block: string, hits: SessionContextH
   if (!lines.length || lines.every((l) => /^NONE$/i.test(l) || /쓸\s?만한 (게|것이) 없/.test(l))) return null;
   const refs = hits.map((h, i) => `#${i + 1} session=${h.sessionId} around_id=${h.anchor.id}`).join(" · ");
   return pick({
-    ko: `"${query}" 과거 검색 요약:\n${out}\n\n원문 더 보기(SCROLL): ${refs}`,
-    en: `Past-search summary for "${query}":\n${out}\n\nSee raw (SCROLL): ${refs}`,
+    ko: `"${query}" 과거 검색 요약:\n${out}\n\n(참고용 요약 — 사실 확인은 아래 원문 링크를 직접 열 것)\n원문 더 보기(SCROLL): ${refs}`,
+    en: `Past-search summary for "${query}":\n${out}\n\n(For reference only — open the raw links below to verify facts)\nSee raw (SCROLL): ${refs}`,
   });
 }
 

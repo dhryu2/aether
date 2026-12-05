@@ -22,6 +22,8 @@ import type {
   UsageResponse,
   FsListing,
   FsPlaces,
+  BackgroundModelSetting,
+  BackgroundModelChoicesResponse,
 } from './types'
 import type { DeletedSessionRow, SearchHit } from './brain'
 import type { FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewFileDiffResponse, ReviewListResponse, ReviewMarkResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
@@ -177,6 +179,12 @@ export const api = {
   getTitleSummary: () => req<{ enabled: boolean }>('/api/title-summary'),
   putTitleSummary: (enabled: boolean) =>
     req<{ enabled: boolean }>('/api/title-summary', { method: 'PUT', body: JSON.stringify({ enabled }) }),
+  // 배경 요약(검색 결과 요약·세션 제목 요약) 서비스·모델 선택. 옛 서버에는 없어 404가 올 수 있다 — 호출하는 쪽이 견딘다.
+  getBackgroundModel: () => req<BackgroundModelSetting>('/api/background-model'),
+  putBackgroundModel: (body: BackgroundModelSetting) =>
+    req<BackgroundModelSetting>('/api/background-model', { method: 'PUT', body: JSON.stringify(body) }),
+  backgroundModelChoices: (provider: string) =>
+    req<BackgroundModelChoicesResponse>('/api/background-model/models?' + new URLSearchParams({ provider })),
   // 쉬는 세션 잠재우기 대기 시간(분, 0은 끔). 서버가 허용한 값만 받는다.
   getIdleSleep: () => req<{ minutes: number; choices: number[] }>('/api/idle-sleep'),
   putIdleSleep: (minutes: number) =>

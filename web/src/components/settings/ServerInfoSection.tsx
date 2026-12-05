@@ -1,14 +1,15 @@
-// 설정 > 서버의 「서버 정보」와 「AI 서비스」 칸. 둘 다 읽기 전용이다.
+// 설정 > 서버의 「서버 정보」와 「AI 서비스」 칸.
 // AI 서비스 상태는 provider가 알려 준 중립 이유 낱말만 문구로 바꿔 보여 준다(provider 이름으로 나누지 않는다).
-import { useEffect, useState } from 'react'
-import type { CredentialState, ProviderAvailability, ServerInfoResponse, UpdateStatusResponse } from '@shared/http'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import type { BackgroundModelSetting, CredentialState, ModelInfo, ProviderAvailability, ProviderInfo, ServerInfoResponse, UpdateStatusResponse } from '@shared/http'
 import { api } from '../../lib/api'
+import { useDismiss } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { actions, getState, useStore } from '../../lib/store'
 import { safeHttpUrl } from '../../lib/updateNotice'
 import { errMsg } from '../../lib/errors'
-import { Button, Collapse, Switch } from '../ui'
-import { ChevronRight, ExternalLink } from 'lucide-react'
+import { Button, Collapse, PopoverSurface, Switch } from '../ui'
+import { Check, ChevronRight, ChevronsUpDown, ExternalLink } from 'lucide-react'
 import { C } from '../../design/tokens'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
@@ -184,6 +185,259 @@ function TitleSummaryRow() {
   )
 }
 
+/** 설정 묶음 안에서 위로 펼쳐지는 선택 줄. Group의 overflow:hidden에 잘리지 않게 바깥 면에 놓는다. */
+function SettingSelectRow({
+  label,
+  options,
+  value,
+  emptyNote,
+  disabled,
+  onChange,
+}: {
+  label: string
+  options: { value: string; label: string; sub?: string; disabled?: boolean }[]
+  value: string
+  emptyNote?: string
+  disabled?: boolean
+  onChange: (next: string) => void
+}) {
+  const narrow = useNarrow()
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
+  useDismiss(wrapRef, () => setOpen(false), open)
+  const picked = options.find((o) => o.value === value) ?? options[0]
+
+  useEffect(() => {
+    if (!open) return
+    listRef.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.focus({ preventScroll: true })
+  }, [open])
+
+  function close() {
+    setOpen(false)
+    triggerRef.current?.focus()
+  }
+
+  function onKey(e: KeyboardEvent<HTMLDivElement>) {
+    if (!open) return
+    if (e.key === 'Escape') {
+      e.stopPropagation()
+      close()
+      return
+    }
+    if (e.key === 'Tab') {
+      setOpen(false)
+      return
+    }
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = [...(listRef.current?.querySelectorAll<HTMLElement>('[role="option"]:not([disabled])') ?? [])]
+    if (items.length === 0) return
+    const at = items.indexOf(document.activeElement as HTMLElement)
+    items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus()
+  }
+
+  return (
+    <div ref={wrapRef} onKeyDown={onKey} style={{ position: 'relative' }}>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((o) => !o)}
+        className="press"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 12,
+          width: '100%',
+          minHeight: rowMin(narrow),
+          padding: '0 16px',
+          border: 'none',
+          borderRadius: 12,
+          background: 'transparent',
+          cursor: disabled ? 'default' : 'pointer',
+          textAlign: 'left',
+          font: 'inherit',
+          fontSize: 15,
+          color: C.label,
+          opacity: disabled ? 0.5 : 1,
+        }}
+      >
+        <span style={{ flexShrink: 0 }}>{label}</span>
+        <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textAlign: 'right', color: picked?.sub ? C.attn : C.label2 }}>
+          {picked?.label ?? ''}
+        </span>
+        <ChevronsUpDown aria-hidden size={14} style={{ flexShrink: 0, color: C.label3 }} />
+      </button>
+      {open && (
+        <PopoverSurface
+          direction="up"
+          align="right"
+          style={{ width: narrow ? '100%' : 300, maxWidth: '100%', maxHeight: 280, overflowY: 'auto' }}
+        >
+          <div ref={listRef} role="listbox" aria-label={label}>
+            {options.map((o) => {
+              const on = o.value === (picked?.value ?? '')
+              return (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="option"
+                  aria-selected={on}
+                  disabled={o.disabled}
+                  onClick={() => {
+                    if (o.disabled) return
+                    onChange(o.value)
+                    close()
+                  }}
+                  className="press"
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 12,
+                    width: '100%',
+                    minHeight: narrow ? rowMin(narrow) : 40,
+                    padding: '0 16px',
+                    border: 'none',
+                    background: 'transparent',
+                    cursor: o.disabled ? 'default' : 'pointer',
+                    textAlign: 'left',
+                    font: 'inherit',
+                    fontSize: 15,
+                    color: o.disabled ? C.label3 : C.label,
+                  }}
+                >
+                  <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{o.label}</span>
+                  {o.sub && <span style={{ flexShrink: 0, fontSize: 13, color: C.label3 }}>{o.sub}</span>}
+                  {on && (
+                    <span aria-hidden style={{ color: C.tint, display: 'inline-flex', flexShrink: 0 }}>
+                      <Check size={16} />
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          {emptyNote && (
+            <p style={{ fontSize: 13, color: C.label2, lineHeight: 1.45, margin: 0, padding: '4px 16px 12px' }}>{emptyNote}</p>
+          )}
+        </PopoverSurface>
+      )}
+    </div>
+  )
+}
+
+/**
+ * 배경 요약(검색 결과 요약·세션 제목 요약) 서비스·모델 선택.
+ * 쓸 수 있는 AI 서비스가 둘 이상일 때만 보인다. 이미 다른 서비스를 골라 둔 상태라면 서비스가 내려가도
+ * 원래 값으로 되돌릴 수 있게 숨기지 않는다.
+ */
+function BackgroundModelRow({
+  providers,
+  availability,
+}: {
+  providers: readonly ProviderInfo[]
+  availability: Loaded<Record<string, ProviderAvailability>>
+}) {
+  const t = useT()
+  const [cfg, setCfg] = useState<BackgroundModelSetting | undefined>(undefined)
+  const [models, setModels] = useState<ModelInfo[]>([])
+  const [saving, setSaving] = useState(false)
+
+  useEffect(() => {
+    let alive = true
+    api.getBackgroundModel().then((r) => alive && setCfg(r), () => {})
+    return () => { alive = false }
+  }, [])
+
+  const selectedProvider = cfg?.provider ?? null
+  useEffect(() => {
+    if (!selectedProvider) {
+      setModels([])
+      return
+    }
+    let alive = true
+    api.backgroundModelChoices(selectedProvider).then(
+      (r) => alive && setModels(r.models),
+      () => alive && setModels([]),
+    )
+    return () => { alive = false }
+  }, [selectedProvider])
+
+  if (!cfg) return null
+  const readyMap = availability !== 'loading' && availability !== 'failed' ? availability : undefined
+  const availableCount = readyMap ? providers.filter((p) => readyMap[p.id]?.available).length : 0
+  if (!selectedProvider && availableCount < 2) return null
+
+  const providerOptions: { value: string; label: string; sub?: string; disabled?: boolean }[] = [
+    { value: '', label: t('settings.backgroundModel.sameAsSession') },
+    ...providers
+      .filter((p) => readyMap?.[p.id]?.available || p.id === selectedProvider)
+      .map((p) => {
+        const a = readyMap?.[p.id]
+        const bad = a && !a.available ? a : undefined
+        const sub = bad
+          ? bad.requires
+            ? t('session.newSession.providerUnavailable.requires', { requires: bad.requires })
+            : t(`session.newSession.providerUnavailable.${bad.reason}`)
+          : undefined
+        return { value: p.id, label: p.displayName, sub }
+      }),
+  ]
+  if (selectedProvider && !providerOptions.some((o) => o.value === selectedProvider)) {
+    providerOptions.push({ value: selectedProvider, label: selectedProvider })
+  }
+
+  const modelOptions: { value: string; label: string }[] = [
+    { value: '', label: t('settings.backgroundModel.autoModel') },
+    ...models.map((m) => ({ value: m.value, label: m.displayName || m.value })),
+  ]
+  if (cfg.model && !modelOptions.some((o) => o.value === cfg.model)) {
+    modelOptions.push({ value: cfg.model, label: cfg.model })
+  }
+
+  const save = (next: BackgroundModelSetting) => {
+    if (saving) return
+    setSaving(true)
+    api.putBackgroundModel(next)
+      .then((saved) => setCfg(saved), (e) => actions.showError(errMsg(e)))
+      .finally(() => setSaving(false))
+  }
+
+  return (
+    <div style={{ marginTop: 24 }}>
+      <div style={{ background: C.cell, borderRadius: 12 }}>
+        <SettingSelectRow
+          label={t('settings.backgroundModel.provider')}
+          options={providerOptions}
+          value={selectedProvider ?? ''}
+          disabled={saving}
+          onChange={(next) => save({ provider: next || null, model: null })}
+        />
+        {selectedProvider && (
+          <>
+            <Sep />
+            <SettingSelectRow
+              label={t('settings.backgroundModel.model')}
+              options={modelOptions}
+              value={cfg.model ?? ''}
+              emptyNote={models.length === 0 ? t('settings.backgroundModel.emptyModels') : undefined}
+              disabled={saving}
+              onChange={(next) => save({ provider: selectedProvider, model: next || null })}
+            />
+          </>
+        )}
+      </div>
+      <GroupNote>
+        {selectedProvider ? `${t('settings.backgroundModel.noteDefault')} ${t('settings.backgroundModel.noteCustom')}` : t('settings.backgroundModel.noteDefault')}
+      </GroupNote>
+    </div>
+  )
+}
+
 export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
   const narrow = useNarrow()
   const t = useT()
@@ -264,6 +518,7 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
       )}
       <SearchSummaryRow />
       <TitleSummaryRow />
+      <BackgroundModelRow providers={providers} availability={availability} />
     </section>
   )
 }

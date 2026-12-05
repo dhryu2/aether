@@ -15,6 +15,8 @@ export type ReviewRequestInput = {
   id: string;
   cwd: string;
   isGit: boolean;
+  /** 세션을 만들 때 작업 폴더의 git HEAD 커밋 해시. */
+  baseCommit?: string;
   /** 기록이 길어 앞부분이 빠졌다. */
   partial: boolean;
   userTexts: string[];
@@ -35,6 +37,7 @@ export function reviewRequestText(i: ReviewRequestInput): string {
     `${st("routes.reviewRequest.previous")}: ${i.name} (${i.id})`,
     `${st("routes.reviewRequest.folder")}: ${i.cwd} (${st(i.isGit ? "routes.reviewRequest.gitFolder" : "routes.reviewRequest.plainFolder")})`,
   ];
+  if (i.isGit && i.baseCommit) out.push(`${st("routes.reviewRequest.baseCommit")}: ${i.baseCommit}`);
   if (i.userTexts.length) {
     out.push("", st("routes.reviewRequest.userTexts"));
     i.userTexts.forEach((t, n) => out.push(`${n + 1}. ${t}`));

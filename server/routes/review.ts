@@ -18,7 +18,7 @@ import type { AgentEvent } from "../../shared/agentEvent";
 import type { FileTraceEntry, FileTraceResponse, ProjectRecapResponse, ProjectRecapSession, ReviewDetailResponse, ReviewFileDiffResponse, ReviewLeftover, ReviewListResponse, ReviewMarkResponse, ReviewRequestResponse, ReviewRow, ReviewSessionHead, ReviewSummary } from "../../shared/brain";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
-import { folderFileDiffAsync, folderGrepAsync, folderReviewStateAsync, folderUncommittedChanges, isGitRepo, isolatedWorkspaceExists, type FolderReviewState } from "../sessions/isolatedWorkspace";
+import { folderFileDiffAsync, folderGrepAsync, folderHeadCommit, folderReviewStateAsync, folderUncommittedChanges, isGitRepo, isolatedWorkspaceExists, type FolderReviewState } from "../sessions/isolatedWorkspace";
 import { lastSeqFromDisk, readEventsPage } from "../sessions/persistence";
 import { isHiddenSeq } from "../sessions/rewind";
 import { sessionManager } from "../sessions/SessionManager";
@@ -505,8 +505,14 @@ reviewRouter.post("/:id/request", async (req: Request, res: Response) => {
     // 세션 전체를 한 번 읽어 요약과 사람 말을 함께 만든다.
     const { codec, raw, partial } = readRange(id, 0, lastSeqFromDisk(id));
     const summary = summarizeReview(raw.flatMap((ev) => codec.normalize(ev)));
-    if (!summary.changedFiles.length && !folderUncommittedChanges(item.cwd)?.length) return rejectRequest(res, 409, { error: st("routes.reviewRequest.nothingToReview") });
-    const text = reviewRequestText({ name: item.displayName, id, cwd: item.cwd, isGit: isGitRepo(item.cwd), partial, userTexts: recentUserTexts(raw), summary });
+    const isGit = isGitRepo(item.cwd);
+    const baseCommit = sessionManager.baseCommitOf(id);
+    const currentHead = baseCommit && isGit ? folderHeadCommit(item.cwd) : undefined;
+    const hasCommittedSinceBase = !!(baseCommit && currentHead && currentHead !== baseCommit);
+    if (!summary.changedFiles.length && !folderUncommittedChanges(item.cwd)?.length && !hasCommittedSinceBase) {
+      return rejectRequest(res, 409, { error: st("routes.reviewRequest.nothingToReview") });
+    }
+    const text = reviewRequestText({ name: item.displayName, id, cwd: item.cwd, isGit, baseCommit, partial, userTexts: recentUserTexts(raw), summary });
     const next = sessionManager.createReviewSession(id, { provider: entry.id, cwd: item.cwd, name: st("routes.reviewRequest.title", { name: item.displayName }), text });
     const body: ReviewRequestResponse = { id: next.id };
     res.status(201).json(body);

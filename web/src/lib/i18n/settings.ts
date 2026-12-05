@@ -183,6 +183,22 @@ export const settings: Dict = {
     ko: '새 세션의 첫 말을 작은 모델로 요약해 제목을 만듭니다. 끄면 첫 말에서 뽑은 제목을 그대로 씁니다.',
     en: 'Uses a small model to title a new session from its first message. Off keeps a title taken from that message.',
   },
+  'settings.backgroundModel.provider': { ko: '배경 요약 AI 서비스', en: 'Background summary AI' },
+  'settings.backgroundModel.sameAsSession': { ko: '현재 세션과 같음', en: 'Same as session' },
+  'settings.backgroundModel.model': { ko: '배경 요약 모델', en: 'Background summary model' },
+  'settings.backgroundModel.autoModel': { ko: '자동 선택', en: 'Automatic' },
+  'settings.backgroundModel.emptyModels': {
+    ko: '아직 저장된 모델 목록이 없어요. 그 서비스로 세션을 한 번 열거나 자동 선택을 쓰세요.',
+    en: 'No saved model list yet. Open a session with this service once or keep Automatic.',
+  },
+  'settings.backgroundModel.noteDefault': {
+    ko: '검색 결과 요약과 세션 제목 요약에 쓰입니다. 기본값은 각 세션이 쓰는 AI 서비스를 그대로 따릅니다.',
+    en: 'Used for search-result and session-title summaries. By default, each session uses its own AI service.',
+  },
+  'settings.backgroundModel.noteCustom': {
+    ko: '검색 원문 조각과 첫 메시지가 고른 서비스로 전달됩니다. 그 서비스가 응답하지 않으면 다른 서비스로 자동 전환하지 않고 요약만 건너뜁니다.',
+    en: 'Search excerpts and first messages are sent to the chosen service. If it does not respond, Aether skips the summary instead of switching to another service.',
+  },
   'settings.cred.groupTitle': { ko: '{name} 사용 방식', en: '{name} sign-in method' },
   'settings.cred.saved': { ko: '저장된 키', en: 'Saved key' },
   'settings.cred.subscription': { ko: '구독', en: 'Subscription' },

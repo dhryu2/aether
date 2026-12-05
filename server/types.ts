@@ -177,6 +177,8 @@ export type SessionMeta = {
    * cwd는 실제 작업 경로(분리됐으면 그 경로)다. 코어는 분리 수단을 모른다.
    */
   workspaceSource?: string;
+  /** 세션을 만들 때 작업 폴더의 git HEAD 커밋 해시. 저장소가 아니거나 첫 커밋 전이면 비어 있다. */
+  baseCommit?: string;
   /** 격리 세션이면 허용한 MCP 서버(이름 → 주소). 없으면 보통 세션. */
   isolation?: { mcpServers: Record<string, string> };
   /** 이 세션 대화 통로가 마지막으로 따라잡은 시각. 기기 저장소가 아니라 서버가 가진다. */

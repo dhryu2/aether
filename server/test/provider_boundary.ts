@@ -771,7 +771,9 @@ check(webClaudeOffenders.length === 0, `웹 생산 코드에 claude 이름 분�
 // 판단은 어댑터가 채운 중립 필드로만 한다. 이름이 들어오는 순간 provider별 분기가 생긴다.
 const BACKGROUND_NEUTRAL = [
   "providers/backgroundDistill.ts",
+  "providers/backgroundSetting.ts",
   "providers/modelCatalogMemory.ts",
+  "routes/backgroundModel.ts",
 ];
 const PROVIDER_NAME_RE = /claude|codex|grok|ollama|antigravity|gemini|anthropic|openai|\bxai\b|haiku|sonnet|opus|\bgpt-/i;
 check(PROVIDER_NAME_RE.test('if (p === "codex")') && PROVIDER_NAME_RE.test("haiku"), "provider 이름 검사가 실제로 잡는다");

@@ -23,6 +23,7 @@ import { antigravityServices, isValidAntigravityResumeKey } from "./antigravity/
 import { ollamaBackend } from "./ollama/backend";
 import { isValidOllamaResumeKey, ollamaServices } from "./ollama/services";
 import type { ProviderEventCodec } from "../sessions/codec/types";
+import { bindBackgroundServicesLookup } from "./backgroundDistill";
 import { bindDistillPinLookup } from "./distillModel";
 import type { AgentRuntime, ProviderAvailability, ProviderId, ProviderServices, RuntimeStartOptions } from "./types";
 
@@ -188,3 +189,5 @@ bindDistillPinLookup((id) => {
   if (!entry) return undefined;
   return { model: entry.distillModel, source: entry.distillModelPinSource, cacheFile: entry.distillCacheFile };
 });
+
+bindBackgroundServicesLookup((id) => PROVIDERS[id]?.services);

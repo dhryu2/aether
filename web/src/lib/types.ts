@@ -58,6 +58,8 @@ export type {
   QuestionnaireQuestion,
   QuestionnaireAnswerValue,
   AetherEvent,
+  BackgroundModelSetting,
+  BackgroundModelChoicesResponse,
 } from '@shared/http'
 
 /** 턴이 끝났다는 정규화 이벤트 — 결과 푸터가 소비한다. */

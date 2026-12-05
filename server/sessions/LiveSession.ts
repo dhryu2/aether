@@ -255,6 +255,7 @@ export class LiveSession {
   private freshPermission: boolean; // 새 세션이고 사용자가 모드를 정하지 않았으며 첫 턴 전이다. 이때 어댑터가 정한 기본값 확정은 알리지 않는다.
   readonly isolation?: Isolation; // 격리 세션(전역 설정·aether MCP 없음). 없으면 보통 세션.
   readonly workspaceSource?: string; // 작업 폴더를 분리했을 때 원래 고른 폴더. 없으면 격리 없음.
+  readonly baseCommit?: string; // 세션을 만들 때 작업 폴더의 git HEAD 커밋 해시.
   readonly createdAt: number; // 생성시각(1회 고정) — result마다 덮어쓰지 않는다
   lastActivityAt: number; // 마지막 이벤트(턴 입력·응답·도구 등) 시각 — 사이드바 '마지막 사용' 표기용
   lastInputAt: number; // 사람이 마지막으로 글을 보낸 시각. 사이드바 순서가 응답마다 뒤바뀌지 않도록 정렬은 이 값을 쓴다
@@ -363,6 +364,7 @@ export class LiveSession {
     lastActivityAt?: number;
     lastInputAt?: number;
     workspaceSource?: string;
+    baseCommit?: string;
     isolation?: Isolation;
     lastViewedAt?: number;
     reviewedSeq?: number;
@@ -413,6 +415,7 @@ export class LiveSession {
     this.lastActivityAt = opts.lastActivityAt ?? store.tailInfo(this.id, this.codec).lastTs ?? this.createdAt; // resume 시 영속 활동시각 우선 복원
     this.lastInputAt = opts.lastInputAt ?? store.lastUserInputTs(this.id) ?? this.createdAt;
     const prevMeta = store.loadMeta(this.id);
+    this.baseCommit = opts.baseCommit?.trim() || prevMeta?.baseCommit?.trim() || undefined;
     this.lastViewedAt = opts.lastViewedAt ?? prevMeta?.lastViewedAt;
     this.reviewedSeq = opts.reviewedSeq ?? prevMeta?.reviewedSeq;
     this.archivedAt = opts.archivedAt ?? prevMeta?.archivedAt;
@@ -859,6 +862,7 @@ export class LiveSession {
       lastActivityAt: this.lastActivityAt,
       lastInputAt: this.lastInputAt,
       workspaceSource: this.workspaceSource,
+      ...(this.baseCommit ? { baseCommit: this.baseCommit } : {}),
       ...(this.isolation ? { isolation: this.isolation } : {}),
       lastViewedAt: this.lastViewedAt,
       reviewedSeq: this.reviewedSeq,

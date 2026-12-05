@@ -51,6 +51,7 @@ import { TaskQueueRunner, sessionManagerPort } from "./sessions/taskQueue";
 import { idleSleepRouter } from "./routes/idleSleep";
 import { providerCredentialsRouter } from "./routes/providerCredentials";
 import { titleSummaryRouter } from "./routes/titleSummary";
+import { backgroundModelRouter } from "./routes/backgroundModel";
 import { sessionManager } from "./sessions/SessionManager";
 import { purgeOrphanAttachments } from "./sessions/attachments";
 import { configureCanonical } from "./db/canonical";
@@ -226,6 +227,10 @@ app.use("/api/idle-sleep", idleSleepRouter);
 // 세션 제목 자동 요약 스위치(보호).
 app.use("/api/title-summary", createAuthMiddleware(selectStrategy()));
 app.use("/api/title-summary", titleSummaryRouter);
+
+// 배경 요약(검색 결과·세션 제목) 서비스·모델 선택(보호).
+app.use("/api/background-model", createAuthMiddleware(selectStrategy()));
+app.use("/api/background-model", backgroundModelRouter);
 
 // UI 언어 통지(보호) — 서버 전역 로케일 설정(LLM 프롬프트·푸시 알림 언어).
 app.use("/api/locale", createAuthMiddleware(selectStrategy()));

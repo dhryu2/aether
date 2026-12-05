@@ -651,3 +651,14 @@ export type ChangePasswordResponse = { ok: true; token: string };
 /** 로그인한 기기 한 줄. 시각은 ms. 접속 주소는 위조될 수 있어 담지 않는다. */
 export type AuthDevice = { id: string; issuedAt: number; lastSeenAt?: number; userAgent?: string; current: boolean };
 export type AuthDevicesResponse = { devices: AuthDevice[] };
+
+/** 배경 작업(검색 결과 요약·세션 제목 요약)에 쓸 AI 서비스와 모델 설정. null은 현재 세션과 같음 / 자동 선택. */
+export type BackgroundModelSetting = {
+  provider: string | null;
+  model: string | null;
+};
+
+/** 선택한 AI 서비스에서 배경 작업에 고를 수 있는 모델 목록. */
+export type BackgroundModelChoicesResponse = {
+  models: ModelInfo[];
+};

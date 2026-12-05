@@ -20,7 +20,7 @@ import * as store from "./persistence";
 import { ensureLettersBeforeDelete } from "../search/rebuildLetter";
 import { codecFor, providerEntry, storedProviderId } from "../providers/registry";
 import { HOLD_EVENT_KINDS, orphanHoldResolves, orphanHoldWaiting } from "./orphanHolds";
-import { applyIsolatedWorkspace, discardIsolatedWorkspace, folderUncommittedChanges, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
+import { applyIsolatedWorkspace, discardIsolatedWorkspace, folderHeadCommit, folderUncommittedChanges, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
 import { lastWorkPreview } from "./workPreview";
 import type { ProviderEventCodec } from "./codec/types";
 import type { ProviderId } from "../providers/types";
@@ -187,7 +187,8 @@ class SessionManager {
       workCwd = iso.cwd;
       workspaceSource = iso.workspaceSource;
     }
-    const session = new LiveSession({ id, cwd: workCwd, name: optionalName(opts.name), provider, model, resume, permissionMode, workspaceSource, effort: opts.effort, isolation: opts.isolation, eventLog: adoptEventLog(id), onTitleChange: this.onTitleChange });
+    const baseCommit = folderHeadCommit(workCwd);
+    const session = new LiveSession({ id, cwd: workCwd, name: optionalName(opts.name), provider, model, resume, permissionMode, workspaceSource, baseCommit, effort: opts.effort, isolation: opts.isolation, eventLog: adoptEventLog(id), onTitleChange: this.onTitleChange });
     this.sessions.set(session.id, session);
     this.disk.delete(session.id);
     this.onLive?.(session);
@@ -603,6 +604,7 @@ class SessionManager {
         lastActivityAt: live.lastActivityAt, // 깨우기만 한 이벤트를 제외한 마지막 실제 활동시각 유지
         lastInputAt: live.lastInputAt,
         workspaceSource: live.workspaceSource,
+        baseCommit: live.baseCommit,
         isolation: live.isolation,
         lastViewedAt: live.lastViewedAt,
         reviewedSeq: live.reviewedSeq,
@@ -679,6 +681,7 @@ class SessionManager {
       lastActivityAt: entry.meta.lastActivityAt, // 디스크 꼬리의 깨우기 훅보다 영속된 실제 활동시각 우선
       lastInputAt: entry.meta.lastInputAt,
       workspaceSource,
+      baseCommit: entry.meta.baseCommit,
       isolation: restoreIsolation(entry.meta.isolation),
       lastViewedAt: entry.meta.lastViewedAt,
       reviewedSeq: entry.meta.reviewedSeq,
@@ -1619,6 +1622,12 @@ class SessionManager {
   reviewedSeqOf(id: string): number | undefined {
     const live = this.sessions.get(id);
     return live ? live.reviewedSeq : this.disk.get(id)?.meta.reviewedSeq;
+  }
+
+  /** 세션을 만들 때 적어 둔 작업 폴더의 git HEAD 커밋 해시. 옛 세션이거나 저장소가 아니면 undefined. */
+  baseCommitOf(id: string): string | undefined {
+    const live = this.sessions.get(id);
+    return live ? live.baseCommit : this.disk.get(id)?.meta.baseCommit;
   }
 
   /** 검토 완료 위치를 저장한다(undefined면 지움). 저장할 수 없는 세션이면 false. */

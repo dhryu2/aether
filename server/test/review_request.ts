@@ -112,12 +112,19 @@ console.log("\n=== 요청 글(순수 함수) ===");
   check(ko.includes("npm test") && ko.includes("시험 추가"), "실패한 명령과 남은 할 일");
   check(ko.includes("앞부분이 빠졌다"), "partial 한 줄");
   check(ko.includes("git 저장소다") && !ko.includes("git 저장소가 아니다"), "git 폴더 안내");
+  check(!ko.includes("기준 커밋:"), "baseCommit이 없으면 기준 커밋 줄이 없다");
+  const sampleHash = "0123456789abcdef0123456789abcdef01234567";
+  const koWithBase = reviewRequestText({ ...input, baseCommit: sampleHash });
+  const koLines = koWithBase.split("\n");
+  const folderIdx = koLines.findIndex((l) => l.startsWith("작업 폴더: "));
+  eq("작업 폴더 바로 아래에 기준 커밋 줄이 온다", koLines[folderIdx + 1], `기준 커밋: ${sampleHash}`);
+  check(!reviewRequestText({ ...input, isGit: false, baseCommit: sampleHash }).includes("기준 커밋:"), "저장소가 아니면 기준 커밋 줄을 쓰지 않는다");
   check(reviewRequestText({ ...input, isGit: false }).includes("git 저장소가 아니다"), "저장소가 아니면 다른 안내");
   check(!reviewRequestText({ ...input, partial: false }).includes("앞부분이 빠졌다"), "partial이 아니면 줄이 없다");
-  check(!/claude|codex|grok|ollama|anthropic|openai/i.test(ko), "provider 이름이 없다");
+  check(!/claude|codex|grok|ollama|anthropic|openai/i.test(koWithBase), "provider 이름이 없다");
   setLocale("en");
-  const en = reviewRequestText(input);
-  check(en.includes("reviewing work") && en.includes("Previous session") && !/[가-힣]/.test(en.replace("첫 말", "").replace("둘째 말", "").replace("시험 추가", "")), "영어로 바꾸면 영어로 나온다");
+  const en = reviewRequestText({ ...input, baseCommit: sampleHash });
+  check(en.includes("reviewing work") && en.includes("Previous session") && en.includes(`Base commit: ${sampleHash}`) && !/[가-힣]/.test(en.replace("첫 말", "").replace("둘째 말", "").replace("시험 추가", "")), "영어로 바꾸면 영어로 나온다");
   setLocale("ko");
   const many = { ...summary, changedFiles: Array.from({ length: 60 }, (_, i) => ({ path: `f${i}.ts`, seq: i })), failedCommands: Array.from({ length: 15 }, (_, i) => ({ text: `cmd${i}`, seq: i })), openTodos: Array.from({ length: 30 }, (_, i) => ({ text: `todo${i}`, seq: i })) };
   const big = reviewRequestText({ ...input, summary: many });
@@ -191,11 +198,14 @@ console.log("\n=== 격리 복사본 ===");
     const copy = orig.cwd;
     check(copy !== src, "복사본 경로가 따로 있다", copy);
     fs.writeFileSync(path.join(copy, "f.txt"), "2");
+    const srcHead = git(["rev-parse", "HEAD"], src).trim();
+    eq("격리 복사본도 시작 시점의 HEAD를 baseCommit으로 적는다", store.loadMeta(orig.id)?.baseCommit, srcHead);
     const r = await request(orig.id, { provider: mock.MOCK_PROVIDER });
     eq("201", r.status, 201);
     nid = r.json.id!;
     eq("새 세션의 cwd는 복사본 경로", sessionManager.get(nid)!.cwd, copy);
     eq("새 세션은 복사본이 아니다", item(nid)?.isolated, false);
+    check(sessionManager.handoffInfo(nid)?.incoming?.text.includes(`기준 커밋: ${srcHead}`) === true, "검토 초안에 복사본의 기준 커밋이 들어간다");
     sessionManager.delete(nid);
     nid = undefined;
     check(fs.existsSync(copy), "검토 세션을 지워도 복사본 폴더가 남는다");
@@ -232,6 +242,48 @@ console.log("\n=== 세 provider 기록의 동일성 ===");
     sessionManager.delete(r.json.id!);
   }
   check(texts[0] === texts[1] && texts[1] === texts[2], "셋 모두 같은 구성의 글", texts);
+}
+
+console.log("\n=== 기준 커밋(커밋 완료 뒤 워킹트리 깨끗함·빈 저장소) ===");
+{
+  const committedRepo = path.join(ROOT, "committed-repo");
+  fs.mkdirSync(committedRepo);
+  git(["init", "-q"], committedRepo);
+  fs.writeFileSync(path.join(committedRepo, "m.ts"), "v1\n");
+  git(["add", "."], committedRepo);
+  git(["commit", "-q", "-m", "base"], committedRepo);
+  const baseHash = git(["rev-parse", "HEAD"], committedRepo).trim();
+  const s = sessionManager.create({ cwd: committedRepo, provider: mock.MOCK_PROVIDER });
+  let reviewId: string | undefined;
+  try {
+    eq("생성 직후 baseCommit 저장", store.loadMeta(s.id)?.baseCommit, baseHash);
+    // 셸로 커밋까지 마쳐 워킹트리가 깨끗하고 도구 파일 사건도 없는 경우
+    fs.writeFileSync(path.join(committedRepo, "m.ts"), "v2\n");
+    git(["add", "."], committedRepo);
+    git(["commit", "-q", "-m", "work"], committedRepo);
+    const r = await request(s.id, { provider: mock.MOCK_PROVIDER });
+    eq("커밋으로 HEAD가 나아갔으면 워킹트리가 깨끗해도 201", r.status, 201);
+    reviewId = r.json.id!;
+    const draft = sessionManager.handoffInfo(reviewId)?.incoming?.text ?? "";
+    check(draft.includes(`기준 커밋: ${baseHash}`), "초안에 세션 시작 때의 기준 커밋 해시가 실린다", draft);
+  } finally {
+    if (reviewId) sessionManager.delete(reviewId);
+    sessionManager.delete(s.id);
+  }
+
+  // 첫 커밋 전 빈 git init 폴더와 일반 폴더는 baseCommit이 비어 있고 오류 없이 생성된다.
+  const unborn = path.join(ROOT, "unborn-repo");
+  fs.mkdirSync(unborn);
+  git(["init", "-q"], unborn);
+  const sUnborn = sessionManager.create({ cwd: unborn, provider: mock.MOCK_PROVIDER });
+  const sPlain = sessionManager.create({ cwd: plain, provider: mock.MOCK_PROVIDER });
+  try {
+    eq("첫 커밋 전 저장소는 baseCommit 없음", store.loadMeta(sUnborn.id)?.baseCommit, undefined);
+    eq("일반 폴더는 baseCommit 없음", store.loadMeta(sPlain.id)?.baseCommit, undefined);
+  } finally {
+    sessionManager.delete(sUnborn.id);
+    sessionManager.delete(sPlain.id);
+  }
 }
 
 server.close();

@@ -140,6 +140,24 @@ export function isGitRepo(cwd: string): boolean {
   return gitRepoState(cwd) === "repo";
 }
 
+/** 작업 폴더의 현재 HEAD 커밋 해시. git이 없거나 저장소가 아니거나 첫 커밋 전이거나 시간을 넘기면 undefined. */
+export function folderHeadCommit(cwd: string, timeoutMs = 5_000): string | undefined {
+  try {
+    const r = spawnSync(gitBin(), ["rev-parse", "--verify", "HEAD^{commit}"], {
+      cwd,
+      encoding: "utf8",
+      timeout: timeoutMs,
+      stdio: ["ignore", "pipe", "ignore"],
+      env: guardEnv(),
+    });
+    if (r.error || r.status !== 0) return undefined;
+    const hash = (r.stdout ?? "").trim();
+    return /^[0-9a-f]{40,64}$/i.test(hash) ? hash : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** isGitRepo의 비동기판. 폴더 목록 응답이 이벤트 루프를 막지 않게 한다. */
 export async function isGitRepoAsync(cwd: string): Promise<boolean> {
   try {

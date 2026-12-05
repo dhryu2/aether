@@ -29,7 +29,7 @@ import {
 import { useT } from '../../lib/i18n'
 import { reloadGuard } from '../../lib/contractReload'
 import { C, Z, alpha } from '../../design/tokens'
-import { MAX_ATTACH, parseFiles, pasteDecision, pastedName, type Attachment, type Rejected } from '../../lib/attachments'
+import { MAX_ATTACH, classify, isHeic, parseFile, pasteDecision, pastedName, splitParsed, type Attachment, type PendingAttach, type Rejected } from '../../lib/attachments'
 import { buildSlashCmds, parseSlashCommand, withBriefAlias, type SlashCmd } from '../../lib/slashCommands'
 import { ctxOf } from '../ctxOf'
 import { CTX_WARN_PCT } from '../UsageChip'
@@ -109,6 +109,11 @@ export function Composer({ sessionId }: { sessionId: string }) {
   }
   const [blocks, setBlocks] = useState<ComposerBlock[]>(() => decodeDraft(drafts.get(sessionId))) // 드래프트 키=방 id
   const [attach, setAttach] = useState<Attachment[]>([]) // 첨부 파일(전송 전 대기, 드래프트엔 미포함=휘발)
+  // 읽거나 변환하는 중인 파일. 끝나면 attach로 옮긴다. 그동안 보내기를 막는다.
+  const [pending, setPending] = useState<PendingAttach[]>([])
+  const pendingSeq = useRef(0)
+  const cancelledPending = useRef(new Set<number>()) // ×로 지운 자리. 결과가 와도 버린다.
+  const attachGen = useRef(0) // 세션을 바꾸면 늘린다. 이전 세션에서 시작한 결과는 버린다.
   const hasAttach = attach.length > 0
   useEffect(() => {
     if (!hasAttach) return
@@ -159,7 +164,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
   // 줄이 보낸 첫 글이 대화에 나타나면(비어 있지 않으면) 줄 상태를 아직 못 읽었어도 막힘이 풀린다.
   const emptyConvo = !(s.convos[execId] ?? []).some((it) => it.kind === 'user_msg' || it.kind === 'local_user') && queuedFor(s, execId).length === 0
   const queueWaiting = emptyConvo && queueItems.some((x) => x.state === 'waiting')
-  const canSend = (messageText.trim().length > 0 || attach.length > 0) && !loading && !queueWaiting
+  const canSend = (messageText.trim().length > 0 || attach.length > 0) && pending.length === 0 && !loading && !queueWaiting
   // [대기열에 넣기]는 작업 복사본으로 만든, 아직 글을 보내지 않은 새 세션에만 그린다. 최종 판정은 서버가 한다.
   // 줄 상태를 못 읽은(옛 서버) 때는 그리지 않는다.
   const canQueueHere = !!active?.isolated && !!active.workspaceSource && emptyConvo && queueItems.length === 0 && s.taskQueue !== null
@@ -190,7 +195,13 @@ export function Composer({ sessionId }: { sessionId: string }) {
 
   // 파일 목록 → 첨부 추가(종류 분류·크기 필터는 lib, 개수 상한은 여기서). 붙여넣기·드롭·파일선택 공용.
   const addFiles = async (files: File[]) => {
-    const { parsed, rejected } = await parseFiles(files)
+    const gen = attachGen.current
+    const slots = files.map((f) => ({ id: ++pendingSeq.current, name: f.name, image: classify(f) === 'image', heic: isHeic(f) }))
+    setPending((prev) => [...prev, ...slots])
+    const results = await Promise.all(files.map(parseFile))
+    if (gen !== attachGen.current) return
+    setPending((prev) => prev.filter((p) => !slots.some((x) => x.id === p.id)))
+    const { parsed, rejected } = splitParsed(results.filter((_, i) => !cancelledPending.current.delete(slots[i].id)))
     let overflow = false
     setAttach((prev) => {
       const next = [...prev, ...parsed]
@@ -208,6 +219,10 @@ export function Composer({ sessionId }: { sessionId: string }) {
     actions.showNotice({ title: t('composer.attachNote.rejected'), message: lines.join('\n') })
   }
   const removeAttach = (i: number) => setAttach((prev) => prev.filter((_, j) => j !== i))
+  const cancelPending = (id: number) => {
+    cancelledPending.current.add(id)
+    setPending((prev) => prev.filter((p) => p.id !== id))
+  }
   // 긴 붙여넣기를 글자 파일 첨부로 더한다. 이름은 이미 붙여넣은 개수에 맞춰 번호를 붙인다.
   const addPastedText = (data: string) => {
     let overflow = false
@@ -277,6 +292,9 @@ export function Composer({ sessionId }: { sessionId: string }) {
     pendingFocus.current = null
     setBlocks(decodeDraft(drafts.get(sessionId)))
     setAttach([]) // 첨부는 세션 전환 시 비움(휘발)
+    attachGen.current++
+    setPending([])
+    cancelledPending.current.clear()
     setSlashClosed(false)
     setSlashSel(0)
     closeMention()
@@ -437,7 +455,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
   }
   const submit = () => {
     const trimmed = messageText.trim()
-    if ((!trimmed && attach.length === 0) || loading || queueWaiting) return // 텍스트·이미지 둘 다 없거나 로딩 중이거나 대기열에서 차례를 기다리면 차단
+    if ((!trimmed && attach.length === 0) || pending.length > 0 || loading || queueWaiting) return // 텍스트·이미지 둘 다 없거나 로딩 중이거나 대기열에서 차례를 기다리면 차단
     setSent((n) => n + 1)
     // 코드 상자가 섞여 있으면 슬래시 명령으로 보지 않는다. 글 전체가 명령일 때만 실행한다.
     const slash = plain !== null && trimmed ? parseSlashCommand(trimmed, SLASH_CMDS) : null
@@ -464,7 +482,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
   // 갈래는 입력 전체를 요구로 보낸다. 슬래시 명령으로 실행하지 않고, 다음 글에 남지 않는다.
   const submitBrief = () => {
     const trimmed = messageText.trim()
-    if ((!trimmed && attach.length === 0) || loading || queueWaiting) return
+    if ((!trimmed && attach.length === 0) || pending.length > 0 || loading || queueWaiting) return
     setSent((n) => n + 1)
     const packed = pack()
     deliver(packed.finalText, packed.images, packed.documents, true)
@@ -796,7 +814,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
             className="glass composer-box flex flex-col"
             style={{ padding: 6, minWidth: 0 }}
           >
-            {attach.length > 0 && <AttachmentPreview items={attach} onRemove={removeAttach} onExpand={expandAttach} />}
+            {(attach.length > 0 || pending.length > 0) && <AttachmentPreview items={attach} pending={pending} onRemove={removeAttach} onCancelPending={cancelPending} onExpand={expandAttach} />}
             {/* 여백을 눌러도 마지막 글 칸이 켜진다. hit-44-under = 넓힌 누름 범위를 글 칸 밑에 깐다(index.css). */}
             <div
               className="hit-44 hit-44-under flex flex-col justify-center"
@@ -843,7 +861,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
                 옆 버튼과 겹치지 않는 최소 간격이 8이다. 터치 기기는 버튼 자체가 44다. 가운데 빈 곳을 눌러도 글 칸이 켜진다. */}
             <div className="flex items-center" style={{ gap: s.isNarrow ? 8 : 2, minWidth: 0 }}>
               <ComposerPlusMenu
-                attachDisabled={loading || attach.length >= MAX_ATTACH}
+                attachDisabled={loading || attach.length + pending.length >= MAX_ATTACH}
                 size={btn}
                 onFiles={(files) => void addFiles(files)}
                 onBrowse={() => actions.openFileViewer(execId)}

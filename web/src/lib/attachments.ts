@@ -23,6 +23,8 @@ export type AttachKind = 'image' | 'pdf' | 'text'
 /** 첨부하지 못한 이유. type=지원하지 않는 형식, size=크기 한도 초과, read=파일을 읽거나 변환하지 못함. */
 export type RejectReason = 'type' | 'size' | 'read'
 export type Rejected = { name: string; reason: RejectReason }
+/** 읽거나 변환하는 중인 파일의 자리. image=썸네일 자리로 그린다, heic=JPEG로 바꾸는 중. */
+export type PendingAttach = { id: number; name: string; image: boolean; heic: boolean }
 // 통합 첨부: image/pdf는 data=base64, text는 data=원문 텍스트. url=이미지 미리보기용.
 export type Attachment = { kind: AttachKind; name: string; media_type: string; data: string; url?: string; pasted?: true }
 
@@ -92,12 +94,19 @@ async function heicToJpeg(file: File): Promise<Blob> {
 // 고른 파일들을 종류·크기로 거른 뒤 Attachment로 변환. 붙여넣기·드롭·파일선택 공용.
 //   rejected = 버려진 파일과 그 이유(안내 문구용). 고른 순서를 지킨다.
 export async function parseFiles(files: File[]): Promise<{ parsed: Attachment[]; rejected: Rejected[] }> {
-  const results = await Promise.all(files.map(async (f): Promise<Attachment | Rejected> => {
-    const kind = classify(f)
-    if (!kind) return { name: f.name, reason: 'type' }
-    if (f.size > maxBytesFor(kind, f)) return { name: f.name, reason: 'size' }
-    return (await fileToAttachment(f)) ?? { name: f.name, reason: 'read' }
-  }))
+  return splitParsed(await Promise.all(files.map(parseFile)))
+}
+
+// 파일 하나를 종류·크기로 거른 뒤 Attachment로 바꾼다. 못 쓰면 이유를 돌려준다.
+export async function parseFile(f: File): Promise<Attachment | Rejected> {
+  const kind = classify(f)
+  if (!kind) return { name: f.name, reason: 'type' }
+  if (f.size > maxBytesFor(kind, f)) return { name: f.name, reason: 'size' }
+  return (await fileToAttachment(f)) ?? { name: f.name, reason: 'read' }
+}
+
+// 파일별 결과를 첨부와 거부로 나눈다. 순서를 지킨다.
+export function splitParsed(results: (Attachment | Rejected)[]): { parsed: Attachment[]; rejected: Rejected[] } {
   const parsed: Attachment[] = []
   const rejected: Rejected[] = []
   for (const r of results) {

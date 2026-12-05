@@ -2,8 +2,8 @@ import { useState, type CSSProperties } from 'react'
 import { X, FileText, TextCursorInput } from 'lucide-react'
 import { C, R, alpha } from '../../design/tokens'
 import { useT } from '../../lib/i18n'
-import { IconButton } from '../ui'
-import type { Attachment } from '../../lib/attachments'
+import { IconButton, Spinner } from '../ui'
+import type { Attachment, PendingAttach } from '../../lib/attachments'
 import { MenuItem } from '../WorkMenu'
 import { copyItem, menuOf, onContextMenuFor } from '../contextMenuFor'
 import { TextFileIcon, TextMeta } from '../stream/Attachments'
@@ -13,9 +13,12 @@ import { TextAttachmentViewer } from '../stream/TextAttachmentViewer'
 const REMOVE_BTN_STYLE: CSSProperties = { position: 'absolute', top: -6, right: -6, background: C.label, boxShadow: `0 1px 4px ${alpha.ink(0.4)}` }
 
 // 첨부 미리보기 — 이미지는 썸네일, PDF·텍스트/코드는 파일 칩. 개별 제거(×). 전송/전환 시 비워짐.
-export function AttachmentPreview({ items, onRemove, onExpand }: {
+export function AttachmentPreview({ items, pending, onRemove, onCancelPending, onExpand }: {
   items: Attachment[]
+  /** 읽거나 변환하는 중인 파일. 끝난 첨부 뒤, 결과가 들어올 자리에 그린다. */
+  pending: PendingAttach[]
   onRemove: (i: number) => void
+  onCancelPending: (id: number) => void
   /** 붙여넣은 글자 파일을 입력칸 글로 되돌린다. */
   onExpand: (i: number) => void
 }) {
@@ -23,7 +26,7 @@ export function AttachmentPreview({ items, onRemove, onExpand }: {
   const [viewing, setViewing] = useState<Attachment | null>(null)
   return (
     <div className="flex flex-col" style={{ gap: 6, marginBottom: 8 }}>
-      {items.length > 0 && (
+      {(items.length > 0 || pending.length > 0) && (
         <div className="flex flex-wrap" style={{ gap: 8 }}>
           {items.map((a, i) => {
             const remove = (
@@ -61,6 +64,29 @@ export function AttachmentPreview({ items, onRemove, onExpand }: {
                 <span className="truncate" style={{ fontSize: 12, fontWeight: 600, color: C.label2 }} title={a.name}>{a.name}</span>
                 <span style={{ fontSize: 10, color: C.label3, flexShrink: 0 }}>PDF</span>
                 {remove}
+              </div>
+            )
+          })}
+          {pending.map((p) => {
+            const label = t(p.heic ? 'composer.attach.converting' : 'composer.attach.reading')
+            const cancel = (
+              <IconButton label={t('composer.attach.cancel')} onClick={() => onCancelPending(p.id)} size={20} radius={10} color={C.onTint} style={REMOVE_BTN_STYLE}>
+                <X size={12} />
+              </IconButton>
+            )
+            // 이미지는 썸네일과 같은 크기로 자리를 잡아 결과가 들어와도 줄이 흔들리지 않는다.
+            return p.image ? (
+              <div key={`p${p.id}`} role="status" aria-label={`${p.name}, ${label}`} title={p.name} className="flex flex-col items-center justify-center" style={{ position: 'relative', width: 60, height: 60, flexShrink: 0, gap: 5, borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }}>
+                <Spinner size={18} thickness={2} />
+                <span aria-hidden style={{ fontSize: 11, lineHeight: 1, color: C.label2 }}>{label}</span>
+                {cancel}
+              </div>
+            ) : (
+              <div key={`p${p.id}`} role="status" aria-label={`${p.name}, ${label}`} className="inline-flex items-center" style={{ position: 'relative', gap: 7, maxWidth: 200, padding: '7px 10px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }}>
+                <Spinner size={14} thickness={2} />
+                <span aria-hidden className="truncate" style={{ fontSize: 12, fontWeight: 600, color: C.label2 }} title={p.name}>{p.name}</span>
+                <span aria-hidden style={{ fontSize: 10, color: C.label3, flexShrink: 0 }}>{label}</span>
+                {cancel}
               </div>
             )
           })}

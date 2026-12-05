@@ -46,6 +46,9 @@ export const composer: Dict = {
   // 첨부 미리보기
   'composer.attach.previewAlt': { ko: '첨부 미리보기', en: 'Attachment preview' },
   'composer.attach.remove': { ko: '첨부 제거', en: 'Remove attachment' },
+  'composer.attach.converting': { ko: '변환 중', en: 'Converting' },
+  'composer.attach.reading': { ko: '읽는 중', en: 'Reading' },
+  'composer.attach.cancel': { ko: '첨부 취소', en: 'Cancel attachment' },
   'composer.attach.text': { ko: '텍스트', en: 'Text' },
   'composer.attach.expand': { ko: '입력칸에 펼치기', en: 'Expand into input' },
   'composer.attach.pastedName': { ko: '붙여넣은 텍스트.txt', en: 'Pasted text.txt' },

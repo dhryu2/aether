@@ -14,3 +14,8 @@ This product includes:
   Kil Hyung-jin, licensed under the SIL Open Font License 1.1.
 - Geist Mono (https://github.com/vercel/geist-font), Copyright 2024 The Geist
   Project Authors, licensed under the SIL Open Font License 1.1.
+- heic-to (https://github.com/hoppergee/heic-to), which bundles libheif
+  (https://github.com/strukturag/libheif) and libde265
+  (https://github.com/strukturag/libde265), licensed under the GNU Lesser
+  General Public License 3.0. It is used unmodified and loaded as a separate
+  file in the web client only when a HEIC/HEIF image is attached.

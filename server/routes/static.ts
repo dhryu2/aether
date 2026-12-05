@@ -176,6 +176,8 @@ export function createStaticAddon(opts?: {
           connectSrc: ["'self'"], // SSE/fetch same-origin
           imgSrc: ["'self'", "data:"],
           styleSrc: ["'self'", "'unsafe-inline'"],
+          // 아이폰 사진(HEIC) 변환 코드가 작업 스레드를 blob: 주소로 띄운다. 막으면 변환이 실패한다.
+          workerSrc: ["'self'", "blob:"],
           // helmet 기본값의 upgrade-insecure-requests 제거 — HTTP(tailnet) 서빙 시 에셋을 https로 강제업그레이드해
           // ERR_SSL_PROTOCOL_ERROR로 깨짐. HTTPS(tailscale serve) 환경에선 same-origin이라 불필요.
           upgradeInsecureRequests: null,

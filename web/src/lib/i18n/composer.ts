@@ -3,7 +3,11 @@ import type { Dict } from './types'
 
 export const composer: Dict = {
   // 첨부 안내
-  'composer.attachNote.rejected': { ko: '일부 파일을 첨부하지 못했어요. 이미지, PDF, 텍스트 파일만 가능하고 크기 제한이 있어요', en: 'Some files excluded (images/PDF/text-code only · size limit)' },
+  'composer.attachNote.rejected': { ko: '첨부하지 못한 파일이 있어요', en: "Some files couldn't be attached" },
+  'composer.attachNote.reason.type': { ko: '지원하지 않는 형식이에요. 이미지, PDF, 텍스트 파일만 첨부할 수 있어요', en: 'Unsupported type. Only images, PDFs and text files' },
+  'composer.attachNote.reason.size': { ko: '파일이 너무 커요', en: 'File is too large' },
+  'composer.attachNote.reason.read': { ko: '파일을 열지 못했어요', en: "Couldn't open the file" },
+  'composer.attachNote.more': { ko: '외 {n}개', en: 'and {n} more' },
   'composer.attachNote.overflow': { ko: '첨부는 최대 {max}개까지 가능해요', en: 'Up to {max} attachments' },
 
   // 뒤 작업 띠(BackgroundTasksStrip.tsx)

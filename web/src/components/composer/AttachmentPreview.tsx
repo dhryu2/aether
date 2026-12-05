@@ -13,10 +13,8 @@ import { TextAttachmentViewer } from '../stream/TextAttachmentViewer'
 const REMOVE_BTN_STYLE: CSSProperties = { position: 'absolute', top: -6, right: -6, background: C.label, boxShadow: `0 1px 4px ${alpha.ink(0.4)}` }
 
 // 첨부 미리보기 — 이미지는 썸네일, PDF·텍스트/코드는 파일 칩. 개별 제거(×). 전송/전환 시 비워짐.
-export function AttachmentPreview({ items, note, onRemove, onExpand }: {
+export function AttachmentPreview({ items, onRemove, onExpand }: {
   items: Attachment[]
-  /** 형식·크기·개수 초과 안내(빈 문자열이면 표시 안 함). */
-  note: string
   onRemove: (i: number) => void
   /** 붙여넣은 글자 파일을 입력칸 글로 되돌린다. */
   onExpand: (i: number) => void
@@ -68,7 +66,6 @@ export function AttachmentPreview({ items, note, onRemove, onExpand }: {
           })}
         </div>
       )}
-      {note && <span style={{ fontSize: 11.5, color: C.del }}>{note}</span>}
       {viewing && <TextAttachmentViewer name={viewing.name} data={viewing.data} onClose={() => setViewing(null)} />}
     </div>
   )

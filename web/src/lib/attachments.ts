@@ -2,29 +2,43 @@
 // 제약은 백엔드(routes/sessions.ts)와 정합. 이미지(vision)·PDF(document)·텍스트/코드(texts로 보내면 서버가 모델 입력에 붙인다).
 
 export const ACCEPT_IMAGE = ['image/png', 'image/jpeg', 'image/gif', 'image/webp']
+// 아이폰 사진(HEIC/HEIF)은 모델 API가 받지 않아 첨부할 때 JPEG로 바꾼다. Chrome은 형식 정보를 비워 주기도 해 확장자로도 본다.
+const HEIC_TYPES = ['image/heic', 'image/heif', 'image/heic-sequence', 'image/heif-sequence']
+const HEIC_EXT = /\.(heic|heif)$/i
 // 텍스트/코드: mime이 비어있는 코드파일이 많아 확장자로도 허용.
 const TEXT_EXTS = ['txt', 'md', 'markdown', 'json', 'jsonc', 'jsonl', 'ndjson', 'yaml', 'yml', 'toml', 'ini', 'conf', 'csv', 'tsv', 'log', 'js', 'jsx', 'ts', 'tsx', 'mjs', 'cjs', 'py', 'rb', 'go', 'rs', 'java', 'kt', 'c', 'h', 'cpp', 'hpp', 'cc', 'cs', 'php', 'swift', 'scala', 'sh', 'bash', 'zsh', 'sql', 'html', 'htm', 'css', 'scss', 'less', 'xml', 'svg', 'vue', 'svelte', 'astro', 'env', 'gitignore', 'dockerfile', 'makefile']
 export const TEXT_EXT = new RegExp(`\\.(${TEXT_EXTS.join('|')})$`, 'i')
-export const ACCEPT_ALL = [...ACCEPT_IMAGE, 'application/pdf', 'text/*', ...TEXT_EXTS.map((e) => `.${e}`)].join(',')
+export const ACCEPT_ALL = [...ACCEPT_IMAGE, ...HEIC_TYPES, '.heic', '.heif', 'application/pdf', 'text/*', ...TEXT_EXTS.map((e) => `.${e}`)].join(',')
 export const MAX_ATTACH = 20
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 이미지 개당 5MB
 export const MAX_PDF_BYTES = 10 * 1024 * 1024 // PDF 개당 10MB
 export const MAX_TEXT_BYTES = 256 * 1024 // 텍스트/코드는 프롬프트에 붙으므로 작게(256KB)
+export const MAX_HEIC_BYTES = 30 * 1024 * 1024 // 변환 전 원본 한도. 변환 후에는 긴 변을 줄여 이미지 한도 안에 든다.
+/** HEIC를 JPEG로 바꿀 때 긴 변의 최대 픽셀. */
+export const HEIC_MAX_EDGE = 2048
 /** 이 글자 수 이상 붙여넣으면 입력칸에 넣지 않고 글자 파일 첨부로 바꾼다. */
 export const PASTE_TO_ATTACH_CHARS = 5000
 
 export type AttachKind = 'image' | 'pdf' | 'text'
+/** 첨부하지 못한 이유. type=지원하지 않는 형식, size=크기 한도 초과, read=파일을 읽거나 변환하지 못함. */
+export type RejectReason = 'type' | 'size' | 'read'
+export type Rejected = { name: string; reason: RejectReason }
 // 통합 첨부: image/pdf는 data=base64, text는 data=원문 텍스트. url=이미지 미리보기용.
 export type Attachment = { kind: AttachKind; name: string; media_type: string; data: string; url?: string; pasted?: true }
 
+export function isHeic(file: File): boolean {
+  return HEIC_TYPES.includes(file.type) || HEIC_EXT.test(file.name)
+}
+
 export function classify(file: File): AttachKind | null {
-  if (ACCEPT_IMAGE.includes(file.type)) return 'image'
+  if (ACCEPT_IMAGE.includes(file.type) || isHeic(file)) return 'image'
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) return 'pdf'
   if (file.type.startsWith('text/') || file.type === 'application/json' || TEXT_EXT.test(file.name)) return 'text'
   return null
 }
 
-export function maxBytesFor(kind: AttachKind): number {
+export function maxBytesFor(kind: AttachKind, file?: File): number {
+  if (file && isHeic(file)) return MAX_HEIC_BYTES
   return kind === 'image' ? MAX_IMAGE_BYTES : kind === 'pdf' ? MAX_PDF_BYTES : MAX_TEXT_BYTES
 }
 
@@ -43,11 +57,15 @@ export async function fileToAttachment(file: File): Promise<Attachment | null> {
       return null
     }
   }
+  let src: Blob = file
+  if (isHeic(file)) {
+    try { src = await heicToJpeg(file) } catch { return null }
+  }
   const dataUrl: string = await new Promise((res) => {
     const r = new FileReader()
     r.onload = () => res(String(r.result))
     r.onerror = () => res('')
-    r.readAsDataURL(file)
+    r.readAsDataURL(src)
   })
   const m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl)
   if (!m) return null
@@ -55,19 +73,37 @@ export async function fileToAttachment(file: File): Promise<Attachment | null> {
   return { kind, name: file.name, media_type, data: m[2], url: kind === 'image' ? dataUrl : undefined }
 }
 
+// HEIC → JPEG. 변환 코드가 3MB라 처음 HEIC를 첨부할 때만 불러온다.
+//   csp 판은 eval·WebAssembly 없이 돈다(서버 보안 정책이 둘 다 막는다). 작업 스레드는 blob: 주소로 뜬다.
+async function heicToJpeg(file: File): Promise<Blob> {
+  const { heicTo } = await import('heic-to/csp')
+  const bitmap = await heicTo({ blob: file, type: 'bitmap' })
+  const scale = Math.min(1, HEIC_MAX_EDGE / Math.max(bitmap.width, bitmap.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(bitmap.width * scale)
+  canvas.height = Math.round(bitmap.height * scale)
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
+  bitmap.close()
+  const jpeg = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.9))
+  if (!jpeg) throw new Error('JPEG 변환 실패')
+  return jpeg
+}
+
 // 고른 파일들을 종류·크기로 거른 뒤 Attachment로 변환. 붙여넣기·드롭·파일선택 공용.
-//   rejected = 형식이 맞지 않거나 용량을 넘겨 버려진 파일이 하나라도 있었는지(안내 문구 판정용).
-export async function parseFiles(files: File[]): Promise<{ parsed: Attachment[]; rejected: boolean }> {
-  let rejected = false
-  const ok: File[] = []
-  for (const f of files) {
+//   rejected = 버려진 파일과 그 이유(안내 문구용). 고른 순서를 지킨다.
+export async function parseFiles(files: File[]): Promise<{ parsed: Attachment[]; rejected: Rejected[] }> {
+  const results = await Promise.all(files.map(async (f): Promise<Attachment | Rejected> => {
     const kind = classify(f)
-    if (!kind || f.size > maxBytesFor(kind)) { rejected = true; continue }
-    ok.push(f)
+    if (!kind) return { name: f.name, reason: 'type' }
+    if (f.size > maxBytesFor(kind, f)) return { name: f.name, reason: 'size' }
+    return (await fileToAttachment(f)) ?? { name: f.name, reason: 'read' }
+  }))
+  const parsed: Attachment[] = []
+  const rejected: Rejected[] = []
+  for (const r of results) {
+    if ('reason' in r) rejected.push(r)
+    else parsed.push(r)
   }
-  const all = await Promise.all(ok.map(fileToAttachment))
-  if (all.some((a) => !a)) rejected = true
-  const parsed = all.filter((a): a is Attachment => !!a)
   return { parsed, rejected }
 }
 

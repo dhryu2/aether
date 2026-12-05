@@ -2,7 +2,7 @@
  * 글 파일 첨부 규칙 — 형식 정보 없는 .log 분류, UTF-8 해독, NUL·비UTF-8 거절.
  *   실행: npx tsx web/test/attachments.test.ts
  */
-import { ACCEPT_ALL, MAX_TEXT_BYTES, PASTE_TO_ATTACH_CHARS, byteLength, classify, extOf, formatBytes, highlightLanguage, kindLabel, lineCount, parseFiles, pastedName, pasteDecision, textIconKind } from '../src/lib/attachments'
+import { ACCEPT_ALL, MAX_HEIC_BYTES, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, PASTE_TO_ATTACH_CHARS, byteLength, classify, extOf, formatBytes, highlightLanguage, kindLabel, lineCount, parseFiles, pastedName, pasteDecision, textIconKind } from '../src/lib/attachments'
 
 let pass = 0
 let fail = 0
@@ -16,13 +16,28 @@ check(classify(new File(['x'], 'a.jsonl')) === 'text', 'jsonl은 글')
 check(ACCEPT_ALL.split(',').includes('.log'), 'ACCEPT_ALL에 .log')
 
 const ko = await parseFiles([new File(['안녕 세계\n'], 'a.txt')])
-check(!ko.rejected && ko.parsed[0]?.data === '안녕 세계\n', '한국어 UTF-8 원문 그대로')
+check(ko.rejected.length === 0 && ko.parsed[0]?.data === '안녕 세계\n', '한국어 UTF-8 원문 그대로')
 
 const nul = await parseFiles([new File([new Uint8Array([0x61, 0, 0x62])], 'a.txt')])
-check(nul.rejected && nul.parsed.length === 0, 'NUL 파일 거절')
+check(nul.rejected[0]?.reason === 'read' && nul.parsed.length === 0, 'NUL 파일 거절')
 
 const bad = await parseFiles([new File([new Uint8Array([0xff, 0xfe])], 'a.txt')])
-check(bad.rejected && bad.parsed.length === 0, '0xff 0xfe 파일 거절')
+check(bad.rejected[0]?.reason === 'read' && bad.parsed.length === 0, '0xff 0xfe 파일 거절')
+
+check(classify(new File(['x'], 'IMG_1.HEIC')) === 'image', '형식 정보 없는 .HEIC는 이미지')
+check(classify(new File(['x'], 'photo', { type: 'image/heif' })) === 'image', 'image/heif는 이미지')
+check(ACCEPT_ALL.split(',').includes('.heic'), 'ACCEPT_ALL에 .heic')
+const mixed = await parseFiles([
+  new File(['x'], 'a.mov', { type: 'video/quicktime' }),
+  new File([new Uint8Array(MAX_IMAGE_BYTES + 1)], 'big.png', { type: 'image/png' }),
+  new File([new Uint8Array(MAX_HEIC_BYTES + 1)], 'big.heic'),
+  new File(['ok'], 'b.txt'),
+])
+check(mixed.parsed.length === 1 && mixed.parsed[0].name === 'b.txt', '되는 파일만 첨부')
+check(mixed.rejected.map((r) => `${r.name}:${r.reason}`).join(',') === 'a.mov:type,big.png:size,big.heic:size', '거부 이유를 고른 순서대로 돌려준다')
+// 브라우저 밖(시험)에서는 변환할 화면이 없어 실패한다. 실패는 버려지지 않고 read 이유로 돌아와야 한다.
+const heicFail = await parseFiles([new File([new Uint8Array([1, 2, 3])], 'c.heic')])
+check(heicFail.rejected[0]?.reason === 'read' && heicFail.parsed.length === 0, '변환 실패한 HEIC는 read로 거부')
 
 check(textIconKind('a.csv') === 'sheet' && textIconKind('a.TSV') === 'sheet', 'csv·tsv는 표 아이콘')
 check(textIconKind('a.json') === 'json' && textIconKind('a.yaml') === 'json' && textIconKind('a.toml') === 'json', 'json·yaml·toml은 구조 아이콘')

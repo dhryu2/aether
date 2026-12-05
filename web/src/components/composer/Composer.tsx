@@ -29,7 +29,7 @@ import {
 import { useT } from '../../lib/i18n'
 import { reloadGuard } from '../../lib/contractReload'
 import { C, Z, alpha } from '../../design/tokens'
-import { MAX_ATTACH, parseFiles, pasteDecision, pastedName, type Attachment } from '../../lib/attachments'
+import { MAX_ATTACH, parseFiles, pasteDecision, pastedName, type Attachment, type Rejected } from '../../lib/attachments'
 import { buildSlashCmds, parseSlashCommand, withBriefAlias, type SlashCmd } from '../../lib/slashCommands'
 import { ctxOf } from '../ctxOf'
 import { CTX_WARN_PCT } from '../UsageChip'
@@ -115,7 +115,6 @@ export function Composer({ sessionId }: { sessionId: string }) {
     reloadGuard.attachments++ // 첨부가 남은 칸이 있으면 자동 새로고침을 미룬다(칸이 여럿이라 개수로 센다)
     return () => { reloadGuard.attachments-- }
   }, [hasAttach])
-  const [attachNote, setAttachNote] = useState('') // 형식·크기·개수 초과 안내(잠깐 표시)
   const [slashSel, setSlashSel] = useState(0)
   const [sent, setSent] = useState(0) // 보낸 횟수 — 바뀔 때마다 전송 버튼이 한 번 눌린다(SendButton)
   const [slashClosed, setSlashClosed] = useState(false) // Esc로 닫음(다음 입력 시 재오픈)
@@ -198,7 +197,15 @@ export function Composer({ sessionId }: { sessionId: string }) {
       if (next.length > MAX_ATTACH) overflow = true
       return next.slice(0, MAX_ATTACH)
     })
-    setAttachNote(rejected ? t('composer.attachNote.rejected') : overflow ? t('composer.attachNote.overflow', { max: MAX_ATTACH }) : '')
+    if (rejected.length > 0) notifyRejected(rejected)
+    else if (overflow) actions.showNotice({ title: t('composer.attachNote.overflow', { max: MAX_ATTACH }) })
+  }
+  // 첨부하지 못한 파일을 이름과 이유로 알린다. 많으면 앞의 몇 개만 적는다.
+  const notifyRejected = (rejected: Rejected[]) => {
+    const SHOWN = 3
+    const lines = rejected.slice(0, SHOWN).map((r) => `${r.name}: ${t(`composer.attachNote.reason.${r.reason}`)}`)
+    if (rejected.length > SHOWN) lines.push(t('composer.attachNote.more', { n: rejected.length - SHOWN }))
+    actions.showNotice({ title: t('composer.attachNote.rejected'), message: lines.join('\n') })
   }
   const removeAttach = (i: number) => setAttach((prev) => prev.filter((_, j) => j !== i))
   // 긴 붙여넣기를 글자 파일 첨부로 더한다. 이름은 이미 붙여넣은 개수에 맞춰 번호를 붙인다.
@@ -209,7 +216,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
       const n = prev.filter((a) => a.pasted).length + 1
       return [...prev, { kind: 'text', name: pastedName(t('composer.attach.pastedName'), n), media_type: 'text/plain', data, pasted: true }]
     })
-    setAttachNote(overflow ? t('composer.attachNote.overflow', { max: MAX_ATTACH }) : '')
+    if (overflow) actions.showNotice({ title: t('composer.attachNote.overflow', { max: MAX_ATTACH }) })
   }
   // 붙여넣은 글자 파일을 지우고 그 글을 마지막 글 칸 끝에 넣는다(빈 칸이면 그대로).
   const expandAttach = (i: number) => {
@@ -270,7 +277,6 @@ export function Composer({ sessionId }: { sessionId: string }) {
     pendingFocus.current = null
     setBlocks(decodeDraft(drafts.get(sessionId)))
     setAttach([]) // 첨부는 세션 전환 시 비움(휘발)
-    setAttachNote('')
     setSlashClosed(false)
     setSlashSel(0)
     closeMention()
@@ -392,7 +398,6 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const reset = () => {
     commit([textBlock('')])
     setAttach([])
-    setAttachNote('')
     closeMention()
   }
   // 슬래시 메뉴에서 명령 선택 → "/model " 채우고 포커스(인자 입력 대기). 메뉴는 공백 때문에 자동 닫힘.
@@ -554,7 +559,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     const decision = pasteDecision(text, files.length > 0)
     if (decision === 'files') { e.preventDefault(); void addFiles(files) }
     else if (decision === 'attach') { e.preventDefault(); addPastedText(text) }
-    else if (decision === 'tooLarge') { e.preventDefault(); setAttachNote(t('composer.attach.pasteTooLarge')) }
+    else if (decision === 'tooLarge') { e.preventDefault(); actions.showNotice({ title: t('composer.attach.pasteTooLarge') }) }
   }
   // 글 칸과 코드 상자가 같은 단축키를 쓴다. 진행 중이면 대기열에 넣은 뒤 그 턴을 멈추고 바로 보낸다.
   const onCtrlEnter = (e: React.KeyboardEvent) => {
@@ -791,7 +796,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
             className="glass composer-box flex flex-col"
             style={{ padding: 6, minWidth: 0 }}
           >
-            {(attach.length > 0 || attachNote) && <AttachmentPreview items={attach} note={attachNote} onRemove={removeAttach} onExpand={expandAttach} />}
+            {attach.length > 0 && <AttachmentPreview items={attach} onRemove={removeAttach} onExpand={expandAttach} />}
             {/* 여백을 눌러도 마지막 글 칸이 켜진다. hit-44-under = 넓힌 누름 범위를 글 칸 밑에 깐다(index.css). */}
             <div
               className="hit-44 hit-44-under flex flex-col justify-center"

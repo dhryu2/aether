@@ -155,7 +155,7 @@ function Toast({ kind, seq, icon, iconColor, title, message, action, onDone }: {
           {title}
         </span>
         {message && (
-          <span style={{ display: 'block', marginTop: 1, fontSize: 13, lineHeight: 1.4, color: C.label2 }}>{message}</span>
+          <span style={{ display: 'block', marginTop: 1, fontSize: 13, lineHeight: 1.4, color: C.label2, whiteSpace: 'pre-line' }}>{message}</span>
         )}
       </span>
       {action && (

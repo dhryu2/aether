@@ -98,7 +98,12 @@ export function attachNotify(session: NotifySession, send?: (intent: NotifyInten
           (intent.kind === "rate_limit" || intent.kind === "failed") &&
           readAutoResumeSettings().enabled &&
           (intent.kind === "failed" ? hasReservation : track.blocked !== undefined || hasReservation);
-        if (!covered) send(intent);
+        if (!covered) {
+          const withSeq = intent.seq === undefined && intent.topic !== "context" && typeof ev.seq === "number" && ev.seq > 0
+            ? { ...intent, seq: ev.seq }
+            : intent;
+          send(withSeq);
+        }
       }
     } catch (e) {
       void reportError(e, { component: "notify", operation: "notify.consider", severity: "warning" });

@@ -42,5 +42,5 @@ export function useChamdingSlot(want: boolean, priority = 0): boolean {
       publish()
     }
   }, [want, priority, me])
-  return useSyncExternalStore(subscribe, () => winner() === me)
+  return useSyncExternalStore(subscribe, () => winner() === me, () => false)
 }

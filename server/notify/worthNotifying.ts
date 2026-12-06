@@ -115,7 +115,7 @@ export function worthNotifying(
   agentEvents: AgentEvent[],
   session: NotifySessionInfo,
 ): NotifyIntent | undefined {
-  const base = { sessionId: session.id, ...(typeof ev.seq === "number" && ev.seq > 0 ? { seq: ev.seq } : {}) };
+  const base = { sessionId: session.id };
   if (isControlEvent(ev, "permission_request")) {
     return {
       ...base,

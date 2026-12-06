@@ -8,7 +8,7 @@ import { C, R } from '../../design/tokens'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
 
-const EMPTY_H = 68
+const EMPTY_H = 76
 
 export function NoActive() {
   const t = useT()
@@ -18,7 +18,7 @@ export function NoActive() {
       {masked ? (
         <div style={{ width: chamdingWidth(EMPTY_H), height: EMPTY_H }} aria-hidden />
       ) : (
-        <ChamdingMascot state="empty" size={EMPTY_H} playOnMount />
+        <ChamdingMascot state="empty" size={EMPTY_H} interactive playOnMount priority={2} />
       )}
       <div style={{ fontSize: 15, color: C.label2 }}>{t('nav.app.noActive.desc')}</div>
       <Button

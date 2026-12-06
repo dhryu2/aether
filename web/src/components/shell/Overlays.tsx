@@ -10,9 +10,7 @@ import { lazy, Suspense, useEffect, type ComponentType } from 'react'
 import { actions, useStore } from '../../lib/store'
 import { reportClientError } from '../../lib/errorReporting'
 import { t } from '../../lib/i18n'
-import { BrainOverlay } from '../brain/BrainOverlay'
 import { SearchPalette } from '../brain/SearchPalette'
-import { FindBar } from '../FindBar'
 import { NewSessionModal } from '../NewSessionModal'
 import { DeleteConfirmModal } from '../DeleteConfirmModal'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -56,11 +54,9 @@ export function Overlays() {
   const s = useStore()
   return (
     <>
-      <FindBar />
       <NewSessionModal />
       <DeleteConfirmModal />
       <RenameModal />
-      <BrainOverlay />
       <SearchPalette />
       {s.handoffSheet && <HandoffSheet />}
       {s.fileViewer && <FileViewer />}

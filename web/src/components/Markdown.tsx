@@ -42,7 +42,7 @@ import { oneLight, oneDark } from 'react-syntax-highlighter/dist/esm/styles/pris
 import { useT } from '../lib/i18n'
 import { useCopy } from '../lib/hooks'
 import { useEffectiveTheme } from '../lib/theme'
-import { C, FONT, R, alpha } from '../design/tokens'
+import { C, FONT, R } from '../design/tokens'
 
 // 코드 강조는 필요한 언어만 등록한다(전체 판은 297개 문법을 시작 때 전부 실행해 무겁다).
 //   미등록 언어는 오류 없이 색 없는 코드로 나온다. 별칭(ts, js, py, sh, yml, html …)은 각 문법이 스스로 갖고 있다.
@@ -66,6 +66,7 @@ function chromeButton(label: string, onClick: () => void, icon: ReactNode, copie
       onClick={onClick}
       aria-label={label}
       title={label}
+      className="hit-44 press"
       style={{
         width: 28,
         height: 28,
@@ -73,8 +74,8 @@ function chromeButton(label: string, onClick: () => void, icon: ReactNode, copie
         alignItems: 'center',
         justifyContent: 'center',
         borderRadius: R.chip,
-        background: alpha.cellHi(0.92),
-        border: `1px solid ${C.sep}`,
+        background: 'transparent',
+        border: 'none',
         color: copied ? C.ok : C.label2,
         cursor: 'pointer',
       }}
@@ -122,7 +123,14 @@ export const CodeBlock = memo(function CodeBlock({ language, code, index, dark: 
     <div
       ref={box}
       className="code-block"
-      style={{ position: 'relative', maxWidth: '100%' }}
+      style={{
+        position: 'relative',
+        maxWidth: '100%',
+        borderRadius: R.field,
+        border: `1px solid ${dark ? C.codeLine : C.sepSoft}`,
+        background: dark ? C.codeBg : C.bg2,
+        overflow: 'hidden',
+      }}
       onContextMenu={onContextMenuFor(() => menuOf(
         copyItem(code, t('stream.copyCode')),
         <MenuItem onClick={() => downloadCode(codeFileName(language, index), code)}>{t('stream.code.download')}</MenuItem>,
@@ -130,19 +138,71 @@ export const CodeBlock = memo(function CodeBlock({ language, code, index, dark: 
         long && <MenuItem onClick={() => setCollapsed((value) => !value)}>{collapsed ? t('stream.code.expand') : t('stream.code.collapse')}</MenuItem>,
       ))}
     >
+      <div
+        className="flex items-center justify-between"
+        data-copied={copied ? 'true' : undefined}
+        style={{
+          padding: '4px 8px 4px 12px',
+          borderBottom: `1px solid ${dark ? C.codeLine : C.sepSoft}`,
+          background: dark ? C.codeBg : C.cell2,
+          gap: 8,
+        }}
+      >
+        <span
+          className="font-mono truncate"
+          style={{
+            fontSize: 11,
+            fontWeight: 600,
+            color: C.label3,
+            textTransform: 'uppercase',
+            letterSpacing: '0.02em',
+          }}
+        >
+          {label}
+        </span>
+        <div className="inline-flex items-center" style={{ gap: 2, flexShrink: 0 }}>
+          <button
+            type="button"
+            onClick={() => setWrap((value) => !value)}
+            aria-pressed={wrap}
+            aria-label={wrap ? t('stream.code.unwrap') : t('stream.code.wrap')}
+            title={wrap ? t('stream.code.unwrap') : t('stream.code.wrap')}
+            className="hit-44 press"
+            style={{
+              width: 28,
+              height: 28,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: R.chip,
+              background: wrap ? C.fill : 'transparent',
+              border: 'none',
+              color: wrap ? C.label : C.label2,
+              cursor: 'pointer',
+            }}
+          >
+            <WrapText size={13} />
+          </button>
+          {long &&
+            chromeButton(collapsed ? t('stream.code.expand') : t('stream.code.collapse'), () => setCollapsed((value) => !value), (
+              <span style={{ fontSize: 11, fontWeight: 700 }}>{collapsed ? '▸' : '▾'}</span>
+            ))}
+          {chromeButton(t('stream.code.download'), () => downloadCode(codeFileName(language, index), code), <Download size={13} />)}
+          {canCopy && chromeButton(t('stream.copyCode'), () => copy(code), copied ? <Check size={13} /> : <Copy size={13} />, copied)}
+        </div>
+      </div>
       <SyntaxHighlighter
         language={language || 'text'}
         wrapLongLines={wrap}
-        // 줄바꿈이 꺼져 있으면 긴 줄은 블록 안에서 가로로 스크롤된다.
         className="scroll-area"
         style={dark ? oneDark : oneLight}
         customStyle={{
           margin: 0,
-          borderRadius: R.field,
-          padding: '14px 16px',
+          borderRadius: 0,
+          padding: '12px 14px',
           fontSize: 12,
-          background: dark ? C.codeBg : C.bg2,
-          border: `1px solid ${dark ? C.codeLine : C.sepSoft}`,
+          background: 'transparent',
+          border: 'none',
           maxWidth: '100%',
           overflowX: wrap ? 'hidden' : 'auto',
         }}
@@ -150,56 +210,6 @@ export const CodeBlock = memo(function CodeBlock({ language, code, index, dark: 
       >
         {shown}
       </SyntaxHighlighter>
-      <div
-        className="code-chrome inline-flex items-center"
-        data-copied={copied ? 'true' : undefined}
-        style={{ position: 'absolute', top: 8, right: 8, gap: 4, flexWrap: 'wrap', justifyContent: 'flex-end', maxWidth: 'calc(100% - 16px)' }}
-      >
-        {/* 언어 이름은 사람이 쓴 말이 아니라 기계가 읽는 식별자라 고정폭으로 둔다(index.css의 글꼴 기준). */}
-        <span
-          className="font-mono"
-          style={{
-            fontSize: 9.5,
-            fontWeight: 600,
-            color: C.label3,
-            background: alpha.cellHi(0.72),
-            border: `1px solid ${C.sep}`,
-            borderRadius: R.sm,
-            padding: '2px 6px',
-            lineHeight: 1.4,
-            textTransform: 'uppercase',
-          }}
-        >
-          {label}
-        </span>
-        <button
-          type="button"
-          onClick={() => setWrap((value) => !value)}
-          aria-pressed={wrap}
-          aria-label={wrap ? t('stream.code.unwrap') : t('stream.code.wrap')}
-          title={wrap ? t('stream.code.unwrap') : t('stream.code.wrap')}
-          style={{
-            width: 28,
-            height: 28,
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            borderRadius: R.chip,
-            background: alpha.cellHi(0.92),
-            border: `1px solid ${C.sep}`,
-            color: wrap ? C.label : C.label2,
-            cursor: 'pointer',
-          }}
-        >
-          <WrapText size={13} />
-        </button>
-        {long &&
-          chromeButton(collapsed ? t('stream.code.expand') : t('stream.code.collapse'), () => setCollapsed((value) => !value), (
-            <span style={{ fontSize: 11, fontWeight: 700 }}>{collapsed ? '▸' : '▾'}</span>
-          ))}
-        {chromeButton(t('stream.code.download'), () => downloadCode(codeFileName(language, index), code), <Download size={13} />)}
-        {canCopy && chromeButton(t('stream.copyCode'), () => copy(code), copied ? <Check size={13} /> : <Copy size={13} />, copied)}
-      </div>
     </div>
   )
 })

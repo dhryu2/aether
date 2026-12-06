@@ -7,7 +7,7 @@ import { C } from '../design/tokens'
 import { ChamdingMascot } from './ChamdingMascot'
 import { chamdingWidth } from './chamdingWidth'
 
-const EMPTY_H = 68
+const EMPTY_H = 76
 
 /** below: 히어로 아래에 붙는 것(같은 폴더의 최근 작업 요약). 길어지면 이 영역만 스크롤된다. */
 export function EmptyHero({ name, below }: { name: string; below?: ReactNode }) {
@@ -19,7 +19,7 @@ export function EmptyHero({ name, below }: { name: string; below?: ReactNode }) 
         {masked ? (
           <div style={{ width: chamdingWidth(EMPTY_H), height: EMPTY_H }} aria-hidden />
         ) : (
-          <ChamdingMascot state="empty" size={EMPTY_H} playOnMount />
+          <ChamdingMascot state="empty" size={EMPTY_H} interactive playOnMount priority={2} />
         )}
         <div className="text-center">
           <div style={{ fontSize: 22, fontWeight: 700, letterSpacing: '-0.02em', color: C.label }}>{t('nav.emptyHero.title', { name })}</div>

@@ -69,7 +69,7 @@ export function InboxPermissions({
               {req.decisionReason && <div style={{ fontSize: 12.5, color: C.label2 }}>{req.decisionReason}</div>}
               <div
                 className="font-mono"
-                style={{ fontSize: 12.5, color: C.label, background: C.bg, borderRadius: 8, padding: '6px 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5, minWidth: 0 }}
+                style={{ fontSize: 12.5, color: C.label, background: C.cell2, borderRadius: 8, padding: '6px 10px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.5, minWidth: 0 }}
               >
                 {inboxPermissionText(req)}
               </div>

@@ -35,7 +35,7 @@ function PermissionArgs({ input }: { input: Record<string, unknown> | undefined 
           <div style={{ fontSize: 12, color: C.label2, marginBottom: 4, overflowWrap: 'anywhere' }}>{a.key}</div>
           <div
             className="font-mono"
-            style={{ fontSize: 12.5, color: C.label, background: C.bg, borderRadius: 12, padding: '10px 14px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.6, minWidth: 0 }}
+            style={{ fontSize: 12.5, color: C.label, background: C.cell2, borderRadius: 12, padding: '10px 14px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.6, minWidth: 0 }}
           >
             {a.value === '' ? '""' : a.value}
           </div>

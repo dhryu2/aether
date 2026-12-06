@@ -340,6 +340,8 @@ export type State = {
   // ── Agent Brain(7e) ──
   brainOpen: boolean
   brainTab: BrainTab
+  /** 아직 검토 완료하지 않은 작업 수. 사이드바·모바일 탭 배지에 표시한다. */
+  reviewCount: number
   searchOpen: boolean // 지난 대화 검색 팝업(세션 목록 머리의 검색 아이콘, Cmd/Ctrl+K)
   brainOpenNonce: number // 닫힘 애니메이션 중 재오픈해도 새 Draw를 구분하는 세대
   kSearchNonce: number // 실제 debounce를 통과한 검색 요청 세대 — Recall 180ms 지연 식별
@@ -452,6 +454,7 @@ let state: State = {
   scrollBottom: null,
   brainOpen: false,
   brainTab: 'review',
+  reviewCount: 0,
   searchOpen: false,
   brainOpenNonce: 0,
   kSearchNonce: 0,
@@ -1994,6 +1997,7 @@ export const actions = {
       state.focusOrder,
     )
     commitPanes(next)
+    if (state.isNarrow && !state.mobileInChat) set({ mobileInChat: true })
   },
 
   /** 보이는 칸 번호(0부터)로 포커스. 그 칸이 없으면 아무것도 안 한다. */
@@ -2967,12 +2971,34 @@ export const actions = {
 
   // ── Agent Brain(7e) ──
   openBrain(tab?: BrainTab) {
+    if (state.isNarrow) {
+      set({
+        mobileTopTab: 'review',
+        mobileInChat: false,
+        brainTab: tab ?? 'review',
+        brainOpen: false,
+        drawerOpen: false,
+      })
+      return
+    }
     set({
       brainOpen: true,
       brainTab: tab ?? 'review',
       brainOpenNonce: state.brainOpenNonce + 1,
       drawerOpen: false,
     })
+  },
+  setReviewCount(count: number) {
+    const n = Math.max(0, count)
+    if (n !== state.reviewCount) set({ reviewCount: n })
+  },
+  async refreshReviewCount() {
+    try {
+      const r = await api.reviewList()
+      actions.setReviewCount(r.rows.length)
+    } catch {
+      /* 일시 오류 무시 */
+    }
   },
   closeBrain() {
     brainSearch.cancel()

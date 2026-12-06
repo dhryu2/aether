@@ -44,7 +44,7 @@ export function SlashMenu<T extends Row>({ cmds, sel, onHover, onPick }: {
           style={{ gap: 8, padding: '9px 12px', minHeight: narrow ? 44 : undefined, alignItems: narrow ? 'center' : undefined, background: i === sel ? C.tintSoft : 'transparent', cursor: 'pointer' }}
         >
           <code style={{ fontFamily: FONT.mono, fontSize: 12.5, fontWeight: 600, color: C.tint, flexShrink: 0 }}>{c.cmd}</code>
-          <span className="truncate" style={{ minWidth: 0, fontFamily: FONT.mono, fontSize: 10.5, color: C.label3 }}>{c.arg}</span>
+          <span className="truncate" style={{ minWidth: 0, fontFamily: FONT.mono, fontSize: 11, color: C.label3 }}>{c.arg}</span>
           {c.desc && <span style={{ fontSize: 11.5, color: C.label2, marginLeft: 'auto', flexShrink: 0 }}>{c.desc}</span>}
         </button>
       ))}

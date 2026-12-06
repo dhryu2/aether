@@ -1,7 +1,7 @@
 // 검토함. 끝난 세션의 변경·실패·할 일을 기록에서 모아 목록과 상세로 보이고, 사람이 "검토 완료"로 처리한다.
 //   넓은 화면은 목록 옆에 상세, 폰은 목록과 상세가 번갈아 전체 화면이다(뒤로 가기는 창 껍데기가 그린다).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKey } from 'react'
-import { CircleAlert, ClipboardCheck } from 'lucide-react'
+import { CircleAlert } from 'lucide-react'
 import type { ReviewRow } from '@shared/brain'
 import { C, R } from '../../design/tokens'
 import { api } from '../../lib/api'
@@ -12,6 +12,7 @@ import { actions, useStore } from '../../lib/store'
 import { openBlockReason } from '../../lib/searchPalette'
 import { findRoom } from '../../lib/workspaceRooms'
 import { Button, EmptyState, Skeleton } from '../ui'
+import { ChamdingMascot } from '../ChamdingMascot'
 import { ReviewDetail } from './ReviewDetail'
 import { useBrainChrome } from './useBrainChrome'
 
@@ -19,10 +20,10 @@ const optionId = (id: string) => `review-opt-${id}`
 // previous는 처리 전 위치, saved는 이번 완료가 저장한 위치(되돌릴 때 서버가 아직 그대로인지 확인한다).
 type Done = { id: string; previous: number | null; saved: number | null }
 
-export function ReviewView() {
+export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
   const s = useStore()
   const t = useT()
-  const narrow = s.isNarrow
+  const narrow = s.isNarrow || docked
   const { setBack } = useBrainChrome()
   const [rows, setRows] = useState<ReviewRow[] | null>(null)
   const [loadError, setLoadError] = useState(false)
@@ -40,6 +41,7 @@ export function ReviewView() {
       const r = await api.reviewList()
       if (n !== loadN.current) return
       setRows(r.rows)
+      actions.setReviewCount(r.rows.length)
       setLoadError(false)
     } catch {
       if (n === loadN.current) setLoadError(true)
@@ -103,9 +105,10 @@ export function ReviewView() {
   }, [selected?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function openSession(row: ReviewRow, seq?: number) {
-    // 열 수 없는 세션이면 Brain 창을 닫지 않고 알림만 받는다(openSessionAt이 알린다).
+    // 열 수 없는 세션이면 창을 닫지 않고 알림만 받는다(openSessionAt이 알린다).
     if (seq !== undefined && openBlockReason(findRoom(s.rooms, row.id))) return actions.openSessionAt(row.id, seq)
-    actions.closeBrain()
+    // 데스크톱 도킹 패널은 세션을 열어도 유지해 대화와 diff를 나란히 보며 확인한다.
+    if (s.isNarrow) actions.closeBrain()
     if (seq === undefined) actions.selectSession(row.id)
     else actions.openSessionAt(row.id, seq)
   }
@@ -137,7 +140,11 @@ export function ReviewView() {
       lastDone.current = entry
       setSelectedId(nextAfterDone(flat, row.id))
       setDetailOpen(false)
-      setRows((prev) => prev && prev.filter((x) => x.id !== row.id))
+      setRows((prev) => {
+        const next = prev && prev.filter((x) => x.id !== row.id)
+        if (next) actions.setReviewCount(next.length)
+        return next
+      })
       void load() // 이 사이에 늦게 도착한 옛 목록 응답이 행을 되살리지 못하게 다시 읽는다
       setLive(t('brain.review.doneNotice'))
       actions.showNotice({ title: t('brain.review.doneNotice'), action: { label: t('brain.review.undo'), onClick: () => void undo(entry) } })
@@ -179,13 +186,11 @@ export function ReviewView() {
   }
   if (rows !== null && rows.length === 0) {
     return (
-      <EmptyState
-        icon={<ClipboardCheck size={28} aria-hidden style={{ color: C.label4 }} />}
-        title={t('brain.review.emptyTitle')}
-        desc={t('brain.review.emptyDesc')}
-        padding="64px 0"
-        fontSize={15}
-      />
+      <div className="flex flex-1 flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 16px' }}>
+        <ChamdingMascot state="success" size={64} interactive playOnMount priority={1} />
+        <div style={{ fontSize: 16, fontWeight: 600, color: C.label }}>{t('brain.review.emptyTitle')}</div>
+        <div style={{ fontSize: 13.5, color: C.label3, maxWidth: 280, lineHeight: 1.5 }}>{t('brain.review.emptyDesc')}</div>
+      </div>
     )
   }
 

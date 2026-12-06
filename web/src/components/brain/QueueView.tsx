@@ -11,7 +11,8 @@ import { actions, useStore } from '../../lib/store'
 import type { SessionListItem } from '../../lib/types'
 import { sessionWorkTitle } from '../../lib/workTitle'
 import { roomIdForExecution } from '../../lib/workspaceRooms'
-import { Button, EmptyState, SegmentedControl, Skeleton } from '../ui'
+import { Button, SegmentedControl, Skeleton } from '../ui'
+import { ChamdingMascot } from '../ChamdingMascot'
 
 const POLL_MS = 5000
 const HOUR_MS = 3_600_000
@@ -51,7 +52,7 @@ const smallBtn: CSSProperties = {
   whiteSpace: 'nowrap',
 }
 
-export function QueueView() {
+export function QueueView({ docked = false }: { docked?: boolean } = {}) {
   const s = useStore()
   const [failed, setFailed] = useState(false)
 
@@ -79,7 +80,7 @@ export function QueueView() {
       onStop={() => void actions.stopTaskQueue()}
       onRemove={(id) => void actions.removeFromTaskQueue(id)}
       onOpen={(sessionId) => {
-        actions.closeBrain()
+        if (!docked && s.isNarrow) actions.closeBrain()
         actions.selectSession(roomIdForExecution(s.rooms, sessionId))
       }}
     />
@@ -147,7 +148,11 @@ export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onSto
         {queueFull(q) && <div style={{ fontSize: 12.5, color: C.label3 }}>{t('brain.queue.full', { n: q.maxItems })}</div>}
 
         {q.items.length === 0 ? (
-          <EmptyState title={t('brain.queue.emptyTitle')} desc={t('brain.queue.emptyDesc')} />
+          <div className="flex flex-col items-center justify-center text-center" style={{ gap: 12, padding: '36px 16px' }}>
+            <ChamdingMascot state="idle" size={60} interactive priority={1} />
+            <div style={{ fontSize: 15.5, fontWeight: 600, color: C.label }}>{t('brain.queue.emptyTitle')}</div>
+            <div style={{ fontSize: 13, color: C.label3, maxWidth: 280, lineHeight: 1.5 }}>{t('brain.queue.emptyDesc')}</div>
+          </div>
         ) : (
           <ol aria-label={t('brain.queue.listLabel')} className="flex flex-col" style={{ gap: 8, margin: 0, padding: 0, listStyle: 'none' }}>
             {q.items.map((it, i) => {

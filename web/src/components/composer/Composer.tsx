@@ -5,10 +5,10 @@
 //  · 세션별 드래프트(⑤): 입력을 활성세션 키로 sessionStorage 보관 → 전환 시 분리·새로고침 생존.
 //  · 슬래시 메뉴(⑥): "/" 입력 시 명령 목록(필터·↑↓·Enter/Tab 채우기·Esc 닫기)으로 발견성 제공.
 //  화면 조각은 composer/ 아래로, 순수 로직은 lib/attachments.ts·lib/slashCommands.ts·lib/composerBlocks.ts로 분리했다.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Upload } from 'lucide-react'
-import { actions, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore, isSplit } from '../../lib/store'
+import { actions, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore } from '../../lib/store'
 import { drafts } from '../../lib/drafts'
 import { useDismiss, useSignal } from '../../lib/hooks'
 import {
@@ -38,6 +38,7 @@ import { LimitChip } from './LimitChip'
 import { ModelPicker } from '../ModelPicker'
 import { EffortPicker } from '../EffortPicker'
 import { PermissionPicker } from '../PermissionPicker'
+import { ComposerSummaryChip } from './ComposerSummaryChip'
 import { ComposerCodeBox } from './ComposerCodeBox'
 import { ComposerTextarea, MAX_TA_HEIGHT } from './ComposerTextarea'
 import { PermissionQuickBar } from './PermissionQuickBar'
@@ -84,7 +85,6 @@ export function Composer({ sessionId }: { sessionId: string }) {
     t('composer.slash.brief'),
   )
   const active = execId ? s.sessions.find((x) => x.id === execId) : undefined
-  const split = isSplit(s)
   const turn = composerTurn(s, execId)
   const bgTasks = active?.backgroundTasks ?? NO_TASKS
   // 중지를 보낸 뒤 목록이 바뀔 때까지 그 작업의 중지 버튼은 비활성이다. 실패하면(오류 안내는 공통 API가 낸다) 다시 누를 수 있게 푼다.
@@ -793,17 +793,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
           onStopAll={() => bgTasks.forEach((x) => !bgStopping.has(x.id) && stopBgTask(x.id))}
           isNarrow={s.isNarrow}
         />
-        {/* 컨트롤 행 — 모델·생각(effort)·권한을 입력창 위에 둔다. 폰은 엄지 영역이라서, 1100 미만 컴퓨터 폭은
-            상단 도구 섬이 대화 칸 폭 안에 다 안 들어가서다(재설계 3단계, 800px 실측). 1100 이상은 상단 도구 섬에 있다.
-            칩마다 작은 유리 알약이다(ChipPicker compact). */}
-        {!s.isWide && active && (
-          // --hit-dy: 칩의 넓힌 누름 범위(index.css .hit-44)를 3px 올린다 — 아래 입력창과 8px뿐이라 가운데 기준이면 겹친다.
-          <div className="flex items-center" style={{ gap: 6, '--hit-dy': '-3px' } as CSSProperties}>
-            <ModelPicker compact direction="up" />
-            <EffortPicker compact direction="up" />
-            <PermissionPicker compact direction="up" />
-          </div>
-        )}
+        {/* 500px 미만 좁은 칸과 폰은 아랫줄의 단일 요약 칩을 쓰므로 별도 칩 줄을 띄우지 않는다. */}
         <div ref={slashBoxRef} style={{ position: 'relative' }}>
           {showSlash && <SlashMenu cmds={slashCmds} sel={sel} onHover={setSlashSel} onPick={acceptSlash} />}
           {showMention && <SlashMenu cmds={mentionRows} sel={mentionIdx} onHover={setMentionSel} onPick={(r) => acceptMention(r.name)} />}
@@ -866,18 +856,21 @@ export function Composer({ sessionId }: { sessionId: string }) {
                 onFiles={(files) => void addFiles(files)}
                 onBrowse={() => actions.openFileViewer(execId)}
               />
-              {/* 칸이 나뉘면 칩을 이 줄의 빈 곳에 둔다. 칩 줄을 따로 만들면 칸마다 대화가 두 줄 가까이 줄어든다. */}
-              {split && active && (
+              {/* 칸 수와 관계없이 같은 자리에 모델·강도·권한 칩을 둔다. 500px 미만과 폰은 요약 칩(권한 글자 상시 노출)으로 묶는다. */}
+              {active && (s.isNarrow || chipsTight) && (
+                <ComposerSummaryChip roomId={sessionId} />
+              )}
+              {active && !s.isNarrow && !chipsTight && (
                 <>
-                  <ModelPicker roomId={sessionId} direction="up" tight={chipsTight} />
+                  <ModelPicker roomId={sessionId} direction="up" />
                   <EffortPicker roomId={sessionId} direction="up" />
-                  <PermissionPicker roomId={sessionId} direction="up" tight={chipsTight} />
-                  {(paneW >= USAGE_MIN_W || (ctxOf(s.convos[execId]) ?? 0) >= CTX_WARN_PCT) && (
-                    <span style={{ display: 'inline-flex', flexShrink: 0, padding: '0 6px' }}>
-                      <UsageHandoff roomId={sessionId} items={s.convos[execId]} loading={!!s.loadingConvo[execId]} compact direction="up" align="left" />
-                    </span>
-                  )}
+                  <PermissionPicker roomId={sessionId} direction="up" />
                 </>
+              )}
+              {active && !s.isNarrow && (paneW >= USAGE_MIN_W || (ctxOf(s.convos[execId]) ?? 0) >= CTX_WARN_PCT) && (
+                <span style={{ display: 'inline-flex', flexShrink: 0, padding: '0 6px' }}>
+                  <UsageHandoff roomId={sessionId} items={s.convos[execId]} loading={!!s.loadingConvo[execId]} compact direction="up" align="left" />
+                </span>
               )}
               {active && s.limitWarning && limitProvider && <LimitChip sessionId={execId} provider={limitProvider} busy={busy} />}
               <div

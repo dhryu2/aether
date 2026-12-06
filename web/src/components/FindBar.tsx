@@ -6,14 +6,13 @@
 //     튄다. 같은 출처를 쓰면 앞으로 렌더 규칙이 바뀌어도 둘이 어긋나지 않는다.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronUp, ChevronDown, X, TextSearch } from 'lucide-react'
-import { actions, chromeSessionId, focusedTurn, isSplit, useStore, type ConvoItem } from '../lib/store'
+import { actions, chromeSessionId, focusedTurn, useStore, type ConvoItem } from '../lib/store'
 import { clearJumpTerm, paintJumpTerm, termRanges } from './stream/scrollAnchor'
 import { useAutoFocus, useDismiss } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { buildStreamSegments } from '../lib/streamSegments'
 import { C, R, Z } from '../design/tokens'
 import { IconButton } from './ui'
-import { topBarInset } from './topBarInset'
 
 /**
  * 조각을 만들 때 넘기는 번역 스텁. 찾기 대상은 사람과 모델이 실제로 한 말뿐이라 번역 문구가 하나도 안 들어간다
@@ -46,9 +45,9 @@ export function FindBar({ pane }: { pane?: boolean }) {
   const matches = useMemo(() => {
     const needle = q.trim().toLowerCase()
     if (!s.findOpen || !needle) return [] as { seq: number; text: string }[]
-    const built = buildStreamSegments({ items, turn, providerName: '', answers, t: NO_T })
+    const built = buildStreamSegments({ items, turn, providerName: '', answers, t: NO_T, view: s.transcriptView })
     return built.searchable.filter((x) => x.text.toLowerCase().includes(needle))
-  }, [s.findOpen, q, items, turn, answers])
+  }, [s.findOpen, q, items, turn, answers, s.transcriptView])
 
   // 열릴 때 검색어·인덱스 리셋.
   useEffect(() => {
@@ -77,7 +76,7 @@ export function FindBar({ pane }: { pane?: boolean }) {
     }
   }, [s.findOpen, q]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!s.findOpen || !chromeId || isSplit(s) !== !!pane) return null
+  if (!s.findOpen || !chromeId || !pane) return null
 
   const total = matches.length
   const go = (dir: 1 | -1) => {
@@ -95,9 +94,8 @@ export function FindBar({ pane }: { pane?: boolean }) {
       // 컴퓨터는 오른쪽 도구 섬 아래에 붙이고 폰은 좌우 여백으로만 잡는다.
       className="glass card-in find-bar"
       style={{
-        // 상단 섬(과 작업 탭 줄) 바로 아래. 높이는 TopBar의 topBarInset 한 곳에서 정한다. 칸 안에서는 칸 머리(36) 아래.
-        position: pane ? 'absolute' : 'fixed',
-        top: pane ? 44 : `calc(${topBarInset(s.isNarrow)} + 8px)`,
+        position: 'absolute',
+        top: 48,
         height: s.isNarrow ? 44 : 40,
         display: 'flex',
         alignItems: 'center',
@@ -106,11 +104,9 @@ export function FindBar({ pane }: { pane?: boolean }) {
         borderRadius: R.full,
         zIndex: Z.root.findBar,
         boxSizing: 'border-box',
-        ...(pane
-          ? { right: 12, width: 'min(420px, calc(100% - 24px))' }
-          : s.isNarrow
-          ? { left: 'max(12px, env(safe-area-inset-left))', right: 'max(12px, env(safe-area-inset-right))' }
-          : { right: 'max(16px, env(safe-area-inset-right))', width: 'min(420px, calc(100vw - 340px))' }),
+        ...(s.isNarrow
+          ? { left: 10, right: 10 }
+          : { right: 12, width: 'min(420px, calc(100% - 24px))' }),
       }}
     >
       <TextSearch size={16} aria-hidden style={{ color: C.label3, flexShrink: 0 }} />

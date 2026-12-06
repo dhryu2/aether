@@ -18,7 +18,7 @@ const DISPLAY_ORDER: readonly PermissionMode[] = ['auto', 'manual', 'edits', 'fu
  * 어느 폴더를 열지는 화면에서 고르므로, 폰에서는 뒤쪽을 알 방법이 아예 없었다. 그래서 칩에서 둘 다 드러낸다.
  * 자동승인 규칙은 수동 모드의 칩 글자로 보이고, 다른 모드에서는 마우스를 올렸을 때 설명에만 붙는다.
  */
-function permissionSummary(s: State, mode: PermissionMode, t: ReturnType<typeof useT>): { kind: 'all' | 'partial' | null; label: string; title: string } {
+export function permissionSummary(s: State, mode: PermissionMode, t: ReturnType<typeof useT>): { kind: 'all' | 'partial' | null; label: string; title: string } {
   const p = s.permissionPolicy
   const kind = permissionBadgeKind(mode, p)
   const modeLabel = t(`session.permission.mode.${mode}`)

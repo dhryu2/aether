@@ -31,7 +31,7 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
         style={{
           fontSize: 14,
           color: C.label,
-          background: C.bg,
+          background: C.cell2,
           borderRadius: 12,
           padding: '12px 14px',
           maxHeight: 280,
@@ -68,7 +68,7 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
             style={{
               width: '100%',
               border: 'none',
-              background: C.bg,
+              background: C.cell2,
               color: C.label,
               borderRadius: R.field,
               padding: '10px 12px',

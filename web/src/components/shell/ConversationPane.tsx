@@ -1,12 +1,14 @@
 // 대화 칸 하나. 채널 화면(원탁·루틴·게시판)은 걷어냈다. 항상 대화 스트림 하나다.
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { Archive, Maximize2, Minimize2, X } from 'lucide-react'
+import { Archive, ChevronLeft, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
 import { actions, providerName, showProviderTag, useStore } from '../../lib/store'
 import { focusedSessionId, hiddenPaneIds, otherWaitingPanes, visibleCapacity, visibleSessionIds, type PanePlace } from '../../lib/splitPane'
+import { inboxRows } from '../../lib/activityInbox'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
 import { useT } from '../../lib/i18n'
 import { useNow } from '../../lib/hooks'
-import { waitAgeText } from '../../lib/format'
+import { MOD, waitAgeText } from '../../lib/format'
+import { ConnectionIndicator } from '../ConnectionIndicator'
 import { Stream } from '../stream/Stream'
 import { Composer } from '../composer/Composer'
 import { AttentionDot, Button, IconButton } from '../ui'
@@ -51,6 +53,7 @@ export function ConversationPane({
   const multi = visibleSessionIds(s.activeId, s.sideIds, cap).length >= 2
   const visibleIds = visibleSessionIds(s.activeId, s.sideIds, cap)
   const othersWaiting = zoomed ? otherWaitingPanes(visibleIds, sessionId, s.rooms) : []
+  const mobileWaitingCount = s.isNarrow && s.presenceLive ? inboxRows(s.rooms).filter((r) => r.id !== sessionId).length : 0
   const focused = focusedSessionId(s.focusedId, s.activeId, s.sideIds, cap) === sessionId
   const exec = roomExecutionId(room)
   const sess = room?.sourceSessionId ? s.sessions.find((x) => x.id === room.sourceSessionId) : undefined
@@ -68,10 +71,10 @@ export function ConversationPane({
       ? t('nav.split.paneLabelWaiting', { n: paneNo, title, age: waitAgeText(since, now) })
       : t('nav.split.paneLabel', { n: paneNo, title })
 
-  // 칸이 나뉘면 포커스 밖 칸의 칩도 자기 값을 그리므로 받아 둔다.
+  // 칸이 하나여도 통일된 입력창 칩을 쓰므로 자기 세션 값을 미리 받아 둔다.
   useEffect(() => {
-    if (multi && exec) actions.ensurePaneFacets(exec)
-  }, [multi, exec])
+    if (exec) actions.ensurePaneFacets(exec)
+  }, [exec])
 
   // 칸 높이를 이 요소의 --pane-h로 알린다. 입력창 팝오버가 칸 밖으로 자라지 않게 상한을 정할 때 쓴다.
   //   붙일 때 재고, 크기가 바뀌면 다시 재고, 떼이면 지운다(--composer-h와 같은 방식).
@@ -118,12 +121,24 @@ export function ConversationPane({
           style={{
             flexShrink: 0,
             gap: 8,
-            height: 36,
-            // 위쪽 줄만 상단 섬 높이만큼 내린다. 아래 줄은 섬이 가리지 않는다.
+            height: s.isNarrow ? 48 : 42,
             marginTop: top ? 'var(--bar-h, 0px)' : 0,
-            padding: '0 8px 0 14px',
+            padding: s.isNarrow ? 'calc(env(safe-area-inset-top) + 2px) 8px 2px 6px' : '0 10px 0 14px',
+            borderBottom: `0.5px solid ${C.sepSoft}`,
+            background: s.isNarrow ? C.cell : undefined,
           }}
         >
+          {s.isNarrow && (
+            <button
+              type="button"
+              aria-label={t('nav.mobile.back')}
+              onClick={() => actions.backToMobileTop()}
+              className="press hit-44 inline-flex items-center"
+              style={{ gap: 2, height: 36, padding: '0 6px 0 2px', border: 'none', background: 'transparent', color: C.tint, fontSize: 15, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+            >
+              <ChevronLeft size={20} aria-hidden />
+            </button>
+          )}
           <div className="flex min-w-0 items-center" style={{ flex: 1, gap: 8 }}>
             {waiting && <AttentionDot attention="waiting" size={8} />}
             <span
@@ -131,13 +146,19 @@ export function ConversationPane({
               title={headTitle}
               style={{
                 minWidth: 0,
-                fontSize: 14,
-                fontWeight: focused ? 600 : 500,
+                fontSize: s.isNarrow ? 15 : 14,
+                fontWeight: focused || !multi ? 600 : 500,
                 color: C.label,
               }}
             >
               {title}
             </span>
+            {!s.isNarrow && sess && showProviderTag(s) && (
+              <span data-provider-id={sess.provider} style={{ flexShrink: 0, fontSize: 12, color: C.label3 }}>
+                {providerName(s, sess.provider)}
+              </span>
+            )}
+            {s.isNarrow && s.conn !== 'connected' && <ConnectionIndicator state={s.conn} compact />}
             {since != null && (
               <span className="inline-flex" style={{ flexShrink: 0, gap: 4 }}>
                 <WaitAge since={since} />
@@ -148,6 +169,17 @@ export function ConversationPane({
             {sess?.needsApply && <Tag opt="needs-apply" color={C.attn}>{t('nav.session.needsApply')}</Tag>}
             {sess?.applyBlocked && <Tag opt="apply-blocked" color={C.attn}>{t('nav.session.applyBlocked')}</Tag>}
           </div>
+          {mobileWaitingCount > 0 && (
+            <button
+              type="button"
+              data-mobile-others-waiting=""
+              onClick={() => actions.setMobileTopTab('waiting')}
+              className="press hit-44"
+              style={{ flexShrink: 0, height: 28, padding: '0 10px', border: 'none', borderRadius: R.full, background: C.attnSoft, color: C.attn, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+            >
+              {t('nav.mobile.waitingOthers', { n: mobileWaitingCount })}
+            </button>
+          )}
           {hiddenPanes.length > 0 && (
             // 창이 좁아 칸 수 상한을 넘은 칸. 누르면 가장 앞의 숨은 칸과 이 칸의 자리를 맞바꾼다.
             <button
@@ -175,6 +207,19 @@ export function ConversationPane({
               {t('nav.split.othersWaiting', { n: othersWaiting.length })}
             </button>
           )}
+          {!s.isNarrow && focused && (
+            <IconButton
+              type="button"
+              data-find-toggle
+              label={t('nav.topbar.findInSession')}
+              title={t('nav.topbar.findInSessionTitle', { mod: MOD })}
+              onClick={() => actions.toggleFind()}
+              size={28}
+              color={C.label2}
+            >
+              <TextSearch size={15} />
+            </IconButton>
+          )}
           {multi && (
             <IconButton
               type="button"
@@ -190,7 +235,7 @@ export function ConversationPane({
             </IconButton>
           )}
           <PaneMenu sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} />
-          {onClose && (
+          {multi && onClose && (
             <IconButton
               type="button"
               data-split-close
@@ -206,7 +251,7 @@ export function ConversationPane({
         </div>
       )}
       {exec && <Stream key={exec} sessionId={exec} />}
-      {multi && focused && <FindBar pane />}
+      {focused && <FindBar pane />}
       {room?.archivedAt && exec ? (
         // 보관된 작업은 읽기 전용이다. 입력창 대신 안내와 해제 버튼을 둔다(바깥 여백은 Composer와 같은 규칙).
         //   떠 있는 입력창과 달리 대화 칸 맨 아래에 흐름대로 앉는다(높이를 따로 알릴 필요가 없다).

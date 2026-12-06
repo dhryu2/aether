@@ -240,7 +240,7 @@ export function ChipPicker<T extends string>({
                   {o.subtitle !== undefined && (
                     <span
                       className={subtitleMono ? 'font-mono' : undefined}
-                      style={{ fontSize: subtitleMono ? 10 : 10.5, color: C.label3 }}
+                      style={{ fontSize: 11, color: C.label3 }}
                     >
                       {o.subtitle}
                     </span>

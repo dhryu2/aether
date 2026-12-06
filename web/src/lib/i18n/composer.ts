@@ -112,4 +112,10 @@ export const composer: Dict = {
   'composer.findBar.prev': { ko: '이전', en: 'Previous' },
   'composer.findBar.next': { ko: '다음', en: 'Next' },
   'composer.findBar.close': { ko: '닫기', en: 'Close' },
+
+  // 좁은 칸·모바일 요약 칩
+  'composer.summary.title': { ko: '모델 · 강도 · 권한 설정', en: 'Model, effort & permission' },
+  'composer.summary.model': { ko: '모델', en: 'Model' },
+  'composer.summary.effort': { ko: '추론 강도', en: 'Reasoning effort' },
+  'composer.summary.permission': { ko: '권한 모드', en: 'Permission mode' },
 }

@@ -4,7 +4,7 @@
 //   손가락으로도 여닫는다: 닫혀 있으면 왼쪽 끝에서 오른쪽으로 밀어 열고, 열려 있으면 왼쪽으로 밀어 닫는다.
 import { useEffect, useRef } from 'react'
 import { actions, getState } from '../../lib/store'
-import { useScrimClose } from '../../lib/hooks'
+import { useEscape, useScrimClose } from '../../lib/hooks'
 import { Sidebar } from '../Sidebar'
 import { Z, alpha } from '../../design/tokens'
 
@@ -21,6 +21,7 @@ const standalone = () =>
 
 export function MobileDrawer({ open }: { open: boolean }) {
   const scrim = useScrimClose(() => actions.toggleDrawer(false))
+  useEscape(open, () => actions.toggleDrawer(false))
   const panelRef = useRef<HTMLDivElement>(null)
   const scrimRef = useRef<HTMLDivElement>(null)
 
@@ -112,6 +113,8 @@ export function MobileDrawer({ open }: { open: boolean }) {
         ref={panelRef}
         className="drawer-panel"
         data-drawer-open={open ? '1' : '0'}
+        aria-hidden={!open}
+        inert={!open ? true : undefined}
         style={{
           position: 'fixed',
           // 상태 표시줄·홈 막대 자리는 비운다(유리 판이 화면 끝에 붙지 않고 뜬다).

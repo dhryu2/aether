@@ -4,8 +4,8 @@ import { createStorageErrorReporter } from '../lib/errors'
 //   맨 아래에 Agent Brain(참딩)과 설정을 둔다(예전엔 상단바에 있었다).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, Loader, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, TextSearch, X, type LucideIcon } from 'lucide-react'
-import { actions, chromeSessionId, getState, isSplit, sessionTurn, useStore } from '../lib/store'
+import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, Loader, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, TextSearch, X, type LucideIcon } from 'lucide-react'
+import { actions, chromeSessionId, getState, sessionTurn, useStore } from '../lib/store'
 import { inboxRows } from '../lib/activityInbox'
 import { ConnectionIndicator } from './ConnectionIndicator'
 import { HandChip } from './TopBar'
@@ -284,7 +284,7 @@ function RailChip({ room }: { room: WorkspaceRoom }) {
   )
 }
 
-export function Sidebar() {
+export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   const s = useStore()
   const t = useT()
   const [query, setQuery] = useState('')
@@ -293,7 +293,7 @@ export function Sidebar() {
   const { active: activeRooms, archived: archivedRooms } = useMemo(() => splitArchived(s.rooms), [s.rooms])
   const groups = useMemo(() => groupRoomsByProject(activeRooms, s.sessions), [activeRooms, s.sessions])
   const narrow = s.isNarrow
-  const rail = s.sidebarCollapsed && !narrow
+  const rail = s.sidebarCollapsed && !narrow && !fullScreen
   // 접고 펼친 뒤 포커스는 토글 버튼에 둔다(처음 그릴 때는 건드리지 않는다).
   const toggleRef = useRef<HTMLButtonElement>(null)
   const railMounted = useRef(false)
@@ -301,23 +301,22 @@ export function Sidebar() {
     if (railMounted.current) toggleRef.current?.focus()
     railMounted.current = true
   }, [rail])
-  // 띠에는 대기 세션과 자동 재개 예약이 걸린 세션만. 대기가 위(오래 기다린 쪽이 먼저), 예약은 그 아래. 높이를 넘으면 맨 아래에 「+N」.
-  const waitingRooms = useMemo(
-    () =>
-      activeRooms
-        .filter((r) => r.attention === 'waiting' || r.autoResume)
-        .sort((a, b) => {
-          const wa = a.attention === 'waiting'
-          const wb = b.attention === 'waiting'
-          if (wa !== wb) return wa ? -1 : 1
-          return (a.attentionSince ?? Infinity) - (b.attentionSince ?? Infinity)
-        }),
-    [activeRooms],
-  )
-  const split = isSplit(s)
+  // 상단 활성 띠: 기다림 → 일하는 중(백그라운드 포함) → 자동 재개 예약 순으로 올린다.
+  const waitingRooms = useMemo(() => {
+    const rank = (r: WorkspaceRoom) =>
+      r.attention === 'waiting' ? 0 : r.attention === 'running' || r.attention === 'background' ? 1 : 2
+    return activeRooms
+      .filter((r) => r.attention === 'waiting' || r.attention === 'running' || r.attention === 'background' || r.autoResume)
+      .sort((a, b) => {
+        const d = rank(a) - rank(b)
+        if (d !== 0) return d
+        return (a.attentionSince ?? b.lastActivityAt ?? 0) - (b.attentionSince ?? a.lastActivityAt ?? 0)
+      })
+  }, [activeRooms])
   // 종은 알릴 것이 있을 때만 자리를 차지한다(HandChip이 같은 조건으로 그린다).
-  const railBell = split && s.presenceLive && inboxRows(s.rooms).length > 0 ? 46 : 0
-  const railFit = Math.max(1, Math.floor((s.paneH - 20 - 28 - 38 - 82 - 10 - 44 + 8 - railBell) / 44))
+  const railBell = !narrow && s.presenceLive && inboxRows(s.rooms).length > 0 ? 46 : 0
+  // 하단 Brain·설정 두 버튼(88px) 자리를 빼고 대기 칩 개수를 잰다.
+  const railFit = Math.max(1, Math.floor((s.paneH - 20 - 28 - 38 - 82 - 10 - 44 - 92 + 8 - railBell) / 44))
   const railShown = waitingRooms.length > railFit + 1 ? waitingRooms.slice(0, railFit) : waitingRooms
   const railMore = waitingRooms.length - railShown.length
 
@@ -403,26 +402,25 @@ export function Sidebar() {
 
   return (
     <aside
-      className="glass side-anim flex min-h-0 flex-col"
+      className={fullScreen ? 'flex min-h-0 flex-1 flex-col' : 'glass side-anim flex min-h-0 flex-col'}
       style={{
-        // 폭은 양쪽 다 직접 준다. 이 칸을 감싸 폭을 정해 주는 틀이 어디에도 없어서 100%를 주면
-        //   폰 서랍에서는 가장 긴 미리보기 글만큼, 데스크톱에서는 창 전체로 늘어나 대화 칸이 0이 된다(실측).
-        width: narrow ? 'min(320px, calc(100vw - 16px))' : rail ? 56 : 288,
+        // 폭은 양쪽 다 직접 준다. 모바일 상위 탭 전체 화면(fullScreen)은 가로를 꽉 채운다.
+        width: fullScreen ? '100%' : narrow ? 'min(320px, calc(100vw - 16px))' : rail ? 56 : 288,
         overflow: rail ? 'hidden' : undefined,
-        height: narrow ? '100%' : undefined,
-        // 가로로 눕힌 노치 폰(폭 760 이상)에서는 왼쪽 안전 영역을 비운다.
-        margin: narrow ? 0 : '10px 0 10px max(10px, env(safe-area-inset-left))',
-        flexShrink: 0,
+        height: fullScreen ? '100%' : narrow ? '100%' : undefined,
+        margin: fullScreen || narrow ? 0 : '10px 0 10px max(10px, env(safe-area-inset-left))',
+        flexShrink: fullScreen ? 1 : 0,
         gap: 10,
-        padding: '14px 10px 10px',
-        borderRadius: R.modal,
+        padding: fullScreen ? 'calc(env(safe-area-inset-top) + 12px) 14px 10px' : '14px 10px 10px',
+        borderRadius: fullScreen ? 0 : R.modal,
+        background: fullScreen ? C.bg : undefined,
       }}
     >
       {rail ? (
         <div className="side-fade flex min-h-0 flex-1 flex-col items-center" style={{ gap: 10 }}>
           {/* 펼쳤을 때의 「Aether」 글자를 대신한다. */}
           <img src={chamdingUrl} width={28} height={28} alt="Aether" style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />
-          {split && <ConnectionIndicator state={s.conn} compact />}
+          <ConnectionIndicator state={s.conn} compact />
           <IconButton
             type="button"
             ref={toggleRef}
@@ -459,7 +457,7 @@ export function Sidebar() {
           >
             <Plus size={20} />
           </IconButton>
-          {split && <HandChip inSidebar />}
+          <HandChip inSidebar />
           {waitingRooms.length > 0 && (
             <nav aria-label={t('nav.sidebar.waitingRail')} className="flex min-h-0 flex-col items-center" style={{ gap: 8, paddingTop: 4 }}>
               {railShown.map((room) => (
@@ -479,17 +477,47 @@ export function Sidebar() {
               )}
             </nav>
           )}
+          <div style={{ marginTop: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, paddingTop: 8, borderTop: `0.5px solid ${C.sep}`, width: '100%' }}>
+            <button
+              type="button"
+              aria-label={t('nav.topbar.brain')}
+              title={t('nav.topbar.brainTitle')}
+              onClick={() => actions.openBrain()}
+              className="brain-orb press icon-ghost hit-44 relative inline-flex items-center justify-center"
+              style={{ width: 38, height: 38, borderRadius: R.full, border: 'none', background: s.brainOpen ? C.tintSoft : 'transparent', cursor: 'pointer' }}
+            >
+              <img src={chamdingUrl} width={26} height={26} alt="" aria-hidden style={{ display: 'block', objectFit: 'contain' }} />
+              {s.reviewCount > 0 && (
+                <span className="count-badge" style={{ position: 'absolute', top: 0, right: 0, background: C.attn }}>
+                  {s.reviewCount > 99 ? '99+' : s.reviewCount}
+                </span>
+              )}
+            </button>
+            <IconButton
+              type="button"
+              label={t('nav.topbar.settings')}
+              title={t('nav.topbar.settings')}
+              onClick={() => actions.openSettings()}
+              className="hit-44 press icon-ghost"
+              size={36}
+              color={C.label2}
+              lift={false}
+            >
+              <Settings size={18} />
+            </IconButton>
+          </div>
         </div>
       ) : (
       <div className="side-fade flex min-h-0 flex-1 flex-col" style={{ gap: 10 }}>
       {/* 머리 버튼은 36, 사이 8 — 폰에서 누름 범위(index.css .hit-44)를 44로 넓혀도 이웃과 겹치지 않는다. */}
-      <div className="flex items-center" style={{ flexShrink: 0, gap: 8, paddingLeft: 10, '--hit-w': '44px' } as CSSProperties}>
-        <span className="inline-flex items-center" style={{ flex: 1, gap: 8, fontSize: 19, fontWeight: 700, letterSpacing: '-0.025em', color: C.label }}>
-          Aether
-          {split && <ConnectionIndicator state={s.conn} compact />}
+      <div className="flex items-center" style={{ flexShrink: 0, gap: 6, paddingLeft: fullScreen ? 2 : 6, '--hit-w': '44px' } as CSSProperties}>
+        <span className="inline-flex min-w-0 items-center" style={{ flex: 1, gap: 8, fontSize: 19, fontWeight: 700, letterSpacing: '-0.025em', color: C.label }}>
+          <img src={chamdingUrl} width={24} height={24} alt="" aria-hidden style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />
+          <span>Aether</span>
+          <ConnectionIndicator state={s.conn} compact />
         </span>
-        {split && <HandChip inSidebar />}
-        {!narrow && (
+        {!narrow && <HandChip inSidebar />}
+        {!narrow && !fullScreen && (
           <IconButton
             type="button"
             ref={toggleRef}
@@ -507,6 +535,7 @@ export function Sidebar() {
         <IconButton
           type="button"
           label={t('nav.sidebar.searchPast')}
+          title={`${t('nav.sidebar.searchPast')} (${MOD}+K)`}
           data-search-open
           onClick={() => { leaveDrawer(); actions.openSearch() }}
           className="hit-44 press icon-ghost"
@@ -528,9 +557,7 @@ export function Sidebar() {
         >
           <Plus size={20} />
         </IconButton>
-        {/* 폰의 "이 세션에서 찾기"는 상단바에서 여기로 옮겼다 — 상단바는 세션 이름 자리를 먼저 준다(감사 F4).
-            data-find-toggle: 찾기 바가 이 버튼 누름을 '바깥 누름'으로 보고 먼저 닫아 버리지 않게 한다(FindBar.tsx). */}
-        {narrow && chromeSessionId(s) && (
+        {narrow && !fullScreen && chromeSessionId(s) && (
           <IconButton
             type="button"
             label={t('nav.topbar.findInSession')}
@@ -544,7 +571,7 @@ export function Sidebar() {
             <TextSearch size={18} />
           </IconButton>
         )}
-        {narrow && (
+        {narrow && !fullScreen && (
           <IconButton
             type="button"
             label={t('nav.sidebar.closeList')}
@@ -557,14 +584,28 @@ export function Sidebar() {
             <X size={18} />
           </IconButton>
         )}
+        {fullScreen && (
+          <IconButton
+            type="button"
+            label={t('nav.topbar.settings')}
+            title={t('nav.topbar.settings')}
+            onClick={() => actions.openSettings()}
+            className="hit-44 press icon-ghost"
+            size={36}
+            color={C.label2}
+            lift={false}
+          >
+            <Settings size={19} />
+          </IconButton>
+        )}
       </div>
 
-      {/* label인 이유: 검색칸 둘레를 눌러도 검색칸이 켜진다. 폰에서는 hit-44로 세로 44까지 넓힌다. */}
+      {/* label인 이유: 검색칸 둘레를 눌러도 검색칸이 켜진다. 목록 필터 아이콘으로 전체 검색과 구분한다. */}
       <label
         className="side-search hit-44 hit-44-under flex items-center"
-        style={{ flexShrink: 0, gap: 8, height: 36, padding: '0 12px', borderRadius: R.chip, background: C.fill, color: C.label3 }}
+        style={{ flexShrink: 0, gap: 8, height: 36, padding: '0 8px 0 12px', borderRadius: R.chip, background: C.fill, color: C.label3 }}
       >
-        <Search size={16} style={{ flexShrink: 0 }} aria-hidden />
+        <ListFilter size={15} style={{ flexShrink: 0 }} aria-hidden />
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -573,9 +614,35 @@ export function Sidebar() {
           data-sidebar-search
           style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: C.label, fontSize: 15 }}
         />
+        {query && (
+          <IconButton
+            type="button"
+            label={t('brain.search.clear')}
+            onClick={(e) => { e.preventDefault(); setQuery('') }}
+            size={24}
+            color={C.label3}
+            lift={false}
+            className="hit-44"
+          >
+            <X size={14} />
+          </IconButton>
+        )}
       </label>
 
       <div className="scroll-area min-h-0 flex-1 overflow-y-auto" style={{ overflowX: 'hidden' }}>
+        {/* 그룹이 닫혀 있어도 기다리는·작업 중인 세션을 바로 찾도록 맨 위에 모은다. */}
+        {query.trim() === '' && waitingRooms.length > 0 && (
+          <section data-active-strip="" style={{ marginBottom: 10 }}>
+            <div style={{ padding: '2px 8px 4px', fontSize: 11.5, fontWeight: 600, color: C.label3 }}>
+              {t('nav.sidebar.activeStrip')}
+            </div>
+            <div className="flex flex-col" style={{ gap: 2 }}>
+              {waitingRooms.map((room) => (
+                <RoomRow key={`active-${room.id}`} room={room} />
+              ))}
+            </div>
+          </section>
+        )}
         {s.loadingSessions && total === 0 ? (
           // 세션 줄 모양의 자리표시. 글자 "불러오는 중"은 낭독기용으로만 남긴다.
           <div role="status" aria-busy="true" style={{ display: 'flex', flexDirection: 'column', gap: 16, padding: '12px 10px' }}>
@@ -680,18 +747,37 @@ export function Sidebar() {
         )}
       </div>
 
-      {/* 참딩이 앉는 자리(SPEC 8절). 확인하지 않은 학습 기록이 있으면 주황 숫자를 붙인다. */}
+      {/* 참딩이 앉는 자리. 확인하지 않은 검토 항목이 있으면 주황 숫자를 붙인다. 모바일 전체 화면은 하단 탭 막대에 검토가 있으므로 생략. */}
+      {!fullScreen && (
       <div className="flex items-center" style={{ flexShrink: 0, gap: 8, paddingTop: 10, borderTop: `0.5px solid ${C.sep}` }}>
         <button
           type="button"
           aria-label={t('nav.topbar.brain')}
           title={t('nav.topbar.brainTitle')}
-          onClick={() => { leaveDrawer(); actions.openBrain() }}
+          onClick={() => {
+            leaveDrawer()
+            if (!narrow && s.brainOpen) actions.closeBrain()
+            else actions.openBrain()
+          }}
           className="brain-orb press icon-ghost hit-44 inline-flex min-w-0 items-center"
-          style={{ gap: 10, height: 40, padding: '0 14px 0 6px', borderRadius: R.full, fontSize: 14, fontWeight: 500, color: C.label }}
+          style={{
+            gap: 10,
+            height: 40,
+            padding: '0 14px 0 6px',
+            borderRadius: R.full,
+            fontSize: 14,
+            fontWeight: 500,
+            color: C.label,
+            background: !narrow && s.brainOpen ? C.tintSoft : undefined,
+          }}
         >
           <img src={chamdingUrl} width={28} height={28} alt="" aria-hidden style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />
           <span className="truncate">{t('nav.topbar.brain')}</span>
+          {s.reviewCount > 0 && (
+            <span className="count-badge" style={{ background: C.attn }}>
+              {s.reviewCount > 99 ? '99+' : s.reviewCount}
+            </span>
+          )}
         </button>
         <span style={{ flex: 1 }} />
         <IconButton
@@ -707,6 +793,7 @@ export function Sidebar() {
           <Settings size={19} />
         </IconButton>
       </div>
+      )}
       </div>
       )}
     </aside>

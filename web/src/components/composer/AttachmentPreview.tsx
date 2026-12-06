@@ -62,7 +62,7 @@ export function AttachmentPreview({ items, pending, onRemove, onCancelPending, o
               <div key={i} className="inline-flex items-center" style={{ position: 'relative', gap: 7, maxWidth: 200, padding: '7px 10px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }} onContextMenu={menu}>
                 <FileText size={15} style={{ color: C.del, flexShrink: 0 }} />
                 <span className="truncate" style={{ fontSize: 12, fontWeight: 600, color: C.label2 }} title={a.name}>{a.name}</span>
-                <span style={{ fontSize: 10, color: C.label3, flexShrink: 0 }}>PDF</span>
+                <span style={{ fontSize: 11, color: C.label3, flexShrink: 0 }}>PDF</span>
                 {remove}
               </div>
             )
@@ -85,7 +85,7 @@ export function AttachmentPreview({ items, pending, onRemove, onCancelPending, o
               <div key={`p${p.id}`} role="status" aria-label={`${p.name}, ${label}`} className="inline-flex items-center" style={{ position: 'relative', gap: 7, maxWidth: 200, padding: '7px 10px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }}>
                 <Spinner size={14} thickness={2} />
                 <span aria-hidden className="truncate" style={{ fontSize: 12, fontWeight: 600, color: C.label2 }} title={p.name}>{p.name}</span>
-                <span aria-hidden style={{ fontSize: 10, color: C.label3, flexShrink: 0 }}>{label}</span>
+                <span aria-hidden style={{ fontSize: 11, color: C.label3, flexShrink: 0 }}>{label}</span>
                 {cancel}
               </div>
             )

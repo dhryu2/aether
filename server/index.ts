@@ -94,9 +94,14 @@ async function shutdown(code = 0) {
     // interrupt 병렬화 + 3s 상한(어떤 interrupt가 매달려도 종료 지연 방지). drainPending은 동기·멱등이라 무조건 실행.
     await Promise.race([
       Promise.allSettled(sessions.map((s) => s.interrupt())),
-      new Promise<void>((r) => setTimeout(r, 3000)),
+      new Promise<void>((r) => { const t = setTimeout(r, 3000); t.unref?.(); }),
     ]);
     for (const s of sessions) s.drainPending(st("notice.proto.serverShutdown"));
+    // 자식 CLI 프로세스·임시 첨부·브리지 서버가 고아로 남지 않도록 dispose를 병렬 실행(2s 상한).
+    await Promise.race([
+      Promise.allSettled(sessions.map((s) => s.dispose())),
+      new Promise<void>((r) => { const t = setTimeout(r, 2000); t.unref?.(); }),
+    ]);
     // 진행 중이던 재인증 자식 프로세스 정리(좀비 방지) — 등록된 provider 전부.
     //   한 provider를 이름으로 집어 쓰면 새 provider가 등록될 때 그쪽 로그인만 조용히 안 정리된다.
     for (const p of listProviders()) {

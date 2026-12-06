@@ -29,12 +29,23 @@ export type DiaryGeneration = {
   closed: boolean;
 };
 
+const MAX_SEALED_IDS = 10_000;
 let globalHold = 0;
 let nextToken = 1;
 const held = new Set<string>();
 const sealed = new Set<string>();
 const current = new Map<string, DiaryGeneration>();
 const cursor = new Map<string, Cursor>();
+
+function sealSessionId(sessionId: string): void {
+  sealed.delete(sessionId);
+  sealed.add(sessionId);
+  while (sealed.size > MAX_SEALED_IDS) {
+    const oldest = sealed.values().next().value;
+    if (oldest === undefined) break;
+    sealed.delete(oldest);
+  }
+}
 export function __resetSessionDiaryForTest(): void {
   globalHold = 0;
   nextToken = 1;
@@ -196,7 +207,7 @@ export function openDiaryGeneration(sessionId: string): DiaryGeneration {
 export function closeDiaryGeneration(sessionId: string, gen: DiaryGeneration): void {
   if (!gen.closed) gen.closed = true;
   if (current.get(sessionId)?.token === gen.token) current.delete(sessionId);
-  if (!current.has(sessionId)) sealed.add(sessionId);
+  if (!current.has(sessionId)) sealSessionId(sessionId);
 }
 
 /** 저장에 실패한 순번을 기억한다. 다음 사건이 이 번호를 다시 쓰지 못한다. */
@@ -211,14 +222,16 @@ export function diaryHighSeq(sessionId: string): number {
   return Math.max(cursor.get(sessionId)?.highSeq ?? 0, diaryMaxSeq(sessionId));
 }
 
-/** 세션을 지운 뒤의 늦은 저장을 막는다. */
+/** 세션을 지운 뒤의 늦은 저장을 막고, 지워진 세션의 메모리 커서·실패 추적을 회수한다. */
 export function retireDiary(sessionId: string): void {
   const gen = current.get(sessionId);
   if (gen) {
     closeDiaryGeneration(sessionId, gen);
-    return;
+  } else {
+    sealSessionId(sessionId);
   }
-  sealed.add(sessionId);
+  cursor.delete(sessionId);
+  failures.clear(`append:${sessionId}`);
 }
 
 function assertWritable(sessionId: string): void {

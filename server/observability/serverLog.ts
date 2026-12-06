@@ -75,6 +75,10 @@ export function installServerLog(opts: { dir: string; maxBytes?: number; keep?: 
         size += fs.writeSync(fd!, line);
       } catch (e) {
         off = true;
+        if (fd !== undefined) {
+          try { fs.closeSync(fd); } catch { /* 이미 닫힌 fd */ }
+          fd = undefined;
+        }
         orig.error("[aether] 서버 로그 파일 쓰기에 실패해 파일 기록을 끈다", e);
       } finally {
         busy = false;

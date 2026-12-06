@@ -27,11 +27,23 @@ export function RemoteAccessSection() {
     return () => { alive = false }
   }, [])
   // 허용 페이지는 다른 곳에서 끝나므로, 기다리는 동안만 결과를 다시 본다.
+  // 백그라운드 탭에서는 폴링을 건너뛰고 다시 보일 때 즉시 한 번 조회한다.
   const consent = remote?.state === 'consent'
   useEffect(() => {
     if (!consent) return
-    const timer = setInterval(() => { api.remoteAccess().then(setRemote, () => undefined) }, POLL_MS)
-    return () => clearInterval(timer)
+    let alive = true
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.hidden) return
+      api.remoteAccess().then((r) => alive && setRemote(r), () => undefined)
+    }
+    const timer = setInterval(poll, POLL_MS)
+    const onVis = () => { if (!document.hidden) poll() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => {
+      alive = false
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVis)
+    }
   }, [consent])
   const act = useCallback(async (call: () => Promise<RemoteAccessResponse>) => {
     setBusy(true)

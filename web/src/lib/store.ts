@@ -61,6 +61,7 @@ import { pendingQuestionnaire, type QuestionnaireAnswers } from './questionnaire
 import { opensWorkTurn, optimisticUserIndex } from './brief'
 import { eventsToMarkdown, transcriptLabelsKo } from './transcriptMarkdown'
 import { stepUserSeq, userSeqsOf } from './userJump'
+import { MAX_CACHED_CONVOS, pickEvictableConvos, removeOrder, touchOrder } from './convoEviction'
 
 // ── 언어(i18n) ── 기본 한국어, 설정에서 English 전환. 브라우저별 localStorage에 영속(기기 단위 선호).
 const LOCALE_KEY = 'aether.locale'
@@ -1101,6 +1102,33 @@ const pendingEvents: Record<string, AetherEvent[]> = {}
 let flushScheduled = false
 const flushAfterStop = new Set<string>()
 const userCursor = new Map<string, number | null>()
+const convoTouchOrder: string[] = []
+
+function evictOffscreenConvos() {
+  if (convoTouchOrder.length <= MAX_CACHED_CONVOS) return
+  const protectedIds = new Set<string>(visibleExecIds())
+  for (const id of convoTouchOrder) {
+    if (state.pendingSend[id] || state.loadingConvo[id] || oldestPendingCardSeq(state.convos[id]) !== null) {
+      protectedIds.add(id)
+    }
+  }
+  const toEvict = pickEvictableConvos(convoTouchOrder, protectedIds, MAX_CACHED_CONVOS)
+  if (toEvict.length === 0) return
+  const convos = { ...state.convos }
+  const lastSeq = { ...state.lastSeq }
+  const older = { ...state.older }
+  for (const id of toEvict) {
+    delete convos[id]
+    delete lastSeq[id]
+    delete older[id]
+    delete seen[id]
+    delete pendingEvents[id]
+    everCaughtUp.delete(id)
+    userCursor.delete(id)
+    removeOrder(convoTouchOrder, id)
+  }
+  set({ convos, lastSeq, older })
+}
 
 function hiddenSeq(id: string, seq: number): boolean {
   if (seq < 0) return false
@@ -1446,6 +1474,7 @@ function refreshSidePanes() {
 function prepareSideView(roomId: string) {
   const id = execOf(roomId) // 로딩 표시·convos는 실행 id 기준(옆 칸 Stream이 실행 id로 그린다)
   if (!id) return
+  touchOrder(convoTouchOrder, id)
   const fresh = !everCaughtUp.has(id)
   if (fresh) {
     set({ loadingConvo: { ...state.loadingConvo, [id]: true } })
@@ -1453,6 +1482,7 @@ function prepareSideView(roomId: string) {
     loadingTimers[id] = setTimeout(() => markCaughtUp(id), CAUGHT_UP_FALLBACK_MS)
   }
   if (!state.convos[id]) set({ convos: { ...state.convos, [id]: [] } })
+  evictOffscreenConvos()
 }
 function ensurePrimaryStream() {
   const id = state.activeId
@@ -1568,6 +1598,8 @@ function dropLocalSessionState(id: string) {
   delete older[id]
   delete seen[id]
   everCaughtUp.delete(id)
+  userCursor.delete(id)
+  removeOrder(convoTouchOrder, id)
   modelCache.delete(id)
   policyCache.delete(id)
   permissionModesCache.delete(id)
@@ -1969,7 +2001,9 @@ export const actions = {
 
     if (room.kind === 'dm' && room.sourceSessionId) {
       const sid = room.sourceSessionId
+      touchOrder(convoTouchOrder, sid)
       if (!state.convos[sid]) set({ convos: { ...state.convos, [sid]: [] } })
+      evictOffscreenConvos()
       if (fresh) {
         if (loadingTimers[sid]) clearTimeout(loadingTimers[sid])
         loadingTimers[sid] = setTimeout(() => markCaughtUp(sid), CAUGHT_UP_FALLBACK_MS)

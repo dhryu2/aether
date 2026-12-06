@@ -92,6 +92,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:todoList", file: path.join(TEST_DIR, "..", "..", "web", "test", "todoList.test.ts") },
   { name: "web:overlayOpen", file: path.join(TEST_DIR, "..", "..", "web", "test", "overlayOpen.test.ts") },
   { name: "web:turnOutline", file: path.join(TEST_DIR, "..", "..", "web", "test", "turnOutline.test.ts") },
+  { name: "web:convoEviction", file: path.join(TEST_DIR, "..", "..", "web", "test", "convoEviction.test.ts") },
   { name: "web:autoResume", file: path.join(TEST_DIR, "..", "..", "web", "test", "autoResume.test.ts") },
   { name: "web:handoff", file: path.join(TEST_DIR, "..", "..", "web", "test", "handoff.test.ts") },
   { name: "web:contextMenu", file: path.join(TEST_DIR, "..", "..", "web", "test", "contextMenu.test.ts") },

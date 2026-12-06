@@ -3,6 +3,8 @@
 use std::io::{BufRead, BufReader};
 #[cfg(not(windows))]
 use std::io::Read;
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -204,6 +206,8 @@ impl Worker {
         cmd.arg(core.join("server/index.mjs")).current_dir(core.join("server"));
         #[cfg(not(windows))]
         cmd.env("PATH", format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", login_shell_path()).trim_start_matches(':')).env("TMPDIR", &tmp);
+        #[cfg(unix)]
+        cmd.process_group(0); // 자식 서버를 독립 프로세스 그룹으로 묶어 강제 종료 시 손자 CLI 고아를 막는다
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000); // CREATE_NO_WINDOW: 서버 콘솔 창을 띄우지 않는다
         let spawned = cmd
@@ -247,6 +251,8 @@ impl Worker {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
+        #[cfg(unix)]
+        kill_process_group(child.id());
         let _ = child.kill();
         let _ = child.wait();
     }
@@ -337,6 +343,22 @@ pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() 
         }
     });
     Supervisor { tx, shared }
+}
+
+/// Unix에서 자식 서버가 만든 프로세스 그룹 전체에 SIGKILL을 보낸다(pid <= 0은 절대 보내지 않는다).
+#[cfg(unix)]
+fn kill_process_group(pid: u32) {
+    let Ok(pgid) = i32::try_from(pid) else { return };
+    if pgid <= 0 {
+        return;
+    }
+    extern "C" {
+        fn kill(pid: i32, sig: i32) -> i32;
+    }
+    const SIGKILL: i32 = 9;
+    unsafe {
+        let _ = kill(-pgid, SIGKILL);
+    }
 }
 
 #[cfg(test)]

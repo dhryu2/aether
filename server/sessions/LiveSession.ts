@@ -633,7 +633,15 @@ export class LiveSession {
     try {
       this.sendToRuntime(input);
     } catch (e) {
-      if (id) this.undelivered.set(id, input);
+      if (id) {
+        this.undelivered.delete(id);
+        this.undelivered.set(id, input);
+        while (this.undelivered.size > 32) {
+          const oldest = this.undelivered.keys().next().value;
+          if (oldest === undefined) break;
+          this.undelivered.delete(oldest);
+        }
+      }
       throw e;
     }
     if (id) this.undelivered.delete(id);
@@ -1093,9 +1101,13 @@ export class LiveSession {
   }
 
   async compactNotebook(): Promise<void> {
+    const deadline = Date.now() + 30_000;
     while (this.isCommandBusy) {
-      await new Promise((r) => setTimeout(r, 50));
+      if (this.disposed || this.ended) throw new Error(st("notice.proto.sessionEnded"));
+      if (Date.now() >= deadline) throw new Error(st("notice.session.readyTimeout", { ms: 30_000 }));
+      await new Promise<void>((r) => { const t = setTimeout(r, 50); t.unref?.(); });
     }
+    if (this.disposed || this.ended) throw new Error(st("notice.proto.sessionEnded"));
     await this.runtime.compactContext();
   }
 
@@ -1505,6 +1517,7 @@ export class LiveSession {
       this.endedPromise,
     ]).then(() => undefined);
     this.drainPending(st("notice.proto.sessionDeleted"));
+    this.undelivered.clear();
     this.releaseLog?.();
     this.releaseLog = null;
     return closing;

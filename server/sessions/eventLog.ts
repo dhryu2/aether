@@ -26,8 +26,19 @@ type PendingWrite = {
   reject?: (err: unknown) => void;
 };
 
+const MAX_CLOSED_IDS = 10_000;
 const logs = new Map<string, SessionEventLog>();
 const closedIds = new Set<string>();
+
+function markClosedId(id: string): void {
+  closedIds.delete(id);
+  closedIds.add(id);
+  while (closedIds.size > MAX_CLOSED_IDS) {
+    const oldest = closedIds.values().next().value;
+    if (oldest === undefined) break;
+    closedIds.delete(oldest);
+  }
+}
 
 export function eventLogFor(id: string): SessionEventLog {
   const found = logs.get(id);
@@ -41,7 +52,7 @@ export function eventLogFor(id: string): SessionEventLog {
 
 /** 세션을 지울 때 기록기를 닫는다. 늦은 저장이 기록기를 다시 만들지 않는다. */
 export function closeEventLog(id: string): void {
-  closedIds.add(id);
+  markClosedId(id);
   const found = logs.get(id);
   logs.delete(id);
   found?.close();

@@ -35,12 +35,33 @@ presenceRouter.get("/stream", (req: Request, res: Response) => {
   res.writeHead(200, SSE_HEADERS);
   res.flushHeaders?.();
 
+  const MAX_PRESENCE_BACKLOG_BYTES = 2 * 1024 * 1024;
   let closed = false;
+  let unsub: (() => void) | null = null;
+  let hb: ReturnType<typeof setInterval> | null = null;
+
+  function cleanup() {
+    if (closed) return;
+    closed = true;
+    if (hb) {
+      clearInterval(hb);
+      hb = null;
+    }
+    if (unsub) {
+      unsub();
+      unsub = null;
+    }
+  }
+
+  req.on("close", cleanup);
+  res.on("error", cleanup);
+
   const write = (chunk: string) => {
     if (closed) return;
     try {
-      if (!res.write(chunk)) {
-        // 역압이어도 스냅샷·갱신은 드롭하지 않는다.
+      if (!res.write(chunk) && (res.writableLength ?? 0) > MAX_PRESENCE_BACKLOG_BYTES) {
+        cleanup();
+        try { res.destroy?.(); } catch { /* 이미 닫힌 소켓 */ }
       }
     } catch {
       // 끊긴 클라이언트 연결은 구독만 정리한다.
@@ -49,24 +70,15 @@ presenceRouter.get("/stream", (req: Request, res: Response) => {
   };
 
   write(`event: snapshot\ndata: ${JSON.stringify(buildSnapshot())}\n\n`);
+  if (closed) return;
 
-  const unsub = sessionManager.subscribePresence((update) => {
+  unsub = sessionManager.subscribePresence((update) => {
     write(`data: ${JSON.stringify(update)}\n\n`);
   });
 
-  const hb = setInterval(() => {
+  hb = setInterval(() => {
     endIfRevoked(req, res, cleanup);
     if (closed) return;
     write("event: ping\ndata: {}\n\n");
   }, config.heartbeatMs);
-
-  function cleanup() {
-    if (closed) return;
-    closed = true;
-    clearInterval(hb);
-    unsub();
-  }
-
-  req.on("close", cleanup);
-  res.on("error", cleanup);
 });

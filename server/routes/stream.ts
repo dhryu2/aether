@@ -208,9 +208,11 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
   let unsub: (() => void) | null = null;
   let attached: LiveSession | null = null; // 현재 구독 중인 LiveSession 인스턴스(종료→재생성 감지용)
   let promotePoll: ReturnType<typeof setInterval> | null = null;
+  const MAX_STREAM_BACKLOG_BYTES = 4 * 1024 * 1024;
 
   // 역압(backpressure) 가드: 느린 클라에서 res.write가 false면 비필수 토큰 미리보기(partial)만 드롭하고
-  // 필수 이벤트는 항상 전송. write 실패(EPIPE 등)는 try/catch로 격리해 프로세스를 죽이지 않는다.
+  // 필수 이벤트는 항상 전송. half-open 소켓으로 버퍼가 상한(4MiB)을 넘으면 연결을 정리해 서버 메모리 고갈을 막는다.
+  // write 실패(EPIPE 등)는 try/catch로 격리해 프로세스를 죽이지 않는다.
   const write = (ev: AetherEvent) => {
     if (closed) return;
     if (ev.seq <= lastSeq) return;
@@ -229,9 +231,16 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
       return;
     }
     if (ev.seq > lastSeq) lastSeq = ev.seq;
-    if (!ok && !backpressured) {
-      backpressured = true;
-      res.once("drain", () => (backpressured = false));
+    if (!ok) {
+      if ((res.writableLength ?? 0) > MAX_STREAM_BACKLOG_BYTES) {
+        cleanup();
+        try { res.destroy?.(); } catch { /* 이미 닫힌 소켓 */ }
+        return;
+      }
+      if (!backpressured) {
+        backpressured = true;
+        res.once("drain", () => (backpressured = false));
+      }
     }
   };
 
@@ -338,10 +347,13 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
     }
   }
 
+  // 초기 replay/caught_up 중 연결이 이미 끊겼으면 폴링 타이머를 만들지 않는다(타이머 누수 방지).
+  if (closed) return;
+
   // 인스턴스-변경 폴(양 분기 공통): ① 디스크→live 승격 ② 크래시/종료된 live가 getOrResume로 *같은 id의 새 인스턴스*로
   //   재생성될 때 재부착. ②가 없으면 기존 SSE가 죽은 옛 session.subs에 묶여 새 이벤트를 못 받는 고아 구독이 된다
   //   (heartbeat는 옛 res로 계속 나가 클라 워치독도 안 깸 → 자동복구 불가, 새로고침해야 보임). gap은 attachLive가 보충.
-  // 잠든 세션은 마지막으로 보낸 순번 뒤의 사건을 읽어 보낸다. 읽기 실패나 삭제는 연결을 끊지 않는다.
+  // 잠든 세션은 마지막으로 보낸 순번 뒤의 사건을 읽어 보낸다. 삭제된 세션은 폴링을 멈추고 스트림을 닫는다.
   promotePoll = setInterval(() => {
     if (closed) return;
     const live = sessionManager.get(id);
@@ -358,6 +370,11 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
       return;
     }
     if (live) return;
+    if (!sessionManager.hasDiskSession(id)) {
+      cleanup();
+      try { res.end?.(); } catch { /* 이미 닫힌 연결 */ }
+      return;
+    }
     try {
       for (const ev of store.readEventsSince(id, lastSeq)) write(ev);
       replayFailed = false;

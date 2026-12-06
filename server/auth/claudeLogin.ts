@@ -216,7 +216,11 @@ export const claudeLogin = {
       term,
       buffer: "",
       exited: false,
-      timer: setTimeout(() => dispose(s), LOGIN_TIMEOUT_MS),
+      timer: (() => {
+        const t = setTimeout(() => dispose(s), LOGIN_TIMEOUT_MS);
+        t.unref?.();
+        return t;
+      })(),
     };
     active = s;
     term.onData((d) => {

@@ -33,16 +33,13 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close()
   event.waitUntil(
     (async () => {
-      // 화면 이동은 roomId 우선, 없으면 sessionId.
+      // 화면 이동은 roomId 우선, 없으면 sessionId. seq가 있으면 그 카드로 바로 이동한다.
       const roomId = data.roomId || data.sessionId
-      // 알림 클릭 → 앱 포커스 + 해당 방으로 이동.
-      //   iOS PWA는 백그라운드에서 페이지를 폐기해도 창(client)은 남겨둬서 focus+postMessage 경로를 타는데,
-      //   재생성된 페이지엔 postMessage가 유실된다(?s 없이 부팅 → 엉뚱한 세션). → Cache Storage에 pending
-      //   딥링크를 먼저 기록해두고(페이지가 부팅/복귀 시 소비·삭제), postMessage는 살아있는 페이지용 빠른 경로로 유지.
+      const seq = typeof data.seq === 'number' && Number.isFinite(data.seq) && data.seq > 0 ? data.seq : undefined
       if (roomId) {
         try {
           const cache = await caches.open('aether-deeplink')
-          await cache.put('/pending-session', new Response(JSON.stringify({ sessionId: roomId, ts: Date.now() })))
+          await cache.put('/pending-session', new Response(JSON.stringify({ sessionId: roomId, ...(seq != null ? { seq } : {}), ts: Date.now() })))
         } catch {
           /* Cache 실패 — postMessage/openWindow 경로만으로 동작 */
         }
@@ -51,13 +48,15 @@ self.addEventListener('notificationclick', (event) => {
       for (const c of wins) {
         if ('focus' in c) {
           await c.focus()
-          if (roomId) c.postMessage({ type: 'aether:open-session', sessionId: roomId })
+          if (roomId) c.postMessage({ type: 'aether:open-session', sessionId: roomId, ...(seq != null ? { seq } : {}) })
           return
         }
       }
-      // 열린 창이 없으면 새로 열기 — ?s=<id>로 시작해 해당 방을 활성화.
+      // 열린 창이 없으면 새로 열기 — ?s=<id>&seq=<n>으로 시작해 해당 카드까지 바로 이동한다.
       if (self.clients.openWindow) {
-        const url = roomId ? '/?s=' + encodeURIComponent(roomId) : '/'
+        const url = roomId
+          ? '/?s=' + encodeURIComponent(roomId) + (seq != null ? '&seq=' + encodeURIComponent(String(seq)) : '')
+          : '/'
         return self.clients.openWindow(url)
       }
     })(),

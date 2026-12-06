@@ -1,6 +1,6 @@
 // 대화 칸 하나. 채널 화면(원탁·루틴·게시판)은 걷어냈다. 항상 대화 스트림 하나다.
 import { useEffect, useLayoutEffect, useRef } from 'react'
-import { Archive, ChevronLeft, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
+import { Archive, ChevronLeft, FileWarning, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
 import { actions, providerName, showProviderTag, useStore } from '../../lib/store'
 import { focusedSessionId, hiddenPaneIds, otherWaitingPanes, visibleCapacity, visibleSessionIds, type PanePlace } from '../../lib/splitPane'
 import { inboxRows } from '../../lib/activityInbox'
@@ -18,6 +18,7 @@ import { Tag } from '../TopBar'
 import { TodoChip } from '../TodoChip'
 import { AutoResumeChip } from '../AutoResumeChip'
 import { PaneMenu, PaneMenuItems } from './PaneMenu'
+import { TurnOutlinePopover } from './TurnOutlinePopover'
 import { onContextMenuFor } from '../contextMenuFor'
 import { C, R } from '../../design/tokens'
 
@@ -56,6 +57,9 @@ export function ConversationPane({
   const mobileWaitingCount = s.isNarrow && s.presenceLive ? inboxRows(s.rooms).filter((r) => r.id !== sessionId).length : 0
   const focused = focusedSessionId(s.focusedId, s.activeId, s.sideIds, cap) === sessionId
   const exec = roomExecutionId(room)
+  const sessionConflicts = exec ? s.fileConflicts.filter((c) => c.sessions.some((x) => x.id === exec)) : []
+  const firstConflict = sessionConflicts[0]
+  const conflictOther = firstConflict?.sessions.find((x) => x.id !== exec)
   const sess = room?.sourceSessionId ? s.sessions.find((x) => x.id === room.sourceSessionId) : undefined
   // 상단 제목 섬에 있던 서비스·폴더는 제목에 마우스를 올리면 보인다.
   const headTitle = [title, sess && showProviderTag(s) ? providerName(s, sess.provider) : '', sess?.cwd ?? room?.cwd ?? ''].filter(Boolean).join(' · ')
@@ -195,6 +199,7 @@ export function ConversationPane({
           )}
           <AutoResumeChip plan={room?.autoResume} placement="pane" compact={s.isNarrow} />
           {exec && <TodoChip sessionId={exec} placement="pane" compact={s.isNarrow} />}
+          {exec && <TurnOutlinePopover roomId={sessionId} execId={exec} />}
           {othersWaiting.length > 0 && (
             // 확대 중에도 다른 칸의 대기를 놓치지 않게. 누르면 확대를 풀고 가장 오래 기다린 칸으로 간다(포커스 이동이 확대를 푼다).
             <button
@@ -248,6 +253,50 @@ export function ConversationPane({
               <X size={14} />
             </IconButton>
           )}
+        </div>
+      )}
+      {firstConflict && conflictOther && (
+        <div
+          data-file-conflict=""
+          className="flex items-center"
+          style={{
+            flexShrink: 0,
+            gap: 8,
+            padding: '6px 12px',
+            background: C.attnSoft,
+            borderBottom: `0.5px solid ${C.attnBorder}`,
+            fontSize: 12,
+            color: C.attn,
+          }}
+        >
+          <FileWarning size={14} style={{ flexShrink: 0 }} aria-hidden />
+          <span className="truncate" style={{ flex: 1, minWidth: 0 }}>
+            {t('nav.conflict.banner', { path: firstConflict.path, other: conflictOther.title || t('nav.session.untitled') })}
+            {sessionConflicts.length > 1 ? ` ${t('nav.conflict.more', { n: sessionConflicts.length - 1 })}` : ''}
+          </span>
+          <button
+            type="button"
+            className="press"
+            onClick={() => {
+              const otherRoom = `dm:${conflictOther.id}`
+              if (s.isNarrow) actions.selectSession(otherRoom)
+              else actions.openBeside(otherRoom)
+            }}
+            style={{
+              flexShrink: 0,
+              height: 24,
+              padding: '0 8px',
+              border: `0.5px solid ${C.attnBorder}`,
+              borderRadius: R.full,
+              background: C.cell,
+              color: C.attn,
+              fontSize: 11.5,
+              fontWeight: 600,
+              cursor: 'pointer',
+            }}
+          >
+            {t('nav.conflict.openOther')}
+          </button>
         </div>
       )}
       {exec && <Stream key={exec} sessionId={exec} />}

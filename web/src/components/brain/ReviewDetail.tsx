@@ -2,14 +2,14 @@
 //   기록은 먼저 그리고, git 상태는 따로 와서 채운다.
 //   실패한 명령과 할 일을 누르면 세션의 그 지점으로 가고, 바뀐 파일을 누르면 그 자리에서 변경 내용을 펼친다.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, Circle, CircleAlert } from 'lucide-react'
+import { ChevronDown, ChevronRight, Circle, CircleAlert, FileWarning, Send } from 'lucide-react'
 import type { ReviewDetailResponse, ReviewRow } from '@shared/brain'
-import { C, FONT } from '../../design/tokens'
+import { C, FONT, R } from '../../design/tokens'
 import { api } from '../../lib/api'
 import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { displayPath } from '../../lib/review'
-import { actions } from '../../lib/store'
+import { actions, useStoreSelector } from '../../lib/store'
 import { Button, Collapse, Skeleton } from '../ui'
 import { Group, RowLine } from './Bits'
 import { ReviewFile } from './ReviewFile'
@@ -47,6 +47,25 @@ export function ReviewDetail({ row, narrow, busy, onOpen, onDone }: {
   const [unrecordedOpen, setUnrecordedOpen] = useState(false)
   const [otherOpen, setOtherOpen] = useState(false)
   const [leftoversOpen, setLeftoversOpen] = useState(false)
+  const [followup, setFollowup] = useState('')
+  const [sendingFollowup, setSendingFollowup] = useState(false)
+  const conflicts = useStoreSelector((s) => s.fileConflicts)
+  const rowConflicts = conflicts.filter((c) => c.sessions.some((x) => x.id === row.id))
+
+  async function sendFollowup() {
+    const text = followup.trim()
+    if (!text || sendingFollowup) return
+    setSendingFollowup(true)
+    try {
+      await api.sendMessage(row.id, text)
+      setFollowup('')
+      actions.showNotice({ title: t('brain.review.followupSent') })
+    } catch {
+      actions.showError(t('brain.review.actionFailed'))
+    } finally {
+      setSendingFollowup(false)
+    }
+  }
 
   // 같은 세션의 새로고침은 화면을 비우지 않는다(스크롤과 펼침을 지킨다). 다른 세션으로 바뀔 때만 비운다.
   useEffect(() => {
@@ -256,9 +275,73 @@ export function ReviewDetail({ row, narrow, busy, onOpen, onDone }: {
         )}
 
         <p style={{ margin: '24px 0 0', fontSize: 12.5, lineHeight: 1.5, color: C.label3 }}>{t('brain.review.footnote')}</p>
+        {rowConflicts.length > 0 && (
+          <div style={{ marginTop: 14, padding: '10px 12px', borderRadius: R.field, background: C.attnSoft, border: `0.5px solid ${C.attnBorder}`, display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {rowConflicts.map((c) => {
+              const other = c.sessions.find((x) => x.id !== row.id)
+              return (
+                <div key={c.path} className="flex items-center" style={{ gap: 6, fontSize: 12.5, color: C.attn }}>
+                  <FileWarning size={14} style={{ flexShrink: 0 }} aria-hidden />
+                  <span style={{ overflowWrap: 'anywhere' }}>
+                    <span className="font-mono">{c.path}</span> — {t('brain.review.conflictWarn', { other: other?.title || t('brain.review.untitled') })}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        )}
       </div>
 
-      <div style={{ flexShrink: 0, display: 'flex', gap: 8, justifyContent: narrow ? undefined : 'flex-end', padding: '10px 0 0', borderTop: `0.5px solid ${C.sepSoft}`, background: C.bg }}>
+      {/* 검토함에서 바로 수정 요청 보내기 */}
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          void sendFollowup()
+        }}
+        style={{
+          flexShrink: 0,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: '8px 0 6px',
+          borderTop: `0.5px solid ${C.sepSoft}`,
+        }}
+      >
+        <input
+          value={followup}
+          onChange={(e) => setFollowup(e.target.value)}
+          disabled={sendingFollowup}
+          placeholder={t('brain.review.followupPlaceholder')}
+          aria-label={t('brain.review.followupPlaceholder')}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            height: narrow ? 40 : 34,
+            padding: '0 12px',
+            borderRadius: R.full,
+            border: `0.5px solid ${C.sep}`,
+            background: C.cell2,
+            color: C.label,
+            fontSize: 13.5,
+            outline: 'none',
+          }}
+        />
+        <Button
+          type="submit"
+          tone="primary"
+          height={narrow ? 40 : 34}
+          paddingX={12}
+          fontSize={13}
+          disabled={!followup.trim() || sendingFollowup}
+        >
+          <span className="inline-flex items-center" style={{ gap: 5 }}>
+            <Send size={13} aria-hidden />
+            {t('brain.review.followupSend')}
+          </span>
+        </Button>
+      </form>
+
+      <div style={{ flexShrink: 0, display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: narrow ? undefined : 'flex-end', padding: '6px 0 0', background: 'transparent' }}>
         <Button tone="gray" height={narrow ? 44 : 36} grow={narrow} onClick={() => onOpen()} disabled={busy}>{t('brain.review.openSession')}</Button>
         <Button
           tone="gray"
@@ -266,8 +349,7 @@ export function ReviewDetail({ row, narrow, busy, onOpen, onDone }: {
           grow={narrow}
           disabled={busy}
           onClick={() => {
-            // 검토함 창(z 70)이 넘기기 창(z 52)보다 위라서 먼저 닫는다.
-            actions.closeBrain()
+            if (narrow) actions.closeBrain()
             actions.selectSession(row.id)
             actions.openReview(row.id)
           }}

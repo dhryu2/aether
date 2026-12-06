@@ -125,6 +125,7 @@ export type BrowserPushPayload = {
   title: string;
   body: string;
   sessionId?: string;
+  seq?: number;
   tag?: string;
 };
 
@@ -136,6 +137,7 @@ export function toBrowserPayload(intent: NotifyIntent): BrowserPushPayload {
     title: intent.title,
     body: intent.body,
     sessionId: intent.sessionId,
+    ...(intent.seq != null ? { seq: intent.seq } : {}),
     tag: intent.topic === "context" ? `ctx-${intent.sessionId}` : intent.sessionId,
   };
 }

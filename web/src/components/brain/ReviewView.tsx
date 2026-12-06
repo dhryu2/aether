@@ -1,7 +1,7 @@
 // 검토함. 끝난 세션의 변경·실패·할 일을 기록에서 모아 목록과 상세로 보이고, 사람이 "검토 완료"로 처리한다.
 //   넓은 화면은 목록 옆에 상세, 폰은 목록과 상세가 번갈아 전체 화면이다(뒤로 가기는 창 껍데기가 그린다).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKey } from 'react'
-import { CircleAlert } from 'lucide-react'
+import { CircleAlert, Columns2 } from 'lucide-react'
 import type { ReviewRow } from '@shared/brain'
 import { C, R } from '../../design/tokens'
 import { api } from '../../lib/api'
@@ -14,6 +14,8 @@ import { findRoom } from '../../lib/workspaceRooms'
 import { Button, EmptyState, Skeleton } from '../ui'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { ReviewDetail } from './ReviewDetail'
+import { CompareSheet } from './CompareSheet'
+import { loadFanoutGroups } from '../../lib/fanoutStart'
 import { useBrainChrome } from './useBrainChrome'
 
 const optionId = (id: string) => `review-opt-${id}`
@@ -29,6 +31,7 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
   const [loadError, setLoadError] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [detailOpen, setDetailOpen] = useState(false) // 폰에서 상세 화면인지
+  const [compareOpen, setCompareOpen] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [skeleton, setSkeleton] = useState(false)
   const [live, setLive] = useState('')
@@ -194,8 +197,20 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
     )
   }
 
+  const canCompare = (rows?.length ?? 0) >= 2 || loadFanoutGroups().length > 0
+
   const listPane = (
     <div className="scroll-area" style={narrow ? { flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', margin: '0 -12px' } : { width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', paddingRight: 8 }}>
+      {canCompare && (
+        <div style={{ padding: '0 12px 8px', display: 'flex', justifyContent: 'flex-end' }}>
+          <Button tone="gray" height={32} paddingX={10} fontSize={12.5} onClick={() => setCompareOpen(true)}>
+            <span className="inline-flex items-center" style={{ gap: 5 }}>
+              <Columns2 size={13} aria-hidden />
+              {t('brain.compare.open')}
+            </span>
+          </Button>
+        </div>
+      )}
       {rows === null ? (
         skeleton ? (
           <div role="status" aria-label={t('brain.loading')} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '8px 4px' }}>
@@ -246,6 +261,7 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
           />
         </div>
       )}
+      {compareOpen && <CompareSheet rows={rows ?? []} onClose={() => setCompareOpen(false)} />}
     </div>
   )
 }

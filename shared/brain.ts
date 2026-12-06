@@ -146,3 +146,22 @@ export type ProjectRecapSession = {
 };
 
 export type ProjectRecapResponse = { sessions: ProjectRecapSession[] };
+
+/** 다중 세션이 같은 폴더의 같은 파일을 함께 고쳤을 때의 경고 항목. */
+export type FileConflictSession = {
+  id: string;
+  title: string;
+  provider: string;
+  attention?: string;
+  seq: number;
+  lastActivityAt: number;
+};
+
+export type FileConflict = {
+  /** 작업 폴더(cwd) 기준 표시 경로. */
+  path: string;
+  cwd: string;
+  sessions: FileConflictSession[];
+};
+
+export type FileConflictsResponse = { conflicts: FileConflict[] };

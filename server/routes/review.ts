@@ -15,7 +15,7 @@ import os from "node:os";
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import type { AgentEvent } from "../../shared/agentEvent";
-import type { FileTraceEntry, FileTraceResponse, ProjectRecapResponse, ProjectRecapSession, ReviewDetailResponse, ReviewFileDiffResponse, ReviewLeftover, ReviewListResponse, ReviewMarkResponse, ReviewRequestResponse, ReviewRow, ReviewSessionHead, ReviewSummary } from "../../shared/brain";
+import type { FileConflictsResponse, FileTraceEntry, FileTraceResponse, ProjectRecapResponse, ProjectRecapSession, ReviewDetailResponse, ReviewFileDiffResponse, ReviewLeftover, ReviewListResponse, ReviewMarkResponse, ReviewRequestResponse, ReviewRow, ReviewSessionHead, ReviewSummary } from "../../shared/brain";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { folderFileDiffAsync, folderGrepAsync, folderHeadCommit, folderReviewStateAsync, folderUncommittedChanges, isGitRepo, isolatedWorkspaceExists, type FolderReviewState } from "../sessions/isolatedWorkspace";
@@ -23,6 +23,7 @@ import { lastSeqFromDisk, readEventsPage } from "../sessions/persistence";
 import { isHiddenSeq } from "../sessions/rewind";
 import { sessionManager } from "../sessions/SessionManager";
 import { summarizeReview } from "../sessions/reviewSummary";
+import { detectFileConflicts } from "../sessions/fileConflicts";
 import { recentUserTexts } from "../sessions/handoff";
 import { reviewRequestText } from "../sessions/reviewRequest";
 import { listProviders, providerAvailability } from "../providers/registry";
@@ -129,6 +130,44 @@ reviewRouter.get("/", async (_req: Request, res: Response) => {
     res.json(body);
   } catch (error) {
     void reportResponseError(res, error, { component: "routes", operation: "review.list" });
+    res.status(500).json({ error: st("routes.review.readFailed") });
+  }
+});
+
+const CONFLICT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const CONFLICT_MAX_SCAN = 40;
+
+reviewRouter.get("/conflicts", async (_req: Request, res: Response) => {
+  try {
+    const since = Date.now() - CONFLICT_WINDOW_MS;
+    const candidates = sessionManager
+      .list()
+      .filter((s) => !s.archivedAt && (s.lastActivityAt ?? s.createdAt) >= since)
+      .sort((a, b) => (b.lastActivityAt ?? b.createdAt) - (a.lastActivityAt ?? a.createdAt))
+      .slice(0, CONFLICT_MAX_SCAN);
+    const records = [];
+    for (const item of candidates) {
+      try {
+        const c = compute(item.id, sessionManager.reviewedSeqOf(item.id) ?? 0);
+        if (!c.summary.changedFiles.length) continue;
+        records.push({
+          id: item.id,
+          title: item.displayName,
+          provider: item.provider,
+          cwd: item.cwd,
+          attention: item.attention,
+          lastActivityAt: item.lastActivityAt ?? item.createdAt,
+          changedFiles: c.summary.changedFiles,
+        });
+      } catch {
+        /* 읽을 수 없는 세션 하나가 충돌 검사를 막지 않는다 */
+      }
+      await new Promise((r) => setImmediate(r));
+    }
+    const body: FileConflictsResponse = { conflicts: detectFileConflicts(records) };
+    res.json(body);
+  } catch (error) {
+    void reportResponseError(res, error, { component: "routes", operation: "review.conflicts" });
     res.status(500).json({ error: st("routes.review.readFailed") });
   }
 });

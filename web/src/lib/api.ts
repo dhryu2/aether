@@ -26,7 +26,7 @@ import type {
   BackgroundModelChoicesResponse,
 } from './types'
 import type { DeletedSessionRow, SearchHit } from './brain'
-import type { FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewFileDiffResponse, ReviewListResponse, ReviewMarkResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
+import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewFileDiffResponse, ReviewListResponse, ReviewMarkResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TaskQueueResponse, TaskQueueItem } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
@@ -421,6 +421,7 @@ export const api = {
 
   // ── 작업 검토함 ──
   reviewList: () => req<ReviewListResponse>('/api/review'),
+  reviewConflicts: () => req<FileConflictsResponse>('/api/review/conflicts'),
   /** git=false면 서버가 git 상태를 건너뛴다(기록만 먼저 그릴 때). */
   reviewDetail: (id: string, git: boolean) => req<ReviewDetailResponse>(`/api/review/${encodeURIComponent(id)}${git ? '' : '?git=0'}`),
   /** 새 세션 빈 화면용: 같은 프로젝트 폴더의 최근 세션 요약. 옛 서버는 404를 준다. */

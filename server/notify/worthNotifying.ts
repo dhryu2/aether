@@ -22,6 +22,8 @@ export type NotifyIntent = {
   kind?: SessionAttentionKind;
   /** 한도 막힘이 풀리는 시각(ms). provider가 해제 시각을 알릴 때만 있다. */
   until?: number;
+  /** 알림의 근거가 된 사건 순번. 클릭 시 해당 카드로 바로 이동할 때 쓴다. */
+  seq?: number;
 };
 
 export type NotifySessionInfo = {
@@ -113,7 +115,7 @@ export function worthNotifying(
   agentEvents: AgentEvent[],
   session: NotifySessionInfo,
 ): NotifyIntent | undefined {
-  const base = { sessionId: session.id };
+  const base = { sessionId: session.id, ...(typeof ev.seq === "number" && ev.seq > 0 ? { seq: ev.seq } : {}) };
   if (isControlEvent(ev, "permission_request")) {
     return {
       ...base,

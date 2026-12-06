@@ -18,6 +18,7 @@ export type NotifySession = {
   readonly id: string;
   readonly cwd: string;
   name?: string;
+  readonly generatedName?: string;
   readonly provider: string;
   readonly isDisposed: boolean;
   /** 메인 턴이 끝난 뒤에도 백그라운드 작업. 하나라도 남아 있으면 완료 알림은 아직 이르다. */
@@ -35,7 +36,7 @@ export type NotifyState = {
 };
 
 function displayNameOf(session: NotifySession): string {
-  return session.name?.trim() || path.basename(session.cwd) || session.id.slice(0, 8);
+  return session.name?.trim() || session.generatedName?.trim() || path.basename(session.cwd) || session.id.slice(0, 8);
 }
 
 function providerNameOf(session: NotifySession): string {
@@ -56,7 +57,7 @@ export function considerNotify(session: NotifySession, ev: AetherEvent, state: N
       state.ctxWarned = true;
       return {
         title: st("notify.ctx.title"),
-        body: st("notify.ctx.body", { name: session.name ?? st("notify.ctx.fallbackName"), pct: Math.round(pct * 100) }),
+        body: st("notify.ctx.body", { name: session.name?.trim() || session.generatedName?.trim() || st("notify.ctx.fallbackName"), pct: Math.round(pct * 100) }),
         sessionId: session.id,
         topic: "context",
       };

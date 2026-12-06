@@ -15,6 +15,7 @@ import { blocksFromMessage, encodeDraft } from './composerBlocks'
 import { executionId as roomExecutionId, executionIdFor, findRoom, roomIdForExecution } from './workspaceRooms'
 import { searchRequestUrl } from './searchFilters'
 import { AGENT_EVENT_CONTRACT_VERSION } from '../../../shared/agentEvent'
+import type { FileConflict } from '@shared/brain'
 import { startSameWorkFanout } from './fanoutStart'
 import { groupSessions, projectKey } from './sessionGroups'
 import {
@@ -193,16 +194,21 @@ const swReady = (): Promise<ServiceWorkerRegistration> =>
 //   창은 남겨둬 SW가 postMessage 경로를 타는데, 재생성된 페이지엔 그 메시지가 유실된다(→ 엉뚱한 세션으로 부팅).
 //   SW가 마커를 먼저 기록해두므로 부팅(init)·복귀(visibilitychange) 시 여기서 읽어 활성화한다.
 //   30초 이내 신선분만 유효(오래된 잔존 마커로 엉뚱한 점프 방지), 읽으면 즉시 삭제(1회성).
-async function consumePendingDeepLink(): Promise<string | null> {
+type DeepLinkTarget = { sessionId: string; seq?: number }
+
+async function consumePendingDeepLink(): Promise<DeepLinkTarget | null> {
   if (typeof caches === 'undefined') return null
   try {
     const c = await caches.open('aether-deeplink')
     const res = await c.match('/pending-session')
     if (!res) { deepLinkFailure.reset(); return null }
     await c.delete('/pending-session')
-    const d = (await res.json()) as { sessionId?: string; ts?: number }
+    const d = (await res.json()) as { sessionId?: string; seq?: number; ts?: number }
     deepLinkFailure.reset()
-    if (typeof d.sessionId === 'string' && typeof d.ts === 'number' && Date.now() - d.ts < 30_000) return d.sessionId
+    if (typeof d.sessionId === 'string' && typeof d.ts === 'number' && Date.now() - d.ts < 30_000) {
+      const seq = typeof d.seq === 'number' && Number.isFinite(d.seq) && d.seq > 0 ? d.seq : undefined
+      return { sessionId: d.sessionId, ...(seq != null ? { seq } : {}) }
+    }
   } catch (error) {
     deepLinkFailure.report(error)
     /* Cache 미지원/실패 — 딥링크 없이 정상 부팅 */
@@ -210,26 +216,23 @@ async function consumePendingDeepLink(): Promise<string | null> {
   return null
 }
 
-// 알림 클릭 딥링크(①): 이미 열린 창에서 알림을 누르면 SW가 'aether:open-session'을 postMessage → 그 세션 활성화.
-//   모듈 1회 바인딩(StrictMode 이중 init·중복 등록 방지).
+// 알림 클릭 딥링크: 이미 열린 창에서 알림을 누르면 SW가 'aether:open-session'을 postMessage → 그 세션/카드로 바로 이동.
 let swMsgBound = false
 function bindSwMessages() {
   if (swMsgBound || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return
   swMsgBound = true
   navigator.serviceWorker.addEventListener('message', (e) => {
-    const d = e.data as { type?: string; sessionId?: string } | undefined
+    const d = e.data as { type?: string; sessionId?: string; seq?: number } | undefined
     if (d?.type === 'aether:open-session' && typeof d.sessionId === 'string') {
-      // iOS PWA의 notificationclick → client.focus() 경로는 visibilitychange/pageshow가 생략될 수 있다.
-      // 남은 textarea 포커스와 stale visualViewport 높이를 세션 전환 전에 명시적으로 복구한다.
       recoverAppViewport()
-      void actions.openSessionFromPush(d.sessionId)
+      const seq = typeof d.seq === 'number' && Number.isFinite(d.seq) && d.seq > 0 ? d.seq : undefined
+      void actions.openSessionFromPush(d.sessionId, seq)
     }
   })
-  // 백그라운드 복귀 시 pending 딥링크 소비 — 페이지가 살아있었지만 postMessage가 복귀 타이밍에 유실된 경우 커버.
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return
-    void consumePendingDeepLink().then((sid) => {
-      if (sid) void actions.openSessionFromPush(sid)
+    void consumePendingDeepLink().then((target) => {
+      if (target) void actions.openSessionFromPush(target.sessionId, target.seq)
     })
   })
 }
@@ -342,6 +345,8 @@ export type State = {
   brainTab: BrainTab
   /** 아직 검토 완료하지 않은 작업 수. 사이드바·모바일 탭 배지에 표시한다. */
   reviewCount: number
+  /** 다중 세션이 같은 폴더의 같은 파일을 함께 고쳤을 때의 경고 목록. */
+  fileConflicts: FileConflict[]
   searchOpen: boolean // 지난 대화 검색 팝업(세션 목록 머리의 검색 아이콘, Cmd/Ctrl+K)
   brainOpenNonce: number // 닫힘 애니메이션 중 재오픈해도 새 Draw를 구분하는 세대
   kSearchNonce: number // 실제 debounce를 통과한 검색 요청 세대 — Recall 180ms 지연 식별
@@ -455,6 +460,7 @@ let state: State = {
   brainOpen: false,
   brainTab: 'review',
   reviewCount: 0,
+  fileConflicts: [],
   searchOpen: false,
   brainOpenNonce: 0,
   kSearchNonce: 0,
@@ -1718,24 +1724,26 @@ export const actions = {
     applyDocLang(state.locale) // 부팅 시 <html lang> 동기화(초기 localStorage 로케일).
     // 언어의 정본은 서버다. 다른 기기에서 고른 언어를 따르고, 부팅은 서버 언어를 덮지 않는다.
     void api.getLocale().then(({ locale }) => { if (locale !== state.locale) applyLocale(locale) }).catch(() => { /* 옛 서버·일시 실패는 저장된 화면 언어로 계속 */ })
-    // 푸시 알림 딥링크(①): ?s=<id>로 진입하면 그 세션을 활성화. URL은 즉시 정리(새로고침 시 재고정 방지).
-    let deepLinkId: string | null = null
+    let deepLink: DeepLinkTarget | null = null
     if (typeof window !== 'undefined') {
       try {
         const u = new URL(window.location.href)
         const sid = u.searchParams.get('s')
+        const seqRaw = u.searchParams.get('seq')
+        const parsedSeq = seqRaw ? Number(seqRaw) : NaN
+        const seq = Number.isFinite(parsedSeq) && parsedSeq > 0 ? parsedSeq : undefined
         if (sid) {
-          deepLinkId = sid
+          deepLink = { sessionId: sid, ...(seq != null ? { seq } : {}) }
           u.searchParams.delete('s')
+          u.searchParams.delete('seq')
           window.history.replaceState(null, '', u.pathname + u.search + u.hash)
         }
       } catch (error) {
         reportClientError(error, { component: 'navigation', operation: 'web.deeplink.url', severity: 'warning' })
         /* URL 파싱 실패 — 딥링크 없이 부팅 */
       }
-      bindSwMessages() // 이미 열린 창에서 알림 클릭 시 SW→앱 메시지 수신 + 복귀 시 pending 소비(1회 바인딩)
-      // ?s가 없으면 SW가 남긴 pending 딥링크 폴백 — 페이지 폐기 후 재생성 부팅(postMessage 유실 케이스)을 커버.
-      if (!deepLinkId) deepLinkId = await consumePendingDeepLink()
+      bindSwMessages()
+      if (!deepLink) deepLink = await consumePendingDeepLink()
     }
     await actions.loadProviders()
     // 업데이트 뒤 새로 고친 직후라면 완료 토스트를 한 번 띄운다.
@@ -1795,8 +1803,8 @@ export const actions = {
     const stored = loadPanes()
     let ids = stored.ids.filter((id) => alive.has(id))
     let focused: string | null = stored.focusedId && ids.includes(stored.focusedId) ? stored.focusedId : (ids[0] ?? null)
-    const deepRoom = deepLinkId
-      ? (state.rooms.find((r) => r.id === deepLinkId) ?? state.rooms.find((r) => r.sourceSessionId === deepLinkId))
+    const deepRoom = deepLink
+      ? (state.rooms.find((r) => r.id === deepLink.sessionId) ?? state.rooms.find((r) => r.sourceSessionId === deepLink.sessionId))
       : undefined
     if (deepRoom && deepRoom.status !== 'corrupted') {
       const decided = decideSelectSession(
@@ -1820,6 +1828,11 @@ export const actions = {
     }
     if (ids[0]) {
       commitPanes({ activeId: ids[0], sideIds: ids.slice(1), focusedId: focused })
+      if (deepRoom && state.isNarrow) set({ mobileInChat: true })
+      if (deepRoom && deepLink?.seq != null) {
+        const targetExec = roomExecutionId(deepRoom) ?? deepRoom.id
+        set({ jumpToSeq: { id: targetExec, seq: deepLink.seq, nonce: Date.now() } })
+      }
     }
     set({ booting: false }) // 세션 선택 완료 → 부팅 마스크 해제(활성세션 있으면 Stream의 ChatSkeleton이 이어받고, 없으면 NoActive 표시)
     if (typeof window !== 'undefined') {
@@ -2529,14 +2542,15 @@ export const actions = {
   },
 
   // 알림 클릭/딥링크로 특정 세션 열기 — 목록에 없으면 새로고침 후 활성화. 모바일 드로어는 닫음.
-  async openSessionFromPush(id: string) {
-    // 방 id 또는 sessionId.
+  async openSessionFromPush(id: string, seq?: number) {
+    // 방 id 또는 sessionId. seq가 있으면 해당 카드 위치로 바로 이동한다.
     if (!findRoom(state.rooms, id) && !state.rooms.some((r) => r.sourceSessionId === id)) {
       await actions.refreshSessions()
     }
     const room = findRoom(state.rooms, id) ?? state.rooms.find((r) => r.sourceSessionId === id)
     if (!room || room.status === 'corrupted') return
-    actions.selectSession(room.id)
+    if (seq != null && seq > 0) actions.openSessionAt(room.id, seq)
+    else actions.selectSession(room.id)
     if (state.drawerOpen) set({ drawerOpen: false })
   },
 
@@ -2998,6 +3012,14 @@ export const actions = {
       actions.setReviewCount(r.rows.length)
     } catch {
       /* 일시 오류 무시 */
+    }
+  },
+  async refreshFileConflicts() {
+    try {
+      const r = await api.reviewConflicts()
+      set({ fileConflicts: r.conflicts })
+    } catch {
+      /* 옛 서버 또는 일시 오류 무시 */
     }
   },
   closeBrain() {

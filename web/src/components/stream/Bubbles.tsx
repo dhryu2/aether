@@ -58,7 +58,8 @@ export const UserBubble = memo(function UserBubble({
   const archived = useSessionArchived(sessionId)
   const canRewind = seq != null && seq > 0 && !archived // 보관된 세션은 읽기 전용 — 서버도 409
   return (
-    <div className="bubble-max self-end flex flex-col" style={{ gap: 6, alignItems: 'flex-end' }}>
+    // bubble-row = 이 틀 위에 마우스를 올리면 아래 복사·되돌리기 버튼이 나타난다(index.css).
+    <div className="bubble-row bubble-max self-end flex flex-col" style={{ gap: 6, alignItems: 'flex-end' }}>
       {images && images.length > 0 && <Attachments images={images} />}
       {documents && documents.length > 0 && <DocChips documents={documents} />}
       {texts && texts.length > 0 && <TextChips texts={texts} />}
@@ -67,7 +68,7 @@ export const UserBubble = memo(function UserBubble({
         // 버튼은 말풍선 아래에 가로로 오른쪽 끝을 맞춰 둔다. 답변 아래 복사 줄과 같은 자리다.
         //   한때 말풍선 왼쪽에 세로로 띄웠는데, 폰에서는 말풍선 옆에 아이콘 기둥이 서서 어색했다(2026-10-06 사용자 판단).
         //   --hit-w·--hit-h: 폰에서 넓힌 누름 범위가 옆 버튼과 위 말풍선을 덮지 않게 줄인다(index.css .hit-44).
-        <div className="bubble-row flex flex-col" style={{ maxWidth: '100%', alignItems: 'flex-end', gap: 4, ...(handoffFrom ? { width: '100%' } : {}) }}>
+        <div className="flex flex-col" style={{ maxWidth: '100%', alignItems: 'flex-end', gap: 4, ...(handoffFrom ? { width: '100%' } : {}) }}>
           {handoffFrom ? (
             <HandoffCard text={text} fromId={handoffFrom} />
           ) : (

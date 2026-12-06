@@ -2,7 +2,7 @@
 //  · 반응성: locale은 store 상태 → 컴포넌트는 useT()로 구독, 로케일 변경 시 전역 리렌더(즉시 전환).
 //  · 비-React(스토어 액션·format 헬퍼 등)는 t()가 getState().locale을 직접 읽는다.
 //  · 키 규약: `<area>.<sub>`(예: settings.title). 파라미터는 본문의 {name} 자리표시자를 치환.
-import { useSyncExternalStore } from 'react'
+import { useMemo, useSyncExternalStore } from 'react'
 import { getState, subscribeLocale } from '../store'
 import type { Dict, Entry, Locale } from './types'
 import { common } from './common'
@@ -59,5 +59,6 @@ export function t(key: string, params?: Params): string {
 /** React 훅 — 로케일 구독 + 바인딩된 t 반환. 컴포넌트에서 `const t = useT()`. */
 export function useT(): (key: string, params?: Params) => string {
   const locale = useSyncExternalStore(subscribeLocale, () => getState().locale, () => getState().locale)
-  return (key, params) => translate(locale, key, params)
+  // 로케일이 같으면 같은 함수를 돌려준다 — useMemo 의존성에 t를 넣어도 매 렌더 다시 계산하지 않게.
+  return useMemo(() => (key: string, params?: Params) => translate(locale, key, params), [locale])
 }

@@ -40,7 +40,8 @@ import typescript from 'react-syntax-highlighter/dist/esm/languages/prism/typesc
 import yaml from 'react-syntax-highlighter/dist/esm/languages/prism/yaml'
 import { oneLight, oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { useT } from '../lib/i18n'
-import { useCopy, useMediaQuery } from '../lib/hooks'
+import { useCopy } from '../lib/hooks'
+import { useEffectiveTheme } from '../lib/theme'
 import { C, FONT, R, alpha } from '../design/tokens'
 
 // 코드 강조는 필요한 언어만 등록한다(전체 판은 297개 문법을 시작 때 전부 실행해 무겁다).
@@ -95,7 +96,7 @@ function downloadCode(name: string, code: string) {
 
 export const CodeBlock = memo(function CodeBlock({ language, code, index, dark: forceDark }: { language: string; code: string; index: number; dark?: boolean }) {
   const t = useT()
-  const dark = useMediaQuery('(prefers-color-scheme: dark)') || forceDark
+  const dark = useEffectiveTheme() === 'dark' || forceDark
   const { copied, copy } = useCopy()
   const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard
   const [wrap, setWrap] = useState(false)

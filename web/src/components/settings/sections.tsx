@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Power } from 'lucide-react'
 import { actions, useStore } from '../../lib/store'
 import { TRANSCRIPT_VIEWS } from '../../lib/transcriptView'
+import { THEME_PREFS, setTheme, useThemePref } from '../../lib/theme'
 import { api } from '../../lib/api'
 import { errMsg } from '../../lib/errors'
 import { t, useT, LOCALES, LOCALE_LABELS } from '../../lib/i18n'
@@ -100,6 +101,7 @@ function IdleSleepRow() {
 export function GeneralSection({ hideTitle }: { hideTitle?: boolean }) {
   const s = useStore()
   const t = useT()
+  const theme = useThemePref()
   const narrow = useNarrow()
   const pad = narrow ? '0 12px' : '0 10px'
   const itemHeight = narrow ? 44 : 28
@@ -114,6 +116,20 @@ export function GeneralSection({ hideTitle }: { hideTitle?: boolean }) {
             items={LOCALES.map((loc) => ({ value: loc, label: LOCALE_LABELS[loc] }))}
             value={s.locale}
             onChange={actions.setLocale}
+            itemPadding={pad}
+            itemHeight={itemHeight}
+            itemMinWidth={narrow ? 44 : undefined}
+            style={{ flexShrink: 0 }}
+          />
+        </div>
+        <Sep />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px' }}>
+          <Name>{t('settings.theme.title')}</Name>
+          <SegmentedControl
+            size="compact"
+            items={THEME_PREFS.map((v) => ({ value: v, label: t(`settings.theme.${v}`) }))}
+            value={theme}
+            onChange={setTheme}
             itemPadding={pad}
             itemHeight={itemHeight}
             itemMinWidth={narrow ? 44 : undefined}

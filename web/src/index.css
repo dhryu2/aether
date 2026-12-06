@@ -120,6 +120,90 @@
     --c-bubble: #2c2c2e;
   }
 }
+/* 화면 테마를 손으로 고정했을 때(설정 → 화면 테마). html에 data-theme가 붙으면 기기 설정보다 이 블록이 이긴다.
+   값은 위 두 벌을 그대로 옮겨 적은 것이다. 위를 고치면 여기도 같이 고친다 — web/test/theme.test.ts가 같은지 검사한다. */
+:root[data-theme='light'] {
+  color-scheme: light;
+  --c-bg: #f5f5f7;
+  --c-bg2: #ebebf0;
+  --c-cell: #ffffff;
+  --c-cell-hi: #ffffff;
+  --c-cell2: #fafafb;
+  --c-pane-focus: #ffffff;
+  --c-seg-on: #ffffff;
+  --c-label: #1d1d1f;
+  --c-label2: #5e5e66;
+  --c-label3: #6e6e76;
+  --c-label4: #aeaeb2;
+  --c-sep: rgba(60, 60, 67, 0.16);
+  --c-sep-soft: rgba(60, 60, 67, 0.09);
+  --c-fill: rgba(120, 120, 128, 0.12);
+  --c-fill-hi: rgba(120, 120, 128, 0.2);
+  --c-tint: #005bc4;
+  --c-tint-fill: #0068d1;
+  --c-on-tint: #ffffff;
+  --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 10%, transparent);
+  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 32%, transparent);
+  --c-attn: #9f4700;
+  --c-attn-fill: #b25000;
+  --c-attn-soft: rgba(255, 141, 40, 0.14);
+  --c-attn-border: color-mix(in srgb, var(--c-attn) 35%, transparent);
+  --c-ok: #1f7a35;
+  --c-ok-soft: rgba(52, 199, 89, 0.12);
+  --c-ok-border: color-mix(in srgb, var(--c-ok) 32%, transparent);
+  --c-del: #c4262e;
+  --c-del-fill: #c4262e;
+  --c-del-soft: rgba(255, 56, 60, 0.08);
+  --c-del-border: color-mix(in srgb, var(--c-del) 32%, transparent);
+  --c-code-bg: #16161a;
+  --c-code-line: #2a2a30;
+  --c-shadow: #14141e;
+  --c-glass: rgba(255, 255, 255, 0.72);
+  --c-edge-hi: rgba(255, 255, 255, 0.7);
+  --c-edge-lo: rgba(0, 0, 0, 0.06);
+  --c-bubble: #e9e9ee;
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --c-bg: #000000;
+  --c-bg2: #2e2e31;
+  --c-cell: #1c1c1e;
+  --c-cell-hi: #252528;
+  --c-cell2: #232326;
+  --c-pane-focus: #111113;
+  --c-seg-on: #636366;
+  --c-label: #f5f5f7;
+  --c-label2: #aeaeb4;
+  --c-label3: #9a9aa1;
+  --c-label4: #636366;
+  --c-sep: rgba(84, 84, 88, 0.55);
+  --c-sep-soft: rgba(84, 84, 88, 0.32);
+  --c-fill: rgba(120, 120, 128, 0.24);
+  --c-fill-hi: rgba(120, 120, 128, 0.34);
+  --c-tint: #4aa3ff;
+  --c-tint-fill: #0a6cff;
+  --c-on-tint: #ffffff;
+  --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 20%, transparent);
+  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 45%, transparent);
+  --c-attn: #ffa94d;
+  --c-attn-fill: #b35c00;
+  --c-attn-soft: rgba(255, 146, 48, 0.16);
+  --c-attn-border: color-mix(in srgb, var(--c-attn) 40%, transparent);
+  --c-ok: #30d158;
+  --c-ok-soft: rgba(48, 209, 88, 0.14);
+  --c-ok-border: color-mix(in srgb, var(--c-ok) 38%, transparent);
+  --c-del: #ff6b6e;
+  --c-del-fill: #d9363e;
+  --c-del-soft: rgba(255, 66, 69, 0.14);
+  --c-del-border: color-mix(in srgb, var(--c-del) 38%, transparent);
+  --c-code-bg: #0c0c0e;
+  --c-code-line: #2c2c2e;
+  --c-shadow: #000000;
+  --c-glass: rgba(36, 36, 40, 0.78);
+  --c-edge-hi: rgba(255, 255, 255, 0.1);
+  --c-edge-lo: rgba(255, 255, 255, 0.08);
+  --c-bubble: #2c2c2e;
+}
 
 /* ── 움직임 값 ──
    시간과 곡선은 여기 있는 것만 쓴다. 예전엔 곡선만 일곱 가지가 넘게 흩어져 있었다.
@@ -214,14 +298,22 @@ a,
     inset 0 1px 0 var(--c-edge-hi),
     inset 0 0 0 0.5px var(--c-edge-lo);
 }
+/* 어두운 화면에서는 그림자가 바탕(검정)에 묻히므로 가장자리 선이 층을 맡는다.
+   어두운 화면 = 기기 설정이 어둡고 손으로 밝게 고정하지 않았을 때, 또는 손으로 어둡게 고정했을 때.
+   :where()는 우선순위를 원래 규칙(.glass 하나)과 같게 두려는 것이다. 아래 다른 어두운 화면 규칙도 같은 방식이다. */
 @media (prefers-color-scheme: dark) {
-  /* 어두운 화면에서는 그림자가 바탕(검정)에 묻히므로 가장자리 선이 층을 맡는다. */
-  .glass {
+  :where(:root:not([data-theme='light'])) .glass {
     box-shadow:
       0 8px 32px color-mix(in srgb, var(--c-shadow) 45%, transparent),
       inset 0 1px 0 var(--c-edge-hi),
       inset 0 0 0 0.5px var(--c-edge-lo);
   }
+}
+:where(:root[data-theme='dark']) .glass {
+  box-shadow:
+    0 8px 32px color-mix(in srgb, var(--c-shadow) 45%, transparent),
+    inset 0 1px 0 var(--c-edge-hi),
+    inset 0 0 0 0.5px var(--c-edge-lo);
 }
 
 /* 누름 — 살짝 작아지고 흐려진다. 물결은 쓰지 않는다. */
@@ -418,6 +510,11 @@ a,
   min-width: 0;
   min-height: 0;
   gap: 8px;
+}
+/* 칸이 나뉘면 포커스 칸이 둥근 판으로 뜬다. 그 판이 창 끝에 붙지 않게 목록 기둥과 같은 10px 여백을 둔다.
+   한 칸일 때는 대화가 상단 섬 밑까지 깔려야 해서 여백을 두지 않는다. */
+.main-edge[data-split='1'] > .pane-grid {
+  padding: 10px max(10px, env(safe-area-inset-right)) 10px 10px;
 }
 .pane-grid > .session-pane {
   min-width: 0;
@@ -751,7 +848,8 @@ a,
   .plus-btn svg { transition: none; }
 }
 
-/* 내 말풍선 아래 복사·다시 보내기·되돌리기 버튼 — 데스크톱은 hover 시 노출, 터치는 항상 은은하게. */
+/* 내 말풍선 아래 복사·다시 보내기·되돌리기 버튼 — 데스크톱은 hover 시 노출, 터치는 항상 은은하게.
+   .bubble-row는 말풍선과 버튼 줄을 함께 감싸는 바깥 틀이다(Bubbles.tsx). 버튼이 이 틀 안에 있어야 규칙이 걸린다. */
 .bubble-row .msg-action { opacity: 0; transition: opacity 0.15s; }
 .bubble-row:hover .msg-action, .msg-action:focus { opacity: 0.75; }
 @media (hover: none) { .bubble-row .msg-action { opacity: 0.4; } }
@@ -882,7 +980,7 @@ a,
 /* 로딩 스피너(재인증 모달 등) */
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 0.8s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 2s; } }
+@media (prefers-reduced-motion: reduce) { .spin { animation: none !important; } }
 /* 업데이트 설치 중 막대: 가득 찬 막대 위로 밝은 조각이 지나간다. 움직임을 줄이면 막대째 숨기고 글만 둔다. */
 .update-bar-indet { position: relative; }
 .update-bar-indet::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 30%; background: currentColor; opacity: 0.35; animation: update-bar-sweep 1.4s ease-in-out infinite; }
@@ -943,8 +1041,9 @@ a,
   background: var(--c-bg);
 }
 @media (prefers-color-scheme: dark) {
-  .choice-group { background: var(--c-bg2); }
+  :where(:root:not([data-theme='light'])) .choice-group { background: var(--c-bg2); }
 }
+:where(:root[data-theme='dark']) .choice-group { background: var(--c-bg2); }
 .choice-row + .choice-row {
   border-top: 0.5px solid var(--c-sep);
 }
@@ -975,8 +1074,9 @@ a,
   overflow: hidden;
 }
 @media (prefers-color-scheme: dark) {
-  .action-card { --card-shadow: 0 0 0 transparent; }
+  :where(:root:not([data-theme='light'])) .action-card { --card-shadow: 0 0 0 transparent; }
 }
+:where(:root[data-theme='dark']) .action-card { --card-shadow: 0 0 0 transparent; }
 /* 아래 줄이 화면 아래에 붙는 카드(브리프 질문지). overflow: hidden은 스크롤 상자를 만들어 sticky를 죽이므로,
    모서리 자르기만 하는 clip으로 바꾼다. */
 .action-card.action-card-sticky { overflow: clip; }
@@ -1079,12 +1179,16 @@ a,
 .modal-ghost .window-in { animation: window-out var(--dur-out) var(--ease-exit) forwards; }
 .modal-ghost .sheet-up { animation: sheet-down var(--dur-out) var(--ease-exit) forwards; }
 
+/* 검정 창이 검정 바탕에 묻히지 않게. 인라인 그림자보다 이 규칙이 이긴다. */
 @media (prefers-color-scheme: dark) {
-  /* 검정 창이 검정 바탕에 묻히지 않게. 인라인 그림자보다 이 규칙이 이긴다. */
-  .window-frame {
+  :where(:root:not([data-theme='light'])) .window-frame {
     box-shadow: none !important;
     border: 0.5px solid var(--c-sep);
   }
+}
+:where(:root[data-theme='dark']) .window-frame {
+  box-shadow: none !important;
+  border: 0.5px solid var(--c-sep);
 }
 
 /* Agent Brain 탭을 바꿨을 때. 본문이 옆에서 들어온다. 탭 다섯 개가 같은 자리를 쓰므로
@@ -1431,8 +1535,9 @@ a,
   line-height: 1.3;
 }
 .md blockquote {
-  border-left: 3px solid var(--color-line);
-  padding-left: 0.8em;
+  border-left: 1px solid var(--c-sep);
+  background: var(--c-cell2);
+  padding: 0.4em 0.8em;
   color: var(--color-text2);
 }
 .md table {
@@ -1755,4 +1860,22 @@ a,
 [data-review-list]:focus-visible [aria-selected="true"] { outline: 2px solid var(--c-tint-fill); outline-offset: -2px; }
 @media (hover: hover) {
   [data-review-opt]:hover:not([aria-selected="true"]) { background: var(--c-fill) !important; }
+}
+
+/* 폰·터치 기기와 "투명도 줄이기" 설정에서는 유리판의 흐림을 끄고 불투명 면으로 바꾼다.
+   흐림은 스크롤할 때마다 뒤를 다시 칠해서 폰에서 버벅이고, 투명도를 줄인 사람에게는 비치는 면이 글자를 흐린다.
+   그림자와 가장자리 선은 그대로 두어 떠 있는 층은 유지한다. 원래 규칙보다 뒤에 있어야 이긴다. */
+@media (max-width: 767px), (pointer: coarse), (prefers-reduced-transparency: reduce) {
+  .glass,
+  .chat-loading-label {
+    background: var(--c-cell-hi);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* 창 머리·발은 창 바탕(--c-bg)과 같은 색이어야 띠가 따로 보이지 않는다. */
+  .window-bar {
+    background: var(--c-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
 }

@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Square } from 'lucide-react'
 import { C, R, alpha } from '../../design/tokens'
-import { actions, useStore } from '../../lib/store'
+import { actions, useStoreSelector } from '../../lib/store'
 import { useT } from '../../lib/i18n'
 
 // 진행 중인 턴 중단(Stop) — 입력창 알약 안, 전송 버튼 왼쪽의 회색 동그라미에 네모 아이콘(재설계 4단계, 시안 A).
@@ -11,15 +11,16 @@ import { useT } from '../../lib/i18n'
 // 다음 한 번이 무엇을 할지 화면이 먼저 말해 준다. 잠깐 사이에 안 누르면 아이콘으로 되돌아간다.
 // (Esc는 습관적으로 누르는 키라 한 번에 멈추면 긴 작업이 실수로 날아간다. 판정 자체는 전역 단축키
 //  한 곳에서만 한다 — shell/useGlobalShortcuts.ts. 여기서는 그 결과를 보여주기만 한다.)
+// 무장은 칸마다 따로다. 분할 화면에서는 Esc를 받은 포커스 칸의 버튼만 바뀐다.
 //
 // 버튼을 손으로 누르는 것은 한 번으로 끝난다. 누르려면 이미 버튼을 겨냥해야 해서 실수로 눌릴 일이 없다.
 export function InterruptButton({ sessionId, size }: { sessionId: string; size: number }) {
   const t = useT()
-  const armed = useStore().interruptArmed
+  const armed = useStoreSelector((s) => s.interruptArmedId === sessionId)
 
-  // 멈출 것이 사라지면(턴 종료·세션 전환으로 이 버튼이 내려가면) 무장도 함께 푼다.
+  // 멈출 것이 사라지면(턴 종료·세션 전환으로 이 버튼이 내려가면) 이 칸의 무장도 함께 푼다.
   //   안 그러면 다음 턴이 시작될 때 "ESC" 글자가 붙은 채로 버튼이 나타난다.
-  useEffect(() => () => actions.disarmInterrupt(), [])
+  useEffect(() => () => actions.disarmInterrupt(sessionId), [sessionId])
 
   const label = armed ? t('composer.interrupt.armedAria') : t('composer.interrupt.aria')
   return (

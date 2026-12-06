@@ -2,7 +2,7 @@
 //   인사(콕콕)는 처음 그릴 때 한 번. 덮개가 걷힌 뒤에 그리므로, 덮개 아래에서 미리 인사를 소모하지 않는다.
 import type { ReactNode } from 'react'
 import { useT } from '../lib/i18n'
-import { showLoadMask, useStore } from '../lib/store'
+import { showLoadMask, useStoreSelector } from '../lib/store'
 import { C } from '../design/tokens'
 import { ChamdingMascot } from './ChamdingMascot'
 import { chamdingWidth } from './chamdingWidth'
@@ -12,7 +12,7 @@ const EMPTY_H = 68
 /** below: 히어로 아래에 붙는 것(같은 폴더의 최근 작업 요약). 길어지면 이 영역만 스크롤된다. */
 export function EmptyHero({ name, below }: { name: string; below?: ReactNode }) {
   const t = useT()
-  const masked = showLoadMask(useStore())
+  const masked = useStoreSelector(showLoadMask)
   return (
     <div className="flex h-full flex-col items-center overflow-y-auto" style={{ padding: 24 }}>
       <div className="flex flex-col items-center" style={{ gap: 18, margin: 'auto', width: '100%' }}>

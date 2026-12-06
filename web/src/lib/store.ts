@@ -2,7 +2,7 @@ import { markErrorReported, reportClientError } from './errorReporting'
 import { createClientErrorReporter, createStorageErrorReporter } from './errors'
 // 중앙 상태 — useSyncExternalStore 기반 외부 스토어 + 액션 + SSE 배선.
 // 단일사용자/이벤트구동이라 전역 1스토어로 단순화. 대화 SSE는 보이는 칸만(첫 칸 + 옆 칸, 최대 4). 주의 통로는 전역으로 하나다.
-import { useSyncExternalStore, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api, classifyTransportError, reportApiResponseError, RequestTimeoutError } from './api'
 import { authHeaders } from './clientAuth'
 import { pickClientMessageId } from './clientMessageId'
@@ -354,13 +354,18 @@ export type State = {
   jumpToSeq: { id: string; seq: number; nonce: number; term?: string; fromSearch?: true } | null // 검색 결과 → 세션 점프(Stream이 best-effort 스크롤)
   findOpen: boolean // 세션 내 찾기 바(Cmd/Ctrl+F) 열림 여부
   /**
-   * Esc를 한 번 눌러 "다음 Esc면 중단" 상태로 들어갔는가.
+   * Esc를 한 번 눌러 "다음 Esc면 중단" 상태로 들어간 세션의 칸(방 id). 없으면 null.
    *
+   * 칸마다 따로 본다 — 분할 화면에서 Esc를 누르면 포커스 칸의 멈춤 버튼만 바뀌고, 다른 칸은 그대로다.
    * 켜지면 멈춤 버튼이 네모 아이콘 대신 "ESC" 글자를 보여준다 — 지금 Esc를 한 번 더 누르면 무슨 일이
    * 일어나는지 화면이 먼저 말해 주는 것이다. 잠깐 기다리면 저절로 꺼진다(INTERRUPT_ARM_MS).
    * 이렇게 두 번으로 나눈 이유: Esc는 습관적으로 누르는 키라, 한 번에 중단되면 긴 작업이 실수로 날아간다.
    */
-  interruptArmed: boolean
+  interruptArmedId: string | null
+  /** 폰 화면의 아래 탭 중 지금 고른 것. 컴퓨터 화면은 쓰지 않는다. */
+  mobileTopTab: MobileTopTab
+  /** 폰에서 탭 목록을 떠나 대화 화면에 들어가 있는가. 컴퓨터 화면은 쓰지 않는다. */
+  mobileInChat: boolean
   composerFill: { id: string; text: string; nonce: number; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
   // 활성 세션이 실제로 고를 수 있는 모델 목록(GET /api/sessions/:id/models). 예비 목록은 없다 — 못 받으면 빈 손이다.
   availableModels: ModelInfo[] | null
@@ -453,7 +458,9 @@ let state: State = {
   kSearch: { query: '', sort: 'relevance', results: [], status: 'idle', fromTs: '', toTs: '' },
   jumpToSeq: null,
   findOpen: false,
-  interruptArmed: false,
+  interruptArmedId: null,
+  mobileTopTab: 'sessions',
+  mobileInChat: false,
   composerFill: null,
   availableModels: null,
   modelsStatus: 'loading',
@@ -623,12 +630,49 @@ function saveQueued() {
 export function getState() {
   return state
 }
+export type MobileTopTab = 'waiting' | 'sessions' | 'review'
 function subscribe(l: () => void) {
   listeners.add(l)
   return () => listeners.delete(l)
 }
 export function useStore(): State {
   return useSyncExternalStore(subscribe, getState, getState)
+}
+/** 한 단계 얕은 비교 — 객체·배열의 각 칸이 같은 참조면 같다고 본다. */
+export function shallowEqual<T>(a: T, b: T): boolean {
+  if (Object.is(a, b)) return true
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) !== Array.isArray(b)) return false
+  const ka = Object.keys(a)
+  if (ka.length !== Object.keys(b).length) return false
+  const ra = a as Record<string, unknown>
+  const rb = b as Record<string, unknown>
+  return ka.every((k) => Object.prototype.hasOwnProperty.call(rb, k) && Object.is(ra[k], rb[k]))
+}
+/**
+ * 선택 결과를 기억하는 스냅샷 함수를 만든다. 상태와 선택 함수가 그대로면 다시 계산하지 않고,
+ * 다시 계산해도 eq가 같다고 하면 이전 참조를 돌려준다 — 그래야 useSyncExternalStore가 다시 그리지 않는다.
+ */
+export function createStoreSelector<T>() {
+  let has = false
+  let lastState: State | undefined
+  let lastSelector: ((s: State) => T) | undefined
+  let last: T
+  return (selector: (s: State) => T, eq: (a: T, b: T) => boolean = Object.is): T => {
+    if (has && lastState === state && lastSelector === selector) return last
+    const next = selector(state)
+    if (!has || !eq(last, next)) last = next
+    has = true
+    lastState = state
+    lastSelector = selector
+    return last
+  }
+}
+/** 상태의 필요한 조각만 구독한다. 조각이 eq로 같으면 다른 상태가 바뀌어도 다시 그리지 않는다. */
+export function useStoreSelector<T>(selector: (s: State) => T, eq?: (a: T, b: T) => boolean): T {
+  const [select] = useState(createStoreSelector<T>)
+  const snap = () => select(selector, eq)
+  return useSyncExternalStore(subscribe, snap, snap)
 }
 // 세션 하나의 보관 여부만 구독한다 — 말풍선처럼 자주 그려지는 곳이 전체 상태 변화에 다시 그려지지 않게 한다.
 export function useSessionArchived(id: string): boolean {
@@ -1252,6 +1296,11 @@ export function __ingestForTest(id: string, ev: AetherEvent): void {
 /** 시험이 이전 페이지 경계를 세팅한다. */
 export function __setOlderForTest(id: string, info: { oldestSeq: number; hasOlder: boolean }): void {
   setBacklogInfo(id, info)
+}
+
+/** 시험이 칸 배치처럼 서버 없이 만들 수 없는 상태를 직접 넣는다. */
+export function __setStateForTest(patch: Partial<State>): void {
+  set(patch)
 }
 
 function paneCapNow(): number {
@@ -2430,9 +2479,9 @@ export const actions = {
   },
 
   async interrupt(sessionId?: string) {
-    // 무장 해제가 먼저다. 아래 early return 뒤에 두면, 멈출 세션이 없을 때 "ESC" 글자가 풀리지 않고 굳는다.
-    actions.disarmInterrupt()
     const roomId = paneTargetId(sessionId)
+    // 무장 해제가 먼저다. 아래 early return 뒤에 두면, 멈출 세션이 없을 때 "ESC" 글자가 풀리지 않고 굳는다.
+    actions.disarmInterrupt(roomId ?? undefined)
     if (!roomId) return
     const room = findRoom(state.rooms, roomId)
     const id = roomExecutionId(room) ?? room?.sourceSessionId
@@ -2456,16 +2505,23 @@ export const actions = {
    * 할지 보여주는 방식을 쓴다 — 물어보지 않고 알려만 준다.
    */
   armOrInterrupt() {
-    if (state.interruptArmed) { void actions.interrupt(); return }
+    const roomId = chromeRoomId(state)
+    if (!roomId) return
+    if (state.interruptArmedId === roomId) { void actions.interrupt(roomId); return }
+    // 다른 칸이 무장돼 있었으면 그 무장은 버리고 지금 칸을 새로 무장한다(칸을 옮긴 뒤 한 번에 멈추지 않게).
     clearTimeout(armTimer)
-    set({ interruptArmed: true })
+    set({ interruptArmedId: roomId })
     armTimer = setTimeout(() => actions.disarmInterrupt(), INTERRUPT_ARM_MS)
   },
 
-  /** 무장 해제 — 시간이 지났거나, 중단됐거나, 멈출 것이 사라졌을 때(버튼이 화면에서 내려갈 때). */
-  disarmInterrupt() {
+  /**
+   * 무장 해제 — 시간이 지났거나, 중단됐거나, 멈출 것이 사라졌을 때(버튼이 화면에서 내려갈 때).
+   * roomId를 주면 그 칸이 무장돼 있을 때만 푼다. 한 칸의 버튼이 내려가도 다른 칸의 무장은 그대로 둔다.
+   */
+  disarmInterrupt(roomId?: string) {
+    if (state.interruptArmedId === null || (roomId !== undefined && state.interruptArmedId !== roomId)) return
     clearTimeout(armTimer)
-    if (state.interruptArmed) set({ interruptArmed: false })
+    set({ interruptArmedId: null })
   },
 
   // 알림 클릭/딥링크로 특정 세션 열기 — 목록에 없으면 새로고침 후 활성화. 모바일 드로어는 닫음.
@@ -2727,6 +2783,10 @@ export const actions = {
   },
   closeSettings: () => set({ settingsOpen: false }),
 
+  // 폰 아래 탭 — 컴퓨터 화면은 이 값을 읽지 않는다.
+  setMobileTopTab: (tab: MobileTopTab) => set({ mobileTopTab: tab, mobileInChat: false }),
+  openMobileChat: () => set({ mobileInChat: true }),
+  backToMobileTop: () => set({ mobileInChat: false }),
   openShortcuts: () => set({ shortcutsOpen: true }),
   closeShortcuts: () => set({ shortcutsOpen: false }),
 

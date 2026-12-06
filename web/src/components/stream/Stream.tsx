@@ -7,8 +7,8 @@
 //
 //   위 1·2의 위치 계산은 전부 `stream/useStreamScroll.ts`에 있고(누가 언제 scrollTop을 쓰는가는 그 파일 상단 주석),
 //   조각 만들기는 `lib/streamSegments.ts`의 순수 함수가 한다. 이 파일은 훅을 부르고 그리기만 한다.
-import { useRef } from 'react'
-import { actions, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, useStore } from '../../lib/store'
+import { useMemo, useRef } from 'react'
+import { actions, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, shallowEqual, useStoreSelector, type ConvoItem } from '../../lib/store'
 import { sessionWorkTitle } from '../../lib/workTitle'
 import { useT } from '../../lib/i18n'
 import { buildStreamSegments, withRewoundMarkers, type StreamSeg } from '../../lib/streamSegments'
@@ -32,30 +32,53 @@ import { projectKey } from '../../lib/sessionGroups'
 import { TodoLeftover } from './TodoLeftover'
 import { useChamdingPresence } from './useChamdingPresence'
 
+// 빈 값은 같은 참조를 쓴다. 매번 새 []를 만들면 얕은 비교가 늘 "바뀜"으로 판정해 다시 그린다.
+const NO_ITEMS: ConvoItem[] = []
+const NO_QUEUED: ReturnType<typeof queuedFor> = []
+
 export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; cardsOnly?: boolean }) {
-  const s = useStore()
   const t = useT()
   const ref = useRef<HTMLDivElement>(null)
 
   const id = sessionId
-  const thisSession = s.sessions.find((x) => x.id === id)
-  const rawItems = s.convos[id] ?? []
-  const pendingSeq = oldestPendingCardSeq(rawItems)
-  const items = cardsOnly
-    ? rawItems.filter(
-        (e) =>
-          e.kind === 'permission_request' ||
-          e.kind === 'permission_resolved' ||
-          e.kind === 'question_request' ||
-          e.kind === 'question_resolved' ||
-          e.kind === 'plan_request' ||
-          e.kind === 'plan_resolved',
-      )
-    : rawItems
-  const queued = cardsOnly ? [] : queuedFor(s, id)
-  const turn = sessionTurn(s, id)
-  const loading = !!(id && s.loadingConvo[id]) // 초기 백로그 replay 중(caught_up 게이트)
-  const older = id ? s.older[id] : undefined // 무한스크롤 페이징 상태(초기 replay 꼬리 절단 시 세팅)
+  // 이 세션에 필요한 조각만 구독한다. 다른 칸의 응답이 흘러들어도 이 칸은 다시 그리지 않는다.
+  const s = useStoreSelector((st) => {
+    const thisSession = st.sessions.find((x) => x.id === id)
+    const queued = cardsOnly ? NO_QUEUED : queuedFor(st, id)
+    return {
+      thisSession,
+      rawItems: st.convos[id] ?? NO_ITEMS,
+      queued: queued.length ? queued : NO_QUEUED,
+      turn: sessionTurn(st, id),
+      loading: !!st.loadingConvo[id], // 초기 백로그 replay 중(caught_up 게이트)
+      older: st.older[id], // 무한스크롤 페이징 상태(초기 replay 꼬리 절단 시 세팅)
+      providerName: providerName(st, thisSession?.provider),
+      answers: st.answers,
+      view: st.transcriptView,
+      rewound: st.rewound[id],
+      scrollBottomNonce: st.scrollBottom?.id === id ? st.scrollBottom.nonce : 0,
+      jumpToSeq: st.jumpToSeq,
+      contractMismatch: st.contractMismatch,
+      isNarrow: st.isNarrow,
+    }
+  }, shallowEqual)
+  const { thisSession, rawItems, queued, turn, loading, older } = s
+  const pendingSeq = useMemo(() => oldestPendingCardSeq(rawItems), [rawItems])
+  const items = useMemo(
+    () =>
+      cardsOnly
+        ? rawItems.filter(
+            (e) =>
+              e.kind === 'permission_request' ||
+              e.kind === 'permission_resolved' ||
+              e.kind === 'question_request' ||
+              e.kind === 'question_resolved' ||
+              e.kind === 'plan_request' ||
+              e.kind === 'plan_resolved',
+          )
+        : rawItems,
+    [rawItems, cardsOnly],
+  )
 
   // ★ 훅 호출 순서 = effect 실행 순서다. 검색 결과 점프(useJumpToSeq)는 진입 하단점프(useStickyBottom)
   //   *뒤에* 와야 같은 커밋에서 바닥으로 간 다음 대상 위치로 다시 이동한다. 순서를 바꾸지 마라.
@@ -67,17 +90,23 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
     ref,
     renderId,
     showSkeleton,
-    scrollBottomNonce: s.scrollBottom?.id === id ? s.scrollBottom.nonce : 0,
+    scrollBottomNonce: s.scrollBottomNonce,
     setFrozenKey: win.setFrozenKey,
   })
 
   // 세그먼트 빌드 — 스켈레톤(초기 백로그 replay·전환 defer) 중엔 전부 건너뛴다. 대량 메시지를 매 프레임 전체 마크다운/
   // 문법강조/diff로 재계산하면 O(n²)로 메인스레드가 멈춘다. 빌드는 가볍지만(객체 push) 렌더 비용(Prism)이 무거우므로,
   // 스켈레톤 중엔 빌드를 통째로 스킵하고, 콘텐츠 표시 시에도 윈도(visibleSegs)만 렌더한다.
-  const built = showSkeleton
-    ? null
-    : buildStreamSegments({ items, turn, providerName: providerName(s, s.sessions.find((x) => x.id === id)?.provider), answers: s.answers, view: s.transcriptView, t })
-  const segs: StreamSeg[] = built ? withRewoundMarkers(built.segs, cardsOnly ? [] : s.rewound[id] ?? [], older) : []
+  //   입력(이 세션의 사건·턴·보기 방식)이 그대로면 다시 만들지 않는다.
+  const { providerName: provName, answers, view, rewound } = s
+  const built = useMemo(
+    () => (showSkeleton ? null : buildStreamSegments({ items, turn, providerName: provName, answers, view, t })),
+    [showSkeleton, items, turn, provName, answers, view, t],
+  )
+  const segs: StreamSeg[] = useMemo(
+    () => (built ? withRewoundMarkers(built.segs, cardsOnly ? [] : rewound ?? [], older) : []),
+    [built, cardsOnly, rewound, older],
+  )
   // 첫 말까지 되돌려도 표시줄이 있으면 빈 세션 안내가 가리지 않는다.
   const hasConvo = (built?.hasConvo ?? false) || segs.some((x) => x.kind === 'rewound')
   const retry = built?.retry ?? null

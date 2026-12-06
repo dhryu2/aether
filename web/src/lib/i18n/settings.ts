@@ -19,6 +19,10 @@ export const settings: Dict = {
   'settings.section.trouble': { ko: '문제 해결', en: 'Troubleshooting' },
 
   'settings.language.title': { ko: '언어', en: 'Language' },
+  'settings.theme.title': { ko: '화면 테마', en: 'Appearance' },
+  'settings.theme.system': { ko: '시스템', en: 'System' },
+  'settings.theme.light': { ko: '라이트', en: 'Light' },
+  'settings.theme.dark': { ko: '다크', en: 'Dark' },
 
   'settings.view.title': { ko: '대화 보기', en: 'Transcript view' },
   'settings.view.note': {

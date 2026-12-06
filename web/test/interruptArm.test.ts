@@ -10,10 +10,11 @@
  *   ② 무장된 상태에서 한 번 더 누르면 중단되고 무장이 풀린다
  *   ③ 시간이 지나면 저절로 무장이 풀린다(다음 Esc가 다시 첫 번째가 된다)
  *   ④ 중단을 부르면 무장이 풀린다 — 멈춤 버튼을 손으로 눌렀을 때 "ESC" 글자가 굳지 않게
+ *   ⑤ 분할 화면에서는 포커스 칸만 무장된다 — 다른 칸의 버튼은 그대로이고, 칸을 옮기면 한 번에 멈추지 않는다
  *
  * 실행: npx tsx web/test/interruptArm.test.ts
  */
-import { actions, getState } from '../src/lib/store'
+import { __setStateForTest, actions, getState } from '../src/lib/store'
 
 let pass = 0
 let fail = 0
@@ -24,7 +25,8 @@ function check(ok: boolean, label: string, detail = '') {
 const eq = <T,>(label: string, actual: T, expected: T) =>
   check(JSON.stringify(actual) === JSON.stringify(expected), label, `실제=${JSON.stringify(actual)} 기대=${JSON.stringify(expected)}`)
 
-const armed = () => getState().interruptArmed
+const armed = () => getState().interruptArmedId !== null
+const armedId = () => getState().interruptArmedId
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /**
@@ -34,6 +36,8 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 const ARM_MS = 2000
 
 async function main() {
+  // 칸 하나짜리 화면. 방 목록이 비어 있어 중단해도 서버를 부르지 않는다.
+  __setStateForTest({ activeId: 'a', sideIds: [], focusedId: 'a' })
   console.log('──────── ① 첫 Esc는 무장만 한다 ────────')
   eq('처음에는 무장 안 됨', armed(), false)
   actions.armOrInterrupt()
@@ -66,6 +70,21 @@ async function main() {
   eq('해제하면 꺼진다', armed(), false)
   actions.disarmInterrupt()
   eq('이미 꺼진 것을 또 해제해도 문제없다', armed(), false)
+
+  console.log('\n──────── ⑤ 분할 화면에서는 포커스 칸만 무장된다 ────────')
+  __setStateForTest({ activeId: 'a', sideIds: ['b'], focusedId: 'b', isWide: true, paneW: 1600, paneH: 900 })
+  actions.armOrInterrupt()
+  eq('★ Esc 한 번이면 포커스 칸(b)만 무장된다', armedId(), 'b')
+  actions.disarmInterrupt('a')
+  eq('★ 다른 칸(a)의 버튼이 내려가도 b의 무장은 그대로다', armedId(), 'b')
+  __setStateForTest({ focusedId: 'a' })
+  actions.armOrInterrupt()
+  eq('★ 칸을 옮겨 Esc를 누르면 중단이 아니라 새 칸(a) 무장이다', armedId(), 'a')
+  await actions.interrupt('b')
+  eq('b를 손으로 멈춰도 a의 무장은 남는다', armedId(), 'a')
+  actions.armOrInterrupt()
+  await sleep(0)
+  eq('a에서 한 번 더 누르면 중단되고 무장이 풀린다', armed(), false)
 
   console.log(`\n${fail === 0 ? '✅' : '❌'} interruptArm: ${pass} PASS / ${fail} FAIL`)
   process.exit(fail === 0 ? 0 : 1)

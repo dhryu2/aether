@@ -81,6 +81,7 @@ export function useGlobalShortcuts(s: State) {
         if (overlayOpen(s)) return // 각 모달이 자체 Esc 처리
         // 아무 창도 안 열렸고 턴 진행 중 → 중단(AI 챗 관례). 단 한 번에 멈추지 않는다 —
         //   첫 Esc는 멈춤 버튼을 "ESC" 글자로 바꿔 다음 한 번이 무엇을 할지 알리고, 그 사이에 눌러야 멈춘다.
+        //   무장은 포커스 칸 하나에만 걸린다(분할 화면의 다른 칸은 그대로).
         if (running) actions.armOrInterrupt()
       } else if (!mod && e.key === '?' && !editable) {
         if (overlayOpen({ ...s, shortcutsOpen: false }) || s.findOpen) return

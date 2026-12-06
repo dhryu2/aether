@@ -290,6 +290,20 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
                 ))}
               </>
             )}
+            {!showRecent && status === 'error' && (
+              <div className="flex flex-col items-center" style={{ gap: 10, padding: '32px 16px', textAlign: 'center' }}>
+                <div style={{ fontSize: 15, fontWeight: 600, color: C.del }}>{t('brain.search.errorTitle')}</div>
+                <div style={{ fontSize: 13, color: C.label3 }}>{t('brain.search.errorDesc')}</div>
+                <button
+                  type="button"
+                  onClick={() => actions.runSearch(query)}
+                  className="press"
+                  style={{ height: 34, padding: '0 14px', borderRadius: R.full, border: 'none', background: C.fill, color: C.label, fontSize: 13, fontWeight: 500, cursor: 'pointer' }}
+                >
+                  {t('brain.review.retry')}
+                </button>
+              </div>
+            )}
             {!showRecent && status === 'empty' && <Idle title={t('brain.search.emptyTitle', { query })} desc={t('brain.search.emptyDesc')} />}
             {!showRecent && status === 'ok' && <SearchHits groups={groups} onOpenDeleted={setDeletedHit} activeId={flat[activeIdx]?.id} listboxId={LISTBOX_ID} />}
           </div>

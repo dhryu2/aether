@@ -71,7 +71,7 @@ function save() {
   try {
     fs.mkdirSync(config.dataDir, { recursive: true });
     const tmp = SUBS_FILE + ".tmp";
-    fs.writeFileSync(tmp, JSON.stringify(load()));
+    fs.writeFileSync(tmp, JSON.stringify(load()), { mode: 0o600 });
     fs.renameSync(tmp, SUBS_FILE); // 원자 교체
     saveFailed = false;
   } catch (e) {

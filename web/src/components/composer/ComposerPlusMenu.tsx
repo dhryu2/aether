@@ -23,8 +23,7 @@ export function ComposerPlusMenu({ attachDisabled, size, onFiles, onBrowse }: {
   const boxRef = useRef<HTMLDivElement>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   useDismiss(boxRef, () => setOpen(false), open)
-  // 메뉴가 열린 채로 막히면(대화 로딩 등) 닫는다. 렌더 중에 맞춰 한 번 그려졌다 닫히는 깜빡임을 없앤다.
-  if (open && attachDisabled) setOpen(false)
+  // 파일 보기는 첨부가 꽉 찼어도 열 수 있어야 하므로 ＋ 버튼 자체는 막지 않고 파일 첨부 항목만 비활성화한다.
 
   return (
     <div ref={boxRef} style={{ position: 'relative', flexShrink: 0 }}>
@@ -42,7 +41,6 @@ export function ComposerPlusMenu({ attachDisabled, size, onFiles, onBrowse }: {
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        disabled={attachDisabled}
         aria-label={t('composer.plus.aria')}
         title={t('composer.plus.title')}
         aria-haspopup="menu"

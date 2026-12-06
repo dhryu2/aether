@@ -14,7 +14,7 @@ import { roomIdForExecution } from '../../lib/workspaceRooms'
 import { Button, SegmentedControl, Skeleton } from '../ui'
 import { ChamdingMascot } from '../ChamdingMascot'
 
-const POLL_MS = 5000
+const POLL_MS = 30_000 // 주 갱신은 presence SSE(store.ts refreshTaskQueueSoon)가 맡고, 30초 안전 동기화만 둔다.
 const HOUR_MS = 3_600_000
 
 const STATUS_COLOR: Record<QueueItemStatus, string> = {
@@ -79,6 +79,9 @@ export function QueueView({ docked = false }: { docked?: boolean } = {}) {
       onStart={(body) => void actions.startTaskQueue(body)}
       onStop={() => void actions.stopTaskQueue()}
       onRemove={(id) => void actions.removeFromTaskQueue(id)}
+      onMove={(id, dir) => void actions.moveTaskQueueItem(id, dir)}
+      onRetryItem={(id) => void actions.retryTaskQueueItem(id)}
+      onClearDone={() => void actions.clearDoneTaskQueue()}
       onOpen={(sessionId) => {
         if (!docked && s.isNarrow) actions.closeBrain()
         actions.selectSession(roomIdForExecution(s.rooms, sessionId))
@@ -87,7 +90,7 @@ export function QueueView({ docked = false }: { docked?: boolean } = {}) {
   )
 }
 
-export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onStop, onRemove, onOpen }: {
+export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onStop, onRemove, onMove, onRetryItem, onClearDone, onOpen }: {
   q: TaskQueueResponse | null
   failed: boolean
   narrow: boolean
@@ -96,6 +99,9 @@ export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onSto
   onStart: (body: { startAt?: number; limitHours: number }) => void
   onStop: () => void
   onRemove: (itemId: string) => void
+  onMove?: (itemId: string, dir: 'up' | 'down') => void
+  onRetryItem?: (itemId: string) => void
+  onClearDone?: () => void
   onOpen: (sessionId: string) => void
 }) {
   const t = useT()
@@ -147,6 +153,14 @@ export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onSto
 
         {queueFull(q) && <div style={{ fontSize: 12.5, color: C.label3 }}>{t('brain.queue.full', { n: q.maxItems })}</div>}
 
+        {onClearDone && q.items.some((x) => x.state === 'done') && (
+          <div className="flex justify-end">
+            <Button tone="gray" height={32} paddingX={12} fontSize={12.5} onClick={onClearDone}>
+              {t('brain.queue.clearDone')}
+            </Button>
+          </div>
+        )}
+
         {q.items.length === 0 ? (
           <div className="flex flex-col items-center justify-center text-center" style={{ gap: 12, padding: '36px 16px' }}>
             <ChamdingMascot state="idle" size={60} interactive priority={1} />
@@ -172,6 +186,15 @@ export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onSto
                     {session && <span style={{ fontSize: 12, color: C.label3, flex: 1, minWidth: 0 }}>{t(`session.permission.mode.${session.permissionMode}`)}</span>}
                     {!session && <span style={{ flex: 1 }} />}
                     {session && <button type="button" className="press hit-44" style={smallBtn} onClick={() => onOpen(it.sessionId)}>{t('brain.queue.open')}</button>}
+                    {it.state === 'waiting' && onMove && (
+                      <>
+                        <button type="button" className="press hit-44" style={smallBtn} onClick={() => onMove(it.id, 'up')}>{t('brain.queue.moveUp')}</button>
+                        <button type="button" className="press hit-44" style={smallBtn} onClick={() => onMove(it.id, 'down')}>{t('brain.queue.moveDown')}</button>
+                      </>
+                    )}
+                    {(it.state === 'failed' || it.state === 'cut') && onRetryItem && (
+                      <button type="button" className="press hit-44" style={smallBtn} onClick={() => onRetryItem(it.id)}>{t('brain.queue.retryItem')}</button>
+                    )}
                     {it.state !== 'running' && <button type="button" className="press hit-44" style={smallBtn} onClick={() => onRemove(it.id)}>{t('brain.queue.remove')}</button>}
                   </div>
                 </li>

@@ -32,7 +32,7 @@ export function summarizeReview(events: readonly AgentEvent[]): ReviewSummary {
       continue;
     }
     if (ev.type === "plan_update") {
-      todos = ev.items.filter((i) => i.status !== "completed").map((i) => ({ text: i.text, seq: ev.seq }));
+      if (!ev.subtaskOf) todos = ev.items.filter((i) => i.status !== "completed").map((i) => ({ text: i.text, seq: ev.seq }));
       continue;
     }
     if (ev.type === "turn_completed") {

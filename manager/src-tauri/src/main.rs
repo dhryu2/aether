@@ -41,6 +41,7 @@ impl Items {
         let png: &[u8] = if warn { TRAY_WARN } else { TRAY_OK };
         if let Ok(img) = Image::from_bytes(png) {
             let _ = tray.set_icon(Some(img));
+            #[cfg(not(windows))]
             let _ = tray.set_icon_as_template(true);
         }
         // 윈도우는 메뉴 첫 줄을 열기 전에 상태를 보도록 툴팁에 글로 적는다
@@ -123,7 +124,10 @@ pub(crate) fn log_dir() -> std::path::PathBuf {
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
         .and_then(|v| v["dataDir"].as_str().map(str::to_owned))
         .map(|d| match d.strip_prefix("~/") {
-            Some(rest) => std::path::PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(rest),
+            Some(rest) => {
+                let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default();
+                std::path::PathBuf::from(home).join(rest)
+            }
             None => d.into(),
         })
         .unwrap_or_else(|| cfg.join("data"));
@@ -179,8 +183,11 @@ fn main() {
             let mut builder = TrayIconBuilder::new()
                 .menu(&menu)
                 .tooltip("Aether")
-                .icon(Image::from_bytes(TRAY_OK)?)
-                .icon_as_template(true);
+                .icon(Image::from_bytes(TRAY_OK)?);
+            #[cfg(not(windows))]
+            {
+                builder = builder.icon_as_template(true);
+            }
             // 윈도우: 왼쪽 클릭은 웹 화면 열기, 오른쪽 클릭이 메뉴
             #[cfg(windows)]
             {
@@ -206,8 +213,11 @@ fn main() {
                         if let Ok(list) = admin::get_screens(port, &sup.info().1) {
                             let on = list.iter().any(|s| s["prefix"] == "/");
                             sv.store(on, Ordering::Relaxed);
-                            let _ = it.serve.set_checked(on);
-                            it.apply(&tr2, State::Running(port), on);
+                            // 조회하는 사이에 서버가 중지·오류로 바뀌었으면 실행 중 상태로 되덮지 않는다.
+                            if sup.info().0 == State::Running(port) {
+                                let _ = it.serve.set_checked(on);
+                                it.apply(&tr2, State::Running(port), on);
+                            }
                         }
                     });
                 }

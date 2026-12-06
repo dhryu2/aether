@@ -241,6 +241,45 @@ export class TaskQueueRunner {
     return "ok";
   }
 
+  /** 대기 중인 항목의 순서를 위/아래로 한 칸 옮긴다. */
+  move(itemId: string, direction: "up" | "down"): "ok" | "notFound" | "cannotMove" {
+    const i = this.q.items.findIndex((x) => x.id === itemId);
+    if (i < 0) return "notFound";
+    if (this.q.items[i].state !== "waiting") return "cannotMove";
+    const step = direction === "up" ? -1 : 1;
+    let j = i + step;
+    while (j >= 0 && j < this.q.items.length && this.q.items[j].state !== "waiting") j += step;
+    if (j < 0 || j >= this.q.items.length) return "cannotMove";
+    const [moved] = this.q.items.splice(i, 1);
+    this.q.items.splice(j, 0, moved);
+    this.save();
+    return "ok";
+  }
+
+  /** 실패하거나 끊긴 항목을 다시 대기 상태로 되돌린다. */
+  retry(itemId: string): "ok" | "notFound" | "cannotRetry" {
+    const item = this.q.items.find((x) => x.id === itemId);
+    if (!item) return "notFound";
+    if (item.state !== "failed" && item.state !== "cut") return "cannotRetry";
+    if (this.q.items.filter((i) => i.state === "waiting" || i.state === "running").length >= TASK_QUEUE_MAX_ITEMS) return "cannotRetry";
+    item.state = "waiting";
+    delete item.startedAt;
+    delete item.endedAt;
+    delete item.reason;
+    this.save();
+    if (this.q.run === "running") void this.kick();
+    return "ok";
+  }
+
+  /** 이미 끝난(done) 항목을 목록에서 일괄 비운다. */
+  clearDone(): number {
+    const before = this.q.items.length;
+    this.q.items = this.q.items.filter((x) => x.state !== "done");
+    const removed = before - this.q.items.length;
+    if (removed > 0) this.save();
+    return removed;
+  }
+
   /** 시작 요청. 값 검증은 호출하는 쪽이 한다. */
   startRun(opts: { startAt?: number; limitHours: number }): "ok" | "already" | "empty" {
     if (this.q.run !== "stopped") return "already";

@@ -331,7 +331,7 @@ export function QuestionnaireCard({
         <div
           style={{
             position: 'sticky',
-            bottom: 8,
+            bottom: 'calc(var(--composer-h, 0px) + 8px)',
             zIndex: 1,
             display: 'flex',
             flexWrap: 'wrap',

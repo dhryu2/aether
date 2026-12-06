@@ -175,6 +175,9 @@ export function ChipPicker<T extends string>({
   return (
     <div ref={ref} style={{ position: 'relative', flexShrink: 0 }}>
       <button
+        type="button"
+        aria-haspopup={panel ? 'dialog' : 'listbox'}
+        aria-expanded={open}
         onClick={() => {
           if (loading) return
           if (!open && onOpen && !onOpen()) return // 여는 대신 다른 것을 하기로 한 경우(예: 알림만 띄우기)
@@ -231,8 +234,8 @@ export function ChipPicker<T extends string>({
                 role="option"
                 aria-selected={active}
                 onClick={() => { setOpen(false); onPick(o.value) }}
-                className="flex w-full items-center text-left"
-                style={{ gap: 8, padding: '9px 12px', background: active ? a.activeBg : 'transparent', cursor: 'pointer' }}
+                className="menu-row flex w-full items-center text-left"
+                style={{ gap: 8, padding: '9px 12px', minHeight: compact ? 44 : 34, background: active ? a.activeBg : 'transparent', cursor: 'pointer', border: 'none' }}
               >
                 <Dot color={active ? a.dot : IDLE_DOT} />
                 <span className="min-w-0 flex-1">

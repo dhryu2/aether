@@ -287,6 +287,12 @@ function NewSessionWindow() {
                 maxLength={80}
                 placeholder={t('session.newSession.namePlaceholder')}
                 disabled={creating}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing && !creating) {
+                    e.preventDefault()
+                    void start()
+                  }
+                }}
                 style={{ ...fieldStyle(), height: narrow ? 50 : 44, padding: '0 16px' }}
               />
             </section>

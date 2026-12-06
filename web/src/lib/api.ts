@@ -415,6 +415,11 @@ export const api = {
   taskQueueAdd: (sessionId: string, text: string) =>
     req<{ item: TaskQueueItem }>('/api/task-queue/items', { method: 'POST', body: JSON.stringify({ sessionId, text }) }),
   taskQueueRemove: (itemId: string) => req<{ ok: true }>(`/api/task-queue/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' }),
+  taskQueueMove: (itemId: string, direction: 'up' | 'down') =>
+    req<TaskQueueResponse>(`/api/task-queue/items/${encodeURIComponent(itemId)}/move`, { method: 'POST', body: JSON.stringify({ direction }) }),
+  taskQueueRetry: (itemId: string) =>
+    req<TaskQueueResponse>(`/api/task-queue/items/${encodeURIComponent(itemId)}/retry`, { method: 'POST' }),
+  taskQueueClearDone: () => req<TaskQueueResponse>('/api/task-queue/clear-done', { method: 'POST' }),
   taskQueueStart: (body: { startAt?: number; limitHours: number }) =>
     req<TaskQueueResponse>('/api/task-queue/start', { method: 'POST', body: JSON.stringify(body) }),
   taskQueueStop: () => req<TaskQueueResponse>('/api/task-queue/stop', { method: 'POST' }),

@@ -45,6 +45,27 @@ export function createTaskQueueRouter(runner: TaskQueueRunner): Router {
     res.json({ ok: true });
   });
 
+  router.post("/items/:itemId/move", (req: Request, res: Response) => {
+    const dir = (req.body as { direction?: unknown } | undefined)?.direction;
+    if (dir !== "up" && dir !== "down") return res.status(400).json({ error: st("routes.taskQueue.textInvalid") });
+    const r = runner.move(String(req.params.itemId), dir);
+    if (r === "notFound") return res.status(404).json({ error: st("routes.taskQueue.itemNotFound") });
+    if (r === "cannotMove") return res.status(409).json({ error: st("routes.taskQueue.itemRunning") });
+    res.json(runner.getState());
+  });
+
+  router.post("/items/:itemId/retry", (req: Request, res: Response) => {
+    const r = runner.retry(String(req.params.itemId));
+    if (r === "notFound") return res.status(404).json({ error: st("routes.taskQueue.itemNotFound") });
+    if (r === "cannotRetry") return res.status(409).json({ error: st("routes.taskQueue.itemRunning") });
+    res.json(runner.getState());
+  });
+
+  router.post("/clear-done", (_req: Request, res: Response) => {
+    runner.clearDone();
+    res.json(runner.getState());
+  });
+
   router.post("/start", (req: Request, res: Response) => {
     const { startAt, limitHours } = (req.body ?? {}) as { startAt?: unknown; limitHours?: unknown };
     if (typeof limitHours !== "number" || !TASK_QUEUE_LIMIT_CHOICES.includes(limitHours)) {

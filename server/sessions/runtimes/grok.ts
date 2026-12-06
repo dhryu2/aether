@@ -723,7 +723,7 @@ export class GrokRuntime implements AgentRuntime {
   }
 
   async compactContext(): Promise<void> {
-    // Grok 전용 압축 RPC는 아직 없다. 빈 본문으로 계약을 만족한다.
+    throw new Error(st("notice.grok.notReady"));
   }
 
   private ingestAvailableCommands(raw: unknown): string {
@@ -1051,8 +1051,14 @@ export class GrokRuntime implements AgentRuntime {
 
   /** `-m`/`--reasoning-effort`/MCP 헤더는 spawn 인자·세션 열기에만 있다. 같은 프로세스를 못 고친다. */
   private async respawnProcess(revert: () => void): Promise<void> {
-    this.assertIdleForRespawn();
-    if (!this.sessionId) throw new Error(st("notice.grok.notReady"));
+    try {
+      this.assertIdleForRespawn();
+      if (!this.sessionId) throw new Error(st("notice.grok.notReady"));
+    } catch (e) {
+      // 바쁨·미준비로 재기동을 시작하지 못한 경우에도 호출부가 미리 바꾼 내부 필드를 반드시 원복한다.
+      revert();
+      throw e;
+    }
     this.respawning = true;
     try {
       await this.stdio.close().catch((e) => { void reportError(e, { component: "session", operation: "provider.transport.close", session_id: this.opts.sessionId }); console.error("[aether] grok agent 재기동 전 종료 실패:", e); });

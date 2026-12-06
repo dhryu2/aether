@@ -76,11 +76,11 @@ pub fn permissions() -> (&'static str, &'static str, &'static str, &'static str,
     (
         tr("맥 권한", "Mac Permissions"),
         tr(
-            "메일, 메시지, Safari 같은 보호된 데이터를 에이전트가 읽으려면 전체 디스크 접근 권한이 필요합니다. 화면 캡처에는 화면 녹음 권한이 필요합니다. 시스템 설정에서 Aether를 켠 뒤 서버를 재시작하세요.",
+            "메일, 메시지, Safari 같은 보호된 데이터를 에이전트가 읽으려면 전체 디스크 접근 권한이 필요합니다. 화면 캡처에는 화면 기록 권한이 필요합니다. 시스템 설정에서 Aether를 켠 뒤 서버를 재시작하세요.",
             "To let agents read protected data such as Mail, Messages, and Safari, Aether needs Full Disk Access. Screen capture needs Screen Recording. Turn on Aether in System Settings, then restart the server.",
         ),
         tr("전체 디스크 접근 열기", "Open Full Disk Access"),
-        tr("화면 녹음 열기", "Open Screen Recording"),
+        tr("화면 기록 열기", "Open Screen Recording"),
         tr("닫기", "Close"),
     )
 }

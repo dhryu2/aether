@@ -149,8 +149,7 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
   const model = sessionRowModel(sess, catalog)
 
   return (
-    <button
-      type="button"
+    <div
       className={clsx(
         // hit-44-in = 줄 안의 작업 메뉴 버튼(WorkMenu)을 폰에서 44까지 넓힌다(index.css).
         // group = 마우스 기기에서는 줄에 올렸을 때만 작업 메뉴(.card-action)가 보인다.
@@ -164,24 +163,24 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
       data-room-kind={room.kind}
       data-attention={attention}
       onContextMenu={sessionContextMenu(room, archiveBlocked)}
-      // 오른쪽 8 = 작업 메뉴(28)의 폰 누름 범위(44)가 줄 밖으로 새지 않는 여백((44-28)/2).
       style={{ gap: 4, minHeight: archived ? 56 : 68, padding: '8px 8px 8px 10px', borderRadius: R.field }}
-      onKeyDown={(e) => {
-        // 키보드로 옆에 열기. 버튼의 기본 Enter(클릭)가 같은 일을 두 번 하지 않게 막는다.
-        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.target === e.currentTarget) {
-          e.preventDefault()
-          actions.selectSession(room.id, { beside: true })
-          if (getState().drawerOpen) actions.toggleDrawer(false)
-        }
-      }}
-      onClick={(e) => {
-        actions.selectSession(room.id, { beside: e.metaKey || e.ctrlKey })
-        // 폰 서랍에서 지금 보는 작업을 다시 누르면 selectSession이 아무것도 안 바꾸고 끝나 서랍이 그대로 남았다.
-        //   고른 뒤에는 늘 서랍을 닫는다(store.ts는 다른 작업이 고치는 중이라 여기서 처리한다 — 재설계 3단계 남김).
-        if (getState().drawerOpen) actions.toggleDrawer(false)
-      }}
     >
-      <span className="flex min-w-0 flex-1 flex-col" style={{ gap: 2 }}>
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 flex-col text-left"
+        style={{ gap: 2, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
+            e.preventDefault()
+            actions.selectSession(room.id, { beside: true })
+            if (getState().drawerOpen) actions.toggleDrawer(false)
+          }
+        }}
+        onClick={(e) => {
+          actions.selectSession(room.id, { beside: e.metaKey || e.ctrlKey })
+          if (getState().drawerOpen) actions.toggleDrawer(false)
+        }}
+      >
         <span className="truncate" style={{ fontSize: 15, fontWeight: 500, color: archived ? C.label2 : C.label, lineHeight: 1.35 }}>
           {title}
         </span>
@@ -204,7 +203,7 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
             {model}
           </span>
         )}
-      </span>
+      </button>
       {paneNo > 0 && (
         <span
           data-pane-no={paneNo}
@@ -236,7 +235,7 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
         </span>
       )}
       <WorkMenu size={st.coarsePointer ? 36 : 28} {...sessionMenuProps(room, archiveBlocked)} />
-    </button>
+    </div>
   )
 }
 

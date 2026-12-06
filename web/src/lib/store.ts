@@ -354,7 +354,7 @@ export type State = {
     query: string
     sort: 'relevance' | 'recent' | 'oldest'
     results: SearchHit[]
-    status: 'idle' | 'loading' | 'empty' | 'ok'
+    status: 'idle' | 'loading' | 'empty' | 'ok' | 'error'
     fromTs?: string
     toTs?: string
   }
@@ -1623,7 +1623,7 @@ async function executeBrainSearch(request: BrainSearchRequest, token: number) {
   } catch (e) {
     if (!brainSearch.isCurrent(token)) return
     const failure = classifyTransportError(e)
-    set({ kSearch: { query: request.query, sort: request.sort, results: [], status: 'empty', ...filters }, error: errMsg(failure) })
+    set({ kSearch: { query: request.query, sort: request.sort, results: [], status: 'error', ...filters }, error: errMsg(failure) })
   }
 }
 
@@ -2967,6 +2967,30 @@ export const actions = {
       set({ error: errMsg(e) })
     }
     await actions.refreshTaskQueue()
+  },
+  async moveTaskQueueItem(itemId: string, direction: 'up' | 'down') {
+    try {
+      const q = await api.taskQueueMove(itemId, direction)
+      set({ taskQueue: q })
+    } catch (e) {
+      set({ error: errMsg(e) })
+    }
+  },
+  async retryTaskQueueItem(itemId: string) {
+    try {
+      const q = await api.taskQueueRetry(itemId)
+      set({ taskQueue: q })
+    } catch (e) {
+      set({ error: errMsg(e) })
+    }
+  },
+  async clearDoneTaskQueue() {
+    try {
+      const q = await api.taskQueueClearDone()
+      set({ taskQueue: q })
+    } catch (e) {
+      set({ error: errMsg(e) })
+    }
   },
   async startTaskQueue(body: { startAt?: number; limitHours: number }) {
     try {

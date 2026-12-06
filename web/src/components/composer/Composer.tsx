@@ -462,7 +462,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     // 별칭은 첨부 여부와 상관없이 이번 글만 브리프다. 보낸 뒤에는 갈래가 남지 않는다.
     if (slash?.brief) {
       const packed = pack()
-      deliver(packed.finalText, packed.images, packed.documents, true)
+      deliver(packed.finalText, packed.images, packed.documents, true, packed.texts)
       return
     }
     // 슬래시 명령은 첨부 없을 때만. 이름의 의미는 화면이 해석하지 않고 공통 실행 API로 넘긴다.
@@ -485,7 +485,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     if ((!trimmed && attach.length === 0) || pending.length > 0 || loading || queueWaiting) return
     setSent((n) => n + 1)
     const packed = pack()
-    deliver(packed.finalText, packed.images, packed.documents, true)
+    deliver(packed.finalText, packed.images, packed.documents, true, packed.texts)
   }
   const queueText = messageText.trim()
   // 대기열은 글만 받는다. 첨부가 있거나 슬래시 명령(/brief 별칭 포함)이면 못 넣는다.

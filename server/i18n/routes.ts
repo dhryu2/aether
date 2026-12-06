@@ -147,9 +147,9 @@ export const routes: Dict = {
     ko: "mcpServers는 이름(소문자로 시작, 영숫자·_·-, 32자 이내) → http://127.0.0.1 또는 http://localhost 주소의 객체여야 하며 8개까지입니다",
     en: "mcpServers must map names (lowercase start, alphanumerics/_/-, up to 32 chars) to http://127.0.0.1 or http://localhost URLs, at most 8",
   },
-  "routes.sessions.isolatedClaudeOnly": {
-    ko: "격리 세션(isolated)은 Claude 제공자에서만 지원합니다",
-    en: "Isolated sessions are only supported by the Claude provider",
+  "routes.sessions.isolatedUnsupported": {
+    ko: "이 AI 제공자는 격리 세션을 지원하지 않습니다",
+    en: "This AI provider does not support isolated sessions",
   },
   "routes.sessions.permissionModeInvalid": {
     ko: "permissionMode는 manual, edits, auto, full 중 하나여야 합니다",

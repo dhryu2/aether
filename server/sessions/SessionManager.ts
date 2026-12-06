@@ -27,7 +27,7 @@ import type { ProviderId } from "../providers/types";
 import { restoreIsolation, type Isolation } from "./isolation";
 import type { AetherEvent, AetherEventBody, DerivedStatus, SessionEffort, SessionListItem, SessionMeta } from "../types";
 import { PERMISSION_MODES, type SlashCommandInfo, type AutoResumePlan, type HandoffFields, type HandoffJob, type HandoffSource, type PermissionMode, type PresenceSession } from "../../shared/http";
-import { computeAttention, isStickyAttentionKind } from "./attention";
+import { computeAttention, isStickyAttentionKind, type TurnOutcome } from "./attention";
 import { changedFiles, handoffForceWriteText, handoffRequest, handoffTurnAwaitsWork, handoffTurnOutcome, HANDOFF_ASK_ROUNDS_MAX, HANDOFF_CLIENT_ID_PREFIX, latestTodoItems, limitResetsAt, pickHandoffText, recentUserTexts, skeletonHandoff, withHandoffFrame } from "./handoff";
 import { autoResumeStoppedIntent, waitingFromPending, type NotifyIntent } from "../notify/worthNotifying";
 import { AUTO_RESUME_MAX_ATTEMPTS, AUTO_RESUME_TEXT_MAX, nextAttemptAt, readAutoResumeSettings, takeRestartCut, writeRestartCut, type AutoResumeVerdict } from "./autoResume";
@@ -61,6 +61,14 @@ function handoffField(m: Pick<SessionMeta, "handoffFrom" | "handoffTo" | "handof
 export class HandoffError extends Error {
   constructor(readonly code: "archived" | "busy" | "already" | "push", message?: string) {
     super(message ?? code);
+  }
+}
+
+/** 손상돼 이어갈 수 없는 세션. 라우트가 문구가 아니라 이 클래스로 409를 가른다(서버 언어와 무관). */
+export class CorruptedSessionError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "CorruptedSessionError";
   }
 }
 
@@ -575,7 +583,7 @@ class SessionManager {
     if (live && live.isEnded) {
       // 종료(완료/크래시)된 live 세션에 새 입력 → 죽은 query 큐에 좀비로 쌓이지 않게 resume 키로 재생성.
       const rewound = sessionWasRewound(live);
-      if (!live.resumeKey && !rewound) throw new Error(st("notice.session.corruptedNoContext"));
+      if (!live.resumeKey && !rewound) throw new CorruptedSessionError(st("notice.session.corruptedNoContext"));
       if (live.workspaceSource && (!fs.existsSync(live.cwd) || !fs.statSync(live.cwd).isDirectory())) {
         throw classifyError(new Error(st("notice.session.isolatedWorkspaceMissing")), "user_action");
       }
@@ -622,7 +630,7 @@ class SessionManager {
     const entry = this.disk.get(id);
     if (!entry) throw classifyError(new Error(st("notice.session.notFound")), "user_action");
     if (entry.status === "corrupted" || !entry.meta.cwd) {
-      const error = new Error(st("notice.session.corruptedCannotOpen"), { cause: entry.resumeError });
+      const error = new CorruptedSessionError(st("notice.session.corruptedCannotOpen"), { cause: entry.resumeError });
       throw isExpectedError(entry.resumeError) ? classifyError(error, "user_action") : error;
     }
     // provider 재확인 — meta에 값이 없으면 storedProviderId가 옛 세션 값으로 해석하고, 등록되지 않은 값이면 여기서 명시 거부한다.
@@ -640,7 +648,7 @@ class SessionManager {
       try {
         resolveWorkFolder(workspaceSource);
       } catch (cause) {
-        const error = new Error(st("notice.session.corruptedCwdMissing"), { cause });
+        const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
         throw isExpectedError(cause) ? classifyError(error, "user_action") : error;
       }
       if (!entry.meta.cwd || !fs.existsSync(entry.meta.cwd) || !fs.statSync(entry.meta.cwd).isDirectory()) {
@@ -651,7 +659,7 @@ class SessionManager {
       try {
         cwd = resolveWorkFolder(entry.meta.cwd);
       } catch (cause) {
-        const error = new Error(st("notice.session.corruptedCwdMissing"), { cause });
+        const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
         throw isExpectedError(cause) ? classifyError(error, "user_action") : error;
       }
     }
@@ -1007,6 +1015,11 @@ class SessionManager {
   isBusy(id: string): boolean {
     const live = this.sessions.get(id);
     return live ? this.isBusyLive(live) : !store.diaryAcceptsInput(id);
+  }
+
+  /** 살아 있는 세션의 마지막 턴 결과. 잠든 세션이나 아직 끝난 턴이 없으면 null(주의 상태로 판단한다). */
+  lastTurnOutcomeOf(id: string): TurnOutcome | null {
+    return this.sessions.get(id)?.lastTurnOutcome ?? null;
   }
 
   /** 세션 하나의 주의 통로 칸. 없는 세션이면 undefined. */

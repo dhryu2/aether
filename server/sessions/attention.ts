@@ -7,6 +7,9 @@
  */
 import type { SessionAttention, SessionAttentionKind } from "../../shared/http";
 
+/** 마지막으로 끝난 턴의 결과. 주의 상태(본 뒤엔 idle)와 달리 "봤는지"에 영향받지 않는다. 턴이 열리면 null로 돌아간다. */
+export type TurnOutcome = "completed" | "failed" | "interrupted";
+
 export type AttentionSticky = {
   kind: SessionAttentionKind;
   preview: string;

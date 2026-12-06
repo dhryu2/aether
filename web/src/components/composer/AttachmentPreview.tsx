@@ -10,7 +10,7 @@ import { TextFileIcon, TextMeta } from '../stream/Attachments'
 import { TextAttachmentViewer } from '../stream/TextAttachmentViewer'
 
 // 첨부 미리보기 제거(×) 버튼 스타일 — 이미지/파일 칩 두 분기 공용.
-const REMOVE_BTN_STYLE: CSSProperties = { position: 'absolute', top: -6, right: -6, background: C.label, boxShadow: `0 1px 4px ${alpha.ink(0.4)}` }
+const REMOVE_BTN_STYLE: CSSProperties = { position: 'absolute', top: -6, right: -6, background: C.cellHi, border: `1px solid ${C.sep}`, boxShadow: `0 1px 4px ${alpha.ink(0.4)}` }
 
 // 첨부 미리보기 — 이미지는 썸네일, PDF·텍스트/코드는 파일 칩. 개별 제거(×). 전송/전환 시 비워짐.
 export function AttachmentPreview({ items, pending, onRemove, onCancelPending, onExpand }: {
@@ -30,7 +30,7 @@ export function AttachmentPreview({ items, pending, onRemove, onCancelPending, o
         <div className="flex flex-wrap" style={{ gap: 8 }}>
           {items.map((a, i) => {
             const remove = (
-              <IconButton label={t('composer.attach.remove')} onClick={() => onRemove(i)} size={20} radius={10} color={C.onTint} style={REMOVE_BTN_STYLE}>
+              <IconButton label={t('composer.attach.remove')} onClick={() => onRemove(i)} size={20} radius={10} color={C.label} className="hit-44" style={REMOVE_BTN_STYLE}>
                 <X size={12} />
               </IconButton>
             )
@@ -70,7 +70,7 @@ export function AttachmentPreview({ items, pending, onRemove, onCancelPending, o
           {pending.map((p) => {
             const label = t(p.heic ? 'composer.attach.converting' : 'composer.attach.reading')
             const cancel = (
-              <IconButton label={t('composer.attach.cancel')} onClick={() => onCancelPending(p.id)} size={20} radius={10} color={C.onTint} style={REMOVE_BTN_STYLE}>
+              <IconButton label={t('composer.attach.cancel')} onClick={() => onCancelPending(p.id)} size={20} radius={10} color={C.label} className="hit-44" style={REMOVE_BTN_STYLE}>
                 <X size={12} />
               </IconButton>
             )

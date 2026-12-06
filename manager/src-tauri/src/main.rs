@@ -116,7 +116,7 @@ fn confirm(app: &AppHandle, sup: &Supervisor, a: Action) -> bool {
 }
 
 /// 설정 폴더 config.json의 dataDir 아래 logs. 없으면 <설정 폴더>/data/logs, 그 폴더도 없으면 설정 폴더.
-fn log_dir() -> std::path::PathBuf {
+pub(crate) fn log_dir() -> std::path::PathBuf {
     let cfg = config_dir();
     let data = std::fs::read_to_string(cfg.join("config.json"))
         .ok()

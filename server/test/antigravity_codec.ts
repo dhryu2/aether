@@ -94,6 +94,17 @@ check(["agent_message_chunk", "agent_thought_chunk", "user_message_chunk"].every
 check(antigravityCodec.isAuthExpired(raw({ method: "error", params: { message: "OAuth token has expired" } })) && !antigravityCodec.isAuthExpired(raw({ method: "session/prompt_result", params: { stopReason: "end_turn" } })), "만료 문구만 인증 만료다");
 check(!antigravityCodec.endsTurn({} as AetherEvent) && !antigravityCodec.isLiveOnly({} as AetherEvent), "손상된 줄에도 안전하다");
 
+// ── 한도 오류 ──
+const norm = (msg: unknown) => antigravityCodec.normalize(raw(msg));
+const quotaText = "429 RESOURCE_EXHAUSTED: Quota exceeded for requests";
+const errNotice = norm({ method: "error", params: { message: quotaText, resetsAt: 1_800_000_000_000 } });
+check(errNotice.length === 1 && errNotice[0].type === "provider_notice" && errNotice[0].kind === "rate_limit" && errNotice[0].severity === "blocked" && errNotice[0].resetsAt === 1_800_000_000_000, "error 통지의 한도 문구는 막힘 한도 알림이고 리셋 시각을 싣는다", errNotice);
+const failedTurn = norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "rate limit reached" } });
+check(failedTurn.length === 2 && failedTurn[0].type === "provider_notice" && failedTurn[0].kind === "rate_limit" && failedTurn[1].type === "turn_completed", "한도로 실패한 턴은 한도 알림이 turn_completed보다 앞선다", failedTurn);
+const plainErr = norm({ method: "error", params: { message: "connection reset" } });
+check(plainErr.length === 1 && plainErr[0].type === "provider_notice" && plainErr[0].kind === "error", "한도가 아닌 오류는 그대로 error 알림이다", plainErr);
+check(norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "boom" } }).length === 1, "한도가 아닌 실패 턴에는 알림을 덧붙이지 않는다");
+
 // ── 파일 변경 조각 ──
 const WRITE = { toolCallId: "w1", name: "write_file", kind: "edit", args: { Path: "/repo/alpha/a.txt", Content: "hello" }, rawInput: { Path: "/repo/alpha/a.txt", Content: "hello" } };
 const edits = (u: Record<string, unknown>) => antigravityCodec.fileEdits(up({ sessionUpdate: "tool_call_update", ...u }));

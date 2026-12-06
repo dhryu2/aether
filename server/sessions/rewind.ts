@@ -34,6 +34,8 @@ export type CheckpointNote = {
   skip?: SkipReason;
   /** `before`가 파일 전체임을 뜻한다. 이 표시가 없는 옛 기록은 Edit 조각일 수 있어 복원하지 않는다. */
   wholeFile?: true;
+  /** 승인 순간 파일의 권한(`stat.mode & 0o777`). 없는 옛 기록은 복원할 때 0600으로 쓴다. */
+  mode?: number;
 };
 
 export class RewindError extends Error {
@@ -116,7 +118,11 @@ function noteFromWorkdir(seq: number, filePath: string, cwd: string): Checkpoint
     if (read.binary) return { seq, path: pathShown, before: null, isCreate: false, ok: false, skip: "binary" };
     if (read.truncated) return { seq, path: pathShown, before: null, isCreate: false, ok: false, skip: "truncated" };
     if (typeof read.before !== "string") return { seq, path: pathShown, before: null, isCreate: false, ok: false, skip: "unknown" };
-    return { seq, path: pathShown, before: read.before, isCreate: false, ok: true, wholeFile: true };
+    let mode: number | undefined;
+    try {
+      mode = fs.statSync(real).mode & 0o777;
+    } catch { /* 권한을 못 읽으면 기록하지 않는다. 복원은 안전 기본값(0600)으로 한다. */ }
+    return { seq, path: pathShown, before: read.before, isCreate: false, ok: true, wholeFile: true, mode };
   } catch (error) {
     failures.report(error, { component: "session", operation: "session.checkpoint.preview", severity: "warning" }, `preview:${cwd}:${shown}`);
     return { seq, path: shown, before: null, isCreate: false, ok: false, skip: "outside" };
@@ -332,8 +338,9 @@ export function applyRestore(
         if (!isNew) fs.rmSync(real, { force: true });
       } else {
         fs.mkdirSync(path.dirname(real), { recursive: true });
-        fs.writeFileSync(real, note.before, { encoding: "utf8", mode: 0o600 });
-        fs.chmodSync(real, 0o600);
+        const mode = typeof note.mode === "number" ? note.mode & 0o777 : 0o600;
+        fs.writeFileSync(real, note.before, { encoding: "utf8", mode });
+        fs.chmodSync(real, mode);
       }
       failures.clear(`restore:${cwd}:${note.path}`);
       restored.push(note.path);

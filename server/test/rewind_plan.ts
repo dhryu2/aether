@@ -220,6 +220,26 @@ fs.rmSync(diffWork, { recursive: true, force: true });
   fs.rmSync(away, { recursive: true, force: true });
 }
 
+// 복원이 파일 권한을 보존하는지(실행 스크립트 0755, 일반 0644), 기록에 권한이 없으면 0600
+{
+  const work = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-mode-")));
+  for (const [name, mode] of [["run.sh", 0o755], ["doc.txt", 0o644]] as const) {
+    fs.writeFileSync(path.join(work, name), "원본");
+    fs.chmodSync(path.join(work, name), mode);
+    const notes = checkpointsForApproval(4, { kind: "write", path: name, files: [{ path: name }] }, work);
+    check(notes[0]?.mode === mode, `승인 기록에 권한이 담긴다: ${name}`, notes);
+    fs.writeFileSync(path.join(work, name), "바뀜");
+    fs.chmodSync(path.join(work, name), 0o600);
+    applyRestore(work, notes);
+    check((fs.statSync(path.join(work, name)).mode & 0o777) === mode, `복원 뒤에도 권한이 같다: ${name}`);
+  }
+  fs.writeFileSync(path.join(work, "old.txt"), "바뀜");
+  fs.chmodSync(path.join(work, "old.txt"), 0o644);
+  applyRestore(work, [{ seq: 4, path: "old.txt", before: "원본", isCreate: false, ok: true, wholeFile: true }]);
+  check((fs.statSync(path.join(work, "old.txt")).mode & 0o777) === 0o600, "권한 기록이 없는 옛 기록은 0600으로 복원한다");
+  fs.rmSync(work, { recursive: true, force: true });
+}
+
 // 조각(Edit old_string, 노트북 셀)이 파일 전체로 기록되어 파일을 덮던 문제의 회귀 시험
 {
   const frag = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-frag-")));

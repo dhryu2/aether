@@ -15,7 +15,7 @@ import { MOD } from '../../lib/format'
  *    실제로 확인 대화상자(s.dialog)가 빠져 있어서, 대화상자만 띄운 채 Esc를 누르면 대화상자가 닫히는
  *    동시에 진행 중이던 턴까지 중단되는 버그가 있었다. 다만 이제 빠뜨릴 자리는 여기 하나뿐이다.
  */
-function overlayOpen(s: State): boolean {
+export function overlayOpen(s: State): boolean {
   return !!(
     s.brainOpen ||
     s.searchOpen ||
@@ -28,6 +28,7 @@ function overlayOpen(s: State): boolean {
     s.dialog ||
     s.contextMenu || // Esc는 메뉴가 window 캡처 단계에서 먼저 삼킨다(ContextMenu.tsx). 여기는 칸 이동 같은 다른 단축키를 막기 위한 것.
     s.renameTarget ||
+    s.fileViewer ||
     s.updateProgress
   )
 }
@@ -66,12 +67,12 @@ export function useGlobalShortcuts(s: State) {
         // 쌓기에 등록된 창(설정·새 작업·단축키·재인증·확인·삭제)이 하나라도 열려 있으면
         // Brain을 열지도 닫지도 않는다. Brain은 쌓기에 없으므로, 아무 창도 없을 때의 여닫기와
         // Brain만 열린 상태의 토글은 그대로다. Brain 위의 확인 창(s.dialog)도 여기 포함된다.
-        if (confirmOpen || s.searchOpen || s.settingsOpen || s.modalOpen || s.shortcutsOpen || s.providerAuth.open) return
+        if (overlayOpen({ ...s, brainOpen: false })) return
         e.preventDefault()
         if (s.brainOpen) actions.closeBrain()
         else actions.openBrain()
       } else if (mod && e.key === ',') {
-        if (confirmOpen || s.modalOpen || s.brainOpen || s.searchOpen || s.shortcutsOpen || s.providerAuth.open) return
+        if (overlayOpen({ ...s, settingsOpen: false })) return
         e.preventDefault()
         if (s.settingsOpen) actions.closeSettings()
         else actions.openSettings()
@@ -82,7 +83,7 @@ export function useGlobalShortcuts(s: State) {
         //   첫 Esc는 멈춤 버튼을 "ESC" 글자로 바꿔 다음 한 번이 무엇을 할지 알리고, 그 사이에 눌러야 멈춘다.
         if (running) actions.armOrInterrupt()
       } else if (!mod && e.key === '?' && !editable) {
-        if (s.brainOpen || s.searchOpen || s.settingsOpen || s.modalOpen || s.findOpen || s.providerAuth.open || s.deleteTarget) return
+        if (overlayOpen({ ...s, shortcutsOpen: false }) || s.findOpen) return
         e.preventDefault()
         if (s.shortcutsOpen) actions.closeShortcuts()
         else actions.openShortcuts()

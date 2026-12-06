@@ -29,21 +29,49 @@ pub enum Cmd {
 
 #[derive(Debug, PartialEq)]
 pub enum Next {
-    Restart,
+    /// 이 시간만큼 기다렸다가 다시 띄운다
+    Restart(Duration),
     Stopped,
     Error,
 }
 
-const STABLE: Duration = Duration::from_secs(10);
-const MAX_FAILS: u32 = 3;
+/// 이 시간 안에 MAX_FAILS번 실패하면 더 띄우지 않는다.
+const FAIL_WINDOW: Duration = Duration::from_secs(600);
+const MAX_FAILS: usize = 5;
+const MAX_BACKOFF_SECS: u64 = 30;
+/// 서버 stderr 로그가 이 크기를 넘으면 시작할 때 이전 파일(.1)로 한 번 밀어 낸다.
+const STDERR_LOG_MAX: u64 = 1_500_000;
 
-/// 자식이 사용자 요청 없이 끝났을 때 다음 행동. fails는 연속 실패 수다.
-pub fn next_action(uptime: Duration, code: Option<i32>, fails: &mut u32) -> Next {
+/// 자식이 사용자 요청 없이 끝났을 때 다음 행동. fails는 최근 실패 시각이다.
+/// 시계를 인자(now)로 받아 시험이 결정적이다. 대기는 1, 2, 4, 8초로 늘어 최대 30초다.
+pub fn next_action(now: Instant, code: Option<i32>, fails: &mut Vec<Instant>) -> Next {
     if code == Some(0) {
         return Next::Stopped; // launchd의 SuccessfulExit false와 같은 규칙
     }
-    *fails = if uptime >= STABLE { 0 } else { *fails + 1 };
-    if *fails >= MAX_FAILS { Next::Error } else { Next::Restart }
+    fails.retain(|t| now.saturating_duration_since(*t) < FAIL_WINDOW);
+    fails.push(now);
+    if fails.len() >= MAX_FAILS {
+        return Next::Error;
+    }
+    Next::Restart(Duration::from_secs((1u64 << (fails.len() - 1)).min(MAX_BACKOFF_SECS)))
+}
+
+/// 서버 stderr를 이어 붙일 파일. 크기 상한을 넘었으면 먼저 .1로 밀어 낸다. 열지 못하면 버린다.
+fn open_stderr_log() -> Stdio {
+    let dir = crate::log_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let path = dir.join("server-stderr.log");
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() > STDERR_LOG_MAX) {
+        let _ = std::fs::rename(&path, path.with_extension("log.1"));
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(path).map(Stdio::from).unwrap_or_else(|_| Stdio::null())
 }
 
 /// `aether-listening <port>` 또는 `aether-listening <port> setup`
@@ -138,21 +166,15 @@ fn login_shell_path() -> &'static str {
     })
 }
 
-fn new_token() -> String {
+fn new_token() -> Result<String, getrandom::Error> {
     let mut buf = [0u8; 32];
-    #[cfg(not(windows))]
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        let _ = f.read_exact(&mut buf);
-    }
-    #[cfg(windows)]
-    getrandom::fill(&mut buf).expect("난수를 얻지 못했습니다");
-    buf.iter().map(|b| format!("{b:02x}")).collect()
+    getrandom::fill(&mut buf)?;
+    Ok(buf.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 struct Running {
     child: Child,
     stdin: ChildStdin,
-    started: Instant,
 }
 
 struct Worker {
@@ -160,7 +182,7 @@ struct Worker {
     shared: Arc<Mutex<(State, String)>>,
     on_change: Box<dyn Fn(State) + Send>,
     run: Option<Running>,
-    fails: u32,
+    fails: Vec<Instant>,
     restart_at: Option<Instant>,
 }
 
@@ -172,7 +194,7 @@ impl Worker {
 
     fn spawn(&mut self) {
         let core = core_dir();
-        let token = new_token();
+        let Ok(token) = new_token() else { return self.failed(None) };
         let tmp = config_dir().join("tmp");
         let _ = std::fs::create_dir_all(&tmp);
         #[cfg(not(windows))]
@@ -195,11 +217,11 @@ impl Worker {
             .env("AETHER_SUPERVISED", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(open_stderr_log())
             .spawn();
         let mut child = match spawned {
             Ok(c) => c,
-            Err(_) => return self.failed(Duration::ZERO, None),
+            Err(_) => return self.failed(None),
         };
         let pid = child.id();
         let stdout = child.stdout.take().unwrap();
@@ -214,7 +236,7 @@ impl Worker {
             }
         });
         self.shared.lock().unwrap().1 = token;
-        self.run = Some(Running { child, stdin, started: Instant::now() });
+        self.run = Some(Running { child, stdin });
         self.set(State::Starting);
     }
 
@@ -233,11 +255,12 @@ impl Worker {
         let _ = child.wait();
     }
 
-    fn failed(&mut self, uptime: Duration, code: Option<i32>) {
+    fn failed(&mut self, code: Option<i32>) {
         self.run = None;
-        match next_action(uptime, code, &mut self.fails) {
-            Next::Restart => {
-                self.restart_at = Some(Instant::now() + Duration::from_secs(1));
+        let now = Instant::now();
+        match next_action(now, code, &mut self.fails) {
+            Next::Restart(wait) => {
+                self.restart_at = Some(now + wait);
                 self.set(State::Starting);
             }
             Next::Stopped => self.set(State::Stopped),
@@ -266,13 +289,13 @@ impl Supervisor {
 pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() + Send + 'static) -> Supervisor {
     let (tx, rx) = channel();
     let shared = Arc::new(Mutex::new((State::Starting, String::new())));
-    let mut w = Worker { tx: tx.clone(), shared: shared.clone(), on_change: Box::new(on_change), run: None, fails: 0, restart_at: None };
+    let mut w = Worker { tx: tx.clone(), shared: shared.clone(), on_change: Box::new(on_change), run: None, fails: Vec::new(), restart_at: None };
     let _ = tx.send(Cmd::Start);
     std::thread::spawn(move || loop {
         match rx.recv_timeout(Duration::from_millis(500)) {
             Ok(Cmd::Start) => {
                 if w.run.is_none() && w.restart_at.is_none() {
-                    w.fails = 0;
+                    w.fails.clear();
                     w.spawn();
                 }
             }
@@ -284,7 +307,7 @@ pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() 
             Ok(Cmd::Restart) => {
                 w.restart_at = None;
                 w.stop();
-                w.fails = 0;
+                w.fails.clear();
                 w.spawn();
             }
             Ok(Cmd::Quit) => {
@@ -302,7 +325,6 @@ pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() 
         }
         if let Some(r) = w.run.as_mut() {
             if let Ok(Some(status)) = r.child.try_wait() {
-                let up = r.started.elapsed();
                 // 코드 75는 서버가 서명을 확인한 설치 파일을 받아 두었다는 뜻이다(server/update/install.ts).
                 // 서버의 자식으로 실행하면 설치 프로그램이 프로세스 트리째 꺼지므로 이 앱이 실행하고 먼저 끝난다.
                 #[cfg(windows)]
@@ -310,7 +332,7 @@ pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() 
                     on_quit();
                     return;
                 }
-                w.failed(up, status.code());
+                w.failed(status.code());
             }
         }
         if w.restart_at.is_some_and(|t| Instant::now() >= t) {
@@ -324,25 +346,42 @@ pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() 
 #[cfg(test)]
 mod tests {
     use super::*;
-    const S: Duration = Duration::from_secs(1);
+    fn secs(t0: Instant, n: u64) -> Instant {
+        t0 + Duration::from_secs(n)
+    }
 
     #[test]
-    fn 짧게_죽으면_세_번째에_오류() {
-        let mut f = 0;
-        assert_eq!(next_action(S, Some(1), &mut f), Next::Restart);
-        assert_eq!(next_action(S, Some(1), &mut f), Next::Restart);
-        assert_eq!(next_action(S, None, &mut f), Next::Error);
+    fn 연달아_죽으면_대기가_늘다_다섯_번째에_오류() {
+        let t0 = Instant::now();
+        let mut f = Vec::new();
+        for (i, w) in [1, 2, 4, 8].into_iter().enumerate() {
+            assert_eq!(next_action(secs(t0, i as u64), Some(1), &mut f), Next::Restart(Duration::from_secs(w)));
+        }
+        assert_eq!(next_action(secs(t0, 4), None, &mut f), Next::Error);
     }
     #[test]
-    fn 오래_살았으면_실패_수를_되돌린다() {
-        let mut f = 2;
-        assert_eq!(next_action(Duration::from_secs(11), Some(1), &mut f), Next::Restart);
-        assert_eq!(f, 0);
+    fn 창_밖의_실패는_세지_않는다() {
+        let t0 = Instant::now();
+        let mut f = Vec::new();
+        for i in 0..4 {
+            next_action(secs(t0, i), Some(1), &mut f);
+        }
+        // 10분이 지난 뒤에는 옛 실패가 빠져 처음부터 다시 센다
+        assert_eq!(next_action(secs(t0, 700), Some(1), &mut f), Next::Restart(Duration::from_secs(1)));
+        assert_eq!(f.len(), 1);
     }
     #[test]
     fn 코드_0은_중지됨() {
-        let mut f = 0;
-        assert_eq!(next_action(S, Some(0), &mut f), Next::Stopped);
+        let mut f = Vec::new();
+        assert_eq!(next_action(Instant::now(), Some(0), &mut f), Next::Stopped);
+        assert!(f.is_empty());
+    }
+    #[test]
+    fn 토큰은_64자이고_매번_다르며_0이_아니다() {
+        let (a, b) = (new_token().unwrap(), new_token().unwrap());
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+        assert_ne!(a, "0".repeat(64));
     }
     #[test]
     fn 설치_프로그램_인자는_d가_맨_끝() {

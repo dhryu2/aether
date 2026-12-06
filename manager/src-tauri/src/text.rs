@@ -68,7 +68,7 @@ pub fn update_failed() -> (&'static str, &'static str) {
 
 /// 서버가 연달아 죽어 다시 띄우지 않을 때의 알림 (제목, 본문)
 pub fn server_down() -> (&'static str, &'static str) {
-    (tr("서버가 멈췄습니다", "Server Stopped"), tr("연달아 종료되어 다시 띄우지 않았습니다.", "It kept exiting and was not restarted."))
+    (tr("서버가 멈췄습니다", "Server Stopped"), tr("연달아 종료되어 다시 띄우지 않았습니다. 로그 폴더의 server-stderr.log를 확인하세요.", "It kept exiting and was not restarted. Check server-stderr.log in the logs folder."))
 }
 
 /// 맥 권한 안내 창 (제목, 본문, 전체 디스크 접근 단추, 화면 녹음 단추, 닫기 단추)

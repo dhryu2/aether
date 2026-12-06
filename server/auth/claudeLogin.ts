@@ -16,7 +16,8 @@ import { reportError } from "../observability/report";
  *       엔드포인트를 쳐도 creds를 훔칠 수 없다(실질 위험 = 프로세스 남발 DoS → 동시 1개 + 타임아웃으로 차단).
  */
 import { randomUUID } from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { createRequire } from "node:module";
 import fs from "node:fs";
 import os from "node:os";
@@ -31,6 +32,7 @@ import { modelEnv } from "../providers/modelEnv";
 import type { LoginProgress, LoginStart } from "../providers/types";
 
 const failures = new FailureTracker();
+const execFileAsync = promisify(execFile);
 
 /** node-pty는 로그인을 시작할 때만 불러온다. 부팅 때 싣지 않으므로 모듈이 없어도 서버는 뜬다. */
 let ptyLoading: Promise<{ default: typeof NodePty }> | undefined;
@@ -110,18 +112,26 @@ function parseAuthStatus(out: string): AuthStatus {
   return { loggedIn: !!j.loggedIn, email: j.email, subscriptionType: j.subscriptionType };
 }
 
-/** `claude auth status` 1회 조회(캐시 없음). 판정 불가(프로세스 오류/타임아웃/파싱실패)면 null. */
-function probeAuthStatus(): AuthStatus | null {
+let probing: Promise<AuthStatus | null> | null = null; // 진행 중인 조회 — 동시 호출은 같은 Promise를 나눠 쓴다
+
+/** `claude auth status` 1회 조회(캐시 없음, 동시 호출은 하나로 합침). 판정 불가(프로세스 오류/타임아웃/파싱실패)면 null. */
+function probeAuthStatus(): Promise<AuthStatus | null> {
+  probing ??= runProbe().finally(() => { probing = null; });
+  return probing;
+}
+
+async function runProbe(): Promise<AuthStatus | null> {
   try {
     const launch = resolveLaunch(findClaudeBin());
-    const out = execFileSync(launch.command, [...launch.args, "auth", "status"], { encoding: "utf8", timeout: 12_000, env: loginEnv() });
-    const data = parseAuthStatus(out);
+    const { stdout } = await execFileAsync(launch.command, [...launch.args, "auth", "status"], { encoding: "utf8", timeout: 12_000, env: loginEnv() });
+    const data = parseAuthStatus(stdout);
     failures.clear("auth.status.probe");
     return data;
   } catch (error) {
-    const e = error as NodeJS.ErrnoException & { status?: number; killed?: boolean; stdout?: string };
+    // 비동기 execFile은 종료 코드를 code에 담는다(동기판의 status).
+    const e = error as { code?: number | string; killed?: boolean; stdout?: string };
     // 미로그인이면 CLI가 답을 출력하고 종료 코드 1로 끝난다. 이를 "판정 불가"로 보면 저장 안 된 로그인이 성공으로 통과한다.
-    if (e.status === 1) {
+    if (e.code === 1) {
       try {
         return parseAuthStatus(e.stdout ?? "");
       } catch {
@@ -246,7 +256,8 @@ export const claudeLogin = {
       dispose(s);
       // 가드: 정말 loggedIn인지 재확인 — launchd-spawn의 Keychain *쓰기*가 조용히 실패하는 경우를 검출.
       //   판정 불가(null)면 marker("Login successful")를 신뢰(false-negative 차단). 명시적 loggedIn:false만 다운그레이드.
-      const probe = probeAuthStatus();
+      // 로그인 직후 검증은 이전 진행 중 조회와 합치지 않고 새로 1회 확인한다.
+      const probe = await runProbe();
       if (probe && probe.loggedIn === false) {
         const message = st("routes.claudeAuth.verifyFailed");
         lastOutcome = { id: s.id, status: "error", message };
@@ -289,7 +300,7 @@ export const claudeLogin = {
   /** `claude auth status`(60s 캐시) → 인증 유효성. UI 표시·재인증 후 가드용. */
   async status(): Promise<AuthStatus> {
     if (statusCache && Date.now() - statusCache.at < 60_000) return statusCache.data;
-    const data = probeAuthStatus() ?? { loggedIn: false }; // 판정 불가 → 미로그인 취급(UI는 재인증 유도)
+    const data = (await probeAuthStatus()) ?? { loggedIn: false }; // 판정 불가 → 미로그인 취급(UI는 재인증 유도)
     statusCache = { at: Date.now(), data };
     return data;
   },

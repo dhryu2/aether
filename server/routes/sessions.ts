@@ -34,7 +34,7 @@ import { reportError } from "../observability/report";
 import { Router, type Request, type Response } from "express";
 import { briefModelText, isBriefRequest, stripBriefAlias } from "../agent-brief/rules";
 import { config } from "../config";
-import { HandoffError, ModelRejectedError, sessionManager } from "../sessions/SessionManager";
+import { CorruptedSessionError, HandoffError, ModelRejectedError, sessionManager } from "../sessions/SessionManager";
 import { HANDOFF_FOCUS_MAX } from "../sessions/handoff";
 import { resolveWorkFolder } from "../sessions/safePath";
 import { WorkspaceCopyError } from "../sessions/isolatedWorkspace";
@@ -71,7 +71,7 @@ function replyResumeFailure(res: Response, what: string, err: unknown, sessionId
   const cause = !isExpectedError(err) && err instanceof Error ? err.cause ?? err : err;
   void reportResponseError(res, cause, { component: "session", operation: "session.resume", session_id: sessionId });
   const msg = String((err as Error).message ?? err);
-  const corrupted = /손상/.test(msg);
+  const corrupted = err instanceof CorruptedSessionError;
   console.error(`[aether] ${what} getOrResume 실패:`, msg);
   return res.status(corrupted ? 409 : 404).json({ error: corrupted ? st("routes.sessions.cannotOpen") : st("routes.sessions.notFoundAlt") });
 }
@@ -183,7 +183,7 @@ sessionsRouter.post("/", async (req: Request, res: Response) => {
   }
 
   // 격리 세션은 Claude만 지원한다 — 다른 provider는 전역 설정을 끊는 수단이 없어 조용히 무시하지 않고 거부한다.
-  if (isolation && !listProviders().find((e) => e.id === chosen)?.services.isolatedSession) return res.status(400).json({ error: st("routes.sessions.isolatedClaudeOnly") });
+  if (isolation && !listProviders().find((e) => e.id === chosen)?.services.isolatedSession) return res.status(400).json({ error: st("routes.sessions.isolatedUnsupported") });
 
   // ── 모델 미지정 = 계정 기본 모델. 확인할 것이 없으니 기다리지 않는다. ──
   if (!wanted) {

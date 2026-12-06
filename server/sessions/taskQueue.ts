@@ -12,6 +12,7 @@ import { config } from "../config";
 import { reportError } from "../observability/report";
 import type { PresenceSession, TaskQueueItem, TaskQueueResponse, TaskQueueRun, TaskQueueStopReason } from "../../shared/http";
 import { AUTO_RESUME_TEXT_MAX } from "./autoResume";
+import type { TurnOutcome } from "./attention";
 import * as store from "./persistence";
 import type { sessionManager } from "./SessionManager";
 
@@ -26,7 +27,7 @@ export const TASK_QUEUE_START_WITHIN_MS = 48 * 3_600_000;
 export type Observation = "gone" | "limit_gave_up" | "limit_wait" | "busy" | "human_wait" | "failed" | "finished";
 
 /** 세션 상태 한 칸을 중립 관찰값으로 줄인다. 위에서부터 처음 맞는 줄을 쓴다. */
-export function observe(p: PresenceSession | undefined): Observation {
+export function observe(p: PresenceSession | undefined, outcome?: TurnOutcome | null): Observation {
   if (!p || p.archivedAt) return "gone";
   const ar = p.autoResume;
   // 재시작으로 끊김 표시는 한도 포기가 아니다. 사람이 [이어 가기]를 눌러야 한다.
@@ -35,7 +36,8 @@ export function observe(p: PresenceSession | undefined): Observation {
   if (ar?.at !== undefined) return "limit_wait";
   if (p.attention === "running" || p.attention === "background") return "busy";
   if (p.attention === "waiting") return p.attentionKind === "rate_limit" ? "limit_wait" : "human_wait";
-  if (p.attention === "failed") return "failed";
+  // 마지막 턴의 결과가 주의 상태보다 먼저다. 세션 화면을 보고 있으면 실패가 곧바로 "봄"이 되어 attention이 idle로 돌아간다.
+  if (p.attention === "failed" || outcome === "failed") return "failed";
   return "finished";
 }
 
@@ -123,6 +125,8 @@ export function writeTaskQueue(q: TaskQueueState): void {
 export type TaskQueuePort = {
   /** 세션 상태 한 칸. 없는 세션이면 undefined. */
   snapshot(id: string): PresenceSession | undefined;
+  /** 살아 있는 세션의 마지막 턴 결과. 모르면 null. */
+  lastTurnOutcome(id: string): TurnOutcome | null;
   isBusy(id: string): boolean;
   /** 입력이 아직 한 번도 없는가. */
   hasNoInput(id: string): boolean;
@@ -186,7 +190,7 @@ export class TaskQueueRunner {
       if (this.disposed) return;
       const run = this.q.items.find((i) => i.state === "running");
       if (run?.sessionId === p.id) {
-        const o = observe(p);
+        const o = observe(p, this.port.lastTurnOutcome(p.id));
         // 한도 대기 중에는 seen을 끈다. 자동 재개 예약이 지워져 idle이 돼도 끝남이 아니고, 재개 턴의 바쁨을 다시 봐야 한다.
         // 자동 재개를 끈 경우 한도에 막힌 작업은 사람이 이어 가거나 시간 상한에 닿을 때까지 줄이 기다린다(이어지지 않은 작업을 끝남으로 기록하지 않는다).
         if (o === "limit_wait") this.seen = false;
@@ -311,7 +315,7 @@ export class TaskQueueRunner {
   private async step(): Promise<void> {
     for (let guard = 0; guard < 50 && !this.disposed; guard++) {
       const cur = this.q.items.find((i) => i.state === "running");
-      const obs = cur ? observe(this.port.snapshot(cur.sessionId)) : "finished";
+      const obs = cur ? observe(this.port.snapshot(cur.sessionId), this.port.lastTurnOutcome(cur.sessionId)) : "finished";
       if (obs === "limit_wait") this.seen = false;
       const a = decide(this.q, obs, this.seen, this.now());
       if (a.type === "none") break;
@@ -387,11 +391,11 @@ export class TaskQueueRunner {
 
 /**
  * 실제 세션 창구. SessionManager에 붙이는 얇은 어댑터다.
- * shortcut: 그 세션 화면의 실시간 연결(SSE)이 열려 있기만 해도 실패 표시를 세우는 자리에서 "봤음"이 함께 찍혀 그 턴이 곧바로 idle이 되고, 실행기는 그 실패를 done으로 읽는다. 근본 해결은 턴 종료 사건의 실패 여부를 중립 필드로 받는 것이다. 실패한 작업이 done으로 기록되는 일이 실제로 보이면 고친다.
  */
 export function sessionManagerPort(sm: typeof sessionManager): TaskQueuePort {
   return {
     snapshot: (id) => sm.presenceOf(id),
+    lastTurnOutcome: (id) => sm.lastTurnOutcomeOf(id),
     isBusy: (id) => sm.isBusy(id),
     hasNoInput: (id) => {
       try {

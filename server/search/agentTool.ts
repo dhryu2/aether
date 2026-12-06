@@ -38,7 +38,7 @@ import { recordSearchAudit } from "../db/searchAudit";
 export function RECALL_NUDGE(): string {
   return pick({
     ko: [
-      "[Aether 과거 회상] 너에겐 mcp__aether__session_search 툴이 있다 — 과거 모든 세션의 대화와 작업이력(실행한 명령·발생한 에러·해결책·내린 결정)을 검색한다.",
+      "[Aether 과거 회상] 너에겐 session_search 툴이 있다 — 과거 모든 세션의 대화와 작업이력(실행한 명령·발생한 에러·해결책·내린 결정)을 검색한다.",
       "다음 상황에선 작업 착수 전에 먼저 이 툴로 과거를 확인하라:",
       "- 빌드/배포/설정/디버깅 등 전에 해봤을 법한 작업",
       "- 짧은 절차 요청(\"배포해줘\", \"재시작해\") — 이 프로젝트에서 예전에 한 방법일 수 있다",
@@ -47,7 +47,7 @@ export function RECALL_NUDGE(): string {
       "과거에 같은 문제를 푼 이력이 있으면 그 해결책(명령·수정)을 참조해 더 빠르고 정확히 처리하라. 검색은 읽기 전용이고 토큰을 거의 안 쓴다. 단, 매 턴 습관적으로 부르지는 말고 위 상황에서만.",
     ].join("\n"),
     en: [
-      "[Aether recall] You have the mcp__aether__session_search tool — it searches the conversation and work history (commands run, errors hit, fixes applied, decisions made) across all past sessions.",
+      "[Aether recall] You have the session_search tool — it searches the conversation and work history (commands run, errors hit, fixes applied, decisions made) across all past sessions.",
       "In the following situations, check the past with this tool before starting work:",
       "- Build/deploy/config/debugging or other tasks you've likely done before",
       '- Short procedure asks ("deploy it", "restart it") — it may be how this project did it before',

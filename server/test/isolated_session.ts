@@ -73,7 +73,7 @@ try {
   {
     const res = await post({ provider: "codex", isolated: true });
     const b = (await res.json()) as { error?: string };
-    check(!!b.error?.includes("Claude"), "codex 거부 문구가 Claude 전용임을 알린다", b);
+    check(!!b.error?.includes("격리 세션을 지원하지 않습니다") && !b.error?.includes("Claude"), "codex 거부 문구가 중립 문구다", b);
   }
 
   // 2. 정상 — 201, meta에 영속, 복원 가능

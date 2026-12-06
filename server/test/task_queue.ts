@@ -70,6 +70,9 @@ console.log("\n=== observe ===");
   eq("waiting question -> human_wait", tq.observe(p({ attention: "waiting", attentionKind: "question" })), "human_wait");
   eq("failed -> failed", tq.observe(p({ attention: "failed" })), "failed");
   eq("done -> finished", tq.observe(p({ attention: "done" })), "finished");
+  eq("idle + 마지막 턴 실패 -> failed", tq.observe(p({ attention: "idle" }), "failed"), "failed");
+  eq("idle + 마지막 턴 완료 -> finished", tq.observe(p({ attention: "idle" }), "completed"), "finished");
+  eq("running이면 이전 실패 결과는 무시한다", tq.observe(p({ attention: "running" }), "failed"), "busy");
   eq("idle -> finished", tq.observe(p({ attention: "idle" })), "finished");
 }
 
@@ -88,6 +91,8 @@ function makeFake(ids: string[]) {
     notIsolated: new Set<string>(),
     hasInput: new Set<string>(),
     pushFail: false,
+    /** 마지막 턴 결과(세션 화면을 보고 있어 attention이 idle로 돌아와도 남는다). */
+    outcomes: new Map<string, "completed" | "failed" | "interrupted">(),
     /** interrupt 시점에 파일에 적힌 줄 상태. 저장이 먼저인지 본다. */
     diskAtInterrupt: undefined as unknown,
     emit(id: string, patch: Partial<PresenceSession>) {
@@ -99,6 +104,7 @@ function makeFake(ids: string[]) {
   };
   f.port = {
     snapshot: (id) => pres.get(id),
+    lastTurnOutcome: (id) => f.outcomes.get(id) ?? null,
     isBusy: (id) => f.busy.has(id),
     hasNoInput: (id) => !f.hasInput.has(id),
     isIsolated: (id) => !f.notIsolated.has(id),
@@ -156,6 +162,30 @@ console.log("\n=== 순서대로 돈다 / busy 전의 idle은 끝이 아니다 ==
   await runTurn(s, "b");
   const st = s.runner.getState();
   eq("모두 마치면 stopped(all_done) + 알림", [st.run, st.stopReason, s.notices.map((x) => x.n)], ["stopped", "all_done", [{ type: "finished" }]]);
+  s.runner.dispose();
+}
+
+console.log("\n=== 세션 화면을 보고 있어도 실패는 done이 아니다 ===");
+{
+  const s = setup(["a", "b"]);
+  add(s.runner, "a");
+  add(s.runner, "b");
+  s.runner.startRun({ limitHours: 2 });
+  await s.runner.kick();
+  s.fake.emit("a", { attention: "running" });
+  await s.runner.kick();
+  // 화면을 보고 있어 실패 표시가 곧바로 "봄"이 되면 attention은 idle이지만 마지막 턴 결과는 failed다.
+  s.fake.outcomes.set("a", "failed");
+  s.fake.emit("a", { attention: "idle" });
+  await s.runner.kick();
+  eq("실패가 failed로 기록되고 다음 작업으로 간다", [stateOf(s.runner, "a"), s.fake.pushes.map((x) => x.id)], ["failed", ["a", "b"]]);
+  s.fake.emit("b", { attention: "running" });
+  await s.runner.kick();
+  s.fake.outcomes.set("b", "failed");
+  s.fake.emit("b", { attention: "idle" });
+  await s.runner.kick();
+  const st = s.runner.getState();
+  eq("연속 실패가 쌓여 줄이 멈춘다", [stateOf(s.runner, "b"), st.run, st.stopReason], ["failed", "stopped", "failures"]);
   s.runner.dispose();
 }
 

@@ -48,7 +48,7 @@ async function main() {
   // 유령 세션: 생성만 하고 메시지 0회(events 없음 + sdkSessionId 없음) → 복원 스킵 대상(재시작 부활 방지).
   await mkSession("s_phantom", { id: "s_phantom", cwd: ROOT, model: "haiku", createdAt: 1000 }, []);
 
-  const { sessionManager } = await import("../sessions/SessionManager");
+  const { sessionManager, CorruptedSessionError } = await import("../sessions/SessionManager");
   const store = await import("../sessions/persistence");
   // 꼬리 판정은 provider codec이 한다(D2.6) — 이 스위트의 fixture는 전부 Claude 세션.
   const { claudeCodec } = await import("../sessions/codec/claude");
@@ -141,6 +141,14 @@ async function main() {
   let threwCorr = false;
   try { sessionManager.getOrResume("s_nocwd"); } catch (e) { threwCorr = /손상/.test(String((e as Error).message)); }
   check(threwCorr, "T4 getOrResume(corrupted) → throw(손상)");
+  // 서버 언어가 en이어도 손상 판정은 오류 종류로 한다(문구 정규식 의존 금지)
+  const i18n = await import("../i18n");
+  const prevLocale = i18n.getLocale();
+  i18n.setLocale("en");
+  let corruptedByType = false, corruptedEnText = "";
+  try { sessionManager.getOrResume("s_nocwd"); } catch (e) { corruptedByType = e instanceof CorruptedSessionError; corruptedEnText = String((e as Error).message); }
+  i18n.setLocale(prevLocale);
+  check(corruptedByType && !/손상/.test(corruptedEnText), "T4b 영어 서버에서도 손상 세션은 CorruptedSessionError", corruptedEnText);
 
   // 원자 saveMeta(temp 잔여 없음)
   store.saveMeta({ id: "s_atomic", cwd: ROOT, model: "haiku", resumeKey: "x", createdAt: 1 });

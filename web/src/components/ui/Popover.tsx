@@ -44,13 +44,20 @@ export function PopoverSurface({ direction = 'down', align = 'right', minWidth, 
   useLayoutEffect(() => {
     const node = ref.current
     const pane = node?.closest('[data-pane-multi="1"]')
-    if (!node || !pane || !node.parentElement) return
-    const box = pane.getBoundingClientRect()
+    if (!node || !node.parentElement) return
+    // 나뉜 칸이 아니면 화면(뷰포트) 전체를 경계로 삼아 좁은 폰에서도 옆으로 잘리지 않게 한다.
+    const box = pane ? pane.getBoundingClientRect() : { left: 0, right: window.innerWidth, top: 0, bottom: window.innerHeight }
+    if (!pane) {
+      const cap = `${Math.max(0, window.innerWidth - PANE_EDGE * 2)}px`
+      const given = style?.maxWidth
+      node.style.maxWidth = given != null ? `min(${typeof given === 'number' ? `${given}px` : given}, ${cap})` : cap
+    }
     const anchor = node.parentElement.getBoundingClientRect()
     const w = node.offsetWidth
     const left = align === 'left' ? anchor.left : anchor.right - w
     const shift = left < box.left + PANE_EDGE ? box.left + PANE_EDGE - left : Math.min(0, box.right - PANE_EDGE - (left + w))
     node.style.translate = shift ? `${Math.round(shift)}px 0` : ''
+    if (!pane) return // 세로는 기존대로 둔다
     const room = direction === 'up' ? anchor.top - box.top : box.bottom - anchor.bottom
     const avail = Math.floor(room - 6 - PANE_EDGE)
     if (node.offsetHeight > avail) {

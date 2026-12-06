@@ -20,7 +20,7 @@ import type { Published, SessionEventLog } from "./eventLog";
 import { HOLD_EVENT_KINDS, orphanHoldResolves } from "./orphanHolds";
 import { applyIsolatedWorkspace as applyIsolatedCopy, discardIsolatedWorkspace as discardIsolatedCopy } from "./isolatedWorkspace";
 import { lastWorkPreview as previewFromEvents } from "./workPreview";
-import type { AttentionHold, AttentionSticky } from "./attention";
+import type { AttentionHold, AttentionSticky, TurnOutcome } from "./attention";
 import { waitingFromPending } from "../notify/worthNotifying";
 import { isBlankAssistantText } from "../../shared/blankAssistantText";
 import { st } from "../i18n";
@@ -310,6 +310,8 @@ export class LiveSession {
   //   이어가기 안내와 provider 시작 훅이 쌓이는데, 그것까지 활동으로 세면 구경만 한 세션이 목록 맨 위로 온다.
   private awaitingFirstInput = true;
   private turnOpen = false;
+  /** 마지막으로 끝난 턴의 결과. 새 턴이 열리면 비운다. 잠들면 사라지므로 살아 있는 세션만 답한다. */
+  lastTurnOutcome: TurnOutcome | null = null;
   /** 메인 턴이 끝난 뒤에도 백그라운드 작업(provider가 알려 준 전체 목록). 프로세스 시작·종료 때 비운다. */
   private bgTasks: BackgroundTask[] = [];
   /** 뒤 작업이 모두 끝난 직후 깨움 턴이 열리기까지 화면에 '백그라운드 작업 중'을 붙잡아 두는 직전 목록과 마감 시각. */
@@ -545,6 +547,7 @@ export class LiveSession {
     this.freshPermission = false;
     this.interruptRequested = false;
     this.turnOpen = true;
+    this.lastTurnOutcome = null;
     this.attentionHold = undefined; // 새 턴이 열리면 막힘 표시를 푼다(아래 저장이 함께 반영)
     this.maybeAdoptGeneratedName(text);
     this.persistMeta("turn 시작");
@@ -1824,6 +1827,9 @@ export class LiveSession {
           // 질문지는 턴 끝 사건보다 앞 순번이어야 한다. 첫 await 전에 판정과 계수기 감소를 끝낸다.
           this.settleTurnQuestionnaire();
           this.turnOpen = false;
+          // 기록(ingest)이 구독자를 부르기 전에 정한다. 구독자가 이 값을 바로 읽는다.
+          const done = this.codec.normalize({ ...ev, seq: 0, ts: 0 } as AetherEvent).find((a) => a.type === "turn_completed");
+          if (done?.type === "turn_completed") this.lastTurnOutcome = done.status === "ok" ? "completed" : done.status === "failed" ? "failed" : "interrupted";
         }
         const ingested = this.ingest(ev);
         if (ingested && !endsTurn) this.noteTextCandidate(ingested);
@@ -2077,6 +2083,7 @@ export class LiveSession {
         // 턴 시작 사건은 메인 대화의 턴만 뜻한다. 하위 thread의 시작은 어댑터가 걸러서 여기까지 오지 않는다.
         this.bgHold = null;
         this.turnOpen = true;
+        this.lastTurnOutcome = null;
         if (this.attentionHold) {
           this.attentionHold = undefined;
           this.persistMeta("주의 막힘 해제");

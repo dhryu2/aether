@@ -1077,9 +1077,27 @@ a,
   :where(:root:not([data-theme='light'])) .action-card { --card-shadow: 0 0 0 transparent; }
 }
 :where(:root[data-theme='dark']) .action-card { --card-shadow: 0 0 0 transparent; }
-/* 아래 줄이 화면 아래에 붙는 카드(브리프 질문지). overflow: hidden은 스크롤 상자를 만들어 sticky를 죽이므로,
-   모서리 자르기만 하는 clip으로 바꾼다. */
-.action-card.action-card-sticky { overflow: clip; }
+/* 질문지 카드 맨 아래 전송 푸터 — 카드 안쪽 여백(18, 폰 16)만큼 음수 마진으로 좌우·하단 끝까지 채운다.
+   하단 둥근 모서리는 .action-card의 overflow: hidden이 자른다. 밝게는 화면 바탕색, 어둡게는 카드보다 한 단계 밝은 면
+   (다크에서 --c-bg는 검정이라 쓰지 않는다). */
+.questionnaire-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 -18px -18px;
+  padding: 12px 18px;
+  background: var(--c-bg);
+  border-top: 1px solid var(--c-sep);
+}
+@media (max-width: 759px) {
+  .questionnaire-footer { margin: 0 -16px -16px; padding: 12px 16px; }
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme='light'])) .questionnaire-footer { background: var(--c-cell2); }
+}
+:where(:root[data-theme='dark']) .questionnaire-footer { background: var(--c-cell2); }
 
 /* 결과 띠(승인됨·거부됨·답변함)가 버튼이 있던 자리로 **아래에서 밀고 올라온다**.
    버튼 행이 사라지며 카드가 줄어드는 것과 같은 순간이라, 띠가 그 자리를 채우러 올라오는 것으로 읽힌다.

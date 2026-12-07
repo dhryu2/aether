@@ -42,6 +42,8 @@ import { ComposerSummaryChip } from './ComposerSummaryChip'
 import { ComposerCodeBox } from './ComposerCodeBox'
 import { ComposerTextarea, MAX_TA_HEIGHT } from './ComposerTextarea'
 import { PermissionQuickBar } from './PermissionQuickBar'
+import { QuestionnaireQuickBar } from './QuestionnaireQuickBar'
+import { pendingQuestionnaire } from '../../lib/questionnaire'
 import { SlashMenu } from './SlashMenu'
 import { mentionAt, rankFiles } from '../../lib/fileMention'
 import { AttachmentPreview } from './AttachmentPreview'
@@ -151,6 +153,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
       alive = false
     }
   }, [handoffFrom, execId, sessionId])
+  const openQn = pendingQuestionnaire(s.convos[execId]) // 열린 질문지 → 카드 전송 줄이 화면 밖일 때 퀵바
   const pendingPerm = pendingPermission(s.convos[execId]) // 미해결 권한요청 → 컴포저 상단 Y/N 퀵바
   const busy = turn === 'running' || turn === 'requires_action'
   const limitProvider = s.sessions.find((x) => x.id === execId)?.provider
@@ -781,6 +784,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
         }}
       >
         {pendingPerm && !loading && <PermissionQuickBar perm={pendingPerm} isNarrow={s.isNarrow} seq={s.convos[execId]?.find((e) => e.kind === 'permission_request' && e.req.id === pendingPerm.id)?.seq} sessionId={sessionId} />}
+        {openQn && !loading && <QuestionnaireQuickBar id={openQn.id} isNarrow={s.isNarrow} />}
         {handoffFrom && !loading && <HandoffNote fromId={handoffFrom} source={handoffSource} />}
         {queueItems.some((x) => x.state === 'waiting' || x.state === 'running') && <QueueNote />}
         {room?.autoResume && <AutoResumeBar plan={room.autoResume} sessionId={sessionId} execId={execId} />}

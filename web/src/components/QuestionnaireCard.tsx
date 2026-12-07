@@ -1,6 +1,6 @@
 // 브리프 질문지 카드 — 추천이 미리 채워진 검토지.
 //   접힌 줄(번호·질문 전체 문장·지금 답·「추천」/「바꿈」/「답 필요」 글자)을 훑어보고 바꿀 줄만 펼친다. 한 번에 한 줄만 펼친다.
-//   아래 줄은 카드가 화면보다 길면 화면 아래에 붙는다(sticky). 글 입력 칸의 Enter는 카드를 보내지 않는다.
+//   아래 줄은 카드 맨 아래의 구분 푸터이고, 화면 밖으로 밀리면 입력창 위 퀵바가 대신 보낸다. 글 입력 칸의 Enter는 카드를 보내지 않는다.
 //   보낸 뒤나 채팅으로 이어간 뒤에는 모든 줄이 접힌 읽기 전용이다.
 //   바깥 면은 `stream/ActionCard`, 선택지 묶음은 지금 `QuestionCard`의 `choice-group`·`choice-row`·`Mark`를 같이 쓴다.
 import { useEffect, useRef, useState, type Ref, type TextareaHTMLAttributes } from 'react'
@@ -24,6 +24,7 @@ import {
 import { actions, useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { C } from '../design/tokens'
+import { clearQnSnapshot, scrollToCardEl, setQnSnapshot, useReportQnFooter } from '../lib/questionnaireQuickBar'
 import { Button } from './ui'
 import { Mark } from './QuestionCard'
 import { AutoGrowInput } from './AutoGrowInput'
@@ -222,8 +223,26 @@ export function QuestionnaireCard({
           .filter(Boolean)
           .join(' · ')
 
+  // 퀵바가 누르는 보내기는 늘 최신 답을 보내야 하므로 렌더마다 최신 submit을 ref에 담고 안정된 함수로 넘긴다.
+  const submitRef = useRef(submit)
+  const footerRef = useRef<HTMLDivElement>(null)
+  const [stableSubmit] = useState(() => () => void submitRef.current())
+  const [scrollToCard] = useState(() => () => scrollToCardEl(footerRef.current?.closest<HTMLElement>('.action-card') ?? null))
+  useEffect(() => {
+    submitRef.current = submit
+  })
+  useEffect(() => {
+    if (readOnly) {
+      clearQnSnapshot(id)
+      return
+    }
+    setQnSnapshot(id, { done: view.answered, total: view.total, statusText, asIs: view.asIs, busy, failed, submit: stableSubmit, scrollToCard })
+  }, [readOnly, id, view.answered, view.total, statusText, view.asIs, busy, failed, stableSubmit, scrollToCard])
+  useEffect(() => () => clearQnSnapshot(id), [id])
+  useReportQnFooter(id, footerRef, !readOnly)
+
   return (
-    <ActionCard pending={!readOnly} result="answer" className="action-card-sticky">
+    <ActionCard pending={!readOnly} result="answer">
       <ActionCardHeader pending={!readOnly} icon={<ClipboardList size={16} />}>
         <ActionCardTitle title={t('session.questionnaire.title', { n: view.total })} />
         {!continued && (
@@ -325,36 +344,19 @@ export function QuestionnaireCard({
           {continued ? t('session.questionnaire.continued') : t('session.questionnaire.sent')}
         </ActionCardFooter>
       ) : (
-        // 아래 줄 — 카드가 화면보다 길면 화면 아래(떠 있는 입력창 위)에 붙는다.
-        //   붙는 기준선은 대화 칸의 아래 여백 안쪽에서 센다. 그 여백이 이미 입력창 높이(--composer-h)를
-        //   비워 두므로 여기서 다시 빼면 입력창 높이만큼 위로 들려 앞 줄을 덮는다(폰 폭 실측).
-        <div
-          style={{
-            position: 'sticky',
-            bottom: 'calc(var(--composer-h, 0px) + 8px)',
-            zIndex: 1,
-            display: 'flex',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: 10,
-            paddingTop: 12,
-            background: C.cell,
-            borderTop: `0.5px solid ${C.sepSoft}`,
-          }}
-        >
+        // 아래 줄 — 카드 좌우·하단 끝까지 채우는 구분 푸터. 화면 밖으로 밀리면 입력창 위 퀵바가 대신 보낸다.
+        <div ref={footerRef} className="questionnaire-footer">
           {failed && (
             <div role="alert" style={{ width: '100%', fontSize: 13, color: C.del }}>
               {t('session.questionnaire.sendFailed')}
             </div>
           )}
-          <span style={{ fontSize: 13, color: C.label2 }}>{statusText}</span>
+          <span style={{ fontSize: 13, fontWeight: 500, color: C.label2, minWidth: 0 }}>{statusText}</span>
           <Button
             tone="primary"
             height={narrow ? 48 : 44}
             paddingX={20}
             fontSize={15}
-            grow={narrow}
             disabled={busy}
             aria-busy={busy}
             onClick={submit}

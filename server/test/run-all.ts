@@ -87,6 +87,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:chatBasics", file: path.join(TEST_DIR, "..", "..", "web", "test", "chatBasics.test.ts") },
   { name: "web:staleGuard", file: path.join(TEST_DIR, "..", "..", "web", "test", "staleGuard.test.ts") },
   { name: "web:questionnaire", file: path.join(TEST_DIR, "..", "..", "web", "test", "questionnaire.test.ts") },
+  { name: "web:questionnaireQuickBar", file: path.join(TEST_DIR, "..", "..", "web", "test", "questionnaireQuickBar.test.ts") },
   { name: "web:folderExplorer", file: path.join(TEST_DIR, "..", "..", "web", "test", "folderExplorer.test.ts") },
   { name: "web:newSessionProviders", file: path.join(TEST_DIR, "..", "..", "web", "test", "newSessionProviders.test.ts") },
   { name: "web:todoList", file: path.join(TEST_DIR, "..", "..", "web", "test", "todoList.test.ts") },

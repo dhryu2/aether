@@ -201,6 +201,7 @@ async function main() {
     h.rt.push({ text: "@@perm@@ 실행" });
     check(await until(() => turnsDone(h) === 1), `⑤ ${perm}: 턴이 끝난다`);
     check(h.asks.length === 1 && h.asks[0].toolKind === "bash" && h.asks[0].input.command === "ls", "⑤ 명령 승인 카드가 bash로 오고 명령이 실린다", h.asks[0]);
+    check(h.asks[0].displayName !== "ls" && h.asks[0].description === "list" && !("CommandLine" in h.asks[0].input), "⑤ 명령 승인 카드는 짧은 제목·요약(toolSummary)을 쓰고 CommandLine 중복을 없앤다", h.asks[0]);
     check(permissionAnswers()[0]?.includes(`"optionId":"${perm}"`) === true, `⑤ ${perm}: ${perm} 옵션을 고른다`, permissionAnswers());
     const results = h.events.flatMap((e) => antigravityCodec.normalize(e as never)).filter((a) => a.type === "tool_result");
     check(results.length === 1 && (results[0].type === "tool_result" && (results[0].isError === true) === (perm === "deny")), `⑤ ${perm}: 결과 사건은 끝난 때 한 번만 나온다`, results);

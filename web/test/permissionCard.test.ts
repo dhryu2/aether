@@ -115,6 +115,27 @@ const hunks = [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ['-a
   check('일반 diff에는 그 안내가 없다', !render({}).includes('수정 전 내용이 기록에 없어'))
 }
 
+// 요약 상단 표시 · 제목 2줄 제한 · 긴 인자 3줄 미리보기 및 전체 보기 토글.
+{
+  const longCmd = ['line 1', 'line 2', 'line 3', 'line 4', 'line 5'].join('\n')
+  const html = card({
+    ...base,
+    toolName: 'execute',
+    displayName: '명령 실행',
+    description: '데이터베이스 읽기 전용 조회',
+    decisionReason: '샌드박스 밖에서 실행해요',
+    blockedPath: '/tmp/example-outside/db.sqlite',
+    input: { command: longCmd, flag: 'ok' },
+  })
+  const out = text(html)
+  check('요약·사유·차단 경로가 모두 보인다', out.includes('데이터베이스 읽기 전용 조회') && out.includes('샌드박스 밖에서 실행해요') && out.includes('/tmp/example-outside/db.sqlite'))
+  check('요약이 인자보다 앞에 나온다', html.indexOf('데이터베이스 읽기 전용 조회') < html.indexOf('line 1'))
+  check('제목에 2줄 제한이 걸린다', html.includes('-webkit-line-clamp:2'))
+  check('긴 인자에 3줄 제한과 전체 보기 버튼이 붙는다', html.includes('-webkit-line-clamp:3') && (out.includes('전체 보기') || out.includes('Show full')))
+  const shortHtml = card({ ...base, toolName: 'execute', displayName: '명령 실행', input: { command: 'ls -la' } })
+  check('짧은 인자에는 전체 보기 버튼이 없다', !text(shortHtml).includes('전체 보기') && !text(shortHtml).includes('Show full'))
+}
+
 await vite.close()
 console.log(`\n${fail === 0 ? '✅' : '❌'} permissionCard: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

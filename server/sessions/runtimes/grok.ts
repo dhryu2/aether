@@ -902,19 +902,37 @@ export class GrokRuntime implements AgentRuntime {
       const path = typeof raw.file_path === "string" ? raw.file_path : typeof raw.path === "string" ? raw.path : undefined;
       const command = typeof raw.command === "string" ? raw.command : undefined;
       const content = typeof raw.content === "string" ? raw.content : undefined;
-      const title = typeof toolCall.title === "string" ? toolCall.title : typeof p.title === "string" ? p.title : st("notice.grok.tool.generic");
+      const summary =
+        typeof raw.description === "string" && raw.description.trim()
+          ? raw.description.trim()
+          : typeof raw.toolSummary === "string" && raw.toolSummary.trim()
+            ? raw.toolSummary.trim()
+            : undefined;
+      const rawTitle = typeof toolCall.title === "string" ? toolCall.title.trim() : typeof p.title === "string" ? p.title.trim() : "";
+      const toolKind = grokToolKind(toolCall);
+      // 긴 명령어 원문 등이 title로 그대로 오면 카드 제목 자리에 넣지 않고 짧은 도구 이름으로 바꾼다.
+      const displayName =
+        toolKind === "bash"
+          ? st("notice.grok.tool.command")
+          : toolKind === "file_change"
+            ? st("notice.grok.tool.fileChange")
+            : rawTitle && rawTitle !== command && !rawTitle.includes("\n") && rawTitle.length <= 80
+              ? rawTitle
+              : st("notice.grok.tool.generic");
       // 비밀 경로(폴더 밖 포함)는 내용을 담지 않는 것으로 아는 칸만 값을 남긴다. 나머지는 칸 이름만 남기고 값을 가린다.
       //   내용이 edits 배열 같은 낯선 칸에 담겨도 새지 않고, 다른 인자가 있다는 사실은 카드에 보인다.
       const input: Record<string, unknown> = { ...raw };
-      if (path && isSecretPath(path)) {
+      const isSecret = !!(path && isSecretPath(path));
+      if (isSecret) {
         for (const key of Object.keys(input)) if (!SAFE_ARG_KEYS.has(key)) input[key] = st("notice.mutation.redactedSecret");
       }
+      const safeSummary = isSecret ? undefined : summary;
       if (path && !input.path) input.path = path;
       if (command && !input.command) input.command = command;
       let mutation: ReturnType<typeof previewFromDisk> | undefined;
       try {
         // 미리보기는 파일 변경 도구에만 만든다. 실행 도구가 file_path와 content를 같이 보내도 "파일 만들기"로 그리지 않는다.
-        mutation = path && content != null && grokToolKind(toolCall) === "file_change" ? previewFromDisk("write", path, content, this.opts.cwd) : undefined;
+        mutation = path && content != null && toolKind === "file_change" ? previewFromDisk("write", path, content, this.opts.cwd) : undefined;
         if (path && toolCall.kind === "delete") mutation = deletePreview(path, this.opts.cwd);
         failuresFor(this).clear("provider.mutation.preview");
       } catch (error) {
@@ -935,12 +953,13 @@ export class GrokRuntime implements AgentRuntime {
         : undefined;
       try {
         const out = await this.opts.onPermission({
-          toolName: typeof toolCall.kind === "string" ? toolCall.kind : title,
-          displayName: title,
+          toolName: typeof toolCall.kind === "string" ? toolCall.kind : displayName,
+          displayName,
+          ...(safeSummary ? { description: safeSummary } : {}),
           input,
           ...(mutation ? { mutation } : {}),
           toolUseID: toolId || `perm-${randomUUID()}`,
-          toolKind: grokToolKind(toolCall),
+          toolKind,
           ...(wider ? { decisionReason: wider } : {}),
           signal: abortAny(signal, hold.abort.signal),
         } satisfies PermissionAsk);

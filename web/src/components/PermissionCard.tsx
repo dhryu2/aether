@@ -1,6 +1,6 @@
 // W13. 권한 카드(PermissionCard) — 변이 승인의 주연. 허용/거부 전용(인자수정 폐쇄·H1).
 //   바깥 면·머리·결과 줄은 질문·계획 카드와 같아서 `stream/ActionCard`가 함께 갖고 있다.
-import { useRef } from 'react'
+import { useRef, useState } from 'react'
 import { FilePen, FilePlus, FileMinus, FileCog, Terminal } from 'lucide-react'
 import type { PermissionRequest } from '../lib/types'
 import { actions, useStore } from '../lib/store'
@@ -21,8 +21,64 @@ export function titleFor(req: PermissionRequest): { title: string; Icon: typeof 
   return { title: req.displayName || t('session.permission.runTitle', { tool: req.toolName }), Icon: Terminal }
 }
 
+/** 3줄 미리보기를 넘겨 접기 토글을 붙일지 판정한다(4줄 이상이거나 한 줄이 긴 경우). */
+function isLongArgValue(value: string): boolean {
+  return value.split('\n').length > 3 || value.length > 180
+}
+
+function PermissionArgBox({ value }: { value: string }) {
+  const t = useT()
+  const [expanded, setExpanded] = useState(false)
+  const display = value === '' ? '""' : value
+  const expandable = isLongArgValue(display)
+  const clamped = expandable && !expanded
+  return (
+    <div style={{ background: C.cell2, borderRadius: 12, padding: '10px 14px', minWidth: 0 }}>
+      <div
+        className="font-mono"
+        style={{
+          fontSize: 12.5,
+          color: C.label,
+          whiteSpace: 'pre-wrap',
+          overflowWrap: 'anywhere',
+          lineHeight: 1.6,
+          minWidth: 0,
+          ...(clamped
+            ? {
+                display: '-webkit-box',
+                WebkitLineClamp: 3,
+                WebkitBoxOrient: 'vertical',
+                overflow: 'hidden',
+              }
+            : null),
+        }}
+      >
+        {display}
+      </div>
+      {expandable && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          style={{
+            marginTop: 6,
+            padding: 0,
+            border: 'none',
+            background: 'transparent',
+            color: C.tint,
+            fontSize: 12.5,
+            fontWeight: 500,
+            cursor: 'pointer',
+          }}
+        >
+          {expanded ? t('session.permission.collapseValue') : t('session.permission.expandValue')}
+        </button>
+      )}
+    </div>
+  )
+}
+
 /**
- * 도구 인자 전부 — 키는 라벨, 값은 본문. 값은 자르지 않고 줄바꿈한다(가로 스크롤·말줄임 없음).
+ * 도구 인자 전부 — 키는 라벨, 값은 본문. 긴 값은 기본 3줄까지 미리 보여 주고 펼치기로 전체를 연다.
  * 어느 provider의 인자든 키를 해석하지 않고 그대로 그린다.
  */
 function PermissionArgs({ input }: { input: Record<string, unknown> | undefined }) {
@@ -33,14 +89,61 @@ function PermissionArgs({ input }: { input: Record<string, unknown> | undefined 
       {args.map((a) => (
         <div key={a.key} style={{ minWidth: 0 }}>
           <div style={{ fontSize: 12, color: C.label2, marginBottom: 4, overflowWrap: 'anywhere' }}>{a.key}</div>
-          <div
-            className="font-mono"
-            style={{ fontSize: 12.5, color: C.label, background: C.cell2, borderRadius: 12, padding: '10px 14px', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', lineHeight: 1.6, minWidth: 0 }}
-          >
-            {a.value === '' ? '""' : a.value}
-          </div>
+          <PermissionArgBox value={a.value} />
         </div>
       ))}
+    </div>
+  )
+}
+
+/** 승인이 필요한 작업 요약과 사유 — 최대 2줄로 상단에 표시한다. */
+function PermissionSummary({ req }: { req: PermissionRequest }) {
+  const t = useT()
+  const desc = req.description?.trim() || ''
+  const reason = req.decisionReason?.trim() || ''
+  const blocked = req.blockedPath?.trim() || ''
+  const showReason = !!reason && reason !== desc
+  if (!desc && !showReason && !blocked) return null
+  return (
+    <div className="flex flex-col" style={{ gap: 6, minWidth: 0 }}>
+      {desc && (
+        <div
+          style={{
+            fontSize: 13.5,
+            color: C.label,
+            lineHeight: 1.5,
+            display: '-webkit-box',
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: 'vertical',
+            overflow: 'hidden',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {desc}
+        </div>
+      )}
+      {showReason && (
+        <div
+          style={{
+            fontSize: 12.5,
+            color: C.attn,
+            background: C.attnSoft,
+            borderRadius: 8,
+            padding: '5px 10px',
+            lineHeight: 1.45,
+            alignSelf: 'flex-start',
+            maxWidth: '100%',
+            overflowWrap: 'anywhere',
+          }}
+        >
+          {reason}
+        </div>
+      )}
+      {blocked && (
+        <div className="font-mono" style={{ fontSize: 12, color: C.label2, overflowWrap: 'anywhere' }}>
+          {t('session.permission.blockedPath', { path: blocked })}
+        </div>
+      )}
     </div>
   )
 }
@@ -62,7 +165,7 @@ export function PermissionCard({ req, resolved }: { req: PermissionRequest; reso
   return (
     <ActionCard pending={pending} result={resolved === 'deny' ? 'deny' : 'allow'}>
       <ActionCardHeader pending={pending} icon={<Icon size={16} />}>
-        <ActionCardTitle title={title} sub={m?.path ?? req.toolName} subMono subTitle={m?.path} subWrap />
+        <ActionCardTitle title={title} titleMaxLines={2} sub={m?.path ?? req.toolName} subMono subTitle={m?.path} subWrap />
         {/* 늘어난·줄어든 줄 수 — 상자 없이 색 글자만(시안 A). */}
         {((add ?? 0) > 0 || (del ?? 0) > 0) && (
           <div className="flex items-center font-mono tabular-nums" style={{ gap: 6, fontSize: 12, flexShrink: 0, alignSelf: 'flex-start', marginTop: 3 }}>
@@ -72,7 +175,9 @@ export function PermissionCard({ req, resolved }: { req: PermissionRequest; reso
         )}
       </ActionCardHeader>
 
-      {/* 본문: 변경 미리보기가 있으면 diff와 접힌 전체 인자, 없으면 인자 전부를 펼쳐 둔다(승인 버튼에 닿으려면 내용을 지나간다). */}
+      <PermissionSummary req={req} />
+
+      {/* 본문: 변경 미리보기가 있으면 diff와 접힌 전체 인자, 없으면 인자 전부를 3줄 미리보기로 보여 준다. */}
       {m ? (
         <>
           <UnifiedDiff m={m} />
@@ -86,7 +191,6 @@ export function PermissionCard({ req, resolved }: { req: PermissionRequest; reso
       ) : (
         <PermissionArgs input={req.input} />
       )}
-      {req.decisionReason && <div style={{ fontSize: 12.5, color: C.label2 }}>{req.decisionReason}</div>}
 
       {/* 버튼 줄 / 결과 줄 */}
       {pending ? (

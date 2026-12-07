@@ -65,6 +65,7 @@ const PATH_KEY = /(path|file|dir|directory|uri|url)$/i;
 /** 비밀 경로인지 볼 후보 칸. 넓게 본다(과하게 가려도 안전하다). */
 const CANDIDATE_KEY = /path|file|target|dir|uri|url/i;
 const COMMAND_KEY = /^(commandline|command|cmd)$/i;
+const SUMMARY_KEY = /^(toolsummary|description|summary)$/i;
 
 type QueuedTurn = { prompt: ContentBlock[]; files: MaterializedAttachment[]; userText: string };
 
@@ -744,24 +745,45 @@ export class AntigravityRuntime implements AgentRuntime {
     const path = argOf(PATH_KEY) ?? locations[0] ?? (diffs[0]?.path as string | undefined);
     const command = argOf(COMMAND_KEY);
     const content = argOf(/^content$/i);
-    const title = typeof toolCall.title === "string" ? toolCall.title : st("notice.antigravity.tool.generic");
+    const summary = argOf(SUMMARY_KEY)?.trim() || undefined;
+    const rawTitle = typeof toolCall.title === "string" ? toolCall.title.trim() : "";
+    const toolKind = antigravityToolKind(toolCall);
+    // 긴 명령어 원문 등이 title로 그대로 오면 카드 제목 자리에 넣지 않고 짧은 도구 이름으로 바꾼다.
+    const displayName =
+      toolKind === "bash"
+        ? st("notice.antigravity.tool.command")
+        : toolKind === "file_change"
+          ? st("notice.antigravity.tool.fileChange")
+          : rawTitle && rawTitle !== command && !rawTitle.includes("\n") && rawTitle.length <= 80
+            ? rawTitle
+            : st("notice.antigravity.tool.generic");
+    const decisionReason = raw.BypassSandbox === true || raw.bypassSandbox === true
+      ? st("notice.antigravity.permission.bypassSandbox")
+      : undefined;
     // 비밀 경로(폴더 밖 포함)는 경로·명령 칸만 값을 남기고 나머지는 칸 이름만 남겨 값을 가린다.
     //   내용이 낯선 칸에 담겨도 새지 않고, 다른 인자가 있다는 사실은 카드에 보인다.
     const input: Record<string, unknown> = { ...raw };
     const candidates = Object.entries(raw).filter(([k]) => CANDIDATE_KEY.test(k)).flatMap(([, v]) => (Array.isArray(v) ? v : [v]));
-    if ([path, ...locations, ...diffs.map((d) => d.path), ...candidates].some((v) => typeof v === "string" && isSecretPath(v))) {
+    const isSecret = [path, ...locations, ...diffs.map((d) => d.path), ...candidates].some((v) => typeof v === "string" && isSecretPath(v));
+    if (isSecret) {
       for (const [key, v] of Object.entries(input)) {
         if (!((PATH_KEY.test(key) || COMMAND_KEY.test(key)) && typeof v === "string")) input[key] = st("notice.mutation.redactedSecret");
       }
     }
+    const safeSummary = isSecret ? undefined : summary;
     if (path && !input.path) input.path = path;
-    if (command && !input.command) input.command = command;
+    // CommandLine·cmd 등 대소문자가 다른 명령 칸은 공통 이름 command 하나로 합쳐 카드 중복을 막는다.
+    if (command) {
+      for (const k of Object.keys(input)) {
+        if (k !== "command" && COMMAND_KEY.test(k) && input[k] === command) delete input[k];
+      }
+      if (!input.command) input.command = command;
+    }
     let mutation: MutationPreview | undefined;
     try {
       // 미리보기는 파일 변경 도구에만 만든다. 전체 쓰기(내용 인자)나 새 파일(diff에 이전 글이 없음)만 다룬다.
-      const kind = antigravityToolKind(toolCall);
       const body = content ?? (typeof diffs[0]?.newText === "string" && diffs[0].oldText == null ? (diffs[0].newText as string) : undefined);
-      if (path && body != null && kind === "file_change") mutation = previewFromDisk("write", path, body, this.opts.cwd);
+      if (path && body != null && toolKind === "file_change") mutation = previewFromDisk("write", path, body, this.opts.cwd);
       if (path && toolCall.kind === "delete") mutation = deletePreview(path, this.opts.cwd);
       failuresFor(this).clear("provider.mutation.preview");
     } catch (error) {
@@ -775,12 +797,14 @@ export class AntigravityRuntime implements AgentRuntime {
     this.permHolds.add(hold);
     try {
       const out = await this.opts.onPermission({
-        toolName: typeof toolCall.kind === "string" ? toolCall.kind : title,
-        displayName: title,
+        toolName: typeof toolCall.kind === "string" ? toolCall.kind : displayName,
+        displayName,
+        ...(safeSummary ? { description: safeSummary } : {}),
+        ...(decisionReason ? { decisionReason } : {}),
         input,
         ...(mutation ? { mutation } : {}),
         toolUseID: toolId || `perm-${randomUUID()}`,
-        toolKind: antigravityToolKind(toolCall),
+        toolKind,
         signal: abortAny(signal, hold.abort.signal),
       } satisfies PermissionAsk);
       return reply(out.allow ? "allow" : "deny");

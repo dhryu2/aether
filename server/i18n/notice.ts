@@ -266,6 +266,8 @@ export const notice: Dict = {
     en: "This approval applies to a wider scope chosen by Grok ({option}), not just this once.",
   },
   "notice.grok.tool.generic": { ko: "도구 실행", en: "Run tool" },
+  "notice.grok.tool.command": { ko: "명령 실행", en: "Run command" },
+  "notice.grok.tool.fileChange": { ko: "파일 변경", en: "Change files" },
   "notice.grok.tool.knowledge": { ko: "지식 도구 ({name})", en: "Knowledge tool ({name})" },
 
   // Antigravity 세션
@@ -321,7 +323,10 @@ export const notice: Dict = {
     en: "Login finished but the account check failed. Please try again shortly.",
   },
   "notice.antigravity.tool.generic": { ko: "도구 실행", en: "Run tool" },
+  "notice.antigravity.tool.command": { ko: "명령 실행", en: "Run command" },
+  "notice.antigravity.tool.fileChange": { ko: "파일 변경", en: "Change files" },
   "notice.antigravity.tool.knowledge": { ko: "지식 도구 ({name})", en: "Knowledge tool ({name})" },
+  "notice.antigravity.permission.bypassSandbox": { ko: "샌드박스 밖에서 실행해요", en: "Runs outside the sandbox" },
 
   // 영속단 축소/redact(디스크 전용 — 라이브/SSE는 원본)
   "notice.persist.redactedResult": { ko: "[비밀 정보라 저장하지 않음]", en: "[redacted: secret-path result — shown live only]" },

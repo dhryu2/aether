@@ -76,10 +76,39 @@ export function ActionCardHeader({ pending, icon, children }: { pending: boolean
 }
 
 /** 카드 제목 블록 — 제목(16) + 아래 한 줄(12.5). 아래 줄이 경로·도구 이름처럼 기계 문자열이면 mono. */
-export function ActionCardTitle({ title, sub, subMono, subTitle, subWrap }: { title: ReactNode; sub?: ReactNode; subMono?: boolean; subTitle?: string; subWrap?: boolean }) {
+export function ActionCardTitle({
+  title,
+  sub,
+  subMono,
+  subTitle,
+  subWrap,
+  titleMaxLines,
+}: {
+  title: ReactNode
+  sub?: ReactNode
+  subMono?: boolean
+  subTitle?: string
+  subWrap?: boolean
+  titleMaxLines?: number
+}) {
+  const titleStyle: CSSProperties = {
+    fontSize: 16,
+    fontWeight: 600,
+    color: C.label,
+    letterSpacing: '-0.01em',
+    ...(titleMaxLines
+      ? {
+          display: '-webkit-box',
+          WebkitLineClamp: titleMaxLines,
+          WebkitBoxOrient: 'vertical',
+          overflow: 'hidden',
+          overflowWrap: 'anywhere',
+        }
+      : null),
+  }
   return (
     <div className="min-w-0 flex-1">
-      <div style={{ fontSize: 16, fontWeight: 600, color: C.label, letterSpacing: '-0.01em' }}>{title}</div>
+      <div style={titleStyle}>{title}</div>
       {sub != null && sub !== '' && (
         <div
           className={(subMono ? 'font-mono ' : '') + (subWrap ? '' : 'truncate')}

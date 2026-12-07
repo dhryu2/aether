@@ -401,6 +401,7 @@ export class ClaudeRuntime implements AgentRuntime {
     // 화면·기록에 나갈 인자와 변경 미리보기는 여기서 만든다(8e). 도구 이름과 인자 이름을 아는 곳이 여기라서다 —
     //   공통 계층이 이 판정을 하면 다른 provider의 도구에서는 아무 일도 일어나지 않고 조용히 지나간다.
     const secret = isSecretToolInput(toolInput as { file_path?: unknown; notebook_path?: unknown });
+    const inputDesc = !secret && typeof toolInput.description === "string" && toolInput.description.trim() ? toolInput.description.trim() : undefined;
     const out = await this.opts.onPermission({
       toolName,
       input: secret ? redactToolInputContent(toolInput) : toolInput,
@@ -408,7 +409,7 @@ export class ClaudeRuntime implements AgentRuntime {
       displayName: ctx.displayName,
       title: ctx.title,
       toolUseID: ctx.toolUseID,
-      description: ctx.description,
+      description: ctx.description || inputDesc,
       decisionReason: ctx.decisionReason,
       blockedPath: ctx.blockedPath,
       toolKind: claudeToolKind(toolName),

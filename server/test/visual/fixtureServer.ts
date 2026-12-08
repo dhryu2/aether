@@ -256,7 +256,6 @@ const COMMON_COMMANDS = [
   { name: "settings", description: { byLocale: { ko: "설정 열기", en: "Open settings" } }, argumentHint: {}, startsTurn: false, uiAction: "settings" },
   { name: "help", description: { byLocale: { ko: "단축키 도움말", en: "Keyboard shortcuts" } }, argumentHint: {}, startsTurn: false, uiAction: "help" },
   { name: "find", description: { byLocale: { ko: "이 세션에서 찾기", en: "Find in this session" } }, argumentHint: {}, startsTurn: false, uiAction: "find" },
-  { name: "login", description: { byLocale: { ko: "다시 로그인", en: "Sign in again" } }, argumentHint: {}, startsTurn: false, uiAction: "login" },
   { name: "status", description: { byLocale: { ko: "사용량·세션 상태", en: "Usage and session status" } }, argumentHint: {}, aliases: ["info", "session-info", "context", "usage", "cost"], startsTurn: false, uiAction: "status" },
 ];
 const GROK_COMMANDS = [
@@ -385,12 +384,6 @@ for (const id of ["fixture-claude", "fixture-asleep"]) {
 }
 
 const FIXTURE_AUTH = (process.env.AETHER_FIXTURE_AUTH || "off") as "off" | "tailscale" | "password";
-// 재인증 응답. 비우거나 알 수 없는 값이면 device(지금 응답)와 같다.
-const FIXTURE_AUTH_MODE = ((): "device" | "code" | "success" | "error" => {
-  const raw = process.env.AETHER_FIXTURE_AUTH_MODE;
-  if (raw === "code" || raw === "success" || raw === "error") return raw;
-  return "device";
-})();
 // password일 때 GET /api/sessions를 403으로 고정하면 로그인 화면이 막힘으로 간다.
 const FIXTURE_SESSIONS_BLOCKED = process.env.AETHER_FIXTURE_SESSIONS_STATUS === "403";
 const FIXTURE_TOKEN = "fixture-token";
@@ -453,15 +446,14 @@ app.use("/api", (q, r, next) => {
 
 app.post("/api/locale", (_q, r) => r.json({ ok: true }));
 const PROVIDER_CATALOG = [
-  { id: "claude", displayName: "Claude", authSupported: true },
-  { id: "codex", displayName: "Codex", authSupported: false },
-  { id: "grok", displayName: "Grok", authSupported: true, planReview: true },
+  { id: "claude", displayName: "Claude" },
+  { id: "codex", displayName: "Codex" },
+  { id: "grok", displayName: "Grok", planReview: true },
 ];
 
 app.get("/api/providers", (_q, r) =>
   r.json({
     providers: PROVIDER_CATALOG,
-    reloginEnabled: true,
   }),
 );
 // 저장된 목록 예시: Claude는 있고, Codex는 없고(안내 문구), Grok은 긴 이름.
@@ -776,27 +768,6 @@ app.get("/api/debug/created", (_q, r) => {
   });
 });
 
-let providerAuthPolls = 0;
-app.post("/api/provider-auth/:provider/start", (_q, r) => {
-  providerAuthPolls = 0;
-  if (FIXTURE_AUTH_MODE === "error") {
-    return r.status(400).json({ error: "다시 로그인하지 못했어요." });
-  }
-  if (FIXTURE_AUTH_MODE === "code") {
-    return r.json({ loginId: "fixture-login", mode: "submitCode", url: "https://example.test/device" });
-  }
-  // device와 success는 같은 시작. success는 아래 조회가 한 번 만에 끝낸다.
-  r.json({ loginId: "fixture-login", mode: "deviceCode", url: "https://example.test/device", userCode: "WDTE-XTJK" });
-});
-app.post("/api/provider-auth/:provider/poll", (_q, r) => {
-  providerAuthPolls += 1;
-  if (FIXTURE_AUTH_MODE === "success" && providerAuthPolls >= 1) {
-    return r.json({ status: "success" });
-  }
-  r.json({ status: "pending" });
-});
-app.post("/api/provider-auth/:provider/cancel", (_q, r) => r.json({ ok: true }));
-
 /**
  * 열려 있는 SSE 연결 — 세션 id → 응답 목록.
  * 카드에 답했을 때 그 결과를 화면으로 되돌려 보내기 위해 들고 있는다. 이게 없으면 권한·질문 카드가
@@ -897,9 +868,6 @@ app.get(/.*/, (_q, r) => r.sendFile(path.join(DIST, "index.html")));
 const port = Number(process.argv[2] || 8899);
 const fixtureServer = app.listen(port, "127.0.0.1", () => {
   console.log(`fixture 서버: http://127.0.0.1:${port}/  (세션 ${SESSIONS.map((s) => s.id).join(", ")})`);
-  if (process.env.AETHER_FIXTURE_AUTH_MODE && FIXTURE_AUTH_MODE !== "device") {
-    console.log(`fixture 재인증 모드: ${FIXTURE_AUTH_MODE}`);
-  }
   if (FIXTURE_SESSIONS_BLOCKED) console.log("fixture 세션 목록: 403");
 });
 fixtureServer.ref();

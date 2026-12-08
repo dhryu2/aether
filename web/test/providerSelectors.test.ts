@@ -20,7 +20,6 @@
 import {
   activeProviderId,
   activeProviderName,
-  canReauthProvider,
   clampEffort,
   currentModel,
   currentModelInfo,
@@ -65,14 +64,14 @@ const CODEX_MODELS: ModelInfo[] = [
 ]
 
 const PROVIDERS: ProviderList = [
-  { id: 'claude', displayName: 'Claude', authSupported: true },
-  { id: 'codex', displayName: 'MockProvider', authSupported: false },
+  { id: 'claude', displayName: 'Claude' },
+  { id: 'codex', displayName: 'MockProvider' },
 ]
 
 // 세 번째 항목은 이름 분기가 아니라 카탈로그 소비를 고정한다. id·표시 이름은 서버가 준 그대로다.
 const THREE: ProviderList = [
   ...PROVIDERS,
-  { id: 'third', displayName: 'ThirdName', authSupported: true },
+  { id: 'third', displayName: 'ThirdName' },
 ]
 
 const session = (id: string, provider: string, model = ''): SessionListItem =>
@@ -80,7 +79,7 @@ const session = (id: string, provider: string, model = ''): SessionListItem =>
 
 /** 선택자가 읽는 만큼만 채운 상태(부분 State). 스토어 인스턴스를 띄우지 않는다. */
 const st = (o: Record<string, unknown>) =>
-  ({ sessions: [], activeId: null, convos: {}, defaultModel: '', providers: null, availableModels: null, reloginEnabled: true, ...o }) as unknown as State
+  ({ sessions: [], activeId: null, convos: {}, defaultModel: '', providers: null, availableModels: null, ...o }) as unknown as State
 
 /** 세션 하나를 열어 둔 상태 — 그 세션이 쓰는 모델 이름과 받아 둔 목록을 준다. */
 const open = (model: string, models: ModelInfo[] | null) =>
@@ -209,14 +208,6 @@ eq(
   defaultNewSessionProvider(st({ sessions: [session('s3', 'third')], activeId: 's3', providers: THREE })),
   'third',
 )
-eq('세 번째도 인증 지원이면 그린다', canReauthProvider(st({ providers: THREE, reloginEnabled: true }), 'third'), true)
-
-// ── ⑨ 재인증 버튼을 그릴까 (8h) ──
-// 눌러도 아무것도 못 하는 버튼은 안내가 아니라 함정이다. 못 한다는 것을 **아는** 경우에만 감춘다.
-eq('인증을 지원하는 서비스면 그린다', canReauthProvider(st({ providers: PROVIDERS, reloginEnabled: true }), 'claude'), true)
-eq('인증 구현이 없는 서비스면 안 그린다', canReauthProvider(st({ providers: PROVIDERS, reloginEnabled: true }), 'codex'), false)
-eq('서버가 원격 재로그인을 껐으면 안 그린다', canReauthProvider(st({ providers: PROVIDERS, reloginEnabled: false }), 'claude'), false)
-eq('목록을 못 받아 모르면 감추지 않는다(유일한 복구 통로)', canReauthProvider(st({ reloginEnabled: true }), 'claude'), true)
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} providerSelectors: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

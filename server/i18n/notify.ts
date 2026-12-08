@@ -56,8 +56,8 @@ export const notify: Dict = {
   // 인증 만료
   "notify.auth.title": { ko: "{name} · {provider} 로그인 만료", en: "{name} · {provider} auth expired" },
   "notify.auth.body": {
-    ko: "앱에서 {provider}에 다시 로그인하세요",
-    en: "Re-authentication required — run 'Re-authenticate {provider}' in the app.",
+    ko: "터미널에서 {provider} 프로그램을 실행해 다시 로그인하세요",
+    en: "Run the {provider} program in a terminal and log in again.",
   },
 
   // 컨텍스트 한계 임박

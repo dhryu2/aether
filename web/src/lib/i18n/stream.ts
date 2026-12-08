@@ -35,7 +35,7 @@ export const stream: Dict = {
   },
   'stream.notice.stopped': { ko: '응답을 중단했어요', en: 'Stopped. The in-progress turn was halted' },
   // provider 이름은 세션의 provider에서 온다(8d-3 ④). 서버가 보낸 detail이 있으면 그쪽이 우선이라 이건 폴백 문구다.
-  'stream.notice.authExpired': { ko: '{provider} 로그인이 만료됐어요. 다시 로그인해 주세요.', en: '{provider} authentication has expired. Re-authentication is required.' },
+  'stream.notice.authExpired': { ko: '{provider} 로그인이 만료됐어요. 터미널에서 {provider} 프로그램을 실행해 다시 로그인해 주세요.', en: '{provider} authentication has expired. Run the {provider} program in a terminal and log in again.' },
   'stream.notice.resumed': { ko: '이전 대화를 이어서 재개했어요.', en: 'Resumed the previous conversation.' },
   'stream.notice.newSession': { ko: '새로 시작해요.', en: 'Starting a new session.' },
   'stream.notice.crashed': { ko: '세션이 비정상 종료됐어요.', en: 'The session terminated unexpectedly.' },
@@ -123,7 +123,6 @@ export const stream: Dict = {
   'stream.reasoning.label': { ko: '생각 과정', en: 'Thinking' },
   'stream.plan.label': { ko: '계획', en: 'Plan' },
   'stream.todo.leftover': { ko: '남은 항목 {n}개', en: '{n} unchecked items' },
-  'stream.authExpired.reauth': { ko: '다시 로그인', en: 'Re-authenticate' },
 
   // running 오브
   'stream.runningOrb.text': { ko: '생각하는 중…', en: 'running · thinking…' },

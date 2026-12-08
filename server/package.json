@@ -23,7 +23,6 @@
     "test:wire:live": "tsx test/wire_live.ts",
     "test:boundary": "tsx test/provider_boundary.ts",
     "test:platform-boundary": "tsx test/platform_boundary.ts",
-    "test:provider-auth": "tsx test/provider_auth.ts",
     "test:distill-model": "tsx test/distill_model.ts",
     "test:codec": "tsx test/event_codec.ts",
     "test:codex-client": "tsx test/codex_client.ts",
@@ -58,9 +57,6 @@
     "jose": "^6.2.3",
     "web-push": "^3.6.7",
     "zod": "^4.4.3"
-  },
-  "optionalDependencies": {
-    "node-pty": "^1.1.0"
   },
   "devDependencies": {
     "@types/compression": "^1.8.1",

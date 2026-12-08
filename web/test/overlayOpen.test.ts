@@ -21,7 +21,6 @@ const cases: Record<string, object> = {
   shortcutsOpen: { shortcutsOpen: true },
   modalOpen: { modalOpen: true },
   deleteTarget: { deleteTarget: {} },
-  providerAuth: { providerAuth: { ...base.providerAuth, open: true } },
 }
 for (const [name, patch] of Object.entries(cases)) check(overlayOpen({ ...base, ...patch } as typeof base), `${name}가 열리면 열림으로 본다`)
 console.log(fail === 0 ? '✅ overlayOpen 통과' : `❌ ${fail}건 실패`)

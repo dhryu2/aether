@@ -175,8 +175,7 @@ export const Z = {
     deleteConfirm: 55,
     /** 설정 */
     settings: 56,
-    /** 로그인·단축키 도움말 */
-    providerAuth: 58,
+    /** 단축키 도움말 */
     shortcuts: 59,
     /** Agent Brain 전체 화면 */
     brain: 70,

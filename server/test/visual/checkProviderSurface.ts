@@ -6,7 +6,7 @@
  *     http://127.0.0.1:8899 1440 900 /tmp/aether-10f
  *
  * 준비물은 README와 같다(fixture 서버 + 헤드리스 Chrome + CDP). 어둡게는 COLOR_SCHEME=dark.
- * 이름 분기가 아니라 GET /api/providers 목록을 읽어 칩·재로그인·한도 창을 대조한다.
+ * 이름 분기가 아니라 GET /api/providers 목록을 읽어 칩·한도 창을 대조한다.
  */
 export {};
 
@@ -23,7 +23,7 @@ const port = Number(process.env.CDP_PORT || 9222);
 const mobile = width < 700;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-type CatalogEntry = { id: string; displayName: string; authSupported: boolean; workspaceIsolation?: boolean };
+type CatalogEntry = { id: string; displayName: string; workspaceIsolation?: boolean };
 type SessionRow = { id: string; provider: string; displayName: string; isolated?: boolean };
 
 const catalogRes = (await (await fetch(`${base}/api/providers`)).json()) as { providers: CatalogEntry[] };
@@ -248,22 +248,10 @@ check("새 작업 창을 닫는다", await click('[aria-label="닫기"]') || awa
 })()`));
 await sleep(400);
 
-console.log("\n[설정 재로그인]");
+console.log("\n[설정 한도]");
 await openSession(grokSession?.id || "fixture-grok");
 check("설정 연다", await click('[aria-label="설정"]'));
 await sleep(600);
-const reauth = await evaluate<{ titles: string[]; ids: string[] }>(`(() => {
-  const root = document.querySelector('[data-window="settings"]');
-  const rows = [...(root?.querySelectorAll('[data-provider-id]') ?? [])];
-  return {
-    ids: rows.map((el) => el.getAttribute('data-provider-id') || ''),
-    titles: rows.map((el) => (el.textContent || '').replace(/\\s+/g, ' ').trim()),
-  };
-})()`);
-const shouldReauth = catalog.filter((p) => p.authSupported).map((p) => p.id);
-check("재로그인 항목이 authSupported만 그린다", shouldReauth.every((id) => reauth.ids.includes(id)), reauth);
-check("지원 안 하는 서비스 항목은 없다", catalog.filter((p) => !p.authSupported).every((p) => !reauth.ids.includes(p.id)), reauth);
-check("세 번째 재로그인 제목에 표시 이름이 있다", reauth.titles.some((t) => t.includes(grok.displayName)), reauth.titles);
 await waitFor(`/최근 7일 한도|Last 7 days/.test(document.querySelector('[data-window="settings"]')?.textContent || '')`);
 const usageText = await evaluate<string>("document.body.innerText");
 check("한도 창이 없으면 5시간 창을 안 그린다", grokSession ? !usageText.includes("5시간 한도") : true, usageText.slice(0, 500));
@@ -271,30 +259,8 @@ check("구독 한도 창이 있다", /최근 7일 한도|Last 7 days/.test(usage
 check("문맥 사용량이 있다", /컨텍스트|Context window/.test(usageText) && /토큰|tokens/i.test(usageText), usageText.slice(0, 500));
 const settingsEngine = await evaluate<boolean>(`!!document.querySelector('[data-window="settings"] [data-compact-engine]')`);
 check("설정에 실행기 선택 칸이 없다", !settingsEngine);
-await shot("settings-reauth");
+await shot("settings-usage");
 
-check("재로그인 항목을 연다", await evaluate<boolean>(`(() => {
-  const root = document.querySelector('[data-window="settings"]');
-  const row = root?.querySelector('[data-provider-id=${JSON.stringify(grok.id)}]');
-  const el = row instanceof HTMLButtonElement ? row : row?.querySelector('button');
-  if (!(el instanceof HTMLElement)) return false;
-  el.click();
-  return true;
-})()`));
-await sleep(500);
-check("로그인 시작을 누른다", await clickText("로그인 시작"));
-await waitFor(`(document.querySelector('[data-window="provider-auth"]')?.textContent || '').includes('WDTE-XTJK')`);
-const authModal = await evaluate<{ code: boolean; url: boolean; text: string }>(`(() => {
-  const box = document.querySelector('[data-window="provider-auth"]');
-  const text = (box?.textContent || '').replace(/\\s+/g, ' ');
-  return {
-    code: text.includes('WDTE-XTJK'),
-    url: !!box?.querySelector('a[href="https://example.test/device"]'),
-    text: text.slice(0, 400),
-  };
-})()`);
-check("기기코드 카드가 뜬다", authModal.code && authModal.url, authModal);
-await shot("device-code");
 await click('[aria-label="닫기"]');
 await sleep(300);
 
@@ -349,7 +315,7 @@ check("Claude 세션에 분리 버튼이 없다", !(await evaluate<boolean>(`!!d
 await click('[aria-label="설정"]');
 await sleep(600);
 const claudeSettings = await evaluate<string>("document.body.innerText");
-check("Claude 다시 로그인 항목이 남아 있다", claudeSettings.includes("Claude") && claudeSettings.includes("다시 로그인"), claudeSettings.slice(0, 300));
+check("설정에 다시 로그인 항목이 없다", !claudeSettings.includes("다시 로그인"), claudeSettings.slice(0, 300));
 check("Claude 한도 창은 그대로 그린다", claudeSettings.includes("5시간 한도") || claudeSettings.includes("5-hour"), claudeSettings.slice(0, 400));
 await shot("claude-regression");
 

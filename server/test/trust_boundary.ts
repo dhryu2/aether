@@ -104,13 +104,6 @@ const INPUT_TABLE: Record<string, Record<string, InputClass>> = {
     copyOnly: "C", // 넘기기 창의 다른 컴퓨터(복사만) 토글. boolean만 받는다
     force: "C", // POST /:id/workspace/discard. 확인 창을 통과한 요청만 true. 아니면 더러운 복사본을 거절한다
   },
-  // 8f에서 표에 들였다. 이 라우트의 입력은 모델이 아니라 provider의 로그인 프로세스로 가는데, 그 통로가
-  //   구독 자격증명을 발급하는 가장 민감한 자리라 같은 규율로 고정해 둔다.
-  "routes/providerAuth.ts": {
-    provider: "B", // 등록표에 있는 이름만(resolveAuth가 미등록 이름을 404로 거부)
-    loginId: "id", // 우리가 발급한 로그인 식별자 — 되돌려 받아 조회에만 쓴다(모르는 값이면 오류)
-    code: "A", // 사용자가 provider 로그인 화면에서 받아 옮겨 적은 코드(provider가 진위를 판정)
-  },
 };
 
 /** 주석 속 문구가 위반으로 잡히지 않게 라인·블록 주석을 지운 뒤 검사한다. */
@@ -191,30 +184,21 @@ async function call(method: string, url: string, body?: unknown): Promise<{ stat
 const session = sessionManager.create({ cwd: ROOT, provider: mock.MOCK_PROVIDER });
 const SID = session.id;
 
-// ── provider 목록 — 표시 이름과 인증 capability만 노출(모델·강도 목록은 세션이 뜬 뒤에야 알 수 있다) ──
+// ── provider 목록 — 표시 이름만 노출(모델·강도 목록은 세션이 뜬 뒤에야 알 수 있다) ──
 const providerList = await call("GET", "/api/providers");
 check(
   providerList.status === 200 &&
-    providerList.json.providers.every((p: any) => typeof p.displayName === "string" && typeof p.authSupported === "boolean"),
-  "④ provider 목록이 displayName과 인증 지원 여부를 노출",
+    providerList.json.providers.every((p: any) => typeof p.displayName === "string"),
+  "④ provider 목록이 displayName을 노출",
   providerList.json,
 );
 // 모델·강도 목록이 여기로 새는 것을 막는 것이 이 검사의 목적이므로 허용 키를 표로 고정한다.
-const PROVIDER_ITEM_KEYS = new Set(["id", "displayName", "authSupported", "planReview"]);
+const PROVIDER_ITEM_KEYS = new Set(["id", "displayName", "planReview"]);
 check(
   providerList.json.providers.every((p: any) => Object.keys(p).every((k) => PROVIDER_ITEM_KEYS.has(k))),
   "④ provider 항목은 신원·capability뿐 — 하드코딩된 모델 목록이 남아 있지 않다",
   providerList.json.providers,
 );
-const { auth: _mockAuth, ...servicesWithoutAuth } = mock.mockEntry.services;
-const restoreAuthProvider = __registerProviderForTest({ ...mock.mockEntry, services: servicesWithoutAuth });
-const providerListWithoutAuth = await call("GET", "/api/providers");
-check(
-  providerListWithoutAuth.json.providers.find((p: any) => p.id === mock.MOCK_PROVIDER)?.authSupported === false,
-  "④ 인증 구현이 없는 provider는 authSupported=false(죽은 재인증 버튼 방지)",
-  providerListWithoutAuth.json,
-);
-restoreAuthProvider();
 
 // ── (B) cwd — 루트 밖은 거부 ──
 const outside = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-trust-outside-")));

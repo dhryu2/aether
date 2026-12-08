@@ -168,10 +168,10 @@ function staticClosure(roots: string[]): Set<string> {
 const bootClosure = staticClosure(["index.ts", "providers/registry.ts"]);
 const eagerHeavy = [...bootClosure].filter((rel) => importsOf(rel).some((im) => !im.typeOnly && !im.dynamic && (im.spec === SDK || im.spec === NODE_PTY)));
 check(eagerHeavy.length === 0, `부팅 경로는 SDK·node-pty를 정적으로 가져오지 않는다 (위반: ${eagerHeavy.join(", ") || "없음"})`);
-// 따라가기가 헛돌지 않았는지 — 실제로 Claude 런타임과 로그인까지 닿아야 위 검사가 의미 있다.
+// 따라가기가 헛돌지 않았는지 — 실제로 Claude 런타임과 상태 조회까지 닿아야 위 검사가 의미 있다.
 check(
   bootClosure.has("sessions/runtimes/claude.ts") && bootClosure.has("auth/claudeLogin.ts") && bootClosure.has("providers/claude/sdk.ts"),
-  "부팅 경로 추적이 Claude 런타임·로그인·sdk.ts까지 닿는다(검사기가 헛돌지 않음)",
+  "부팅 경로 추적이 Claude 런타임·상태 조회·sdk.ts까지 닿는다(검사기가 헛돌지 않음)",
 );
 // 검사기 자체 반증: 정적 import와 동적 import를 구분하고, 타입 전용은 걸러낸다.
 const kinds = importsFromSource(`import pty from "${NODE_PTY}";\nconst m = await import("${NODE_PTY}");\nimport type { X } from "${NODE_PTY}";`);
@@ -179,13 +179,9 @@ check(
   kinds.length === 3 && kinds[0].dynamic === false && !kinds[0].typeOnly && kinds.some((k) => k.dynamic) && kinds.some((k) => k.typeOnly),
   "importsFromSource가 정적·동적·타입 전용 import를 구분",
 );
-// node-pty의 실행용 import는 PTY 로그인을 하는 두 곳(Claude, Antigravity)의 동적 import뿐이어야 한다.
-const ptyUsers = files.filter((rel) => importsOf(rel).some((im) => im.spec === NODE_PTY && !im.typeOnly));
-const ptyStatic = ptyUsers.filter((rel) => importsOf(rel).some((im) => im.spec === NODE_PTY && !im.typeOnly && !im.dynamic));
-check(
-  ptyUsers.length === 2 && ptyUsers.includes("auth/claudeLogin.ts") && ptyUsers.includes("providers/antigravity/auth.ts") && ptyStatic.length === 0,
-  `node-pty 실행용 import는 로그인 두 곳(auth/claudeLogin.ts, providers/antigravity/auth.ts)의 동적 import뿐 (실행용: ${ptyUsers.join(", ") || "없음"}, 정적: ${ptyStatic.join(", ") || "없음"})`,
-);
+// 앱 안 로그인 중계를 걷어냈으므로 node-pty를 가져오는 곳이 하나도 없어야 한다.
+const ptyUsers = files.filter((rel) => importsOf(rel).some((im) => im.spec === NODE_PTY));
+check(ptyUsers.length === 0, `node-pty를 가져오는 파일이 없다 (위반: ${ptyUsers.join(", ") || "없음"})`);
 
 // ── 2. provider 원본 이벤트 모양 직접 검사 금지(D2.6 — 판정은 codec 안에서만) ──
 /** 주석 속 문구가 위반으로 잡히지 않게 라인·블록 주석을 지운 뒤 검사한다. */
@@ -389,14 +385,12 @@ const MODEL_SPAWN_SITES = [
   "sessions/runtimes/codex.ts", // 세션당 app-server 프로세스
   "providers/codex/distill.ts", // 배경 작업 격리 실행
   "codex/control.ts", // 인증 전용 프로세스
-  "auth/claudeLogin.ts", // PTY 로그인·상태 조회
+  "auth/claudeLogin.ts", // 상태 조회
   "sessions/runtimes/grok.ts", // 세션당 grok agent stdio
   "providers/grok/distill.ts", // 배경 작업 grok -p
-  "providers/grok/control.ts", // 인증 전용 로그인 프로세스
-  "providers/grok/env.ts", // spawnGrokCli — 로그인·배경 작업 spawn 한곳
+  "providers/grok/env.ts", // spawnGrokCli — 배경 작업 spawn 한곳
   "sessions/runtimes/antigravity.ts", // 세션당 agy acp stdio
   "providers/antigravity/distill.ts", // 배경 작업 agy 한 번 실행
-  "providers/antigravity/auth.ts", // PTY 로그인
   "providers/antigravity/env.ts", // spawnAntigravityCli와 runAntigravityCli — 목록·사용량·상태 조회 spawn 한곳
 ];
 const envOffenders = MODEL_SPAWN_SITES.filter((rel) => {

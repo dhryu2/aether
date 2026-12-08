@@ -46,7 +46,6 @@ export type SessionEffort = string;
 export type ProviderInfo = {
   id: string;
   displayName: string;
-  authSupported: boolean;
   /** 계획문을 승인·수정요청·취소로 검토한다. 없으면 그 컨트롤을 그리지 않는다. */
   planReview?: boolean;
 };
@@ -80,7 +79,7 @@ export type ProviderCredentialsResponse = { credentials: Record<string, Credenti
 export type ProviderAvailabilityResponse = { availability: Record<string, ProviderAvailability> };
 /** 세션이 뜰 때 받아 저장해 둔 provider별 모델 목록. 프로그램을 띄우지 않고 저장본만 읽는다. */
 export type RememberedModelsResponse = { models: Record<string, ModelInfo[]> };
-export type ProvidersResponse = { providers: ProviderList; reloginEnabled: boolean };
+export type ProvidersResponse = { providers: ProviderList };
 
 export type UsageWindow = {
   key: string;
@@ -120,7 +119,7 @@ export type SlashCommandInfo = {
    * 서버가 아니라 화면이 처리할 동작. 값이 없으면 POST /commands 로 보낸다.
    * 화면은 명령 이름을 해석하지 않고 이 표시만 본다.
    */
-  uiAction?: "newSession" | "rename" | "delete" | "settings" | "help" | "find" | "login" | "status";
+  uiAction?: "newSession" | "rename" | "delete" | "settings" | "help" | "find" | "status";
 };
 
 /** `POST /api/sessions/:id/commands`가 수락했을 때. 거부는 `{ error }` 본문이다. */

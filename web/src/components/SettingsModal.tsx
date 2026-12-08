@@ -17,7 +17,7 @@ import { LlmSection, ServerInfoSection } from './settings/ServerInfoSection'
 import { RemoteAccessSection } from './settings/RemoteAccessSection'
 import { ServerLogView } from './settings/ServerLogView'
 import { rowMin } from './settings/settingsLayout'
-import { AccountSection, AutoResumeSection, GeneralSection, PushSection, TroubleSection } from './settings/sections'
+import { AutoResumeSection, GeneralSection, PushSection, TroubleSection } from './settings/sections'
 
 type Pane = 'general' | 'push' | 'autoResume' | 'account' | 'usage' | 'info' | 'llm' | 'errors' | 'logs' | 'backup' | 'trouble'
 const GROUPS: readonly { title: string; panes: readonly Pane[] }[] = [
@@ -49,7 +49,7 @@ function PaneBody({ pane }: { pane: Pane }) {
     case 'general': return <GeneralSection hideTitle />
     case 'push': return <PushSection hideTitle />
     case 'autoResume': return <AutoResumeSection hideTitle />
-    case 'account': return <><AccountSection /><PasswordSection /><DevicesSection /></>
+    case 'account': return <><PasswordSection /><DevicesSection /></>
     case 'usage': return <SessionStatus />
     case 'info': return <><ServerInfoSection hideTitle /><RemoteAccessSection /></>
     case 'llm': return <LlmSection hideTitle />

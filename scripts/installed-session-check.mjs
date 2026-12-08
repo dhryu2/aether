@@ -1,11 +1,10 @@
 // 설치 묶음으로 실제 세션을 돌려 보는 실기 시험. 맥·윈도우 공통. 사용: <묶음의 node> installed-session-check.mjs --app <묶음 폴더> --base <빈 임시 폴더>
-// smoke.mjs는 세션을 띄우지 않으므로 그 뒤에 돌린다: 진짜 AI 실행, 대화 이어 가기, 중단 뒤 프로세스 잔존, 서버 강제 종료 뒤 복원, 백업과 복원, 부팅 실패 기록, 가상 터미널.
+// smoke.mjs는 세션을 띄우지 않으므로 그 뒤에 돌린다: 진짜 AI 실행, 대화 이어 가기, 중단 뒤 프로세스 잔존, 서버 강제 종료 뒤 복원, 백업과 복원, 부팅 실패 기록.
 // 운영 데이터에 닿지 않는다: 데이터·임시 폴더는 --base 아래, 포트는 48810. 작은 모델(haiku)로 몇 턴만 쓴다.
-import { execFileSync, execSync, spawn, spawnSync } from "node:child_process";
+import { execFileSync, execSync, spawn } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
-import { createRequire } from "node:module";
 import net from "node:net";
 import path from "node:path";
 
@@ -15,26 +14,7 @@ const base = arg("base") && path.resolve(arg("base"));
 if (!app || !base) { console.error("사용: installed-session-check.mjs --app <묶음 폴더> --base <빈 임시 폴더>"); process.exit(2); }
 const win = process.platform === "win32";
 
-// 가상 터미널 단독 시험: 멈출 수 있어 별도 프로세스로 돌리고 밖에서 시간을 잰다.
-function claudeTarget() {
-  if (!win) return execSync("command -v claude", { encoding: "utf8" }).trim();
-  const lines = execSync("where.exe claude", { encoding: "utf8" }).split(/\r?\n/).filter(Boolean);
-  const exe = lines.find((l) => l.toLowerCase().endsWith(".exe"));
-  if (exe) return exe;
-  const cmd = lines.find((l) => l.toLowerCase().endsWith(".cmd"));
-  const m = cmd && [...fs.readFileSync(cmd, "utf8").matchAll(/"%~?dp0%?\\?([^"]*\.exe)"/gi)].pop();
-  return m ? path.join(path.dirname(cmd), m[1]) : cmd;
-}
-if (process.argv.includes("--pty-probe")) {
-  const pty = createRequire(path.join(app, "server", "x.js"))("node-pty");
-  let out = "";
-  const t = pty.spawn(claudeTarget(), ["--version"], { cols: 80, rows: 24 });
-  t.onData((d) => { out += d; });
-  t.onExit(({ exitCode }) => { console.log(`exit=${exitCode} out=${out.replace(/\x1b\[[0-9;?]*[a-zA-Z]/g, "").replace(/\x1b\][^\x07]*\x07/g, "").trim().slice(0, 60)}`); setTimeout(() => process.exit(0), 3000); });
-  setTimeout(() => {}, 25000);
-} else {
-  await main();
-}
+await main();
 
 async function main() {
 if (fs.existsSync(base) && fs.readdirSync(base).length > 0) { console.error("--base가 비어 있지 않아 중단한다."); process.exit(2); }
@@ -212,14 +192,6 @@ info(`세션 삭제 뒤 서버 아래 프로세스: ${names(descendants(s.child.
 }
 try { server.child.kill(); } catch {}
 await within(server, 8000);
-
-// ── 가상 터미널(로그인 화면에 쓰는 부품): 멈추는지 밖에서 잰다 ──
-const self = process.argv[1];
-const t0 = Date.now();
-const p = spawnSync(process.execPath, [self, "--app", app, "--base", base, "--pty-probe"], { encoding: "utf8", timeout: 40000 });
-check("가상 터미널로 claude --version 실행", /exit=0/.test(p.stdout ?? ""), (p.stdout || p.stderr || "").slice(0, 200));
-check("가상 터미널 뒤 프로세스가 스스로 끝난다", p.status === 0 && !p.error, p.error?.code ?? p.status);
-info(`가상 터미널 ${Date.now() - t0}ms, 출력: ${(p.stdout ?? "").trim().slice(0, 100)}, 오류 첫 줄: ${(p.stderr ?? "").split("\n")[0].slice(0, 160)}`);
 
 console.log(failed === 0 ? "전체 PASS" : `FAIL ${failed}건`);
 process.exit(failed === 0 ? 0 : 1);

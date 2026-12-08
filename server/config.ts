@@ -38,6 +38,7 @@ function loadConfigFile(): Record<string, unknown> {
 const fileConfig = loadConfigFile();
 const usedKeys = new Set<string>();
 usedKeys.add("termsAccepted"); // 첫 설정이 남기는 동의 기록. 서버가 읽지 않는다.
+usedKeys.add("enableProviderRelogin"); // 없어진 재로그인 스위치. 옛 설정 파일에 남아 있어도 경고 없이 무시한다.
 const warnedOverrides = new Set<string>();
 
 function fromFile<T extends "string" | "number" | "boolean">(key: string, type: T): (T extends "string" ? string : T extends "number" ? number : boolean) | undefined {
@@ -154,15 +155,6 @@ function realRoot(root: string): string {
     throw new Error(`projectRoot를 해소할 수 없습니다(존재/권한 확인): ${root}`);
   }
 }
-
-// 원격 재인증 스위치: 환경변수(새 이름·옛 이름)가 하나라도 있으면 그쪽이 이기고, 없으면 설정 파일 값.
-const FILE_RELOGIN = fromFile("enableProviderRelogin", "boolean");
-const RELOGIN_ENV_SET = process.env.AETHER_ENABLE_PROVIDER_RELOGIN !== undefined || process.env.AETHER_ENABLE_CLAUDE_RELOGIN !== undefined;
-noteOverride("AETHER_ENABLE_PROVIDER_RELOGIN", process.env.AETHER_ENABLE_PROVIDER_RELOGIN !== undefined && FILE_RELOGIN !== undefined);
-noteOverride("AETHER_ENABLE_CLAUDE_RELOGIN", process.env.AETHER_ENABLE_CLAUDE_RELOGIN !== undefined && FILE_RELOGIN !== undefined);
-const RELOGIN_ENABLED = RELOGIN_ENV_SET
-  ? process.env.AETHER_ENABLE_PROVIDER_RELOGIN !== "0" && process.env.AETHER_ENABLE_CLAUDE_RELOGIN !== "0"
-  : (FILE_RELOGIN ?? true);
 
 export const config = {
   port: envNumber("PORT", "port", 8787, { min: 1, max: 65535 }),
@@ -284,22 +276,7 @@ export const config = {
   /** tailscale CLI 경로. 비우면 PATH와 알려진 설치 위치에서 찾는다(auth/tailscale.ts). */
   tailscaleCli: envStr("AETHER_TAILSCALE_CLI", "tailscaleCli", true) ?? "",
 
-  // ── 원격 재인증(중계) ──
-
-  /**
-   * 원격 재인증 기능 on/off. 기본 ON. 끄면 `/api/provider-auth/:provider/start`가 403.
-   * 이 스위치는 **모든 provider**에 걸린다 — 라우트가 provider 공통이라 Claude만 끄는 의미가 될 수 없다.
-   * 구 이름(`AETHER_ENABLE_CLAUDE_RELOGIN`)도 계속 읽는다: 기존 `.env`를 고치지 않아도 끈 상태가 유지돼야 한다.
-   */
-  enableProviderRelogin: RELOGIN_ENABLED,
-  /** 위를 끈 env 이름(안내 문구용). 둘 다 켜져 있으면 undefined. */
-  reloginDisabledBy:
-    process.env.AETHER_ENABLE_PROVIDER_RELOGIN === "0" ? "AETHER_ENABLE_PROVIDER_RELOGIN"
-    : process.env.AETHER_ENABLE_CLAUDE_RELOGIN === "0" ? "AETHER_ENABLE_CLAUDE_RELOGIN"
-    : !RELOGIN_ENV_SET && FILE_RELOGIN === false ? "enableProviderRelogin" // 설정 파일 키 이름
-    : undefined,
-
-  /** claude CLI 절대경로 override(미설정 시 which→~/.local/bin/claude→PATH로 자동 해석). node-pty spawn은 절대경로 필요. */
+  /** claude CLI 절대경로 override(미설정 시 which→~/.local/bin/claude→PATH로 자동 해석). */
   claudeBin: envStr("AETHER_CLAUDE_BIN", "claudeBin", true),
 
   // ── Phase 8e: Codex(app-server) ──
@@ -348,9 +325,8 @@ export const config = {
   /**
    * 인증 조회 전용 프로세스가 아무 요청 없이 살아 있는 시간(ms). 지나면 스스로 내려간다.
    *
-   * 이 프로세스는 대화 스레드를 하나도 만들지 않고 계정 조회와 로그인만 맡는다(D9). 설정 화면을 한 번
-   * 열었다고 프로세스가 계속 떠 있을 이유가 없으므로 짧게 잡는다. 다만 **로그인이 진행 중이면 이 시간이
-   * 지나도 내려가지 않는다** — 프로세스를 내리면 진행 중인 로그인이 통째로 끊어지기 때문이다.
+   * 이 프로세스는 대화 스레드를 하나도 만들지 않고 계정 조회만 맡는다. 설정 화면을 한 번
+   * 열었다고 프로세스가 계속 떠 있을 이유가 없으므로 짧게 잡는다.
    */
   codexControlIdleMs: envNumber("AETHER_CODEX_CONTROL_IDLE_MS", "codexControlIdleMs", 60_000, { min: 1000 }),
 
@@ -393,13 +369,6 @@ export const config = {
    * 공통 distill은 등록표 `distillModel`만 본다.
    */
   grokDistillModel: envStr("AETHER_GROK_DISTILL_MODEL", "grokDistillModel"),
-
-  /**
-   * Grok 로그인 제어 프로세스가 아무 요청 없이 살아 있는 시간(ms). 지나면 스스로 내린다.
-   *
-   * 로그인이 진행 중이면 이 시간이 지나도 내리지 않는다 — 내리면 기기코드 대기 중이던 로그인이 끊긴다.
-   */
-  grokControlIdleMs: envNumber("AETHER_GROK_CONTROL_IDLE_MS", "grokControlIdleMs", 60_000, { min: 1000 }),
 
   // ── Antigravity(agy ACP stdio) ──
 

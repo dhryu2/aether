@@ -36,7 +36,6 @@ import { reviewRouter } from "./routes/review";
 import { streamRouter } from "./routes/stream";
 import { presenceRouter } from "./routes/presence";
 import { pushRouter } from "./routes/push";
-import { providerAuthRouter } from "./routes/providerAuth";
 import { systemRouter } from "./routes/system";
 import { updateInstaller } from "./update/install";
 import { localeRouter } from "./routes/locale";
@@ -102,11 +101,11 @@ async function shutdown(code = 0) {
       Promise.allSettled(sessions.map((s) => s.dispose())),
       new Promise<void>((r) => { const t = setTimeout(r, 2000); t.unref?.(); }),
     ]);
-    // 진행 중이던 재인증 자식 프로세스 정리(좀비 방지) — 등록된 provider 전부.
-    //   한 provider를 이름으로 집어 쓰면 새 provider가 등록될 때 그쪽 로그인만 조용히 안 정리된다.
+    // 상태 조회용 자식 프로세스 정리(좀비 방지) — 등록된 provider 전부.
+    //   한 provider를 이름으로 집어 쓰면 새 provider가 등록될 때 그쪽만 조용히 안 정리된다.
     for (const p of listProviders()) {
       try {
-        p.services.auth?.disposeAll();
+        p.services.auth?.dispose?.();
       } catch (e) {
         void reportError(e, { component: "server", operation: "auth.cleanup" }); console.error(`[aether] ${p.id} 인증 정리 실패:`, e); // 한 provider 실패가 종료를 막지 않게
       }
@@ -200,10 +199,7 @@ app.use("/api/fs", fsRouter);
 app.use("/api/push", createAuthMiddleware(selectStrategy()));
 app.use("/api/push", pushRouter);
 
-// provider 원격 재인증(보호) — 가장 민감(마스터 creds 통로). 인증 게이트 안쪽 + tailnet 경계.
-//   경로는 provider별 하나뿐이다. 구 경로 `/api/claude-auth/*`는 프론트 전환과 함께 8d-3에서 지웠다(D9).
-app.use("/api/provider-auth", createAuthMiddleware(selectStrategy()));
-app.use("/api/provider-auth", providerAuthRouter);
+// provider 인증 방식 선택(보호) — 인증 게이트 안쪽 + tailnet 경계.
 app.use("/api/provider-credentials", createAuthMiddleware(selectStrategy()));
 app.use("/api/provider-credentials", providerCredentialsRouter);
 

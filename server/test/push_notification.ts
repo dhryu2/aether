@@ -118,7 +118,7 @@ eq(
 eq(
   "인증 만료",
   notify(raw({ kind: "notice", notice: "auth_expired" })),
-  { ...base, title: "배포 작업 · Claude 로그인 만료", body: "앱에서 Claude에 다시 로그인하세요", kind: "auth" },
+  { ...base, title: "배포 작업 · Claude 로그인 만료", body: "터미널에서 Claude 프로그램을 실행해 다시 로그인하세요", kind: "auth" },
 );
 
 console.log("\n=== Grok — 정규화 사건만 본다 ===");

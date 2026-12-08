@@ -977,7 +977,7 @@ a,
 .card-in {
   animation: card-in var(--dur-panel) var(--ease-enter) both;
 }
-/* 로딩 스피너(재인증 모달 등) */
+/* 로딩 스피너 */
 @keyframes spin { to { transform: rotate(360deg); } }
 .spin { animation: spin 0.8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none !important; } }

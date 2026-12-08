@@ -22,7 +22,6 @@ process.env.PATH = BIN;
 process.env.HOME = HOME;
 process.env.AETHER_DATA_DIR = path.join(tmp, "data");
 process.env.AETHER_PROJECT_ROOT = tmp;
-process.env.AETHER_ENABLE_PROVIDER_RELOGIN = "1";
 
 // 모델을 주는 가짜 Ollama 서버 — 응답 가능한 서버가 있어도 Codex가 없으면 쓸 수 없음을 보이기 위한 것이다.
 const fakeOllama = http.createServer((_req, res) => {
@@ -56,7 +55,6 @@ try {
   const { ollamaAvailability } = await import("../providers/ollama/models");
   const express = (await import("express")).default;
   const { sessionsRouter } = await import("../routes/sessions");
-  const { providerAuthRouter } = await import("../routes/providerAuth");
 
   // 1. findOnPath
   check(findOnPath("aether-nothing-here") === null, "PATH에 없는 이름은 null이다");
@@ -98,20 +96,12 @@ try {
   const app = express();
   app.use(express.json());
   app.use("/api/sessions", sessionsRouter);
-  app.use("/api/provider-auth", providerAuthRouter);
   server = app.listen(0);
   await new Promise<void>((resolve) => server!.once("listening", resolve));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const res = await fetch(`${base}/api/sessions`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ cwd: tmp, provider: "ollama" }) });
   const body = (await res.json()) as { error?: string };
   check(res.status === 409 && !!body.error?.includes("Codex"), "ollama 세션 요청은 409이고 문구에 Codex가 들어 있다", { status: res.status, body });
-
-  // 5. 로그인 시작도 409이고, 세션 생성 문구가 아니라 로그인 문구가 나온다
-  for (const provider of ["grok", "antigravity"]) {
-    const login = await fetch(`${base}/api/provider-auth/${provider}/start`, { method: "POST" });
-    const loginBody = (await login.json()) as { error?: string };
-    check(login.status === 409 && !!loginBody.error?.includes("로그인") && !loginBody.error?.includes("세션"), `${provider} 로그인 시작은 409이고 문구에 로그인이 들어 있다`, { status: login.status, loginBody });
-  }
 
   // 설치한 뒤에는 재시작 없이 절대경로로 잡힌다
   const claude = makeExecutable("claude");

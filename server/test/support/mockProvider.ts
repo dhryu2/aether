@@ -129,11 +129,7 @@ export const mockServices: ProviderServices = {
   displayName: "MockProvider",
   auth: {
     status: async () => ({ loggedIn: true, email: "mock@example.invalid" }),
-    start: async () => ({ mode: "submitCode" as const, loginId: "mock-login", url: "https://example.invalid/mock" }),
-    submitCode: async () => ({ status: "success" as const, message: "ok" }),
-    poll: async (loginId: string) => (loginId === "mock-login" ? { status: "pending" as const } : { status: "error" as const, message: "unknown login" }),
-    cancel: () => {},
-    disposeAll: () => {
+    dispose: () => {
       mockState.authDisposed++;
     },
   },

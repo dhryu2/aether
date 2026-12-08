@@ -26,7 +26,7 @@ npx tsx server/test/visual/shoot.ts "http://127.0.0.1:8899/?s=fixture-codex"  /t
 npx tsx server/test/visual/shoot.ts "http://127.0.0.1:8899/?s=fixture-claude" /tmp/settings.png 1440 900 3500 '[aria-label="설정"]'
 npx tsx server/test/visual/shoot.ts "http://127.0.0.1:8899/?s=fixture-grok" /tmp/third.png 1440 900
 
-# 세 번째 서비스 표면(새 세션 칩·목록 꼬리표·재로그인·한도 창 없음) — 데스크톱·모바일
+# 세 번째 서비스 표면(새 세션 칩·목록 꼬리표·한도 창 없음) — 데스크톱·모바일
 CDP_PORT=9222 node --import tsx server/test/visual/checkProviderSurface.ts \
   http://127.0.0.1:8899 1440 900 /tmp/aether-10f
 CDP_PORT=9222 node --import tsx server/test/visual/checkProviderSurface.ts \
@@ -94,7 +94,7 @@ open "http://127.0.0.1:8899/?s=fixture-claude&slowSearch=1"
   모델이 도중에 세 번 말했고, 화면엔 두 마디만 남아야 한다 — 뒤에 도구가 붙어 확정된 알림(두 번째 말)과
   아직 도구가 안 붙은 마지막 말. 첫 번째 말은 두 번째 말에 갈아끼워져 사라진다.
 - `fixture-cut` — **답을 못 내고 끊긴 턴.** 최종 답변이 없으므로 마지막에 하던 말이 말풍선 없이 중단 배너 위에 남는다.
-- `fixture-grok` — 세 번째 카탈로그 항목. 한도 창은 없고(`windowsAvailable: false`) 문맥 사용량만 온다. 새 세션 칩·목록 꼬리표·설정 재로그인 확인용(10f). 계획 승인 카드는 아직 그리지 않는다.
+- `fixture-grok` — 세 번째 카탈로그 항목. 한도 창은 없고(`windowsAvailable: false`) 문맥 사용량만 온다. 새 세션 칩·목록 꼬리표 확인용(10f). 계획 승인 카드는 아직 그리지 않는다.
 - `fixture-asleep` — **오래 안 써서 잠든 세션.** 모델 목록 조회(`/api/sessions/:id/models`)가 404를 준다.
   실패가 아니라 정상 상태이므로, 모델 칩을 눌러도 목록창을 열지 말고 "세션이 잠들어 있다"는 안내만
   띄워야 하고 다시 시도하지도 말아야 한다.

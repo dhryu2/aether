@@ -1,5 +1,5 @@
 // 세션 모달·카드·피커 문자열 — NewSessionModal, 폴더 고르기(folderPicker/), SessionStatus, EffortPicker, ModelPicker,
-//   ProviderAuthModal, ShortcutsHelp, DeleteConfirmModal, ConfirmDialog, QuestionCard, PermissionCard.
+//   ShortcutsHelp, DeleteConfirmModal, ConfirmDialog, QuestionCard, PermissionCard.
 import type { Dict } from './types'
 
 export const session: Dict = {
@@ -34,8 +34,8 @@ export const session: Dict = {
     en: 'Could not load the service list. Reopen this window in a moment.',
   },
   'session.newSession.noProvider': {
-    ko: '지금 쓸 수 있는 AI 서비스가 없어요. 설정에서 로그인하거나 AI 서비스를 설치하면 세션을 시작할 수 있어요.',
-    en: 'No service is available right now. Log in from Settings or install a service to start work.',
+    ko: '지금 쓸 수 있는 AI 서비스가 없어요. AI 프로그램을 설치하고 터미널에서 로그인하면 세션을 시작할 수 있어요.',
+    en: 'No service is available right now. Install an AI program and sign in from your terminal to start work.',
   },
   'session.newSession.modelLabel': { ko: '모델', en: 'Model' },
   'session.newSession.modelDefault': { ko: '기본 모델', en: 'Default model' },
@@ -171,33 +171,6 @@ export const session: Dict = {
     ko: '전송이 중간에 끊겼어요. 입력은 그대로 돌려뒀으니 다시 보내 주세요.',
     en: 'The send was interrupted. Your message is back in the input — try again.',
   },
-
-  // 다시 로그인 창. 서비스 이름은 서버가 준 표시 이름을 받는다.
-  'session.auth.idleDesc': {
-    ko: '{provider} 로그인이 만료되면 여기서 다시 로그인해요. 로그인 페이지와 코드를 보여 드려요.',
-    en: 'If the {provider} login ends, sign in again here. Starting shows the login page and a code.',
-  },
-  'session.auth.start': { ko: '로그인 시작', en: 'Start login' },
-  'session.auth.preparing': { ko: '로그인 준비 중', en: 'Preparing login' },
-  'session.auth.processing': { ko: '로그인 처리 중', en: 'Finishing login' },
-  'session.auth.step1': { ko: '로그인 페이지를 열어요', en: 'Open the login page' },
-  'session.auth.step2': { ko: '화면에 나온 코드를 복사해요', en: 'Copy the code shown there' },
-  'session.auth.step3': { ko: '아래에 붙여넣고 보내요', en: 'Paste it below and send it' },
-  'session.auth.openLogin': { ko: '로그인 페이지 열기', en: 'Open login page' },
-  'session.auth.copyUrl': { ko: '주소 복사', en: 'Copy address' },
-  'session.auth.copied': { ko: '복사됨', en: 'Copied' },
-  'session.auth.codeLabel': { ko: '받은 코드', en: 'Code you received' },
-  'session.auth.submitCode': { ko: '코드 보내기', en: 'Send code' },
-  'session.auth.device.step1': { ko: '로그인 페이지를 열어요', en: 'Open the login page' },
-  'session.auth.device.step2': { ko: '아래 코드를 입력해요', en: 'Enter the code below' },
-  'session.auth.device.step3': { ko: '끝나면 자동으로 넘어가요', en: 'This window moves on by itself when it finishes' },
-  'session.auth.device.copy': { ko: '복사', en: 'Copy' },
-  'session.auth.device.waiting': { ko: '로그인이 끝나기를 기다리는 중', en: 'Waiting for login to finish' },
-  'session.auth.successTitle': { ko: '다시 로그인했어요', en: 'You are logged in again' },
-  'session.auth.successDesc': { ko: '이제 이 세션을 이어서 쓸 수 있어요.', en: 'You can continue this work now.' },
-  'session.auth.done': { ko: '완료', en: 'Done' },
-  'session.auth.errorFallback': { ko: '다시 로그인하지 못했어요.', en: 'Could not log in again.' },
-  'session.auth.retry': { ko: '다시 시도', en: 'Try again' },
 
   // ShortcutsHelp
   'session.shortcuts.title': { ko: '단축키', en: 'Shortcuts' },

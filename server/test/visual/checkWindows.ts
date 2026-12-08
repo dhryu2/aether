@@ -444,46 +444,6 @@ await scenario("겹친 확인 단축키", async (page) => {
   check("겹친 확인 창에 Tab이 남음", inside);
 });
 
-await scenario("재인증 위 Brain 단축키", async (page) => {
-  const openedSettings = await page.evaluate<boolean>(`(() => {
-    const el = document.querySelector('[aria-label="설정"], [aria-label="Settings"]');
-    if (!(el instanceof HTMLElement)) return false;
-    el.click();
-    return true;
-  })()`);
-  check("재인증 단축키 전에 설정 열림", openedSettings);
-  if (!openedSettings) return;
-  if (!(await waitFor(page, '[data-window="settings"]'))) {
-    check("재인증 단축키용 설정 창", false);
-    return;
-  }
-  await page.waitForAnimations();
-  // 2바퀴에서 설정 모양이 바뀌어도, 계정 줄 버튼은 두 선택자 중 하나로 남는다.
-  const clicked = await page.evaluate<boolean>(`(() => {
-    const btn = document.querySelector('[data-provider-id="claude"] button, button[data-provider-id="claude"]');
-    if (!(btn instanceof HTMLElement)) return false;
-    btn.click();
-    return true;
-  })()`);
-  check("계정 줄에서 재인증 열기", clicked);
-  if (!clicked) return;
-  if (!(await waitFor(page, '[data-window="provider-auth"]'))) {
-    check("재인증 창", false);
-    return;
-  }
-  await page.waitForAnimations();
-  // Meta=4, Control=2. 키 입력에 nativeVirtualKeyCode를 넣지 않는다.
-  for (const [label, modifiers] of [
-    ["Meta+/", 4],
-    ["Control+/", 2],
-  ] as const) {
-    await page.key("/", modifiers);
-    await sleep(80);
-    const brain = await page.evaluate<boolean>(`!!document.querySelector('[data-brain]')`);
-    check(`${label}는 재인증 위에서 Brain을 열지 않음`, !brain);
-  }
-});
-
 await scenario("설정 내용", async (page) => {
   const opened = await page.evaluate<boolean>(`(() => {
     const el = document.querySelector('[aria-label="설정"], [aria-label="Settings"]');
@@ -537,75 +497,6 @@ await scenario("설정 내용", async (page) => {
   check("설정 세그먼트 두 묶음", general.segments === 2, general);
   check("설정에 기억 압축 줄 없음", general.compact === 0, general);
   check("설정 사용량 막대", shape.meters >= 1, shape);
-});
-
-await scenario("재인증", async (page) => {
-  const opened = await page.evaluate<boolean>(`(() => {
-    const el = document.querySelector('[aria-label="설정"], [aria-label="Settings"]');
-    if (!(el instanceof HTMLElement)) return false;
-    el.focus();
-    window.__aetherOpener = el;
-    el.click();
-    return true;
-  })()`);
-  check("재인증용 설정 열기", opened);
-  if (!opened || !(await waitFor(page, '[data-window="settings"]'))) {
-    check("재인증용 설정 창", false);
-    return;
-  }
-  const clicked = await page.evaluate<boolean>(`(() => {
-    const root = document.querySelector('[data-window="settings"]');
-    const row = root?.querySelector('[data-provider-id="claude"]');
-    const el = row instanceof HTMLButtonElement ? row : row?.querySelector("button");
-    if (!(el instanceof HTMLElement)) return false;
-    el.click();
-    return true;
-  })()`);
-  check("계정 줄에서 재인증 열기", clicked);
-  if (!clicked || !(await waitFor(page, '[data-window="provider-auth"]'))) {
-    check("재인증 창", false);
-    return;
-  }
-  await expectWindow(page, '[data-window="provider-auth"]', "dialog", closeLabels);
-  const started = await page.evaluate<boolean>(`(() => {
-    const box = document.querySelector('[data-window="provider-auth"]');
-    const btn = [...(box?.querySelectorAll("button") ?? [])].find((el) => {
-      const text = (el.textContent || "").trim();
-      return text === "로그인 시작" || text === "Start login";
-    });
-    if (!(btn instanceof HTMLElement)) return false;
-    btn.click();
-    return true;
-  })()`);
-  check("로그인 시작", started);
-  if (!started) return;
-  let device: { code: boolean; link: boolean; text: string } | null = null;
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    device = await page.evaluate<{ code: boolean; link: boolean; text: string }>(`(() => {
-      const box = document.querySelector('[data-window="provider-auth"]');
-      const text = (box?.textContent || "").replace(/\\s+/g, " ");
-      return {
-        code: text.includes("WDTE-XTJK"),
-        link: text.includes("로그인 페이지 열기") || text.includes("Open login page"),
-        text: text.slice(0, 300),
-      };
-    })()`);
-    if (device?.code && device.link) break;
-    await sleep(100);
-  }
-  check("재인증 기기 코드", !!device && device.code && device.link, device);
-  const facts = await readFacts(page, '[data-window="provider-auth"]');
-  check("재인증 끝없는 움직임은 참딩뿐", !!facts && facts.infinite === 0, facts?.infinite);
-  if (device?.code && device.link) {
-    check("재인증 기기 코드 가로 넘침 0", !!facts && !facts.overflow);
-    check("재인증 기기 코드 화면 안", !!facts && facts.onScreen && facts.phoneTop, facts && { onScreen: facts.onScreen, phoneTop: facts.phoneTop });
-    if (phone) check("재인증 기기 코드 누름 44", !!facts && facts.small.length === 0, facts?.small);
-  }
-  await page.key("Escape");
-  await sleep(150);
-  const gone = await page.evaluate<boolean>(`!document.querySelector('[data-window="provider-auth"]')`);
-  check("재인증 Esc로 닫힘", gone);
-  await checkRestored(page, "재인증 초점 복귀");
 });
 
 function commandClearExpr(): string {

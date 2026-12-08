@@ -11,7 +11,7 @@ import { C } from '../../design/tokens'
 import { SegmentedControl, Switch } from '../ui'
 import type { AutoResumeSettings } from '@shared/http'
 import { Group, GroupNote, GroupTitle, Sep, TextRow } from './parts'
-import { rowMin, useNarrow, useReloginProviders } from './settingsLayout'
+import { rowMin, useNarrow } from './settingsLayout'
 
 function hardRefresh() {
   const done = () => location.reload()
@@ -297,29 +297,6 @@ export function PushSection({ hideTitle }: { hideTitle?: boolean }) {
         </label>
       </Group>
       <GroupNote>{note}</GroupNote>
-    </section>
-  )
-}
-
-export function AccountSection() {
-  const t = useT()
-  const providers = useReloginProviders()
-  if (providers.length === 0) return null
-  return (
-    <section>
-      <GroupTitle>{t('settings.section.account')}</GroupTitle>
-      <Group>
-        {providers.map((p, i) => (
-          <div key={p.id}>
-            {i > 0 && <Sep />}
-            <TextRow providerId={p.id} onClick={() => actions.openProviderAuth(p.id)}>
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.displayName}</span>
-              <span style={{ flexShrink: 0, color: C.tint }}>{t('settings.reauth.action')} ›</span>
-            </TextRow>
-          </div>
-        ))}
-      </Group>
-      <GroupNote>{t('settings.reauth.note')}</GroupNote>
     </section>
   )
 }

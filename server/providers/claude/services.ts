@@ -1,7 +1,7 @@
 /**
  * ClaudeServices — 세션 밖 Claude 서비스(D3). provider당 1개(모듈 싱글톤).
  *
- * 담는 것: ① 인증(구독 OAuth PTY 재인증 중계) ② 백그라운드 경량 모델(distill).
+ * 담는 것: ① 인증 상태 조회 ② 백그라운드 경량 모델(distill).
  *
  * 모델·effort 목록은 여기 없다. 세션이 뜨면서 Claude가 실제로 주는 목록(`AgentRuntime.handshake()`)이
  * 유일한 정본이다 — 하드코딩 목록을 두면 계정마다 다른 실제 목록과 조용히 어긋난다.
@@ -29,7 +29,7 @@ export const claudeServices: ProviderServices = {
   displayName: "Claude",
   planReview: false,
   isolatedSession: true,
-  // 기존 PTY 로그인 매니저가 ProviderAuth 형태를 그대로 만족(status/start/submitCode/cancel/disposeAll).
+  // 로그인 상태 조회만 한다(로그인은 터미널에서 직접).
   auth: claudeLogin,
   distill: runDistill,
   listBackgroundModels: listClaudeBackgroundModels,

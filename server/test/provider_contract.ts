@@ -401,27 +401,12 @@ try {
   await sleep(150);
   check(pickNotices() === noticesBefore + 1, "두 번째 턴 뒤에도 배경 모델 안내는 한 번뿐이다", pickNotices());
 
-  // ── 13. provider 일반화된 인증 경로가 두 번째 provider에서도 도는가(D9) ──
-  //   `/api/provider-auth/:provider/*`는 8d-1이 만들었지만 프론트가 아직 구 경로를 쓴다(전환은 8h).
-  //   그래서 정식 경로에 실트래픽이 0이다 — 8f가 여기에 Codex 인증을 얹기 전에 경로 자체를 확인해둔다.
-  const express = (await import("express")).default;
-  const { providerAuthRouter } = await import("../routes/providerAuth");
-  const app = express();
-  app.use(express.json());
-  app.use("/api/provider-auth", providerAuthRouter);
-  const srv = app.listen(0);
-  await new Promise<void>((r) => srv.once("listening", () => r()));
-  const port = (srv.address() as { port: number }).port;
-  const bogus = await fetch(`http://127.0.0.1:${port}/api/provider-auth/nope/poll`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-  check(bogus.status === 404, "미등록 provider는 404로 명시 거부(조용한 fallback 금지)", bogus.status);
-  srv.close();
-
   // ── 14. 종료 시 인증 정리가 *등록된 provider 전부*를 도는가 ──
-  //   `index.ts`의 종료 훅이 한 provider를 이름으로 집어 쓰면 새 provider의 로그인 프로세스가 좀비로 남는다.
+  //   `index.ts`의 종료 훅이 한 provider를 이름으로 집어 쓰면 새 provider의 상태 조회 프로세스가 좀비로 남는다.
   //   그 훅과 같은 순회를 여기서 재현해 가짜 provider까지 정리되는지 본다.
   const { listProviders } = await import("../providers/registry");
   const before = mock.mockState.authDisposed;
-  for (const prov of listProviders()) prov.services.auth?.disposeAll();
+  for (const prov of listProviders()) prov.services.auth?.dispose?.();
   check(listProviders().some((prov) => prov.id === mock.MOCK_PROVIDER), "등록된 provider 목록에 가짜 세 번째가 들어 있다");
   check(listProviders().some((prov) => prov.id === "codex"), "같은 목록에 실 Codex도 들어 있다");
   check(mock.mockState.authDisposed === before + 1, "종료 정리가 세 번째 provider의 인증도 정리한다", mock.mockState.authDisposed);

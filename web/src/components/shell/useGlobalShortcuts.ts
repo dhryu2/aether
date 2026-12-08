@@ -22,7 +22,6 @@ export function overlayOpen(s: State): boolean {
     s.settingsOpen ||
     s.modalOpen ||
     s.shortcutsOpen ||
-    s.providerAuth.open ||
     s.deleteTarget ||
     s.handoffSheet ||
     s.dialog ||
@@ -64,7 +63,7 @@ export function useGlobalShortcuts(s: State) {
         e.preventDefault()
         actions.toggleFind()
       } else if (mod && e.key === '/') {
-        // 쌓기에 등록된 창(설정·새 작업·단축키·재인증·확인·삭제)이 하나라도 열려 있으면
+        // 쌓기에 등록된 창(설정·새 작업·단축키·확인·삭제)이 하나라도 열려 있으면
         // Brain을 열지도 닫지도 않는다. Brain은 쌓기에 없으므로, 아무 창도 없을 때의 여닫기와
         // Brain만 열린 상태의 토글은 그대로다. Brain 위의 확인 창(s.dialog)도 여기 포함된다.
         if (overlayOpen({ ...s, brainOpen: false })) return

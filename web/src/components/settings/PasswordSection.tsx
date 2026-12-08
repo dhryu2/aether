@@ -9,7 +9,7 @@ import { Button, EmptyState } from '../ui'
 import { errMsg } from '../../lib/errors'
 import { actions, getState } from '../../lib/store'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, TextRow } from './parts'
-import { rowMin, useNarrow, useReloginProviders } from './settingsLayout'
+import { rowMin, useNarrow } from './settingsLayout'
 
 const FIELDS: readonly { field: PasswordField; label: string; autoComplete: string }[] = [
   { field: 'current', label: 'settings.password.current', autoComplete: 'current-password' },
@@ -26,7 +26,6 @@ export function PasswordSection() {
   const [error, setError] = useState<{ field: PasswordField; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
-  const relogin = useReloginProviders()
   const refs = useRef<Record<PasswordField, HTMLInputElement | null>>({ current: null, next: null, confirm: null })
 
   useEffect(() => {
@@ -34,8 +33,8 @@ export function PasswordSection() {
     api.systemInfo().then((r) => alive && setMode(r.authMode === 'password' ? 'password' : 'hidden'), () => alive && setMode('failed'))
     return () => { alive = false }
   }, [])
-  // 비밀번호 로그인도 아니고 다시 로그인할 서비스도 없으면 칸이 텅 비므로 안내 한 줄을 둔다.
-  if (mode === 'hidden') return relogin.length > 0 ? null : <EmptyState title={t('settings.account.empty')} color={C.label2} />
+  // 비밀번호 로그인이 아니면 칸이 텅 비므로 안내 한 줄을 둔다.
+  if (mode === 'hidden') return <EmptyState title={t('settings.account.empty')} color={C.label2} />
   if (mode === 'loading') {
     return (
       <section>

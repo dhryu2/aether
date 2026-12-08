@@ -30,7 +30,7 @@ export const notice: Dict = {
 
   // 인증 만료(스트림 notice — 푸시는 notify.auth.*)
   // provider 이름은 세션이 채운다 — 이 안내는 provider 공통 경로(LiveSession.emitAuthExpired)에서 나간다.
-  "notice.auth.expired": { ko: "{provider} 로그인이 만료됐어요. 다시 로그인해 주세요.", en: "{provider} authentication expired — re-authentication required." },
+  "notice.auth.expired": { ko: "{provider} 로그인이 만료됐어요. 터미널에서 {provider} 프로그램을 실행해 다시 로그인해 주세요.", en: "{provider} authentication expired. Run the {provider} program in a terminal and log in again." },
 
   // 세션 resume/에러
   "notice.session.resumeInvalid": { ko: "resume는 유효한 세션 id(UUID)여야 합니다", en: "resume must be a valid session id (UUID)" },
@@ -140,19 +140,10 @@ export const notice: Dict = {
   "notice.codex.notReady": { ko: "{provider} 세션이 아직 준비되지 않았어요.", en: "The {provider} session is not ready yet." },
   "notice.codex.noUsageYet": { ko: "아직 사용량 정보를 받지 못했어요(첫 응답 이후에 확인돼요).", en: "No usage information yet (available after the first turn)." },
   "notice.codex.unsupportedQuery": { ko: "이 AI 서비스에서는 지원하지 않는 기능이에요: {what}", en: "Codex sessions do not support this query: {what}" },
-  // 기기 코드 로그인(8f) — 계정에서 그 방식이 꺼져 있으면 시작 자체가 거부된다(8a 실측).
-  "notice.codex.deviceCodeUnavailable": {
-    ko: "기기 코드 로그인을 시작하지 못했어요. ChatGPT 설정에서 기기 코드 로그인을 켜야 할 수 있어요: {error}",
-    en: "Could not start device-code login. You may need to enable device-code login in your ChatGPT settings: {error}",
-  },
-  "notice.codex.deviceCodeUnexpected": {
-    ko: '기기 코드 로그인을 요청했는데 다른 방식("{type}")으로 응답했어요.',
-    en: 'Requested device-code login but the response used a different method ("{type}").',
-  },
   // 배경 작업은 격리된 설정 폴더에 인증 파일만 복제해 띄운다(D6) — 그 파일이 없으면 시작조차 못 한다.
   "notice.codex.distillNoAuth": {
-    ko: "Codex 로그인 정보가 없어 백그라운드 작업을 시작할 수 없어요. 설정에서 Codex에 다시 로그인해 주세요.",
-    en: "Cannot start Codex background work because there are no Codex credentials. Please sign in to Codex again from settings.",
+    ko: "Codex 로그인 정보가 없어 백그라운드 작업을 시작할 수 없어요. 터미널에서 Codex를 실행해 다시 로그인해 주세요.",
+    en: "Cannot start Codex background work because there are no Codex credentials. Please run Codex in a terminal and sign in again.",
   },
   // 배경 작업이 끝나지 않았는데 결과를 돌려주면, 호출측이 빈 결과를 정상 완료로 받아들이고 그 대화 구간을
   //   다시 안 본다(기억 하나가 통째로 유실). 그래서 아래 셋은 전부 오류로 올린다.
@@ -230,8 +221,8 @@ export const notice: Dict = {
     en: "Background work (memory upkeep, search summary, skill creation) is not available for Grok sessions yet.",
   },
   "notice.grok.distillNoAuth": {
-    ko: "Grok 로그인 정보가 없어 백그라운드 작업을 시작할 수 없어요. 설정에서 Grok에 다시 로그인해 주세요.",
-    en: "Cannot start Grok background work because there are no Grok credentials. Please sign in to Grok again from settings.",
+    ko: "Grok 로그인 정보가 없어 백그라운드 작업을 시작할 수 없어요. 터미널에서 Grok을 실행해 다시 로그인해 주세요.",
+    en: "Cannot start Grok background work because there are no Grok credentials. Please run Grok in a terminal and sign in again.",
   },
   "notice.grok.distillTimeout": {
     ko: "Grok 백그라운드 작업이 {ms}ms를 넘겨 중단했어요.",
@@ -248,14 +239,6 @@ export const notice: Dict = {
   "notice.grok.distillFailed": {
     ko: "Grok 백그라운드 작업이 실패했어요(종료 코드 {code}).",
     en: "Grok background work failed (exit code {code}).",
-  },
-  "notice.grok.loginOutputMissing": {
-    ko: "기기 코드 로그인을 시작했지만 주소와 코드를 읽지 못했어요.",
-    en: "Device-code login started but the URL and code could not be read.",
-  },
-  "notice.grok.loginStartFailed": {
-    ko: "Grok 로그인을 시작하지 못했어요: {error}",
-    en: "Could not start Grok login: {error}",
   },
   "notice.grok.questionNeedsExplanation": {
     ko: "사용자에게 보일 설명을 먼저 쓴 다음 다시 물어라. 설명 없는 질문 카드는 열지 않는다.",
@@ -305,22 +288,6 @@ export const notice: Dict = {
   "notice.antigravity.distillFailed": {
     ko: "Antigravity 백그라운드 작업이 실패했어요({detail}).",
     en: "Antigravity background work failed ({detail}).",
-  },
-  "notice.antigravity.loginOutputMissing": {
-    ko: "로그인을 시작했지만 로그인 주소를 읽지 못했어요.",
-    en: "Login started but the login URL could not be read.",
-  },
-  "notice.antigravity.loginCodePending": {
-    ko: "아직 확인 중이에요. 잠시 뒤 다시 확인해 보고, 계속 안 되면 코드를 다시 확인해 주세요.",
-    en: "Still checking. Wait a moment, and if it does not finish, check the code again.",
-  },
-  "notice.antigravity.loginCodeRejected": {
-    ko: "인증 코드를 받아들이지 않았어요. 코드를 다시 확인해 주세요.",
-    en: "The authorization code was not accepted. Please check the code and try again.",
-  },
-  "notice.antigravity.loginVerifyFailed": {
-    ko: "로그인은 끝났지만 계정 확인에 실패했어요. 잠시 뒤 다시 시도해 주세요.",
-    en: "Login finished but the account check failed. Please try again shortly.",
   },
   "notice.antigravity.tool.generic": { ko: "도구 실행", en: "Run tool" },
   "notice.antigravity.tool.command": { ko: "명령 실행", en: "Run command" },

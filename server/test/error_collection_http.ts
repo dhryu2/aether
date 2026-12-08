@@ -353,7 +353,6 @@ try {
   const syncFs=(await import('node:fs')).default;
   const { config }=await import('../config');
   const { sessionsRouter }=await import('../routes/sessions');
-  const { providerAuthRouter }=await import('../routes/providerAuth');
   const { fsRouter }=await import('../routes/fs');
   const { streamRouter }=await import('../routes/stream');
   const { sessionManager }=await import('../sessions/SessionManager');
@@ -364,12 +363,12 @@ try {
   setErrorJournal({record:async(error:unknown,details:import('../observability/event').ErrorDetails)=>{const row=makeErrorEvent(error,details,'h2-http');rows.push(row);return {id:row.id,durable:true};}} as unknown as ErrorJournal);
   let cause: Error=new Error('H2 내부 실패');
   const fault=()=>{throw cause;};
-  const unregister=__registerProviderForTest({...mock.mockEntry,services:{...mock.mockEntry.services,auth:{start:fault,submitCode:fault,poll:fault,cancel:()=>{},status:async()=>({loggedIn:false})}}} as any);
+  const unregister=__registerProviderForTest({...mock.mockEntry,services:{...mock.mockEntry.services,auth:{status:async()=>({loggedIn:false})}}} as any);
   const get=sessionManager.get,resume=sessionManager.getOrResume;
   sessionManager.get=(()=>({setModel:fault,setEffort:fault,changePermissionMode:fault,listPermissionModes:fault,setPermissionMode:fault,push:fault})) as any;
   sessionManager.getOrResume=sessionManager.get as any;
   const app=express();app.use(express.json());app.use(errorRequestContext);
-  app.use('/sessions',sessionsRouter);app.use('/auth',providerAuthRouter);app.use('/fs',fsRouter);
+  app.use('/sessions',sessionsRouter);app.use('/fs',fsRouter);
   app.use('/gate',createAuthMiddleware({authenticate:async()=>{throw cause;}}));
   app.use(errorHandler);
   const srv=app.listen(0,'127.0.0.1');await new Promise<void>(r=>srv.on('listening',r));
@@ -381,8 +380,6 @@ try {
       ['/sessions/h2-session/effort',{effort:'high'},400],
       ['/sessions/h2-session/permissions',{permissionMode:'full'},400],
       ['/sessions/h2-session/message',{text:'hello'},409],
-      [`/auth/${mock.MOCK_PROVIDER}/code`,{loginId:'h2',code:'test-code'},409],
-      [`/auth/${mock.MOCK_PROVIDER}/poll`,{loginId:'h2'},200],
     ] as const) {
       await test(`${route}: 원인 불명은 수집하고 중립 정상 거절은 제외한다`,async()=>{
         rows.length=0;cause=new Error('H2 요청 원래 실패');const res=await post(route,body);assert.equal(res.status,status);await res.json();

@@ -385,22 +385,8 @@ export type State = {
   permissionPolicy: PermissionPolicy | null
   // 활성 세션이 지금 고를 수 있는 권한 모드(그 세션의 provider가 알려 준 목록). null = 아직 못 받음 → 현재 모드만 보인다.
   permissionModes: PermissionMode[] | null
-  // 서버가 알려준 provider 목록(id·표시 이름·재인증 지원 여부). 부팅 시 1회 취득. null = 아직 못 받음.
+  // 서버가 알려준 provider 목록(id·표시 이름). 부팅 시 1회 취득. null = 아직 못 받음.
   providers: ProviderList | null
-  // 서버가 원격 재로그인을 허용하는가(킬스위치). false면 설정에서 재인증 항목을 아예 안 그린다.
-  reloginEnabled: boolean
-  // provider 원격 재인증(중계) 모달 상태. provider = 지금 재인증 중인 대상(8d-3 ④에서 Claude 고정 해제).
-  providerAuth: {
-    provider: string
-    open: boolean
-    // awaiting_code = 우리가 코드를 받아야 함(Claude) / awaiting_device = 사용자가 저쪽 화면에서 끝내는 중(Codex)
-    phase: 'idle' | 'starting' | 'awaiting_code' | 'awaiting_device' | 'submitting' | 'success' | 'error'
-    loginId: string | null
-    url: string | null
-    // 기기 코드 방식에서 서버가 함께 준 코드. 사용자가 저 주소 화면에 이 코드를 입력하면 끝난다(8f).
-    userCode: string | null
-    message: string | null // invalid_code 재시도 안내 / 에러 메시지
-  }
 }
 
 let state: State = {
@@ -478,8 +464,6 @@ let state: State = {
   permissionModes: null,
   facetsRev: 0,
   providers: null,
-  reloginEnabled: true,
-  providerAuth: { provider: '', open: false, phase: 'idle', loginId: null, url: null, userCode: null, message: null },
 }
 
 const listeners = new Set<() => void>()
@@ -1712,13 +1696,12 @@ export const actions = {
   cycleTranscriptView() {
     actions.setTranscriptView(nextTranscriptView(state.transcriptView))
   },
-  // 서비스 목록 — 새 세션 창, 설정 화면의 재인증 항목, 세션의 서비스 표시 이름이 쓴다(모델 목록과 무관).
+  // 서비스 목록 — 새 세션 창, 세션의 서비스 표시 이름이 쓴다(모델 목록과 무관).
   // 부팅 때 한 번 받고, 새 세션 창이 목록이 비어 있음을 보면 다시 부른다. 실패해도 던지지 않고 성공 여부를 돌려준다.
   async loadProviders(): Promise<boolean> {
     try {
       const p = await api.listProviders()
       if (p.providers?.length) set({ providers: p.providers })
-      set({ reloginEnabled: p.reloginEnabled !== false }) // 서버가 재로그인을 껐으면 설정에서 항목을 숨긴다
       return true
     } catch (error) {
       reportClientError(error, { component: 'init', operation: 'web.init.providers', severity: 'warning' })
@@ -2137,9 +2120,6 @@ export const actions = {
         return
       case 'find':
         actions.toggleFind()
-        return
-      case 'login':
-        if (session) actions.openProviderAuth(session.provider)
         return
     }
   },
@@ -3348,95 +3328,6 @@ export const actions = {
   closePane(id: string) {
     commitPanes(decideClosePane(id, state.activeId, state.sideIds, state.focusedId))
   },
-
-  // ── provider 원격 재인증(중계) ── 8d-3 ④에서 Claude 고정을 풀었다. 어느 provider를 다시 로그인할지는
-  //    설정 화면이 카탈로그 목록에서 골라 넘긴다(문구도 그 provider의 표시 이름으로 채운다).
-  openProviderAuth: (provider: string) =>
-    set({ providerAuth: { provider, open: true, phase: 'idle', loginId: null, url: null, userCode: null, message: null }, settingsOpen: false, drawerOpen: false }),
-  closeProviderAuth: () => {
-    const la = state.providerAuth
-    if (la.loginId && la.phase !== 'success') void api.providerAuthCancel(la.provider, la.loginId).catch(() => { /* 닫힌 로그인은 정리할 대상이 없어도 된다. */ }) // 미완 로그인 프로세스 정리
-    set({ providerAuth: { ...state.providerAuth, open: false, phase: 'idle', loginId: null, url: null, userCode: null, message: null } })
-  },
-  async startProviderAuth() {
-    const before = state.providerAuth
-    const provider = before.provider
-    if (!provider) return
-    // submit 실패 뒤 재시도라면 이전 로그인 프로세스를 먼저 닫는다. 그대로 새 start를 열면 provider마다
-    // 로그인 프로세스가 겹쳐 남고, 늦게 온 응답이 새 모달 상태를 덮을 수 있다.
-    if (before.loginId) await api.providerAuthCancel(provider, before.loginId).catch(() => { /* 이전 로그인이 이미 끝났으면 새 로그인 준비를 계속한다. */ })
-    if (!state.providerAuth.open || state.providerAuth.provider !== provider) return
-    set({ providerAuth: { provider, open: true, phase: 'starting', loginId: null, url: null, userCode: null, message: null } })
-    try {
-      const started = await api.providerAuthStart(provider)
-      const { loginId, url } = started
-      // 시작 중 닫았거나 다른 provider를 열었으면 이 응답은 stale이다. UI를 다시 열지 말고 방금 생긴
-      // 서버 로그인 프로세스까지 정리한다.
-      if (!state.providerAuth.open || state.providerAuth.provider !== provider || state.providerAuth.phase !== 'starting') {
-        void api.providerAuthCancel(provider, loginId).catch(() => { /* 늦게 온 로그인 응답은 정리 대상이 없어도 버린다. */ })
-        return
-      }
-      // 로그인 방식이 둘이다(8f). 코드를 우리가 받아야 하는 쪽(Claude)과, 서버가 코드를 주고 사용자가
-      //   저쪽 화면에서 끝내는 쪽(Codex 기기 코드). 뒤쪽은 되돌려 보낼 코드가 없고 완료가 나중에 오므로
-      //   화면은 코드를 보여 주고 완료를 주기적으로 확인한다.
-      if (started.mode === 'deviceCode') {
-        set({ providerAuth: { provider, open: true, phase: 'awaiting_device', loginId, url, userCode: started.userCode ?? null, message: null } })
-        void actions.watchProviderAuth(provider, loginId)
-        return
-      }
-      set({ providerAuth: { provider, open: true, phase: 'awaiting_code', loginId, url, userCode: null, message: null } })
-    } catch (e) {
-      if (state.providerAuth.open && state.providerAuth.provider === provider && state.providerAuth.phase === 'starting') {
-        set({ providerAuth: { ...state.providerAuth, phase: 'error', message: errMsg(e) } })
-      }
-    }
-  },
-  /**
-   * 기기 코드 로그인이 끝났는지 주기적으로 확인한다(8f).
-   *
-   * 완료가 서버 쪽 알림으로 오는데, 브라우저로 실시간으로 밀어 주는 통로는 대화 세션마다 붙는 것이고
-   * 로그인은 세션 밖에서 일어난다. 그래서 화면이 물어보는 방식으로 맞췄다.
-   * 모달을 닫거나 다른 로그인을 시작하면 이 반복은 스스로 멈춘다.
-   */
-  async watchProviderAuth(provider: string, loginId: string) {
-    const mine = () => state.providerAuth.open && state.providerAuth.provider === provider && state.providerAuth.loginId === loginId
-    // 실패가 이어지면 그만둔다. 안 그러면 서버가 껐거나 경로가 사라진 경우처럼 **절대 낫지 않을 실패**를
-    //   화면이 영원히 되물으면서 "기다리는 중"만 띄운다. 일시적 끊김은 몇 번 더 시도해 넘긴다.
-    let failures = 0
-    while (mine()) {
-      await new Promise((r) => setTimeout(r, 2500))
-      if (!mine()) return
-      let r: { status: 'pending' | 'success' | 'error'; message?: string }
-      try {
-        r = await api.providerAuthPoll(provider, loginId)
-        failures = 0
-      } catch (e) {
-        if (++failures < 5) continue // 일시적인 통신 실패로 로그인을 접지 않는다
-        if (mine()) set({ providerAuth: { ...state.providerAuth, phase: 'error', message: errMsg(e) } })
-        return
-      }
-      if (!mine() || r.status === 'pending') continue
-      set({ providerAuth: { ...state.providerAuth, phase: r.status === 'success' ? 'success' : 'error', message: r.message ?? null } })
-      return
-    }
-  },
-  async submitProviderAuthCode(code: string) {
-    const la = state.providerAuth
-    if (!la.loginId || !la.provider || !code.trim()) return
-    const { provider, loginId } = la
-    set({ providerAuth: { ...state.providerAuth, phase: 'submitting', message: null } })
-    try {
-      const r = await api.providerAuthCode(provider, loginId, code.trim())
-      if (!state.providerAuth.open || state.providerAuth.provider !== provider || state.providerAuth.loginId !== loginId) return
-      if (r.status === 'success') set({ providerAuth: { ...state.providerAuth, phase: 'success', message: r.message } })
-      else if (r.status === 'invalid_code') set({ providerAuth: { ...state.providerAuth, phase: 'awaiting_code', message: r.message } })
-      else set({ providerAuth: { ...state.providerAuth, phase: 'error', message: r.message } })
-    } catch (e) {
-      if (state.providerAuth.open && state.providerAuth.provider === provider && state.providerAuth.loginId === loginId) {
-        set({ providerAuth: { ...state.providerAuth, phase: 'error', message: errMsg(e) } })
-      }
-    }
-  },
 }
 
 /**
@@ -3481,21 +3372,6 @@ export function defaultNewSessionProvider(s: State): string {
   const active = s.sessions.find((x) => x.id === chromeSessionId(s))?.provider
   if (active && list.some((p) => p.id === active)) return active
   return list[0]?.id ?? ''
-}
-
-/**
- * 이 서비스에 다시 로그인할 수 있나 (8h).
- *
- * 인증 만료 안내의 "재인증" 버튼이 이 값을 본다. 눌러도 아무것도 못 하는 버튼을 그리면 사용자는
- * 고칠 방법이 있다고 믿고 시간을 버린다. 그래서 **못 한다는 것을 아는 경우에만** 감춘다.
- *   - 서버가 원격 재로그인을 통째로 껐으면 확실히 못 한다.
- *   - 그 서비스에 인증 구현이 없다고 서버가 말했으면 확실히 못 한다.
- *   - 서비스 목록을 아직 못 받았으면 모른다 — 그때는 감추지 않는다(유일한 복구 통로를 없애지 않는다).
- */
-export function canReauthProvider(s: State, provider: string): boolean {
-  if (!s.reloginEnabled) return false
-  const entry = s.providers?.find((p) => p.id === provider)
-  return entry ? entry.authSupported : true
 }
 
 /**

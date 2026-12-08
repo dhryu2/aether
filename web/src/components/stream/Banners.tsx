@@ -1,10 +1,10 @@
 // 스트림에 끼어드는 알림 줄들 — 상태 알림·인증 만료.
 //   재설계 4단계(0단계 조사 6번 — 알림 상자가 대화보다 눈에 띄었다): 본문 폭 가득한 색 상자를 걷었다.
-//   알림은 아이콘 하나 + 글 한 줄이고, 색은 아이콘에만 쓴다. 누를 것(재인증)만 파랑 글자다.
+//   알림은 아이콘 하나 + 글 한 줄이고, 색은 아이콘에만 쓴다.
 import { memo, type ReactNode } from 'react'
 import { ArrowLeftRight, Check, History, KeyRound, Square, TriangleAlert, X } from 'lucide-react'
 import type { BannerVariant } from '../../lib/streamSegments'
-import { t as tNow, useT } from '../../lib/i18n'
+import { t as tNow } from '../../lib/i18n'
 import { onCopyMenu } from '../contextMenuFor'
 import { C } from '../../design/tokens'
 import { RecordLine, Spinner } from '../ui'
@@ -13,7 +13,7 @@ import { RecordLine, Spinner } from '../ui'
  * 알림 한 줄 — 왼쪽 색 아이콘, 오른쪽 글. 글이 길면 아이콘 옆에서 여러 줄로 접힌다.
  * `strong`이면 글을 본문색으로(경고·멈춤 — 지나치면 안 되는 것), 아니면 보조색으로(정보).
  */
-function NoticeLine({ icon, iconColor, strong, children, action }: { icon: ReactNode; iconColor: string; strong?: boolean; children: ReactNode; action?: ReactNode }) {
+function NoticeLine({ icon, iconColor, strong, children }: { icon: ReactNode; iconColor: string; strong?: boolean; children: ReactNode }) {
   return (
     <div
       className="flex items-start"
@@ -25,18 +25,8 @@ function NoticeLine({ icon, iconColor, strong, children, action }: { icon: React
       </span>
       <span className="min-w-0 flex-1">
         {children}
-        {action}
       </span>
     </div>
-  )
-}
-
-/** 알림 줄 끝의 누를 것 — 파랑 글자 버튼. 폰에서 누르는 범위는 hit-44가 넓힌다. */
-function LineAction({ onClick, children }: { onClick: () => void; children: ReactNode }) {
-  return (
-    <button onClick={onClick} className="press hit-44" style={{ marginLeft: 8, fontSize: 13.5, fontWeight: 600, color: C.tint, background: 'transparent', border: 'none', padding: 0, cursor: 'pointer', whiteSpace: 'nowrap' }}>
-      {children}
-    </button>
   )
 }
 
@@ -85,12 +75,10 @@ export const CommandOperationBanner = memo(function CommandOperationBanner({ sta
   )
 })
 
-// 인증 만료 알림 — 본문 + '재인증'(원격 재로그인 창 열기). 사용자가 지나치면 안 되므로 경고와 같은 무게다.
-//   8h: 그 서비스에 다시 로그인할 통로가 없으면 버튼 없이 안내만 남긴다(눌러도 안 되는 버튼을 그리지 않는다).
-export const AuthExpiredBanner = memo(function AuthExpiredBanner({ text, onReauth }: { text: string; onReauth?: () => void }) {
-  const t = useT()
+// 인증 만료 알림 — 터미널에서 다시 로그인하라는 안내 한 줄. 사용자가 지나치면 안 되므로 경고와 같은 무게다.
+export const AuthExpiredBanner = memo(function AuthExpiredBanner({ text }: { text: string }) {
   return (
-    <NoticeLine icon={<KeyRound size={15} />} iconColor={C.attn} strong action={onReauth && <LineAction onClick={onReauth}>{t('stream.authExpired.reauth')}</LineAction>}>
+    <NoticeLine icon={<KeyRound size={15} />} iconColor={C.attn} strong>
       {text}
     </NoticeLine>
   )

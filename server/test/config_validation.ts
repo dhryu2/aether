@@ -89,8 +89,8 @@ ok("파일의 ~/ 경로는 홈 폴더로 풀린다", tilde.status === 0 && parse
 const tildeEnv = probe({ AETHER_WORKTREE_DIR: "~/x" }, show);
 ok("환경변수 경로의 기존 동작은 그대로다(~ 안 풂)", tildeEnv.status === 0 && parse(tildeEnv.stdout).wt === path.resolve("~/x"));
 
-const relogin = probe({ AETHER_CONFIG: write("rl.json", JSON.stringify({ enableProviderRelogin: false })) }, "import('./config.ts').then(({config})=>console.log('R'+JSON.stringify({on:config.enableProviderRelogin,by:config.reloginDisabledBy})))");
-ok("파일로 끄면 reloginDisabledBy가 파일 키를 가리키고 모르는 키 경고가 없다", relogin.status === 0 && parse(relogin.stdout).on === false && parse(relogin.stdout).by === "enableProviderRelogin" && !relogin.stderr.includes("모르는"));
+const relogin = probe({ AETHER_CONFIG: write("rl.json", JSON.stringify({ enableProviderRelogin: false })) }, "import('./config.ts').then(()=>console.log('R{}'))");
+ok("없어진 재로그인 스위치가 옛 설정 파일에 남아 있어도 부팅이 막히지 않고 경고도 없다", relogin.status === 0 && !relogin.stderr.includes("모르는"));
 
 // ── 오류 폴더·tailscale 기본값 ──
 const showDirs = "import('./config.ts').then(({config})=>console.log('R'+JSON.stringify({err:config.errorDir,data:config.dataDir,ts:config.tailscaleCli})))";

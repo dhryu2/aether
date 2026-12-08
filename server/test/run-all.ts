@@ -25,7 +25,6 @@ const REAL_MODEL: Record<string, string> = {
   phase2_smoke: "haiku 실세션 스모크",
   phase5_e2e: "haiku 권한 왕복 E2E",
   wire_live: "haiku 실 SSE 봉투 확인(test:wire:live)",
-  claude_login_smoke: "실제 claude CLI PTY 로그인",
 };
 
 /** 일괄 실행에서 빼는 스위트 — 이름 → 이유. */

@@ -6,7 +6,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import net from "node:net";
-import { createRequire } from "node:module";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -32,21 +31,11 @@ for (const d of [tmpDir, work]) fs.mkdirSync(d, { recursive: true });
 const password = crypto.randomBytes(12).toString("hex");
 const serverDir = path.join(app, "server");
 
-// ── 합쳐지지 않고 파일로 남긴 두 패키지가 묶음의 node로 불러와지는지 ──
+// ── 합쳐지지 않고 파일로 남긴 패키지(SDK)가 묶음의 node로 불러와지는지 ──
 try {
   const sdk = await import(pathToFileURL(path.join(serverDir, "node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs")).href);
   check("SDK(sdk.mjs) 동적 import 성공", typeof sdk.query === "function", "query 내보내기 없음");
 } catch (e) { check("SDK(sdk.mjs) 동적 import 성공", false, e?.message ?? e); }
-// 네이티브 파일은 대상 OS와 시험 실행 OS가 같을 때만 불러올 수 있다(맥 묶음을 윈도우에서 돌리는 경우 등은 건너뜀).
-if (fs.existsSync(path.join(serverDir, "node_modules/node-pty/prebuilds", `${process.platform}-${process.arch}`))) {
-  try {
-    const pty = createRequire(path.join(serverDir, "x.js"))("node-pty");
-    check("node-pty 로드 성공", typeof pty.spawn === "function");
-    // 로드만으로는 spawn-helper의 실행 권한 누락을 못 잡으므로 짧은 프로세스를 한 번 띄운다.
-    const code = await new Promise((res) => { const t = pty.spawn(process.execPath, ["-v"], { cols: 80, rows: 24 }); t.onExit(({ exitCode }) => res(exitCode)); setTimeout(() => res("시간 초과"), 10000); });
-    check("node-pty로 프로세스 실행", code === 0, code);
-  } catch (e) { check("node-pty 로드 성공", false, e?.message ?? e); }
-} else console.log(`INFO node-pty 시험 건너뜀: 이 묶음에 ${process.platform}-${process.arch} 네이티브 파일이 없다(다른 OS 묶음)`);
 
 // ── 묶음 띄우기: 셸 없이 직접, PID를 들고 있다 직접 끈다 ──
 const baseEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AETHER_") && k !== "PORT"));

@@ -416,8 +416,7 @@ async function main() {
     check(usage.windows[0]?.key !== "five_hour" && usage.subscriptionType === "SuperGrok", "⑩ 가짜 5시간 창을 만들지 않는다", usage);
     const distilled = await grokServices.distill("x", process.env.AETHER_DATA_DIR!);
     check(distilled === "받음: x", "⑩ 배경 작업이 Grok 경로로 돈다", distilled);
-    check(!!grokServices.auth, "⑩ 원격 로그인이 붙어 있다");
-    check(grokServices.auth?.submitCode === undefined, "⑩ 기기코드라 코드 제출 함수가 없다");
+    check(!!grokServices.auth, "⑩ 로그인 상태 조회가 붙어 있다");
     await h.rt.dispose();
   }
 

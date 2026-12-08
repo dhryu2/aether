@@ -1,6 +1,6 @@
 // 앱 위에 떠서 화면을 덮는 것들을 한자리에 모아 놓은 곳.
 //   가벼운 것은 스스로 열림 여부를 판단하므로 조건 없이 나열한다.
-//   설정·넘기기·로그인·단축키 창은 코드가 커서 처음 열릴 때 받는다(React.lazy).
+//   설정·넘기기·단축키 창은 코드가 커서 처음 열릴 때 받는다(React.lazy).
 //   받는 동안은 아무것도 그리지 않는다. 받기에 실패하면 앱을 멈추지 않고 그 창만 닫고 알린다.
 //   렌더 순서는 겹침에 영향을 주지 않는다 — 각자 tokens.ts의 Z.root 값으로 앞뒤가 정해진다.
 //
@@ -45,7 +45,6 @@ function overlay(load: () => Promise<{ default: ComponentType }>, close: () => v
 }
 
 const SettingsModal = overlay(() => import('../SettingsModal').then((m) => ({ default: m.SettingsModal })), () => actions.closeSettings())
-const ProviderAuthModal = overlay(() => import('../ProviderAuthModal').then((m) => ({ default: m.ProviderAuthModal })), () => actions.closeProviderAuth())
 const ShortcutsHelp = overlay(() => import('../ShortcutsHelp').then((m) => ({ default: m.ShortcutsHelp })), () => actions.closeShortcuts())
 const HandoffSheet = overlay(() => import('../HandoffSheet').then((m) => ({ default: m.HandoffSheet })), () => actions.closeHandoff())
 const FileViewer = overlay(() => import('../FileViewer').then((m) => ({ default: m.FileViewer })), () => actions.closeFileViewer())
@@ -61,7 +60,6 @@ export function Overlays() {
       {s.handoffSheet && <HandoffSheet />}
       {s.fileViewer && <FileViewer />}
       {s.settingsOpen && <SettingsModal />}
-      {s.providerAuth.open && <ProviderAuthModal />}
       {s.shortcutsOpen && <ShortcutsHelp />}
       <ConfirmDialog />
       <UpdateProgress />

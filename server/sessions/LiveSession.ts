@@ -147,13 +147,6 @@ const AETHER_COMMANDS: readonly RuntimeCommand[] = [
     uiAction: "find",
   },
   {
-    name: "login",
-    description: { byLocale: { ko: "다시 로그인", en: "Sign in again" } },
-    argumentHint: {},
-    startsTurn: false,
-    uiAction: "login",
-  },
-  {
     name: "status",
     description: { byLocale: { ko: "사용량·세션 상태", en: "Usage and session status" } },
     argumentHint: {},
@@ -1782,7 +1775,7 @@ export class LiveSession {
     if (ended?.type === "turn_completed" && ended.status === "ok") this.authNotified = false;
   }
 
-  /** 구독 인증 만료 안내 — UI 배너(재인증 CTA) + 푸시. 세션당 1회(스팸 방지). */
+  /** 구독 인증 만료 안내 — UI 배너(터미널에서 다시 로그인하라는 안내) + 푸시. 세션당 1회(스팸 방지). */
   private emitAuthExpired() {
     if (this.authNotified) return;
     this.authNotified = true;

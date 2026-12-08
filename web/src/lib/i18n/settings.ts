@@ -15,7 +15,6 @@ export const settings: Dict = {
   },
   'settings.autoResume.unavailable': { ko: '이 서버는 자동 재개를 지원하지 않아요.', en: 'This server does not support auto-resume.' },
   'settings.section.push': { ko: '알림', en: 'Notifications' },
-  'settings.section.account': { ko: '계정', en: 'Account' },
   'settings.section.trouble': { ko: '문제 해결', en: 'Troubleshooting' },
 
   'settings.language.title': { ko: '언어', en: 'Language' },
@@ -54,13 +53,6 @@ export const settings: Dict = {
   'settings.push.denied': {
     ko: '브라우저 설정에서 이 사이트의 알림을 허용해야 켤 수 있어요.',
     en: 'Allow notifications for this site in the browser settings to turn this on.',
-  },
-
-  'settings.reauth.title': { ko: '{provider} 다시 로그인', en: 'Log in to {provider} again' },
-  'settings.reauth.action': { ko: '다시 로그인', en: 'Log in again' },
-  'settings.reauth.note': {
-    ko: '구독 로그인이 만료되면 여기서 다시 로그인해요',
-    en: 'When a subscription login ends, sign in again here from your phone.',
   },
 
   'settings.account.empty': { ko: '이 서버에서는 바꿀 계정 설정이 없어요.', en: 'There are no account settings to change on this server.' },

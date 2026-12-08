@@ -94,7 +94,7 @@ node -e '
 echo "[4/9] 서버 묶음"
 mkdir -p "$WORK/server"
 (cd "$WORK/src/server" && npx esbuild start.ts --bundle --platform=node --format=esm --target=node24 \
-  --external:@anthropic-ai/claude-agent-sdk --external:node-pty \
+  --external:@anthropic-ai/claude-agent-sdk \
   --banner:js="import { createRequire as __aetherCreateRequire } from 'node:module'; const require = __aetherCreateRequire(import.meta.url);" \
   --sourcemap --metafile="$WORK/meta.json" --outfile="$WORK/server/index.mjs" --log-level=warning)
 # 소스맵은 묶음 밖에 따로 둔다(실행 중에는 쓰지 않는다). 오류 위치 추적용.
@@ -118,36 +118,16 @@ build_target() { # $1=이름(win-x64) $2=npm os $3=npm cpu
   (cd "$dir/server" && npm ci --omit=dev --os="$os" --cpu="$cpu" --ignore-scripts --silent)
 
   echo "[6/9] 대상 $name: 크기 줄이기"
-  # 번들에 합친 패키지는 node_modules에 필요 없다. 밖에 둔 두 패키지와 그 의존성만 남긴다.
-  node "$INST/bundle-tools.mjs" prune "$dir/server" @anthropic-ai/claude-agent-sdk node-pty
+  # 번들에 합친 패키지는 node_modules에 필요 없다. 밖에 둔 SDK와 그 의존성만 남긴다.
+  node "$INST/bundle-tools.mjs" prune "$dir/server" @anthropic-ai/claude-agent-sdk
   # SDK는 pathToClaudeCodeExecutable이 없을 때만 플랫폼 패키지를 찾는다. 서버가 항상 경로를 넘긴다.
   rm -rf "$dir"/server/node_modules/@anthropic-ai/claude-agent-sdk-*
-  find "$dir/server/node_modules/node-pty/prebuilds" -mindepth 1 -maxdepth 1 ! -name "$os-$cpu" -exec rm -rf {} +
-  find "$dir/server/node_modules/node-pty/prebuilds" -name "*.pdb" -delete  # 디버그 심볼
-  # node-pty의 빌드 전용 소스(deps, third_party)는 두 OS 모두 필요 없다.
-  # 윈도우는 winpty.dll을 계속 배포하므로 deps 안에 있던 고지를 먼저 옮긴다.
-  [ "$os" = win32 ] && cp "$dir/server/node_modules/node-pty/deps/winpty/LICENSE" "$dir/server/node_modules/node-pty/LICENSE.winpty"
-  rm -rf "$dir/server/node_modules/node-pty/deps" "$dir/server/node_modules/node-pty/third_party"
   # SDK의 sdk.mjs가 참조하지 않는 파일(grep으로 확인함)은 지운다.
   rm -f "$dir/server/node_modules/@anthropic-ai/claude-agent-sdk/bridge.mjs" "$dir/server/node_modules/@anthropic-ai/claude-agent-sdk/browser-sdk.js"
-  # --ignore-scripts로 설치하면 node-pty의 spawn-helper에 실행 권한이 안 붙어 PTY 실행(로그인 등)이 posix_spawnp 오류로 실패한다.
-  if [ "$os" != win32 ]; then
-    find "$dir/server/node_modules/node-pty/prebuilds" -name spawn-helper -exec chmod 755 {} +
-  fi
-
-  # 네이티브 파일이 없어도 서버는 뜨고 로그인 때에야 실패하므로 여기서 막는다.
-  local pty="$dir/server/node_modules/node-pty/prebuilds/$os-$cpu"
-  for f in "$pty/pty.node" "$dir/server/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs" "$dir/server/index.mjs"; do
+  # 필수 파일이 없으면 서버가 세션을 열 때에야 실패하므로 여기서 막는다.
+  for f in "$dir/server/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs" "$dir/server/index.mjs"; do
     [ -s "$f" ] || { echo "필수 파일이 없습니다($name): $f" >&2; exit 1; }
   done
-  if [ "$os" != win32 ] && [ ! -x "$pty/spawn-helper" ]; then
-    echo "필수 파일이 없습니다($name): $pty/spawn-helper" >&2; exit 1
-  fi
-  if [ "$os" = win32 ]; then
-    for f in conpty.node conpty_console_list.node conpty/conpty.dll conpty/OpenConsole.exe; do
-      [ -s "$pty/$f" ] || { echo "윈도우 conpty 파일이 없습니다: $pty/$f" >&2; exit 1; }
-    done
-  fi
 
   echo "[7/9] 대상 $name: Node 실행 파일"
   if [ "$os" = win32 ]; then

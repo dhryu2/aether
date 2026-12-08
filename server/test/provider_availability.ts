@@ -59,10 +59,6 @@ function fakeAuth(status: () => Promise<{ loggedIn: boolean }>): ProviderAuth & 
       auth.calls++;
       return status();
     },
-    start: async () => ({ mode: "deviceCode" as const, loginId: "x", url: "", userCode: "" }),
-    poll: async () => ({ status: "error" as const }),
-    cancel() {},
-    disposeAll() {},
   };
   return auth;
 }

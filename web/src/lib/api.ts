@@ -383,25 +383,6 @@ export const api = {
   // 이 세션에 실제 적용 중인 승인 정책 요약(8d-3 ⑥ⓕ) — 상단 배지의 출처. live 세션만 응답.
   getPermissionPolicy: (id: string) => req<PermissionPolicy>(`/api/sessions/${id}/permission-policy`),
 
-  // provider 원격 재인증(중계) — 8d-3 ④에서 Claude 고정 경로(/api/claude-auth/*)를 지우고 provider별로 바꿨다.
-  // mode(8f) = 로그인 방식. 'submitCode'는 우리가 코드를 받아 되돌려 보내야 하고(Claude),
-  //   'deviceCode'는 서버가 주소와 코드를 함께 주고 사용자가 그 화면에서 끝낸다(Codex).
-  providerAuthStart: (provider: string) =>
-    req<{ mode: 'submitCode' | 'deviceCode'; loginId: string; url: string; userCode?: string }>(`/api/provider-auth/${provider}/start`, { method: 'POST' }),
-  // 기기 코드 방식의 유일한 완료 통로 — 완료가 서버 쪽 알림으로 오기 때문이다.
-  providerAuthPoll: (provider: string, loginId: string) =>
-    req<{ status: 'pending' | 'success' | 'error'; message?: string }>(`/api/provider-auth/${provider}/poll`, {
-      method: 'POST',
-      body: JSON.stringify({ loginId }),
-    }),
-  providerAuthCode: (provider: string, loginId: string, code: string) =>
-    req<{ status: 'success' | 'invalid_code' | 'error'; message: string }>(`/api/provider-auth/${provider}/code`, {
-      method: 'POST',
-      body: JSON.stringify({ loginId, code }),
-    }),
-  providerAuthCancel: (provider: string, loginId?: string) =>
-    req<{ ok: true }>(`/api/provider-auth/${provider}/cancel`, { method: 'POST', body: JSON.stringify({ loginId }) }),
-
   fsPlaces: () => req<FsPlaces>('/api/fs/places'),
   fsList: (path: string, showHidden = false) =>
     req<FsListing>(`/api/fs/list?path=${encodeURIComponent(path)}&showHidden=${showHidden ? 1 : 0}`),

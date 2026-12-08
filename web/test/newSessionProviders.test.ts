@@ -13,7 +13,7 @@ function check(name: string, cond: boolean, detail?: unknown) {
   console.log(`${cond ? '✅' : '❌'} ${name}${cond || detail === undefined ? '' : ` — ${JSON.stringify(detail)}`}`)
 }
 
-const mk = (id: string): ProviderInfo => ({ id, displayName: id.toUpperCase(), authSupported: true })
+const mk = (id: string): ProviderInfo => ({ id, displayName: id.toUpperCase() })
 const list = [mk('a'), mk('b'), mk('c')]
 const down = { available: false, reason: 'logged_out' } as const
 

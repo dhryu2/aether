@@ -27,14 +27,12 @@ export const routes: Dict = {
   "routes.system.logQueryInvalid": { ko: "lines는 정수, level은 log·warn·error 중 하나여야 합니다", en: "lines must be an integer and level one of log, warn, error" },
 
   // 세션
-  "routes.sessions.noProviderAvailable": { ko: "쓸 수 있는 AI 서비스가 없어요. 설정에서 로그인하거나 설치하세요", en: "No service is available. Sign in or install one in Settings" },
+  "routes.sessions.noProviderAvailable": { ko: "쓸 수 있는 AI 서비스가 없어요. AI 프로그램을 설치하고 터미널에서 로그인하세요", en: "No service is available. Install an AI program and sign in from your terminal" },
   "routes.sessions.providerRequired": { ko: "쓸 수 있는 서비스가 둘 이상입니다. provider를 지정하세요: {providers}", en: "More than one service is available. Specify a provider: {providers}" },
   "routes.sessions.createFailed": { ko: "세션을 생성할 수 없어요", en: "Could not create session" },
-  "routes.providerAuth.unavailable.not_installed": { ko: "{provider} 프로그램이 이 컴퓨터에 없어 로그인할 수 없어요", en: "{provider} is not installed on this computer, so you cannot log in" },
-  "routes.providerAuth.unavailable.requires": { ko: "{provider}에 로그인하려면 {requires} 프로그램이 필요해요. {requires}를 설치한 뒤 다시 시도하세요", en: "Logging in to {provider} needs the {requires} program. Install {requires} and try again" },
   "routes.sessions.providerUnavailable.not_installed": { ko: "{provider} 프로그램이 이 컴퓨터에 없어 세션을 만들 수 없어요", en: "{provider} is not installed on this computer, so a session cannot be created" },
   "routes.sessions.providerUnavailable.requires": { ko: "{provider}를 쓰려면 {requires} 프로그램이 필요해요. {requires}를 설치한 뒤 다시 시도하세요", en: "{provider} needs the {requires} program. Install {requires} and try again" },
-  "routes.sessions.providerUnavailable.logged_out": { ko: "{provider}에 로그인돼 있지 않아 세션을 만들 수 없어요. 설정에서 로그인하세요", en: "{provider} is not logged in, so a session cannot be created. Log in from Settings" },
+  "routes.sessions.providerUnavailable.logged_out": { ko: "{provider}에 로그인돼 있지 않아 세션을 만들 수 없어요. 터미널에서 {provider} 프로그램을 실행해 로그인하세요", en: "{provider} is not logged in, so a session cannot be created. Run the {provider} program in a terminal and log in" },
   "routes.sessions.providerUnavailable.unreachable": { ko: "{provider} 서버가 응답하지 않아 세션을 만들 수 없어요", en: "The {provider} server is not responding, so a session cannot be created" },
   "routes.sessions.providerUnavailable.no_models": { ko: "{provider}에 설치된 모델이 없어 세션을 만들 수 없어요", en: "{provider} has no downloaded models, so a session cannot be created" },
   "routes.sessions.providerUnavailable.check_failed": { ko: "{provider}를 쓸 수 있는지 확인하지 못해 세션을 만들 수 없어요", en: "Could not check whether {provider} is usable, so a session cannot be created" },
@@ -238,12 +236,6 @@ export const routes: Dict = {
   },
   "routes.sessions.answerEmpty": { ko: "{n}번째 질문에 답이 없습니다", en: "Question {n} has no answer" },
 
-  // 원격 재인증 — provider 공통 라우트가 쓰는 문구(어느 provider의 로그인이든 여기를 지난다)
-  // 어느 env로 껐는지 알려준다 — 구 이름으로 꺼둔 사용자가 존재하지 않는 변수를 뒤지지 않게.
-  "routes.providerAuth.disabled": {
-    ko: "원격 로그인이 비활성화되어 있어요 ({envVar})",
-    en: "Remote re-authentication is disabled ({envVar})",
-  },
   "routes.providerCredentials.invalidKey": {
     ko: "API 키 형식이 맞지 않아요. 발급받은 키를 그대로 붙여 넣어 주세요.",
     en: "The API key format is not valid. Paste the key exactly as issued.",
@@ -251,64 +243,7 @@ export const routes: Dict = {
   "routes.providerCredentials.keyMissing": { ko: "저장된 API 키가 없어요. 키를 먼저 저장해 주세요", en: "No API key is saved. Save a key first" },
   "routes.providerCredentials.modeInvalid": { ko: "인증 방식이 올바르지 않아요", en: "Invalid authentication mode" },
   "routes.providerCredentials.notSupported": { ko: "이 AI 서비스는 인증 방식을 고르지 않아요", en: "This service has no authentication mode to choose" },
-  "routes.providerAuth.startFailed": { ko: "로그인을 시작하지 못했어요", en: "Failed to start login" },
-  "routes.providerAuth.paramsRequired": {
-    ko: "loginId(문자열)·code(비어있지 않은 문자열) 필요",
-    en: "loginId (string) and code (non-empty string) required",
-  },
-  "routes.providerAuth.codeSubmitFailed": { ko: "코드를 제출하지 못했어요", en: "Failed to submit code" },
-  "routes.providerAuth.codeNotSupported": {
-    ko: "이 AI 서비스의 로그인은 코드를 되돌려 보내지 않아요 (화면에 표시된 코드를 그 주소에서 입력하세요)",
-    en: "This service's login does not take a code back (enter the code shown on screen at that address)",
-  },
-  "routes.providerAuth.loginIdRequired": { ko: "loginId(비어있지 않은 문자열) 필요", en: "loginId (non-empty string) required" },
-  "routes.providerAuth.pollFailed": { ko: "로그인 진행 상태를 확인하지 못했어요", en: "Could not check the login progress" },
-  // 완료가 알림으로 오는 로그인(기기 코드 방식)의 결말 문구 — provider 이름을 박지 않는다.
-  "routes.providerAuth.completed": { ko: "다시 로그인했어요.", en: "Re-authentication complete." },
-  "routes.providerAuth.loginFailed": { ko: "로그인에 실패했어요. 다시 시작해 주세요.", en: "Login failed. Please start again." },
-  "routes.providerAuth.cancelled": { ko: "로그인을 취소했어요.", en: "The login was cancelled." },
-  "routes.providerAuth.replaced": { ko: "새 로그인을 시작해 이전 로그인을 취소했어요.", en: "A new login started, so the previous one was cancelled." },
-  "routes.providerAuth.interrupted": {
-    ko: "로그인이 중단됐어요(로그인 프로세스 종료). 다시 시작해 주세요.",
-    en: "The login was interrupted (the authentication process ended). Please start again.",
-  },
-  "routes.providerAuth.expired": { ko: "로그인 대기 시간이 지났어요. 다시 시작해 주세요.", en: "The login timed out. Please start again." },
-  "routes.providerAuth.unknownLogin": {
-    ko: "진행 중인 로그인이 없어요 (만료됐을 수 있어요 — 다시 시작하세요)",
-    en: "No login in progress (it may have expired — please start again)",
-  },
 
-  // Claude 로그인 구현(PTY) 전용 문구 — 아래는 claudeLogin.ts만 쓴다(다른 provider의 흐름엔 안 나온다)
-  "routes.claudeAuth.urlFetchFailed": {
-    ko: "로그인 URL을 가져오지 못했어요 (PTY 시작 실패 또는 CLI 출력 형식 변경)",
-    en: "Could not get the login URL (PTY failed to start, or the CLI output format changed)",
-  },
-  "routes.claudeAuth.ptyUnavailable": {
-    ko: "터미널 로그인에 필요한 구성 요소(node-pty)를 불러오지 못했어요. 서버 폴더에서 npm install을 다시 실행하세요.",
-    en: "Could not load the component (node-pty) needed for terminal login. Run npm install again in the server folder.",
-  },
-  "routes.claudeAuth.noActiveSession": {
-    ko: "진행 중인 로그인 세션이 없어요 (만료됐을 수 있어요 — 다시 시작하세요)",
-    en: "No login session in progress (it may have expired — please start again)",
-  },
-  "routes.claudeAuth.notAwaitingCode": { ko: "코드를 받을 수 있는 상태가 아니에요", en: "Not currently accepting a code" },
-  "routes.claudeAuth.verifyFailed": {
-    ko: "로그인은 됐지만 적용 확인에 실패했어요(launchd Keychain 쓰기 가능성). 터미널에서 `claude auth login`을 실행하거나 다시 시도해 주세요.",
-    en: "Login succeeded but verification failed (possible launchd Keychain write issue). Complete `claude auth login` via Termius on the Mac, or start again.",
-  },
-  "routes.claudeAuth.success": { ko: "다시 로그인했어요.", en: "Re-authentication complete." },
-  "routes.claudeAuth.invalidCode": {
-    ko: "코드가 올바르지 않아요. 전체 코드를 복사해 다시 시도하세요.",
-    en: "The code is invalid. Copy the full code and try again.",
-  },
-  "routes.claudeAuth.codeRejected": {
-    ko: "코드가 맞지 않거나 만료됐어요. 로그인을 다시 시작해 새 코드를 받아 주세요.",
-    en: "The code was incorrect or expired. Start the login again to get a new code.",
-  },
-  "routes.claudeAuth.exchangeFailed": {
-    ko: "로그인 처리에 실패했어요. 다시 시작해 주세요.",
-    en: "Authentication exchange failed. Please start again.",
-  },
 
   // fs
   "routes.fs.readFailed": { ko: "경로를 읽을 수 없어요", en: "Could not read the path" },

@@ -3,7 +3,7 @@
 //   모르는 종류는 조용히 무시한다(크래시 금지).
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { actions, activeProviderId, canReauthProvider, getState, providerName, useStore } from '../../lib/store'
+import { providerName, useStore } from '../../lib/store'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { buildStreamSegments, type StreamSeg } from '../../lib/streamSegments'
@@ -48,7 +48,7 @@ function CommandOutput({ text }: { text: string }) {
 
 /**
  * 세그먼트 서술 → 실제 컴포넌트. 텍스트·도구런은 아래 SegmentList가 직접 그리므로 여기 없다.
- * 빌더는 순수 함수라 콜백을 모른다 — 사용자가 누르는 버튼(재인증·학습 결과 보기)은 여기서 붙인다.
+ * 빌더는 순수 함수라 콜백을 모른다 — 사용자가 누르는 버튼(학습 결과 보기)은 여기서 붙인다.
  */
 function renderSeg(seg: StreamSeg, sessionId: string, readOnly = false): ReactNode {
   switch (seg.kind) {
@@ -63,13 +63,8 @@ function renderSeg(seg: StreamSeg, sessionId: string, readOnly = false): ReactNo
       return <PlanNote text={seg.text} />
     case 'planCard':
       return <PlanCard req={seg.req} resolved={seg.resolved} />
-    case 'authExpired': {
-      // 다시 로그인할 통로가 없는 서비스면 버튼을 안 그린다 — 눌러도 안 되는 버튼은 안내가 아니라 함정이다(8h).
-      const st = getState()
-      const provider = st.sessions.find((x) => x.id === sessionId)?.provider ?? activeProviderId(st)
-      const reauth = provider && canReauthProvider(st, provider) ? () => actions.openProviderAuth(provider) : undefined
-      return <AuthExpiredBanner text={seg.text} onReauth={reauth} />
-    }
+    case 'authExpired':
+      return <AuthExpiredBanner text={seg.text} />
     case 'permission':
       return <PermissionCard req={seg.req} resolved={seg.resolved} />
     case 'question':

@@ -332,47 +332,11 @@ export interface AgentRuntime {
 
 export type AuthStatus = { loggedIn: boolean; email?: string; subscriptionType?: string };
 
-/**
- * 로그인을 시작했을 때 사용자가 할 일 — provider마다 방향이 반대다(8f 확장).
- *
- * 8f 이전 계약은 한쪽만 가정했다. "서버가 주소를 주면 사용자가 코드를 받아 되돌려 보낸다"는 Claude 방식이다.
- * Codex의 기기 코드 로그인은 반대다. 서버가 주소와 코드를 **함께** 주고, 사용자는 아무것도 되돌려 보내지
- * 않으며, 끝났다는 사실은 나중에 알림으로 온다. 두 방향을 한 모양에 욱여넣으면 어느 한쪽이 거짓말을 하게
- * 되므로(코드 입력칸이 필요 없는데 있거나, 코드가 있는데 보여줄 자리가 없거나) 시작 결과에 방식을 적는다.
- */
-export type LoginStart =
-  /** 서버가 주소를 주고, 사용자가 그 화면에서 받은 코드를 `submitCode`로 되돌려 보낸다. */
-  | { mode: "submitCode"; loginId: string; url: string }
-  /** 서버가 주소와 코드를 함께 주고, 사용자는 그 화면에서 끝낸다. 완료 확인은 `poll`뿐이다. */
-  | { mode: "deviceCode"; loginId: string; url: string; userCode: string };
-
-/**
- * 진행 중인 로그인의 현재 상태.
- *
- * `deviceCode` 방식에는 완료를 알 통로가 이것뿐이다 — 완료가 provider의 비동기 알림으로 오는데,
- * 서버가 브라우저로 실시간으로 밀어 보내는 통로(SSE)는 대화 세션마다 붙는 것이고 로그인은 세션 밖에서
- * 일어나기 때문이다. 그래서 브라우저가 주기적으로 물어보는 방식으로 맞춘다.
- */
-export type LoginProgress = { status: "pending" | "success" | "error"; message?: string };
-
-/** provider 인증 — 상태 조회 + UI에서 완료 가능한 headless 로그인(D9). */
+/** provider 인증 — 읽기 전용 상태 조회. 로그인은 사용자가 터미널에서 직접 한다. */
 export interface ProviderAuth {
   status(): Promise<AuthStatus>;
-  start(): Promise<LoginStart>;
-  /**
-   * `submitCode` 방식인 provider만 구현한다. 기기 코드 방식엔 되돌려 보낼 코드가 없으므로 이 함수가 없고,
-   * 라우트는 그런 provider에 대한 코드 제출을 명시적으로 거부한다(빈 구현으로 성공한 척하지 않는다).
-   */
-  submitCode?(loginId: string, code: string): Promise<{ status: "success" | "invalid_code" | "error"; message: string }>;
-  /**
-   * 이 로그인이 끝났는가. 방식과 무관하게 모든 provider가 답한다 — optional로 두면 기기 코드 방식이
-   * 완료를 알 방법이 없어지고, 그건 §0.1-5가 금지하는 "핵심 기능을 capability로 숨기기"다.
-   * 모르는 loginId·이미 정리된 로그인은 `error`로 답한다(조용한 `pending`은 화면을 영원히 돌게 만든다).
-   */
-  poll(loginId: string): Promise<LoginProgress>;
-  cancel(loginId?: string): void;
-  /** 서버 종료 시 진행 중 로그인 정리(좀비 프로세스 방지). */
-  disposeAll(): void;
+  /** 서버 종료 시 상태 조회용으로 띄워 둔 프로세스가 있으면 정리한다(좀비 방지). */
+  dispose?(): void;
 }
 
 /** 입력값이 잘못됐다(키 형식 오류·키 없이 API 키 방식 선택). 라우트가 400으로 바꾼다. */

@@ -39,7 +39,7 @@ export function grokChildEnv(extra?: Record<string, string>): NodeJS.ProcessEnv 
 }
 
 /**
- * Grok CLI를 띄운다. 대화 ACP(`GrokStdio`)가 아닌 로그인·배경 작업이 여기를 탄다.
+ * Grok CLI를 띄운다. 대화 ACP(`GrokStdio`)가 아닌 배경 작업이 여기를 탄다.
  * 환경은 항상 `grokChildEnv()`를 지난다 — 호출자가 env를 잊어도 허브 비밀이 안 샌다.
  */
 export function spawnGrokCli(

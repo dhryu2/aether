@@ -1,5 +1,5 @@
 /**
- * Antigravity 인증(로그인 상태 조회·PTY 로그인)과 사용량 변환 검증 — 가짜 agy, 모델 호출 0.
+ * Antigravity 인증(로그인 상태 조회)과 사용량 변환 검증 — 가짜 agy, 모델 호출 0.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -13,7 +13,7 @@ const { makeFakeAntigravityBin } = await import("./support/fakeAntigravityStdio"
 const fake = makeFakeAntigravityBin();
 process.env.AETHER_ANTIGRAVITY_BIN = fake.bin;
 
-const { antigravityAuth, __resetAntigravityAuthForTest, __setAntigravityCodeWaitForTest, parseLoginUrl } = await import("../providers/antigravity/auth");
+const { antigravityAuth, __resetAntigravityAuthForTest } = await import("../providers/antigravity/auth");
 const { antigravityServices } = await import("../providers/antigravity/services");
 const { usageFromAntigravity, readAntigravityAccountUsage } = await import("../providers/antigravity/usage");
 const { parseAntigravityModelsOutput } = await import("../providers/antigravity/models");
@@ -66,60 +66,7 @@ async function main() {
   await antigravityAuth.status();
   await antigravityAuth.status();
   check(calls().filter((c) => c.method === "__models").length === before, "상태는 60초 캐시된다(자식을 다시 띄우지 않는다)");
-  check(antigravityServices.credentials === undefined && typeof antigravityServices.auth?.submitCode === "function", "인증 방식 선택은 없고 코드 제출 로그인이다");
-
-  // ── PTY 로그인 ──
-  __resetAntigravityAuthForTest();
-  const start = await antigravityAuth.start();
-  check(start.mode === "submitCode" && start.url.startsWith("https://accounts.google.com/o/oauth2/v2/auth?") && start.url.includes("state=abc"), "로그인: 주소가 잘리지 않고 submitCode 방식으로 온다", start);
-  const login = calls().find((c) => c.method === "__login")!;
-  check(!!login.params.sshConnection && !!login.params.sshTty, "로그인: SSH 환경 표지를 넣어 브라우저를 띄우지 않게 한다", login.params);
-  check(JSON.stringify(login.params.argv) === '["acp","--login"]', "로그인: agy acp --login이다", login.params.argv);
-  check((await antigravityAuth.poll(start.loginId)).status === "pending", "로그인: 진행 중이면 pending");
-  const bad = await antigravityAuth.submitCode!(start.loginId, "a\nb");
-  check(bad.status === "invalid_code" && !calls().some((c) => c.method === "__login_code"), "로그인: 줄바꿈 섞인 코드는 보내지 않고 거부한다", bad);
-  const re = await antigravityAuth.submitCode!(start.loginId, "REPROMPT");
-  check(re.status === "invalid_code" && (await antigravityAuth.poll(start.loginId)).status === "pending", "로그인: 다시 물으면 invalid_code이고 같은 로그인에서 재시도한다", re);
-  const ok = await antigravityAuth.submitCode!(start.loginId, "GOOD");
-  check(ok.status === "success", "로그인: 코드가 받아들여지면 success", ok);
-  check((await antigravityAuth.poll(start.loginId)).status === "success", "로그인: poll도 success");
-  check(await antigravityAuth.submitCode!(start.loginId, "GOOD").then(() => false, () => true), "로그인: 끝난 로그인에 코드를 또 보내면 거부한다");
-  check(!JSON.stringify(calls()).includes("GOOD"), "로그인: 코드 값은 어디에도 남지 않는다(길이만 기록)");
-
-  const s2 = await antigravityAuth.start();
-  const failed = await antigravityAuth.submitCode!(s2.loginId, "WRONG");
-  check(failed.status === "error" && (await antigravityAuth.poll(s2.loginId)).status === "error", "로그인: 프로세스가 실패로 끝나면 error다", failed);
-
-  const s3 = await antigravityAuth.start();
-  const pid = calls().filter((c) => c.method === "__login").at(-1)!.params.pid as number;
-  antigravityAuth.cancel(s3.loginId);
-  check((await antigravityAuth.poll(s3.loginId)).status === "error", "로그인: 취소하면 poll이 error다");
-  await sleep(300);
-  check(!alive(pid), "로그인: 취소하면 PTY 자식이 남지 않는다");
-  const s4 = await antigravityAuth.start();
-  const pid4 = calls().filter((c) => c.method === "__login").at(-1)!.params.pid as number;
-  antigravityAuth.disposeAll();
-  await sleep(300);
-  check(!alive(pid4) && (await antigravityAuth.poll(s4.loginId)).status === "error", "로그인: disposeAll이 진행 중 로그인을 정리한다");
-  check((await antigravityAuth.poll("nope")).status === "error", "로그인: 모르는 loginId는 error다");
-  const G = "https://accounts.google.com/o/oauth2/v2/auth?client_id=a&state=b";
-  check(parseLoginUrl(`\x1b[1mOpen\x1b[0m\r\n  ${G}\r\nThen paste`) === G, "주소 파서는 색 제어문자와 줄 끝을 걷어낸다");
-  check(parseLoginUrl(`Open ${G.slice(0, 50)}`) === null && parseLoginUrl(`Open ${G.slice(0, 50)}${G.slice(50)}\r\n`) === G, "주소 파서: 줄바꿈이 오기 전의 앞조각은 주소로 내지 않고, 나머지가 오면 온전한 주소를 낸다");
-  check(parseLoginUrl("Open https://evil.example.invalid/o/oauth2/auth?x=1\r\n") === null && parseLoginUrl("Open https://accounts.google.com.evil.invalid/o/oauth2/auth\r\n") === null && parseLoginUrl("Open https://accounts.google.com/other/path\r\n") === null, "주소 파서: Google 인증(oauth) 주소가 아니면 받지 않는다");
-
-  // 코드를 보낸 뒤 교환이 느려 기다림이 끝나도, 틀렸다고 단정하지 않고 늦은 정상 종료는 성공으로 끝난다.
-  __setAntigravityCodeWaitForTest(300);
-  process.env.FAKE_AGY_MODELS = "ok";
-  const sl = await antigravityAuth.start();
-  const slow = await antigravityAuth.submitCode!(sl.loginId, "LATE");
-  check(slow.status === "invalid_code" && !slow.message.includes("받아들이지 않았") && (await antigravityAuth.poll(sl.loginId)).status === "pending", "로그인: 기다림이 끝나도 처리 중이면 틀렸다고 단정하지 않는 안내고 poll은 pending이다", slow);
-  let lateDone = false;
-  for (let i = 0; i < 60 && !lateDone; i++) {
-    await sleep(100);
-    lateDone = (await antigravityAuth.poll(sl.loginId)).status === "success";
-  }
-  check(lateDone, "로그인: 늦게 정상 종료하면 poll이 성공으로 끝난다");
-  __setAntigravityCodeWaitForTest(30_000);
+  check(antigravityServices.credentials === undefined && !!antigravityServices.auth, "인증 방식 선택은 없고 상태 조회만 한다");
 
   // 출력이 한 글자도 없이 성공한 models는 로그아웃의 증거가 아니다. 던지고 캐시하지 않는다.
   process.env.FAKE_AGY_MODELS = "silent";

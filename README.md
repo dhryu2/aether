@@ -78,7 +78,7 @@ The projects and conversations in these screenshots are made-up examples.
 
 ## Supported AI tools
 
-Aether does not include any AI tool. Install and sign in to the ones you want to use first. Checking each service's terms of use is up to you.
+Aether does not include any AI tool. Install the ones you want to use first and sign in to each from its own terminal program. Aether never signs in for you or relays your subscription login. Checking each service's terms of use is up to you.
 
 - Claude Code
 - Codex

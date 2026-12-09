@@ -79,13 +79,36 @@ export function createClaudeCredentials(files: () => Files = defaultFiles): Prov
 
 export const claudeCredentials = createClaudeCredentials();
 
+/** 부모 Claude Code 세션이 자식에게 물려주는 신원·연결 값. 사용자가 일부러 넣는 Claude 설정 값은 여기 넣지 않는다. */
+const INHERITED_CLAUDE_SESSION_VARS = [
+  "CLAUDECODE",
+  "CLAUDE_CODE_ENTRYPOINT",
+  "CLAUDE_CODE_SESSION_ID",
+  "CLAUDE_CODE_CHILD_SESSION",
+  "CLAUDE_CODE_CHILD_NOTES_DIR",
+  "CLAUDE_CODE_SESSION_ATTENDED",
+  "CLAUDE_CODE_MESSAGING_SOCKET",
+  "CLAUDE_CODE_MESSAGING_TOKEN",
+  "CLAUDE_CODE_EXECPATH",
+  "CLAUDE_AGENT_SDK_VERSION",
+  "CLAUDE_PID",
+  "CLAUDE_EFFORT",
+];
+
 /**
  * 모델 프로세스에 넘길 환경. API 키 방식이면 저장한 키를 얹고, 구독이면 부모 환경에서 온 키·토큰을 지운다
  * (남아 있으면 CLI가 구독 대신 그 키로 요금을 낸다).
  */
-export function claudeModelEnv(creds: { currentKey(): string | undefined } = claudeCredentials): NodeJS.ProcessEnv {
+export function claudeModelEnv(
+  creds: { currentKey(): string | undefined } = claudeCredentials,
+  tagAsAether: boolean = config.claudeEntrypointAether,
+): NodeJS.ProcessEnv {
   const key = creds.currentKey();
   const env = modelEnv();
+  // 서버를 띄운 터미널 Claude 세션의 신원 값이 대물림되면 이 세션이 그 클라이언트인 척하게 된다.
+  for (const name of INHERITED_CLAUDE_SESSION_VARS) delete env[name];
+  // 비워 두면 SDK가 자기 이름(sdk-ts)을 넣는다. 켜면 Aether라고 밝힌다. 다른 값은 받지 않는다.
+  if (tagAsAether) env.CLAUDE_CODE_ENTRYPOINT = "aether";
   delete env.ANTHROPIC_AUTH_TOKEN; // 토큰이 키보다 먼저 쓰일 수 있어 두 방식 모두 지운다
   if (key) env.ANTHROPIC_API_KEY = key;
   else delete env.ANTHROPIC_API_KEY;

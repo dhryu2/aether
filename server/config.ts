@@ -262,6 +262,11 @@ export const config = {
    * 여기 `"haiku"`가 기본값으로 적혀 있었는데, 그 이름이 사라지면 배경 작업(검색 요약)이 조용히 죽는 구조였다.
    */
   reflectModel: envStr("AETHER_REFLECT_MODEL", "reflectModel"),
+  /**
+   * 켜면 Claude 세션에 클라이언트 이름 `aether`를 붙인다. 기본은 꺼짐이며, 꺼져 있으면 SDK가 자기 이름을 넣는다.
+   * 운영자가 이 기기의 설정 파일에서만 켠다. 값은 이름 하나뿐이라 다른 클라이언트인 척하는 데 쓸 수 없다.
+   */
+  claudeEntrypointAether: flag("AETHER_CLAUDE_ENTRYPOINT_AETHER", "claudeEntrypointAether", false),
   /** distill 보조 query 상한(ms). 초과 시 interrupt — 행이 세션의 자동 캡처(distilling 플래그)를 영구 잠그는 것 방지. 기본 2분. */
   distillTimeoutMs: envNumber("AETHER_DISTILL_TIMEOUT_MS", "distillTimeoutMs", 120_000, { min: 1000 }),
 

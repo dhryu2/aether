@@ -40,6 +40,14 @@ let env = claudeModelEnv(creds);
 assert.equal(env.ANTHROPIC_API_KEY, undefined);
 assert.equal(env.ANTHROPIC_AUTH_TOKEN, undefined);
 
+// 부모 Claude Code 세션의 신원 값은 물려주지 않는다. 스위치를 켜면 aether만 붙는다.
+const inherited = { CLAUDECODE: "1", CLAUDE_CODE_ENTRYPOINT: "cli", CLAUDE_CODE_SESSION_ID: "s-1", CLAUDE_CODE_MESSAGING_TOKEN: "t", CLAUDE_EFFORT: "medium" };
+Object.assign(process.env, inherited);
+env = claudeModelEnv(creds, false);
+for (const name of Object.keys(inherited)) assert.equal(env[name], undefined, name);
+assert.equal(claudeModelEnv(creds, true).CLAUDE_CODE_ENTRYPOINT, "aether");
+for (const name of Object.keys(inherited)) delete process.env[name];
+
 // 다른 줄 보존 + 600 + 방식 전환
 fs.writeFileSync(envFile, "AETHER_JWT_SECRET=keepme\nOTHER=1\nAETHER_CLAUDE_API_KEY=old\n");
 creds.setApiKey(KEY);

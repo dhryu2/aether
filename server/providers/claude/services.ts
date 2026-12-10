@@ -7,13 +7,13 @@
  * 유일한 정본이다 — 하드코딩 목록을 두면 계정마다 다른 실제 목록과 조용히 어긋난다.
  */
 import { claudeLogin } from "../../auth/claudeLogin";
-import { terminalNotImplemented } from "../terminalPlaceholder";
 import { resolveClaudeBin } from "../../auth/claudeLogin";
 import { cliAvailability, isCommandInstalled } from "../installed";
 import type { ProviderServices } from "../types";
 import { claudeCredentials } from "./credentials";
 import { runDistill, listClaudeBackgroundModels, readClaudeAccountUsage } from "./distill";
 import { claudeSdkLoadable } from "./sdk";
+import { claudeTerminal } from "./terminal";
 
 /**
  * Claude SDK의 이어가기 식별자는 UUID다(8a 실측). 클라가 임의 문자열을 넣지 못하게 형식만 본다.
@@ -28,7 +28,7 @@ export function isValidClaudeResumeKey(key: string): boolean {
 export const claudeServices: ProviderServices = {
   provider: "claude",
   displayName: "Claude",
-  terminal: terminalNotImplemented,
+  terminal: claudeTerminal,
   planReview: false,
   isolatedSession: true,
   // 로그인 상태 조회만 한다(로그인은 터미널에서 직접).

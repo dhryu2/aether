@@ -4,8 +4,8 @@
  * 인증은 기기코드(`grok login --device-auth`). 배경 작업은 격리 `grok -p`(D6).
  */
 import type { ProviderServices } from "../types";
-import { terminalNotImplemented } from "../terminalPlaceholder";
 import { grokAuth } from "./auth";
+import { grokTerminal } from "./terminal";
 import { resolveGrokBin } from "./transport";
 import { cliAvailability } from "../installed";
 import { runGrokDistill, listGrokBackgroundModels, purgeOrphanGrokDistillHomes, readGrokAccountUsage } from "./distill";
@@ -19,7 +19,7 @@ export function isValidGrokResumeKey(key: string): boolean {
 export const grokServices: ProviderServices = {
   provider: "grok",
   displayName: "Grok",
-  terminal: terminalNotImplemented,
+  terminal: grokTerminal,
   planReview: true,
   auth: grokAuth,
   distill: runGrokDistill,

@@ -5,8 +5,8 @@
  * 인증 방식 선택(credentials)은 없다. Google 로그인뿐이다.
  */
 import type { ProviderServices } from "../types";
-import { terminalNotImplemented } from "../terminalPlaceholder";
 import { antigravityAuth } from "./auth";
+import { antigravityTerminal } from "./terminal";
 import { resolveAntigravityBin } from "./env";
 import { cliAvailability } from "../installed";
 import { listAntigravityBackgroundModels, purgeOrphanAntigravityDistillDirs, runAntigravityDistill } from "./distill";
@@ -21,7 +21,7 @@ export function isValidAntigravityResumeKey(key: string): boolean {
 export const antigravityServices: ProviderServices = {
   provider: "antigravity",
   displayName: "Antigravity",
-  terminal: terminalNotImplemented,
+  terminal: antigravityTerminal,
   auth: antigravityAuth,
   distill: runAntigravityDistill,
   listBackgroundModels: listAntigravityBackgroundModels,

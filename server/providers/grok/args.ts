@@ -14,7 +14,7 @@ export type GrokSpawnFlags = {
 };
 
 /** Aether 중립 권한 모드 → Grok CLI의 `--permission-mode` 값. full은 이 값 대신 `--always-approve`를 쓴다. */
-const GROK_CLI_MODE = { manual: "default", edits: "acceptEdits", auto: "auto" } as const;
+export const GROK_CLI_MODE = { manual: "default", edits: "acceptEdits", auto: "auto" } as const;
 
 /**
  * `grok` 뒤에 붙는 인자. 테스트가 실제 spawn 조립을 대조한다.

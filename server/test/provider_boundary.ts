@@ -584,7 +584,9 @@ check(grokFlagSent.length > 0, `프로덕션 Grok adapter가 넘기는 CLI 플�
 const grokDocsPath = path.join(os.homedir(), ".grok", "docs", "user-guide", "05-configuration.md");
 let officialGrokEnv: Set<string> | undefined;
 if (fs.existsSync(grokDocsPath)) {
-  const docs = fs.readFileSync(grokDocsPath, "utf8");
+  // 환경변수는 설정 문서 한 곳에만 있지 않다(자동 업데이트 끄기는 비대화형 실행 문서에 있다). 안내서 전체를 읽는다.
+  const guideDir = path.dirname(grokDocsPath);
+  const docs = fs.readdirSync(guideDir).filter((f) => f.endsWith(".md")).map((f) => fs.readFileSync(path.join(guideDir, f), "utf8")).join("\n");
   officialGrokEnv = new Set([...docs.matchAll(/\b(GROK_[A-Z][A-Z0-9_]*)\b/g)].map((m) => m[1]));
   check(officialGrokEnv.size > 0, `설치본 설정 문서에서 공식 GROK_* ${officialGrokEnv.size}개를 읽었다`);
 } else {
@@ -714,6 +716,7 @@ const grokCliOffenders = files.filter(
   (rel) =>
     !rel.startsWith("test" + path.sep) &&
     !isAcpAdapterPath(rel) &&
+    rel !== "providers/claude/terminal.ts" && // Claude 화면을 띄우는 인자에 같은 이름의 플래그가 있다
     GROK_CLI_LEAK_RE.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))),
 );
 check(grokCliOffenders.length === 0, `공통 계층에 grok login·GROK_HOME 분기 0건 (위반: ${grokCliOffenders.join(", ") || "없음"})`);

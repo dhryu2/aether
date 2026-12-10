@@ -4,7 +4,7 @@ import { createStorageErrorReporter } from '../lib/errors'
 //   맨 아래에 Agent Brain(참딩)과 설정을 둔다(예전엔 상단바에 있었다).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, Loader, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, TextSearch, X, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, TextSearch, X, type LucideIcon } from 'lucide-react'
 import { actions, chromeSessionId, getState, sessionTurn, useStore } from '../lib/store'
 import { inboxRows } from '../lib/activityInbox'
 import { ConnectionIndicator } from './ConnectionIndicator'
@@ -43,7 +43,7 @@ function statusPhrase(room: WorkspaceRoom, live: boolean, turn: TurnState): stri
 /**
  * 줄 둘째 줄의 색과 아이콘 — statusPhrase와 같은 순서로 판정한다.
  * 뜻이 있는 색만 쓴다(SPEC 1절): 기다림 주황, 끝남 초록, 실패·열 수 없음 빨강, 일하는 중 파랑.
- * 아이콘은 멈춰 있다 — 끝없이 도는 움직임은 참딩 태엽만 쓴다(SPEC 1절 5).
+ * 도는 아이콘은 일하는 중 하나뿐이다. 작은 크기에서 모양이 일그러지지 않게 트인 원을 쓴다.
  */
 type Tone = 'attn' | 'run' | 'bg' | 'ok' | 'del' | 'idle' | null
 function rowTone(room: WorkspaceRoom, live: boolean, turn: TurnState): Tone {
@@ -68,7 +68,7 @@ const TONE_COLOR: Record<Exclude<Tone, null>, string> = {
 }
 function toneIcon(tone: Tone, kind: WorkspaceRoom['attentionKind']): LucideIcon | null {
   if (tone === 'attn') return kind === 'question' ? CircleHelp : Hand
-  if (tone === 'run') return Loader
+  if (tone === 'run') return LoaderCircle
   if (tone === 'bg') return CircleDashed // 멈춘 점선 원 — 도는 움직임은 참딩 태엽만 쓴다
   if (tone === 'ok') return Check
   if (tone === 'del') return CircleAlert

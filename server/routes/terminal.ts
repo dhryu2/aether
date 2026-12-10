@@ -4,6 +4,7 @@
  * 터미널 동안 대화 상태를 바꾸는 경로는 아래 가드가 막는다.
  */
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { endIfRevoked } from "../middleware/auth";
 import { reportResponseError } from "../observability/http";
 import { sessionManager, TerminalBlockedError } from "../sessions/SessionManager";
 import { TERMINAL_LIMITS } from "../sessions/terminal/terminalRun";
@@ -41,7 +42,7 @@ terminalRouter.post("/:id/terminal", async (req: Request, res: Response) => {
   const id = String(req.params.id);
   const { clientId, cols, rows } = (req.body ?? {}) as Record<string, unknown>;
   if (!validClient(clientId) || !inRange(cols, TERMINAL_LIMITS.cols) || !inRange(rows, TERMINAL_LIMITS.rows)) return badRequest(res);
-  if (!sessionManager.get(id) && !sessionManager.hasDiskSession(id)) return res.status(404).json({ error: st("routes.common.sessionNotFound") });
+  if (!sessionManager.isOpenable(id)) return res.status(404).json({ error: st("routes.common.sessionNotFound") });
   try {
     const r = await sessionManager.enterTerminal(id, { clientId, cols, rows });
     res.json({ ok: true, ...(r === "already" ? { already: true } : {}) });
@@ -97,16 +98,25 @@ terminalRouter.get("/:id/terminal/stream", (req: Request, res: Response) => {
   if (!run) return fail(res, 409, "terminal_inactive");
   res.writeHead(200, SSE_HEADERS);
   res.flushHeaders?.();
-  const hb = setInterval(() => res.write(": hb\n\n"), HEARTBEAT_MS);
-  const detach = run.attach({
+  let closed = false;
+  let detach = () => {};
+  const hb = setInterval(() => {
+    endIfRevoked(req, res, cleanup); // 기기 자격이 취소되면 출력을 끊는다
+    if (!closed) res.write(": hb\n\n");
+  }, HEARTBEAT_MS);
+  function cleanup() {
+    if (closed) return;
+    closed = true;
+    clearInterval(hb);
+    detach();
+  }
+  detach = run.attach({
     clientId,
     send: (m) => void res.write(`data: ${JSON.stringify(m)}\n\n`),
     close: () => void res.end(),
   });
-  req.on("close", () => {
-    clearInterval(hb);
-    detach();
-  });
+  req.on("close", cleanup);
+  res.on("error", cleanup);
 });
 
 /** 터미널 동안 대화 상태를 바꾸는 경로를 막는다. 슬롯이 없으면 그대로 지나간다. */

@@ -51,7 +51,16 @@ const unregister = __registerProviderForTest(mock.mockEntry);
 // 실제 서버처럼 인증 → 터미널 라우터 → 스트림 → 세션 라우터 순서로 붙인다.
 const app = express();
 app.use(express.json({ limit: "256kb" }));
-app.use("/api/sessions", createAuthMiddleware({ authenticate: async (req: express.Request) => (req.get("authorization") === "ok" ? { login: "test", via: "off" } : null) } as never));
+// "revokable" 자격은 revoked가 켜지면 더는 유효하지 않다(기기 자격 취소를 흉내 낸다).
+let revoked = false;
+app.use("/api/sessions", createAuthMiddleware({
+  authenticate: async (req: express.Request) => {
+    const a = req.get("authorization");
+    if (a === "ok") return { login: "test", via: "off" };
+    if (a === "revokable") return { login: "test", via: "off", stillValid: async () => !revoked };
+    return null;
+  },
+} as never));
 app.use("/api/sessions", terminalRouter);
 app.use("/api/sessions", streamRouter);
 app.use("/api/sessions", sessionsRouter);
@@ -81,9 +90,9 @@ const track = (id: string) => {
 };
 
 /** 출력 스트림을 열어 JSON 메시지와 주석 줄을 모은다. */
-async function openStream(id: string, clientId = CID) {
+async function openStream(id: string, clientId = CID, auth = "ok") {
   const ac = new AbortController();
-  const r = await fetch(`${base}/${id}/terminal/stream?clientId=${clientId}`, { headers: { authorization: "ok" }, signal: ac.signal });
+  const r = await fetch(`${base}/${id}/terminal/stream?clientId=${clientId}`, { headers: { authorization: auth }, signal: ac.signal });
   const msgs: { t: string; data?: string; cols?: number; rows?: number; owner?: string }[] = [];
   let comments = 0;
   let ended = false;
@@ -112,10 +121,13 @@ async function openStream(id: string, clientId = CID) {
 }
 
 try {
-  console.log("\n=== H1 진입 ===");
+  console.log("\n=== 진입 ===");
   {
     const id = await sleepingSession();
     check((await enterReq("nope-session")).status === 404, "없는 세션은 404");
+    const broken = await sleepingSession();
+    (sessionManager as unknown as { disk: Map<string, { status: string }> }).disk.get(broken)!.status = "corrupted";
+    check((await enterReq(broken)).status === 404 && sessionManager.terminalPhaseOf(broken) === undefined, "손상된 세션은 404이고 슬롯을 잡지 않는다");
     check((await enterReq(id, { clientId: "x" })).status === 400, "clientId 형식이 틀리면 400");
     check((await enterReq(id, { cols: 5 })).status === 400 && (await enterReq(id, { rows: 999 })).status === 400, "크기가 범위 밖이면 400");
     // 사유별 상태 코드
@@ -143,7 +155,7 @@ try {
     sessionManager.delete(id);
   }
 
-  console.log("\n=== H2 상태 변경 가드 ===");
+  console.log("\n=== 상태 변경 가드 ===");
   {
     const id = await sleepingSession();
     check((await enterReq(id)).status === 200, "진입");
@@ -170,7 +182,7 @@ try {
     sessionManager.delete(id);
   }
 
-  console.log("\n=== H3 입력 ===");
+  console.log("\n=== 입력 ===");
   {
     const id = await sleepingSession();
     check((await call("POST", `/${id}/terminal/input`, { clientId: CID, seq: 1, data: "a", claim: true })).json?.code === "terminal_inactive", "터미널이 없으면 409 terminal_inactive");
@@ -188,7 +200,7 @@ try {
     sessionManager.delete(id);
   }
 
-  console.log("\n=== H4 출력 스트림 ===");
+  console.log("\n=== 출력 스트림 ===");
   {
     const id = await sleepingSession();
     check((await openStream(id)).status === 409, "터미널이 없으면 스트림은 409");
@@ -201,7 +213,12 @@ try {
     check(s.msgs[0]?.t === "snapshot" && s.msgs[0].cols === 80 && s.msgs[0].rows === 24, "첫 메시지는 snapshot과 크기", s.msgs[0]);
     await call("POST", `/${id}/terminal/input`, { clientId: CID, seq: 1, data: "hello-route\r", claim: true });
     check(await waitUntil(() => s.msgs.some((m) => m.t === "out" && m.data?.includes("hello-route"))), "입력의 출력이 out으로 온다");
+    const rv = await openStream(id, CID2, "revokable");
+    await waitUntil(() => rv.msgs.length > 0);
+    revoked = true;
     check(await waitUntil(() => s.comments() >= 1, 17_000), "15초 안에 하트비트 주석이 온다");
+    check(await waitUntil(() => rv.ended(), 3000), "기기 자격이 취소되면 다음 하트비트에서 스트림이 끊긴다");
+    revoked = false;
     await call("DELETE", `/${id}/terminal`);
     check(await waitUntil(() => s.ended()), "복귀하면 스트림이 끝난다");
     check(s.msgs.some((m) => m.t === "exit"), "끝나기 전에 exit를 받는다");
@@ -209,7 +226,7 @@ try {
     sessionManager.delete(id);
   }
 
-  console.log("\n=== H5 ack·크기 ===");
+  console.log("\n=== ack·크기 ===");
   {
     const id = await sleepingSession();
     await enterReq(id);
@@ -226,7 +243,7 @@ try {
     sessionManager.delete(id);
   }
 
-  console.log("\n=== H6 복귀 ===");
+  console.log("\n=== 복귀 ===");
   {
     const id = await sleepingSession();
     check((await call("DELETE", `/${id}/terminal`)).json?.code === "terminal_inactive", "열려 있지 않으면 409 terminal_inactive");
@@ -239,7 +256,7 @@ try {
     sessionManager.delete(id);
   }
 
-  console.log("\n=== H7 인증 ===");
+  console.log("\n=== 인증 ===");
   {
     const id = await sleepingSession();
     const bad: string[] = [];

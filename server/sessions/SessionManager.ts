@@ -143,7 +143,7 @@ export class TerminalBlockedError extends Error {
 }
 
 /** 세션 하나의 터미널 상태. 슬롯이 있는 동안 그 세션의 대화 실행기는 뜨지 않는다. finishing은 닫는 절차가 한 번만 돌게 하는 약속. */
-type TerminalSlot = { phase: TerminalPhase; run?: TerminalRun; finishing?: Promise<TerminalStopResponse> };
+type TerminalSlot = { phase: TerminalPhase; run?: TerminalRun; /** 띄우는 중이라 아직 run으로 올리지 않은 실행 단위. 서버 종료가 이것도 끈다. */ pending?: TerminalRun; finishing?: Promise<TerminalStopResponse> };
 
 /** 터미널 진입·복귀 때 provider 기록을 읽는 상한(ms). */
 const TERMINAL_HISTORY_TIMEOUT_MS = 30_000;
@@ -328,6 +328,11 @@ class SessionManager {
   /** 재시작 후 디스크에서 복원된(아직 live 아닌) 세션인가 — stream read-only replay 판정용(H2). */
   hasDiskSession(id: string): boolean {
     return this.disk.has(id);
+  }
+
+  /** 살아 있거나, 손상되지 않은 채 디스크에 있는 세션인가. 터미널 진입처럼 세션을 열어야 하는 경로의 존재 검사용. */
+  isOpenable(id: string): boolean {
+    return this.sessions.has(id) || (this.disk.has(id) && this.disk.get(id)!.status !== "corrupted");
   }
 
   /** 외부 클라이언트가 API로 만든 격리(isolation) 세션인가. Aether 화면·알림·검색에서 숨기는 기준 — API 자체는 그대로 쓴다. */
@@ -721,32 +726,8 @@ class SessionManager {
     //   다른 provider로 조용히 넘겨 실행하면 사용자가 모르는 모델이 그 세션을 이어받는다(§0.1-4 위반).
     const providerImpl = providerEntry(storedProviderId(entry.meta.provider));
     const provider = providerImpl.id;
-    // resume 경로도 cwd를 재검증(create와 대칭) — meta 변조·cwd 삭제·보호 폴더 지정 차단.
-    // 분리된 작업 폴더는 원 폴더 아래에 있지 않을 수 있다. 원 폴더만 작업 폴더 규칙으로 확인하고,
-    // 분리된 폴더가 없으면 원 폴더에 조용히 붙이지 않는다(D10).
-    const workspaceSource = typeof entry.meta.workspaceSource === "string" && entry.meta.workspaceSource.trim()
-      ? entry.meta.workspaceSource
-      : undefined;
-    let cwd: string;
-    if (workspaceSource) {
-      try {
-        resolveWorkFolder(workspaceSource);
-      } catch (cause) {
-        const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
-        throw isExpectedError(cause) ? classifyError(error, "user_action") : error;
-      }
-      if (!entry.meta.cwd || !fs.existsSync(entry.meta.cwd) || !fs.statSync(entry.meta.cwd).isDirectory()) {
-        throw classifyError(new Error(st("notice.session.isolatedWorkspaceMissing")), "user_action");
-      }
-      cwd = fs.realpathSync(entry.meta.cwd);
-    } else {
-      try {
-        cwd = resolveWorkFolder(entry.meta.cwd);
-      } catch (cause) {
-        const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
-        throw isExpectedError(cause) ? classifyError(error, "user_action") : error;
-      }
-    }
+    const cwd = this.resolveResumeCwd(entry.meta);
+    const workspaceSource = typeof entry.meta.workspaceSource === "string" && entry.meta.workspaceSource.trim() ? entry.meta.workspaceSource : undefined;
     const rewound = sessionWasRewound(entry.meta);
     const session = new LiveSession({
       onTitleChange: this.onTitleChange,
@@ -1103,6 +1084,40 @@ class SessionManager {
     this.writeAutoResume(live.id, { ...plan, at: nextAttemptAt(plan.attempts, until) });
   }
 
+  /**
+   * 잠든 세션을 다시 열 때 쓸 작업 폴더를 확인해 실제 경로로 돌려준다. 이어 열기와 터미널 진입이 같은 규칙을 쓴다.
+   * 폴더가 없거나 보호 폴더면 던진다.
+   */
+  private resolveResumeCwd(meta: Partial<SessionMeta>): string {
+    // resume 경로도 cwd를 재검증(create와 대칭) — meta 변조·cwd 삭제·보호 폴더 지정 차단.
+    // 분리된 작업 폴더는 원 폴더 아래에 있지 않을 수 있다. 원 폴더만 작업 폴더 규칙으로 확인하고,
+    // 분리된 폴더가 없으면 원 폴더에 조용히 붙이지 않는다(D10).
+    const workspaceSource = typeof meta.workspaceSource === "string" && meta.workspaceSource.trim()
+      ? meta.workspaceSource
+      : undefined;
+    let cwd: string;
+    if (workspaceSource) {
+      try {
+        resolveWorkFolder(workspaceSource);
+      } catch (cause) {
+        const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
+        throw isExpectedError(cause) ? classifyError(error, "user_action") : error;
+      }
+      if (!meta.cwd || !fs.existsSync(meta.cwd) || !fs.statSync(meta.cwd).isDirectory()) {
+        throw classifyError(new Error(st("notice.session.isolatedWorkspaceMissing")), "user_action");
+      }
+      cwd = fs.realpathSync(meta.cwd);
+    } else {
+      try {
+        cwd = resolveWorkFolder(meta.cwd);
+      } catch (cause) {
+        const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
+        throw isExpectedError(cause) ? classifyError(error, "user_action") : error;
+      }
+    }
+    return cwd;
+  }
+
   // ── 터미널 뷰 전환 ──
   //   세션을 provider의 터미널 화면으로 잠시 넘긴다. 그동안 Aether의 대화 실행기는 내려가 있고(슬롯이 있는 동안 getOrResume이 막는다),
   //   돌아올 때 터미널에서 오간 대화를 provider 기록에서 읽어 이 세션의 기록에 붙인다.
@@ -1175,7 +1190,7 @@ class SessionManager {
     const slot: TerminalSlot = { phase: "starting" };
     this.terminals.set(id, slot);
     this.emitTerminalPresence(id);
-    const stillOurs = () => this.terminals.get(id) === slot;
+    const stillOurs = () => this.terminals.get(id) === slot && !this.shuttingDownTerminals;
     let startedNotice = false;
     try {
       const live = this.sessions.get(id);
@@ -1190,8 +1205,22 @@ class SessionManager {
       await this.settledSleep(id);
       const entry = this.disk.get(id);
       if (!stillOurs() || !entry?.meta.resumeKey || !entry.meta.cwd) throw new TerminalBlockedError("transitioning");
-      const target = { resumeKey: entry.meta.resumeKey, cwd: entry.meta.cwd };
-      const services = providerEntry(storedProviderId(entry.meta.provider)).services;
+      if (entry.status === "corrupted") throw new TerminalBlockedError("launch_failed");
+      let cwd: string;
+      let services;
+      try {
+        cwd = this.resolveResumeCwd(entry.meta);
+      } catch (e) {
+        void reportError(e, { component: "session", operation: "session.terminal.cwd", session_id: id });
+        throw new TerminalBlockedError("launch_failed");
+      }
+      try {
+        services = providerEntry(storedProviderId(entry.meta.provider)).services;
+      } catch (e) {
+        void reportError(e, { component: "session", operation: "session.terminal.provider", session_id: id });
+        throw new TerminalBlockedError("unavailable");
+      }
+      const target = { resumeKey: entry.meta.resumeKey, cwd };
       let cursor: string;
       try {
         cursor = (await services.terminal.history(target, undefined, TERMINAL_HISTORY_TIMEOUT_MS)).cursor;
@@ -1207,11 +1236,14 @@ class SessionManager {
         throw new TerminalBlockedError("launch_failed");
       }
       if (!stillOurs()) throw new TerminalBlockedError("transitioning");
+      // 시작 안내를 쓰기 전에 되돌아올 커서부터 저장한다. 그 사이 서버가 죽어도 부팅 복구가 짝을 맞춰 닫는다. pid·token은 띄운 뒤에 채운다.
+      this.writeTerminalMeta(id, { startedAt: Date.now(), cursor, token: "" });
       await this.appendDetachedDurable(id, { kind: "notice", notice: "terminal_started" });
       startedNotice = true;
       let run: TerminalRun;
       try {
         run = await TerminalRun.create({ id, host: getPtyHost(), spawn: { ...launch, cwd: target.cwd, cols: req.cols, rows: req.rows }, owner: req.clientId });
+        slot.pending = run;
         await run.started();
       } catch (e) {
         void reportError(e, { component: "session", operation: "session.terminal.spawn", session_id: id });
@@ -1223,6 +1255,7 @@ class SessionManager {
         throw new TerminalBlockedError("transitioning");
       }
       this.writeTerminalMeta(id, { startedAt: run.startedAt ?? Date.now(), cursor, token: run.token ?? "", pid: run.pid });
+      slot.pending = undefined;
       slot.run = run;
       slot.phase = "running";
       run.onExit(() => {
@@ -1379,7 +1412,7 @@ class SessionManager {
   /** 서버 종료 때 모든 터미널을 끈다. 기록은 가져오지 않고 meta 표시를 남겨, 다음 부팅이 가져오게 한다. */
   async stopAllTerminals(): Promise<void> {
     this.shuttingDownTerminals = true;
-    const runs = [...this.terminals.values()].flatMap((s) => (s.run ? [s.run] : []));
+    const runs = [...this.terminals.values()].flatMap((s) => { const r = s.run ?? s.pending; return r ? [r] : []; });
     if (!runs.length) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cap = new Promise<void>((r) => (timer = setTimeout(r, TERMINAL_SHUTDOWN_CAP_MS)));

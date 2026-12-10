@@ -451,6 +451,70 @@ try {
     sessionManager.delete(id);
   }
 
+  console.log("\n=== 작업 폴더·provider 재확인과 시작 순서 ===");
+  {
+    reset();
+    // 작업 폴더가 지워진 세션은 진입을 거절하고 슬롯·meta·안내를 남기지 않는다.
+    const gone = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-terminal-gone-")));
+    const live = sessionManager.create({ cwd: gone, provider: mock.MOCK_PROVIDER });
+    await live.push("첫 질문");
+    await waitUntil(() => !live.isTurnOpen);
+    await sessionManager.sweepIdle(later());
+    await sessionManager.settledSleep(live.id);
+    fs.rmSync(gone, { recursive: true, force: true });
+    const before = kinds(live.id).length;
+    check(codeOf(await rejection(sessionManager.enterTerminal(live.id, REQ))) === "launch_failed", "작업 폴더가 없으면 launch_failed로 거절된다");
+    check(!slots().has(live.id) && metaOf(live.id)?.terminal === undefined && launchCalls().length === 0 && histCalls().length === 0, "슬롯·meta가 깨끗하고 기록·launch를 부르지 않는다");
+    check(kinds(live.id).length === before, "시작 안내도 남기지 않는다");
+    sessionManager.delete(live.id);
+
+    // 등록되지 않은 provider는 unavailable.
+    const id = await session(true);
+    diskEntry(id).meta.provider = "unregistered-provider";
+    check(codeOf(await rejection(sessionManager.enterTerminal(id, REQ))) === "unavailable" && !slots().has(id), "등록 안 된 provider는 unavailable");
+    diskEntry(id).meta.provider = mock.MOCK_PROVIDER;
+    sessionManager.delete(id);
+
+    // 시작 안내를 쓰는 순간에 되돌아올 커서가 이미 저장돼 있다.
+    const id2 = await session(true);
+    const orig = sessionManager.appendDetachedDurable.bind(sessionManager);
+    let seen: unknown;
+    sessionManager.appendDetachedDurable = (async (sid: string, ev: { kind: string; notice?: string }) => {
+      if (ev.notice === "terminal_started") seen = metaOf(sid)?.terminal;
+      return orig(sid, ev as never);
+    }) as never;
+    await enter(id2);
+    sessionManager.appendDetachedDurable = orig;
+    check((seen as { cursor?: string } | undefined)?.cursor !== undefined, "시작 안내보다 먼저 커서가 meta에 저장된다", seen);
+    check(metaOf(id2)?.terminal?.pid !== undefined && metaOf(id2)?.terminal?.token !== "", "띄운 뒤 pid와 token이 보충된다");
+    await sessionManager.exitTerminal(id2);
+    sessionManager.delete(id2);
+
+    // 안내만 남기고 서버가 죽은 흔적(pid 없음)도 부팅 복구가 닫는다.
+    const id3 = await session(true);
+    sessionManager.appendDetached(id3, { kind: "notice", notice: "terminal_started" });
+    store.saveMeta({ ...metaOf(id3)!, terminal: { startedAt: Date.now(), cursor: "c0", token: "" } });
+    sessionManager.restoreFromDisk();
+    check(await waitUntil(() => sessionManager.terminalPhaseOf(id3) === undefined), "pid 없는 표시도 복구가 끝난다");
+    check(kinds(id3).at(-1) === "notice:terminal_ended" && metaOf(id3)?.terminal === undefined, "복구가 복귀 안내로 닫고 표시를 지운다");
+    sessionManager.delete(id3);
+  }
+
+  console.log("\n=== 띄우는 중 서버 종료 ===");
+  {
+    reset();
+    const id = await session(true);
+    launchDelay = 200;
+    const p = rejection(sessionManager.enterTerminal(id, REQ));
+    await waitUntil(() => histCalls().length > 0);
+    await sessionManager.stopAllTerminals();
+    const e = await p;
+    check(codeOf(e) === "transitioning", "종료가 시작되면 진입이 멈춘다", String(e));
+    check(!slots().has(id) && metaOf(id)?.terminal === undefined, "슬롯과 meta가 정리된다");
+    (sessionManager as unknown as { shuttingDownTerminals: boolean }).shuttingDownTerminals = false;
+    sessionManager.delete(id);
+  }
+
   console.log("\n=== 서버 종료 ===");
   {
     reset();

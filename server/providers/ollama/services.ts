@@ -4,6 +4,7 @@
  * 로그인은 없다(로컬 모델 서버라 계정이 없다). 배경 작업은 Ollama 대화 API를 직접 부른다(`./distill`).
  */
 import type { ProviderServices } from "../types";
+import { terminalNotImplemented } from "../terminalPlaceholder";
 import { runOllamaDistill, listOllamaBackgroundModels } from "./distill";
 import { ollamaAvailability } from "./models";
 
@@ -16,6 +17,7 @@ export function isValidOllamaResumeKey(key: string): boolean {
 export const ollamaServices: ProviderServices = {
   provider: "ollama",
   displayName: "Ollama",
+  terminal: terminalNotImplemented,
   planReview: false,
   distill: runOllamaDistill,
   listBackgroundModels: listOllamaBackgroundModels,

@@ -21,12 +21,12 @@ function check(name: string, got: boolean, want: boolean) {
 check('같은 계약 버전이면 새로고침 안내를 띄우지 않는다', needsContractRefresh(AGENT_EVENT_CONTRACT_VERSION), false)
 check('다른 계약 버전이면 새로고침 안내를 띄운다', needsContractRefresh(AGENT_EVENT_CONTRACT_VERSION + 1), true)
 check('계약 버전이 아예 없으면 구버전 서버로 보고 안내를 띄우지 않는다', needsContractRefresh(undefined), false)
-check('화면 계약 버전은 5이다', AGENT_EVENT_CONTRACT_VERSION === 5, true)
+check('화면 계약 버전은 6이다', AGENT_EVENT_CONTRACT_VERSION === 6, true)
 
 // 옛 목록 파서: sessions 배열 throw 0 + caught_up 3 → 안내
 {
   const body = {
-    contractVersion: 5,
+    contractVersion: 6,
     rooms: [{ id: 'dm:a', kind: 'dm', title: 'A', sourceSessionId: 'a', status: 'active' }],
     sessions: [{ id: 'a', cwd: '/', displayName: 'A', provider: 'claude', model: '', permissionMode: 'manual', status: 'active', createdAt: 0 }],
   }

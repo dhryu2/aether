@@ -71,6 +71,8 @@ const items: ConvoItem[] = [
   own({ kind: 'notice', notice: 'resumed' }),
   own({ kind: 'notice', notice: 'auth_expired' }),
   own({ kind: 'notice', notice: 'distill_model', detail: 'small' }),
+  own({ kind: 'notice', notice: 'terminal_started' }),
+  own({ kind: 'notice', notice: 'terminal_ended' }),
   own({ kind: 'command_operation', operationId: 'op-1', state: 'started', detail: '압축 중', blocksInput: true }),
   own({ kind: 'command_operation', operationId: 'op-1', state: 'completed', detail: '압축 완료', blocksInput: true }),
   foreign([{ type: 'text', text: '해볼게요' }]), // 이 턴의 마지막 말 = 최종 답변
@@ -150,6 +152,7 @@ check(
   bannerTexts,
 )
 check('중단 상태 배너', bannerTexts.some((x) => x === 'stream.notice.interrupted'), bannerTexts)
+check('터미널 전환 알림이 배너 줄로 나온다', bannerTexts.includes('stream.notice.terminalStarted') && bannerTexts.includes('stream.notice.terminalEnded'), bannerTexts)
 check('세션 재개 배너', bannerTexts.some((x) => x === 'stream.notice.resumed'), bannerTexts)
 check('모델 변경 로컬 알림', bannerTexts.some((x) => x.includes('stream.notice.modelChanged')), bannerTexts)
 

@@ -7,6 +7,7 @@
  * 유일한 정본이다 — 하드코딩 목록을 두면 계정마다 다른 실제 목록과 조용히 어긋난다.
  */
 import { claudeLogin } from "../../auth/claudeLogin";
+import { terminalNotImplemented } from "../terminalPlaceholder";
 import { resolveClaudeBin } from "../../auth/claudeLogin";
 import { cliAvailability, isCommandInstalled } from "../installed";
 import type { ProviderServices } from "../types";
@@ -27,6 +28,7 @@ export function isValidClaudeResumeKey(key: string): boolean {
 export const claudeServices: ProviderServices = {
   provider: "claude",
   displayName: "Claude",
+  terminal: terminalNotImplemented,
   planReview: false,
   isolatedSession: true,
   // 로그인 상태 조회만 한다(로그인은 터미널에서 직접).

@@ -29,6 +29,8 @@ import type {
   RuntimeCapabilities,
   RuntimeHandshake,
   RuntimeStartOptions,
+  TerminalHistory,
+  TerminalLaunchOptions,
 } from "../../providers/types";
 import type { PermissionMode } from "../../../shared/http";
 import type { AetherEvent, RawProviderEventBody, SessionEffort } from "../../types";
@@ -140,10 +142,26 @@ export const mockServices: ProviderServices = {
   },
   listBackgroundModels: async () => [],
   availability: async () => ({ available: true }),
+  // 시험이 mockState로 기록을 채우고 호출을 관찰한다. 실행 명령은 가짜 터미널 프로그램이다.
+  terminal: {
+    launch: async (o) => {
+      mockState.terminalCalls.push({ op: "launch", opts: o });
+      return { file: process.execPath, args: [path.join(import.meta.dirname, "..", "fixtures", "fake-tui.mjs")], env: { ...process.env } };
+    },
+    history: async (o, since, timeoutMs) => {
+      mockState.terminalCalls.push({ op: "history", opts: o, since, timeoutMs });
+      const next = mockState.terminalHistory.shift();
+      if (next instanceof Error) throw next;
+      return next ?? { events: [], cursor: since ?? "" };
+    },
+  },
 };
 
 /** 테스트가 들여다보는 관측점(가짜 provider가 실제로 불렸는지). */
 export const mockState = {
+  /** 터미널 기록 가져오기가 차례로 돌려줄 값. Error면 던진다. 비면 빈 기록을 답한다. */
+  terminalHistory: [] as (TerminalHistory | Error)[],
+  terminalCalls: [] as ({ op: "launch"; opts: TerminalLaunchOptions } | { op: "history"; opts: { resumeKey: string; cwd: string }; since: string | undefined; timeoutMs: number })[],
   distillCalls: [] as string[],
   authDisposed: 0,
   disposeCalls: 0,

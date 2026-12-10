@@ -35,6 +35,26 @@ export type TextAttachment = { name: string; data: string };
  */
 export type PermissionMode = "manual" | "edits" | "auto" | "full";
 export const PERMISSION_MODES: readonly PermissionMode[] = ["manual", "edits", "auto", "full"];
+
+/** 터미널 뷰의 단계. 없으면 터미널이 열려 있지 않다. */
+export type TerminalPhase = "starting" | "running" | "stopping";
+/** 터미널 전환이 막힌 이유. */
+export type TerminalBlockReason =
+  | "busy" | "waiting" | "background" | "no_resume_key" | "archived" | "isolated" | "handoff"
+  | "auto_resume" | "transitioning" | "limit" | "unavailable" | "history_unavailable" | "launch_failed";
+export type TerminalErrorCode = TerminalBlockReason | "terminal_active" | "terminal_inactive" | "input_gap";
+export type TerminalErrorResponse = { error: string; code: TerminalErrorCode; expected?: number };
+export type TerminalStartRequest = { clientId: string; cols: number; rows: number };
+export type TerminalInputRequest = { clientId: string; seq: number; data: string; claim: boolean };
+export type TerminalResizeRequest = { clientId: string; cols: number; rows: number };
+/** chars는 받은 `data` 문자열 길이(UTF-16 코드 단위)의 누적이다. */
+export type TerminalAckRequest = { clientId: string; chars: number };
+export type TerminalStopResponse = { ok: true; imported: number; importFailed?: true };
+export type TerminalStreamMessage =
+  | { t: "snapshot"; data: string; cols: number; rows: number; owner?: string }
+  | { t: "out"; data: string }
+  | { t: "size"; cols: number; rows: number; owner?: string }
+  | { t: "exit" };
 /** 권한이 넓은 순서(낮을수록 좁다). 모드가 좁아졌는지 가를 때 쓴다. */
 export const PERMISSION_RANK: Record<PermissionMode, number> = { manual: 0, edits: 1, auto: 2, full: 3 };
 /** 세션 하나의 권한 모드 목록 응답. */
@@ -196,6 +216,8 @@ export type SessionListItem = {
   /** provider가 마지막 턴에 실제로 적용했다고 알린 강도. 강도나 모델을 바꾸면 다음 턴까지 비운다. */
   observedEffort?: string;
   permissionMode: PermissionMode;
+  /** 터미널 뷰가 열려 있으면 그 단계. */
+  terminal?: TerminalPhase;
   status: DerivedStatus;
   createdAt: number;
   lastActivityAt?: number;
@@ -332,6 +354,7 @@ export type WorkspaceRoom = {
   sourceSessionId?: string;
   cwd?: string;
   provider?: string; // 표시 태그. 화면이 이 문자열로 분기하지 않음
+  terminal?: TerminalPhase;
   status: DerivedStatus;
   attention?: SessionAttention;
   attentionKind?: SessionAttentionKind;
@@ -369,6 +392,7 @@ export type PresenceSnapshot = {
 /** 주의 통로가 실어 보내는 짧은 세션 칸. 대화 글자·도구 인자·카드 원문은 없다. */
 export type PresenceSession = {
   id: string;
+  terminal?: TerminalPhase;
   /** 목록 제목. 첫 턴 중에 요약 제목이 도착하면 이 칸으로 바뀐다. 비어 있으면 화면이 기본 문구를 쓴다. */
   displayName?: string;
   attention: SessionAttention;
@@ -564,7 +588,7 @@ export type AetherEvent =
       seq: number;
       ts: number;
       kind: "notice";
-      notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered";
+      notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered" | "terminal_started" | "terminal_ended";
       detail?: string;
       events?: AgentEvent[];
     }

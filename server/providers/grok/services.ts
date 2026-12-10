@@ -5,6 +5,7 @@
  */
 import type { ProviderServices } from "../types";
 import { grokAuth } from "./auth";
+import { grokTerminal } from "./terminal";
 import { resolveGrokBin } from "./transport";
 import { cliAvailability } from "../installed";
 import { runGrokDistill, listGrokBackgroundModels, purgeOrphanGrokDistillHomes, readGrokAccountUsage } from "./distill";
@@ -18,6 +19,7 @@ export function isValidGrokResumeKey(key: string): boolean {
 export const grokServices: ProviderServices = {
   provider: "grok",
   displayName: "Grok",
+  terminal: grokTerminal,
   planReview: true,
   auth: grokAuth,
   distill: runGrokDistill,

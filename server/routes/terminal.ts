@@ -1,0 +1,135 @@
+/**
+ * 터미널 뷰 경로 — 세션을 터미널 화면으로 넘기고, 입력·크기·흐름 제어·출력 스트림을 잇는다.
+ * provider를 모른다. 입출력 내용은 로그·오류 보고에 남기지 않는다.
+ * 터미널 동안 대화 상태를 바꾸는 경로는 아래 가드가 막는다.
+ */
+import { Router, type NextFunction, type Request, type Response } from "express";
+import { endIfRevoked } from "../middleware/auth";
+import { reportResponseError } from "../observability/http";
+import { sessionManager, TerminalBlockedError } from "../sessions/SessionManager";
+import { TERMINAL_LIMITS } from "../sessions/terminal/terminalRun";
+import { SSE_HEADERS } from "./stream";
+import { st } from "../i18n";
+import type { TerminalErrorCode } from "../../shared/http";
+
+export const terminalRouter = Router();
+
+const CLIENT_ID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+const HEARTBEAT_MS = 15_000;
+
+const inRange = (n: unknown, [lo, hi]: readonly number[]): n is number => typeof n === "number" && Number.isInteger(n) && n >= lo && n <= hi;
+const validClient = (v: unknown): v is string => typeof v === "string" && CLIENT_ID_RE.test(v);
+
+function fail(res: Response, status: number, code: TerminalErrorCode, extra: object = {}) {
+  return res.status(status).json({ error: st(`routes.terminal.${code}`), code, ...extra });
+}
+const badRequest = (res: Response) => res.status(400).json({ error: st("routes.terminal.badRequest") });
+
+function blockedStatus(code: string): number {
+  if (code === "unavailable") return 503;
+  if (code === "history_unavailable" || code === "launch_failed") return 502;
+  return 409;
+}
+
+/** 막힘 오류는 상태 코드로 바꾸고, 그 밖의 오류는 원인을 남기고 500으로 답한다. */
+function replyFailure(res: Response, err: unknown, id: string, operation: string) {
+  if (err instanceof TerminalBlockedError) return fail(res, blockedStatus(err.code), err.code as TerminalErrorCode);
+  void reportResponseError(res, err, { component: "routes", operation, session_id: id });
+  return res.status(500).json({ error: st("routes.terminal.failed") });
+}
+
+terminalRouter.post("/:id/terminal", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const { clientId, cols, rows } = (req.body ?? {}) as Record<string, unknown>;
+  if (!validClient(clientId) || !inRange(cols, TERMINAL_LIMITS.cols) || !inRange(rows, TERMINAL_LIMITS.rows)) return badRequest(res);
+  if (!sessionManager.isOpenable(id)) return res.status(404).json({ error: st("routes.common.sessionNotFound") });
+  try {
+    const r = await sessionManager.enterTerminal(id, { clientId, cols, rows });
+    res.json({ ok: true, ...(r === "already" ? { already: true } : {}) });
+  } catch (err) {
+    replyFailure(res, err, id, "terminal.enter");
+  }
+});
+
+terminalRouter.delete("/:id/terminal", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  try {
+    res.json(await sessionManager.exitTerminal(id));
+  } catch (err) {
+    replyFailure(res, err, id, "terminal.exit");
+  }
+});
+
+terminalRouter.post("/:id/terminal/input", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const { clientId, seq, data, claim } = (req.body ?? {}) as Record<string, unknown>;
+  if (!validClient(clientId) || typeof seq !== "number" || !Number.isInteger(seq) || seq < 1 || typeof data !== "string" || (claim !== undefined && typeof claim !== "boolean")) return badRequest(res);
+  if (data.length > TERMINAL_LIMITS.inputMaxChars) return res.status(413).json({ error: st("routes.terminal.inputTooLarge") });
+  const run = sessionManager.terminalRunOf(id);
+  if (!run) return fail(res, 409, "terminal_inactive");
+  const r = run.input(clientId, seq, data, claim === true);
+  if ("gap" in r) return fail(res, 409, "input_gap", { expected: r.gap });
+  res.status(204).end();
+});
+
+terminalRouter.post("/:id/terminal/resize", (req: Request, res: Response) => {
+  const { clientId, cols, rows } = (req.body ?? {}) as Record<string, unknown>;
+  if (!validClient(clientId) || !inRange(cols, TERMINAL_LIMITS.cols) || !inRange(rows, TERMINAL_LIMITS.rows)) return badRequest(res);
+  const run = sessionManager.terminalRunOf(String(req.params.id));
+  if (!run) return fail(res, 409, "terminal_inactive");
+  run.resize(clientId, cols, rows);
+  res.status(204).end();
+});
+
+terminalRouter.post("/:id/terminal/ack", (req: Request, res: Response) => {
+  const { clientId, chars } = (req.body ?? {}) as Record<string, unknown>;
+  if (!validClient(clientId) || typeof chars !== "number" || !Number.isInteger(chars) || chars < 0) return badRequest(res);
+  const run = sessionManager.terminalRunOf(String(req.params.id));
+  if (!run) return fail(res, 409, "terminal_inactive");
+  run.ack(clientId, chars);
+  res.status(204).end();
+});
+
+terminalRouter.get("/:id/terminal/stream", (req: Request, res: Response) => {
+  if (req.destroyed) return;
+  const clientId = req.query.clientId;
+  if (!validClient(clientId)) return badRequest(res);
+  const run = sessionManager.terminalRunOf(String(req.params.id));
+  if (!run) return fail(res, 409, "terminal_inactive");
+  res.writeHead(200, SSE_HEADERS);
+  res.flushHeaders?.();
+  let closed = false;
+  let detach = () => {};
+  const hb = setInterval(() => {
+    endIfRevoked(req, res, cleanup); // 기기 자격이 취소되면 출력을 끊는다
+    if (!closed) res.write(": hb\n\n");
+  }, HEARTBEAT_MS);
+  function cleanup() {
+    if (closed) return;
+    closed = true;
+    clearInterval(hb);
+    detach();
+  }
+  detach = run.attach({
+    clientId,
+    send: (m) => void res.write(`data: ${JSON.stringify(m)}\n\n`),
+    close: () => void res.end(),
+  });
+  req.on("close", cleanup);
+  res.on("error", cleanup);
+});
+
+/** 터미널 동안 대화 상태를 바꾸는 경로를 막는다. 슬롯이 없으면 그대로 지나간다. */
+function terminalGuard(req: Request, res: Response, next: NextFunction) {
+  if (sessionManager.terminalPhaseOf(String(req.params.id))) return fail(res, 409, "terminal_active");
+  next();
+}
+terminalRouter.post(
+  [
+    "/:id/message", "/:id/wake", "/:id/rewind", "/:id/interrupt", "/:id/background-tasks/:taskId/stop",
+    "/:id/model", "/:id/effort", "/:id/permissions", "/:id/commands", "/:id/permission", "/:id/question",
+    "/:id/plan", "/:id/workspace/apply", "/:id/workspace/discard", "/:id/archive", "/:id/handoff",
+  ],
+  terminalGuard,
+);
+terminalRouter.put("/:id/auto-resume", terminalGuard);

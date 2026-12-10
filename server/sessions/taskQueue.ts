@@ -29,6 +29,7 @@ export type Observation = "gone" | "limit_gave_up" | "limit_wait" | "busy" | "hu
 /** 세션 상태 한 칸을 중립 관찰값으로 줄인다. 위에서부터 처음 맞는 줄을 쓴다. */
 export function observe(p: PresenceSession | undefined, outcome?: TurnOutcome | null): Observation {
   if (!p || p.archivedAt) return "gone";
+  if (p.terminal) return "busy"; // 터미널에서 일하는 중. Aether는 안에서 무슨 일이 도는지 모른다
   const ar = p.autoResume;
   // 재시작으로 끊김 표시는 한도 포기가 아니다. 사람이 [이어 가기]를 눌러야 한다.
   if (ar?.restartCutAt) return "human_wait";

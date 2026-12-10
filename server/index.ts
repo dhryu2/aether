@@ -34,6 +34,7 @@ import { providersRouter } from "./routes/providers";
 import { searchRouter } from "./routes/search";
 import { reviewRouter } from "./routes/review";
 import { streamRouter } from "./routes/stream";
+import { terminalRouter } from "./routes/terminal";
 import { presenceRouter } from "./routes/presence";
 import { pushRouter } from "./routes/push";
 import { systemRouter } from "./routes/system";
@@ -89,11 +90,12 @@ async function shutdown(code = 0) {
   // 정리 중 무엇이 실패해도 프로세스는 끝나야 한다. shuttingDown 때문에 다시 부를 수 없어, 여기서 못 끝내면 서버가 영구히 남는다.
   try {
     taskQueue.dispose(); // 세션을 멈추면 턴 종료 사건이 쏟아진다. 그 사건으로 다음 작업을 시작하지 않게 먼저 푼다
+    const terminalsDone = sessionManager.stopAllTerminals(); // 세션 interrupt와 같은 대기 안에서 함께 끝낸다
     sessionManager.noteRestartCut();
     const sessions = sessionManager.all();
     // interrupt 병렬화 + 3s 상한(어떤 interrupt가 매달려도 종료 지연 방지). drainPending은 동기·멱등이라 무조건 실행.
     await Promise.race([
-      Promise.allSettled(sessions.map((s) => s.interrupt())),
+      Promise.allSettled([terminalsDone, ...sessions.map((s) => s.interrupt())]),
       new Promise<void>((r) => { const t = setTimeout(r, 3000); t.unref?.(); }),
     ]);
     for (const s of sessions) s.drainPending(st("notice.proto.serverShutdown"));
@@ -168,6 +170,7 @@ app.use("/api/auth", authRouter); // login/logout — 게이트 앞이라 로그
 
 // ── 인증 게이트 + 보호 라우터(SSE 포함) ──
 app.use("/api/errors", createAuthMiddleware(selectStrategy()), errorsRouter);
+app.use("/api/sessions", terminalRouter); // 터미널 뷰 경로와 상태 변경 가드는 세션 라우터보다 앞
 app.use("/api/sessions", streamRouter); // SSE 먼저(경로 겹침 없음)
 app.use("/api/sessions", sessionsRouter);
 

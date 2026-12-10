@@ -13,6 +13,7 @@ import type { ProviderServices } from "../types";
 import { claudeCredentials } from "./credentials";
 import { runDistill, listClaudeBackgroundModels, readClaudeAccountUsage } from "./distill";
 import { claudeSdkLoadable } from "./sdk";
+import { claudeTerminal } from "./terminal";
 
 /**
  * Claude SDK의 이어가기 식별자는 UUID다(8a 실측). 클라가 임의 문자열을 넣지 못하게 형식만 본다.
@@ -27,6 +28,7 @@ export function isValidClaudeResumeKey(key: string): boolean {
 export const claudeServices: ProviderServices = {
   provider: "claude",
   displayName: "Claude",
+  terminal: claudeTerminal,
   planReview: false,
   isolatedSession: true,
   // 로그인 상태 조회만 한다(로그인은 터미널에서 직접).

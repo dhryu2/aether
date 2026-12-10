@@ -354,8 +354,29 @@ export interface ProviderCredentials {
   setApiKey(key: string | null): void;
 }
 
+export type TerminalLaunchOptions = {
+  sessionId: string;
+  resumeKey: string;
+  cwd: string;
+  model?: string;
+  effort?: SessionEffort;
+  permissionMode: PermissionMode;
+};
+/** env는 어댑터의 환경 함수 결과. undefined 값은 ptyHost가 뺀다. */
+export type TerminalLaunch = { file: string; args: string[]; env: NodeJS.ProcessEnv };
+export type TerminalHistoryEvent = RawProviderEventBody | { kind: "user_msg"; text: string };
+export type TerminalHistory = { events: TerminalHistoryEvent[]; cursor: string };
+/** since가 provider 기록에 없을 때. 가져오기는 아무것도 쓰지 않고 실패 안내만 남긴다(중복 방지). */
+export class TerminalCursorLostError extends Error {}
+/** 터미널 뷰: provider의 대화형 화면을 띄울 명령과, 그동안 쌓인 기록을 가져오는 방법. */
+export interface ProviderTerminal {
+  launch(o: TerminalLaunchOptions): Promise<TerminalLaunch>;
+  history(o: { resumeKey: string; cwd: string }, since: string | undefined, timeoutMs: number): Promise<TerminalHistory>;
+}
+
 export interface ProviderServices {
   readonly provider: ProviderId;
+  readonly terminal: ProviderTerminal;
   /**
    * 사용자에게 보여줄 이름("Claude"·"Codex"). 안내문에 provider 이름을 박지 않으려고 둔다 —
    * 예를 들어 인증 만료 안내는 공통 경로에서 나가는데, 문구가 한 provider 이름을 고정하면

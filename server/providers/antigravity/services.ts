@@ -6,6 +6,7 @@
  */
 import type { ProviderServices } from "../types";
 import { antigravityAuth } from "./auth";
+import { antigravityTerminal } from "./terminal";
 import { resolveAntigravityBin } from "./env";
 import { cliAvailability } from "../installed";
 import { listAntigravityBackgroundModels, purgeOrphanAntigravityDistillDirs, runAntigravityDistill } from "./distill";
@@ -20,6 +21,7 @@ export function isValidAntigravityResumeKey(key: string): boolean {
 export const antigravityServices: ProviderServices = {
   provider: "antigravity",
   displayName: "Antigravity",
+  terminal: antigravityTerminal,
   auth: antigravityAuth,
   distill: runAntigravityDistill,
   listBackgroundModels: listAntigravityBackgroundModels,

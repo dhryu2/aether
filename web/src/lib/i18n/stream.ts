@@ -37,6 +37,8 @@ export const stream: Dict = {
   // provider 이름은 세션의 provider에서 온다(8d-3 ④). 서버가 보낸 detail이 있으면 그쪽이 우선이라 이건 폴백 문구다.
   'stream.notice.authExpired': { ko: '{provider} 로그인이 만료됐어요. 터미널에서 {provider} 프로그램을 실행해 다시 로그인해 주세요.', en: '{provider} authentication has expired. Run the {provider} program in a terminal and log in again.' },
   'stream.notice.resumed': { ko: '이전 대화를 이어서 재개했어요.', en: 'Resumed the previous conversation.' },
+  'stream.notice.terminalStarted': { ko: '터미널 화면으로 전환했어요.', en: 'Switched to the terminal view.' },
+  'stream.notice.terminalEnded': { ko: '터미널 화면을 닫았어요.', en: 'Closed the terminal view.' },
   'stream.notice.newSession': { ko: '새로 시작해요.', en: 'Starting a new session.' },
   'stream.notice.crashed': { ko: '세션이 비정상 종료됐어요.', en: 'The session terminated unexpectedly.' },
   'stream.notice.interrupted': {

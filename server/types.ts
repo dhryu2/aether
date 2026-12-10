@@ -64,7 +64,7 @@ export type AetherEventBody =
   /** provider-native 명령의 시작·완료. 명령의 의미는 runtime이, 표시·영속은 공통 계층이 맡는다. */
   | { kind: "command_operation"; operationId: string; state: "started" | "completed" | "failed"; detail: string; blocksInput: boolean }
   // distill_model = 배경 작업이 쓸 경량 모델을 새로 골랐다는 안내.
-  | { kind: "notice"; notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered"; detail?: string }
+  | { kind: "notice"; notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered" | "terminal_started" | "terminal_ended"; detail?: string }
   /** 할 일 도구가 남긴 목록 전체. 마지막 사건이 유효하다. 밖으로는 codec이 `plan_update`로 바꿔 내보낸다. */
   | { kind: "todo_list"; items: TodoItem[] }
   | { kind: "ctx"; totalTokens: number; maxTokens: number } // 매 턴 후 getContextUsage로 갱신하는 현재 컨텍스트 점유량
@@ -123,6 +123,8 @@ export type SessionMeta = {
   name?: string; // 사람이 직접 붙인 작업 이름(rename). 빈값/미지정 = generatedName 또는 화면의 '새 작업'.
   /** 보관한 시각(ms). 있으면 목록에서 「보관됨」으로 가고 알림·주의 표시를 내지 않는다. 해제하면 지운다. 삭제가 아니다. */
   archivedAt?: number;
+  /** 터미널 뷰가 열려 있는 동안만 있다. cursor는 provider 기록에서 어디까지 가져왔는지, token은 이 열기를 구분하는 값이다. */
+  terminal?: { startedAt: number; cursor: string; token: string; pid?: number };
   /** 첫 사용자 말에서 뽑은 제목. name이 있으면 목록에 안 쓴다. name을 비워도 이건 남긴다. */
   generatedName?: string;
   provider?: ProviderId; // 이 세션을 실행하는 모델 제공자. 부재 = 옛 세션. 해석은 registry의 storedProviderId 한 곳(D12)

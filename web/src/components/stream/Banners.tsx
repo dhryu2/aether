@@ -49,6 +49,8 @@ const NOTICE: Record<BannerVariant, NoticeLook> = {
   warn: { kind: 'line', icon: <TriangleAlert size={15} />, iconColor: C.attn, strong: true },
   // 둘 다 지금 어떤 모델이 도는지 알리는 정보성 안내이므로 model과 같은 계열로 표시한다.
   // 넓은 권한을 몰래 유지하지 않고 수동으로 내렸다는 알림이라 지나치면 안 된다 — 경고와 같은 모양.
+  terminal_started: { kind: 'record' },
+  terminal_ended: { kind: 'record' },
   permission_lowered: { kind: 'line', icon: <TriangleAlert size={15} />, iconColor: C.attn, strong: true },
   distill_model: { kind: 'line', icon: <ArrowLeftRight size={15} />, iconColor: C.label3, strong: false },
 }

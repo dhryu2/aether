@@ -19,6 +19,8 @@ const MODE: Record<PermissionMode, string[]> = {
   full: ["--always-approve"],
 };
 
+/** 대화 중에도 저장하지 않고 버리는 알림. 사람 말 조각 사이에 끼어도 말이 쪼개지지 않게 먼저 거른다. */
+const IGNORED = new Set(["available_commands_update", "current_mode_update"]);
 const rec = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const textOf = (update: Record<string, unknown>) => (typeof rec(update.content)?.text === "string" ? (rec(update.content)!.text as string) : "");
 
@@ -29,11 +31,13 @@ const textOf = (update: Record<string, unknown>) => (typeof rec(update.content)?
  */
 export function grokHistoryFrom(updates: unknown[], since?: string): TerminalHistory {
   const turns: { user: string; sessionId: unknown; body: TerminalHistoryEvent[]; thought: string; message: string }[] = [];
+  // shortcut: 기록에 메시지 식별자가 없어 사람 말 조각이 연달아 오면 한 말로 합친다(응답 없는 턴 뒤의 말과도 합쳐짐), 식별자가 생기면 그걸로 경계를 나눈다.
   let prevUser = false;
   for (const raw of updates) {
     const update = rec(rec(raw)?.update);
     const kind = update?.sessionUpdate;
     if (!update || typeof kind !== "string") continue;
+    if (IGNORED.has(kind)) continue;
     if (kind === "user_message_chunk") {
       if (prevUser && turns.length) turns.at(-1)!.user += textOf(update);
       else turns.push({ user: textOf(update), sessionId: rec(raw)?.sessionId, body: [], thought: "", message: "" });
@@ -42,7 +46,7 @@ export function grokHistoryFrom(updates: unknown[], since?: string): TerminalHis
     }
     prevUser = false;
     const turn = turns.at(-1);
-    if (!turn || kind === "available_commands_update" || kind === "current_mode_update") continue;
+    if (!turn) continue;
     if (kind === "agent_thought_chunk") turn.thought += textOf(update);
     else if (kind === "agent_message_chunk") turn.message += textOf(update);
     else turn.body.push({ kind: "grok", msg: { method: "session/update", params: { sessionId: turn.sessionId, update } } });

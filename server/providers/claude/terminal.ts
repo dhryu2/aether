@@ -36,11 +36,21 @@ export function claudeHistoryFrom(msgs: ClaudeSessionMessage[], since?: string):
     if (at < 0) throw new TerminalCursorLostError("터미널 진입 시점의 기록을 찾지 못했다");
     from = at + 1;
   }
-  const events: TerminalHistoryEvent[] = msgs.slice(from).map((m) => {
+  const mapped: TerminalHistoryEvent[] = msgs.slice(from).map((m) => {
     const text = m.type === "user" && m.parent_tool_use_id === null ? humanText(m.message) : undefined;
     if (text !== undefined) return { kind: "user_msg", text };
     return { kind: "sdk", msg: { type: m.type, uuid: m.uuid, session_id: m.session_id, message: m.message, parent_tool_use_id: m.parent_tool_use_id } };
   });
+  // 세션 파일에는 턴 끝 결과가 없다. 대화 중 저장되는 것과 같게, 다음 사람 글 앞과 맨 끝에 성공 결과를 합성해 턴을 닫는다.
+  const turnEnd: TerminalHistoryEvent = { kind: "sdk", msg: { type: "result", subtype: "success", is_error: false } };
+  const events: TerminalHistoryEvent[] = [];
+  let open = false;
+  for (const e of mapped) {
+    if (e.kind === "user_msg" && open) events.push(turnEnd);
+    events.push(e);
+    open = true;
+  }
+  if (open) events.push(turnEnd);
   return { events, cursor: msgs.at(-1)?.uuid ?? since ?? "" };
 }
 

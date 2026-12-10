@@ -55,13 +55,16 @@ export function codexHistoryFrom(thread: Thread, since?: string): TerminalHistor
   const events: TerminalHistoryEvent[] = [];
   const codex = (method: string, params: unknown): TerminalHistoryEvent => ({ kind: "codex", msg: { method, params } }) as TerminalHistoryEvent;
   for (const turn of turns.slice(from)) {
+    // 항목 일부만 담긴 턴을 가져오면 조용히 빠지는 것이 생긴다. 일반 오류로 던져 실패 안내만 남긴다.
+    if (turn.itemsView !== "full") throw new Error(`턴 항목이 전부 실려 오지 않았다(${turn.itemsView})`);
     const bare = { ...turn, items: [] };
+    // 대화 중 저장 순서와 같게 사람 말이 턴 시작보다 앞선다.
+    for (const item of turn.items) {
+      if (item.type === "userMessage") events.push({ kind: "user_msg", text: item.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("") });
+    }
     events.push(codex("turn/started", { threadId: thread.id, turn: { ...bare, status: "inProgress", error: null, completedAt: null, durationMs: null } }));
     for (const item of turn.items) {
-      if (item.type === "userMessage") {
-        events.push({ kind: "user_msg", text: item.content.flatMap((c) => (c.type === "text" ? [c.text] : [])).join("") });
-        continue;
-      }
+      if (item.type === "userMessage") continue;
       events.push(codex("item/completed", { threadId: thread.id, turnId: turn.id, completedAtMs: (turn.completedAt ?? 0) * 1000, item }));
     }
     events.push(codex("turn/completed", { threadId: thread.id, turn: bare }));

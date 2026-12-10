@@ -25,14 +25,18 @@ import { lastWorkPreview } from "./workPreview";
 import type { ProviderEventCodec } from "./codec/types";
 import type { ProviderId } from "../providers/types";
 import { restoreIsolation, type Isolation } from "./isolation";
-import type { AetherEvent, AetherEventBody, DerivedStatus, SessionEffort, SessionListItem, SessionMeta } from "../types";
-import { PERMISSION_MODES, type SlashCommandInfo, type AutoResumePlan, type HandoffFields, type HandoffJob, type HandoffSource, type PermissionMode, type PresenceSession } from "../../shared/http";
+import { stripMutationForPersist, type AetherEvent, type AetherEventBody, type DerivedStatus, type SessionEffort, type SessionListItem, type SessionMeta } from "../types";
+import { PERMISSION_MODES, type SlashCommandInfo, type AutoResumePlan, type HandoffFields, type HandoffJob, type HandoffSource, type PermissionMode, type PresenceSession, type TerminalBlockReason, type TerminalPhase, type TerminalStartRequest, type TerminalStopResponse } from "../../shared/http";
 import { computeAttention, isStickyAttentionKind, type TurnOutcome } from "./attention";
 import { changedFiles, handoffForceWriteText, handoffRequest, handoffTurnAwaitsWork, handoffTurnOutcome, HANDOFF_ASK_ROUNDS_MAX, HANDOFF_CLIENT_ID_PREFIX, latestTodoItems, limitResetsAt, pickHandoffText, recentUserTexts, skeletonHandoff, withHandoffFrame } from "./handoff";
 import { autoResumeStoppedIntent, waitingFromPending, type NotifyIntent } from "../notify/worthNotifying";
 import { AUTO_RESUME_MAX_ATTEMPTS, AUTO_RESUME_TEXT_MAX, nextAttemptAt, readAutoResumeSettings, takeRestartCut, writeRestartCut, type AutoResumeVerdict } from "./autoResume";
 import { st } from "../i18n";
 import { deriveWorkTitle, resolveWorkTitle } from "../../shared/workTitle";
+import { filterUserMsgForPersist } from "./persistFilter";
+import { getPtyHost, sweepOrphans } from "./terminal/ptyHost";
+import { TERMINAL_LIMITS, TerminalRun } from "./terminal/terminalRun";
+import { TerminalCursorLostError } from "../providers/types";
 import { forgetRewoundLetters, parseHiddenRanges, previewRewind, rewindDisk, RewindError, sessionWasRewound, type HiddenRange, type RewindOutcome } from "./rewind";
 
 /** 보관한 세션을 읽기 전용 기록으로 정리하기까지의 시간. */
@@ -122,6 +126,30 @@ export class ModelRejectedError extends Error {
   }
 }
 
+/** 터미널이 열려 있는 세션에 대화 실행기를 띄우려 했다. 터미널을 닫기 전에는 같은 대화를 두 곳에서 쓸 수 없다. */
+export class TerminalActiveError extends Error {
+  constructor() {
+    super("terminal_active");
+    this.name = "TerminalActiveError";
+  }
+}
+
+/** 터미널을 열거나 닫을 수 없는 사유. code는 화면과 API가 그대로 쓴다. */
+export class TerminalBlockedError extends Error {
+  constructor(readonly code: TerminalBlockReason | "terminal_inactive") {
+    super(code);
+    this.name = "TerminalBlockedError";
+  }
+}
+
+/** 세션 하나의 터미널 상태. 슬롯이 있는 동안 그 세션의 대화 실행기는 뜨지 않는다. finishing은 닫는 절차가 한 번만 돌게 하는 약속. */
+type TerminalSlot = { phase: TerminalPhase; run?: TerminalRun; finishing?: Promise<TerminalStopResponse> };
+
+/** 터미널 진입·복귀 때 provider 기록을 읽는 상한(ms). */
+const TERMINAL_HISTORY_TIMEOUT_MS = 30_000;
+/** 터미널 종료 때 서버가 기다리는 전체 상한(ms). */
+const TERMINAL_SHUTDOWN_CAP_MS = 2500;
+
 // 세션 id는 Aether가 randomUUID로 발급 — provider와 무관한 우리 형식이라 여기서 검증한다.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -135,6 +163,13 @@ class SessionManager {
   };
   /** 되돌리기가 진행 중인 세션. 실행기가 끝난 뒤에도 끝날 때까지 이 세션의 입력을 막는다. */
   private rewindsInFlight = new Set<string>();
+  /** 터미널 상태 기계. 슬롯이 있으면 대화 실행기가 뜨지 않는다(getOrResume이 막는다). */
+  private terminals = new Map<string, TerminalSlot>();
+  private shuttingDownTerminals = false;
+  /** 이번 서버 프로세스가 시작한 시각. 지난 서버의 터미널 자손을 가려내는 데 쓴다. */
+  private readonly serverStartedAt = Date.now() - process.uptime() * 1000;
+  /** 가져오기가 실패했을 때 다시 읽기까지의 간격(ms). 시험에서 줄인다. */
+  terminalImportRetryMs = 5000;
   private presenceSubs = new Set<(update: PresenceSession) => void>();
   private lastPresence = new Map<string, string>();
   private bgHoldTimers = new Map<string, { until: number; timer: ReturnType<typeof setTimeout> }>();
@@ -215,8 +250,8 @@ class SessionManager {
   }
 
   /** 잠든 세션에 사건을 쓴다. 실행기는 띄우지 않는다. */
-  appendDetached(id: string, body: AetherEventBody): AetherEvent {
-    const ev = openEventLog(id).write(body, (ev) => ev);
+  appendDetached(id: string, body: AetherEventBody, prepare: (ev: AetherEvent) => AetherEvent | null = (ev) => ev): AetherEvent {
+    const ev = openEventLog(id).write(body, prepare);
     if (!ev) throw new Error("세션 사건 기록기를 닫았다");
     return ev;
   }
@@ -539,6 +574,13 @@ class SessionManager {
         this.disk.set(id, { meta: meta ?? { id }, status: "corrupted", resumeError: error });
       }
     }
+    // 지난 서버가 터미널을 연 채 끝났다. 정리와 가져오기가 끝날 때까지 대화 실행기를 막는다.
+    const interruptedTerminals: string[] = [];
+    for (const [id, e] of this.disk) {
+      if (e.status === "corrupted" || !e.meta.terminal) continue;
+      this.terminals.set(id, { phase: "stopping" });
+      interruptedTerminals.push(id);
+    }
     this.restoreAutoResumes();
     this.restoreRestartCuts(takeRestartCut());
     // 인계서를 쓰던 턴은 재시작으로 끊겼다. 한도 대기와 복사 결과만 남긴다.
@@ -550,6 +592,7 @@ class SessionManager {
         void reportError(error, { component: "session", operation: "session.handoff.restore", session_id: id });
       }
     }
+    if (interruptedTerminals.length) void this.recoverTerminals(interruptedTerminals);
     return n;
   }
 
@@ -616,6 +659,8 @@ class SessionManager {
   getOrResume(id: string): LiveSession {
     // 실행기가 끝난 뒤 되돌리기가 끝나기 전에 새 객체를 만들면 옛 숨김 범위와 키로 시작해 메타를 덮는다.
     if (this.rewindsInFlight.has(id)) throw new RewindError("busy");
+    // 터미널이 같은 대화를 열고 있다. 이 검사가 동시 사용을 막는 유일한 잠금이다(provider에 따라 자체 잠금이 없다).
+    if (this.terminals.has(id)) throw new TerminalActiveError();
     if (!store.diaryAcceptsInput(id)) throw classifyError(new Error(st("routes.sessions.diaryBusy")), "user_action");
     const live = this.sessions.get(id);
     if (live && !live.isEnded) return live;
@@ -826,6 +871,12 @@ class SessionManager {
     if (!UUID_RE.test(id)) return false;
     const target = this.workspaceTarget(id);
     if (target) discardIsolatedWorkspace(target.cwd, target.workspaceSource, { force: true });
+    // 터미널이 열려 있으면 기록을 가져오지 않고 끈다. 슬롯을 먼저 지워 진행 중인 진입·복귀가 이 세션에 더 쓰지 못하게 한다.
+    const termSlot = this.terminals.get(id);
+    if (termSlot) {
+      this.terminals.delete(id);
+      void termSlot.run?.stop("shutdown").catch((e) => void reportError(e, { component: "session", operation: "session.terminal.stop_on_delete", session_id: id }));
+    }
     const live = this.sessions.get(id);
     if (live) {
       try {
@@ -931,6 +982,7 @@ class SessionManager {
       archivedAt: s.archivedAt,
       ...autoResumeField(s.autoResume),
       ...handoffField(s),
+      ...this.terminalField(s.id),
       ...this.attentionFieldsForLive(s),
     }));
     const disk = [...this.disk.entries()]
@@ -966,6 +1018,7 @@ class SessionManager {
         archivedAt: e.meta.archivedAt,
         ...autoResumeField(e.meta.autoResume),
         ...handoffField(e.meta),
+        ...this.terminalField(id),
         ...this.attentionFieldsForDisk(e),
       }));
     return [...live, ...disk];
@@ -1050,6 +1103,290 @@ class SessionManager {
     this.writeAutoResume(live.id, { ...plan, at: nextAttemptAt(plan.attempts, until) });
   }
 
+  // ── 터미널 뷰 전환 ──
+  //   세션을 provider의 터미널 화면으로 잠시 넘긴다. 그동안 Aether의 대화 실행기는 내려가 있고(슬롯이 있는 동안 getOrResume이 막는다),
+  //   돌아올 때 터미널에서 오간 대화를 provider 기록에서 읽어 이 세션의 기록에 붙인다.
+
+  private terminalField(id: string): { terminal?: TerminalPhase } {
+    const phase = this.terminals.get(id)?.phase;
+    return phase ? { terminal: phase } : {};
+  }
+
+  private emitTerminalPresence(id: string) {
+    const live = this.sessions.get(id);
+    if (live) return this.emitPresence(this.toPresenceFromLive(live));
+    const entry = this.disk.get(id);
+    if (entry) this.emitPresence(this.toPresenceFromDisk(id, entry));
+  }
+
+  terminalPhaseOf(id: string): TerminalPhase | undefined {
+    return this.terminals.get(id)?.phase;
+  }
+
+  terminalRunOf(id: string): TerminalRun | undefined {
+    return this.terminals.get(id)?.run;
+  }
+
+  /** 지금 이 세션을 터미널로 넘길 수 없는 이유. 없으면 undefined. 동기라 진입 직전에 부르면 경쟁 없이 판정된다. */
+  terminalBlockReason(id: string): TerminalBlockReason | undefined {
+    if (this.terminals.has(id)) return "transitioning";
+    if (this.terminals.size >= TERMINAL_LIMITS.maxTerminals) return "limit";
+    return this.terminalContentReason(id);
+  }
+
+  /** 슬롯과 개수 제한을 뺀 사유. 잠재우기 판정(canSleep)과 같은 기준이고 쉬는 시간 조건만 없다. */
+  private terminalContentReason(id: string): TerminalBlockReason | undefined {
+    const live = this.sessions.get(id);
+    const m = live ?? this.disk.get(id)?.meta;
+    if (!m) return undefined;
+    if (this.isArchived(id)) return "archived";
+    if (live ? !!live.isolation : !!restoreIsolation(m.isolation)) return "isolated";
+    if (this.rewindsInFlight.has(id) || !store.diaryAcceptsInput(id)) return "busy";
+    if (live) {
+      if (live.pendingPermissions().length || live.pendingQuestionList().length || live.pendingPlanList().length) return "waiting";
+      if (live.backgroundTasks.length) return "background";
+      if (this.isBusyLive(live)) return "busy";
+    }
+    if (!m.resumeKey) return "no_resume_key";
+    const job = m.handoffJob;
+    if ((this.handoffWatch.has(id) && job?.state !== "asking") || job?.state === "writing") return "handoff";
+    const plan = m.autoResume;
+    if (plan && (plan.at !== undefined || !plan.gaveUp)) return "auto_resume";
+    return undefined;
+  }
+
+  private writeTerminalMeta(id: string, terminal: SessionMeta["terminal"]) {
+    const entry = this.disk.get(id);
+    if (!entry) return;
+    const { terminal: _old, ...rest } = entry.meta;
+    entry.meta = terminal ? { ...rest, terminal } : rest;
+    store.saveMeta(entry.meta as SessionMeta);
+  }
+
+  /**
+   * 세션을 터미널로 넘긴다. 이미 열려 있으면 "already".
+   * 슬롯은 첫 await 전에 동기로 잡는다 — 그 뒤로는 같은 세션의 두 번째 진입도 대화 실행기도 막힌다.
+   */
+  async enterTerminal(id: string, req: TerminalStartRequest): Promise<"started" | "already"> {
+    if (this.terminals.get(id)?.phase === "running") return "already";
+    if (!this.sessions.has(id) && !this.disk.has(id)) throw classifyError(new Error(st("notice.session.notFound")), "user_action");
+    const reason = this.terminalBlockReason(id);
+    if (reason) throw new TerminalBlockedError(reason);
+    const slot: TerminalSlot = { phase: "starting" };
+    this.terminals.set(id, slot);
+    this.emitTerminalPresence(id);
+    const stillOurs = () => this.terminals.get(id) === slot;
+    let startedNotice = false;
+    try {
+      const live = this.sessions.get(id);
+      if (live) {
+        await Promise.allSettled([live.refreshCommandCatalog(SLEEP_COMMANDS_TIMEOUT_MS), live.refreshPolicyForSleep(SLEEP_COMMANDS_TIMEOUT_MS)]);
+        if (!stillOurs()) throw new TerminalBlockedError("transitioning");
+        // 목록을 받는 사이 일이 생겼을 수 있다. 여기서 sleep까지는 동기다.
+        const again = this.terminalContentReason(id);
+        if (again) throw new TerminalBlockedError(again);
+        if (this.sessions.get(id) !== live || !this.sleep(live)) throw new TerminalBlockedError("busy");
+      }
+      await this.settledSleep(id);
+      const entry = this.disk.get(id);
+      if (!stillOurs() || !entry?.meta.resumeKey || !entry.meta.cwd) throw new TerminalBlockedError("transitioning");
+      const target = { resumeKey: entry.meta.resumeKey, cwd: entry.meta.cwd };
+      const services = providerEntry(storedProviderId(entry.meta.provider)).services;
+      let cursor: string;
+      try {
+        cursor = (await services.terminal.history(target, undefined, TERMINAL_HISTORY_TIMEOUT_MS)).cursor;
+      } catch (e) {
+        void reportError(e, { component: "session", operation: "session.terminal.cursor", session_id: id });
+        throw new TerminalBlockedError("history_unavailable");
+      }
+      let launch;
+      try {
+        launch = await services.terminal.launch({ sessionId: id, ...target, model: entry.meta.model, effort: entry.meta.effort, permissionMode: entry.meta.permissionMode ?? "manual" });
+      } catch (e) {
+        void reportError(e, { component: "session", operation: "session.terminal.launch", session_id: id });
+        throw new TerminalBlockedError("launch_failed");
+      }
+      if (!stillOurs()) throw new TerminalBlockedError("transitioning");
+      await this.appendDetachedDurable(id, { kind: "notice", notice: "terminal_started" });
+      startedNotice = true;
+      let run: TerminalRun;
+      try {
+        run = await TerminalRun.create({ id, host: getPtyHost(), spawn: { ...launch, cwd: target.cwd, cols: req.cols, rows: req.rows }, owner: req.clientId });
+        await run.started();
+      } catch (e) {
+        void reportError(e, { component: "session", operation: "session.terminal.spawn", session_id: id });
+        const code = (e as { code?: string }).code;
+        throw new TerminalBlockedError(code === "unavailable" ? "unavailable" : "launch_failed");
+      }
+      if (!stillOurs()) {
+        void run.stop("shutdown").catch(() => {});
+        throw new TerminalBlockedError("transitioning");
+      }
+      this.writeTerminalMeta(id, { startedAt: run.startedAt ?? Date.now(), cursor, token: run.token ?? "", pid: run.pid });
+      slot.run = run;
+      slot.phase = "running";
+      run.onExit(() => {
+        if (!this.shuttingDownTerminals && this.terminals.get(id) === slot) void this.finishTerminal(id);
+      });
+      this.emitTerminalPresence(id);
+      return "started";
+    } catch (e) {
+      await this.abortTerminalEntry(id, slot, startedNotice);
+      throw e;
+    }
+  }
+
+  /** 진입 실패 정리. 슬롯과 meta 표시를 지우고, 시작 안내를 이미 남겼으면 실패 안내로 닫는다. 잠든 대화 세션으로 남는다. */
+  private async abortTerminalEntry(id: string, slot: TerminalSlot, startedNotice: boolean) {
+    if (this.terminals.get(id) !== slot) return;
+    try {
+      if (this.disk.get(id)?.meta.terminal) this.writeTerminalMeta(id, undefined);
+      if (startedNotice) await this.appendDetachedDurable(id, { kind: "notice", notice: "terminal_ended", detail: st("notice.terminal.startFailed") });
+    } catch (e) {
+      void reportError(e, { component: "session", operation: "session.terminal.abort", session_id: id });
+    } finally {
+      if (this.terminals.get(id) === slot) {
+        this.terminals.delete(id);
+        this.emitTerminalPresence(id);
+      }
+    }
+  }
+
+  /** 사용자가 터미널을 닫는다. 기록을 가져오기까지 기다려 결과를 돌려준다. */
+  async exitTerminal(id: string): Promise<TerminalStopResponse> {
+    const slot = this.terminals.get(id);
+    if (slot?.phase !== "running" && !slot?.finishing) throw new TerminalBlockedError(slot ? "transitioning" : "terminal_inactive");
+    return this.finishTerminal(id);
+  }
+
+  /** 터미널을 끄고 기록을 가져와 대화 세션으로 돌린다. DELETE와 터미널 자진 종료가 겹쳐도 한 번만 돈다. */
+  private finishTerminal(id: string): Promise<TerminalStopResponse> {
+    const slot = this.terminals.get(id);
+    if (!slot) return Promise.resolve({ ok: true, imported: 0 });
+    slot.finishing ??= (async () => {
+      slot.phase = "stopping";
+      this.emitTerminalPresence(id);
+      try {
+        await slot.run?.stop("user");
+      } catch (e) {
+        void reportError(e, { component: "session", operation: "session.terminal.stop", session_id: id });
+      }
+      return this.completeTerminal(id, slot, { import: true, cursor: this.disk.get(id)?.meta.terminal?.cursor });
+    })();
+    return slot.finishing;
+  }
+
+  /** 가져오기, 복귀 안내, meta 표시 삭제, 잠든 세션으로 전환, 슬롯 삭제. 중간에 세션이 지워지면 더 쓰지 않는다. */
+  private async completeTerminal(id: string, slot: TerminalSlot, opts: { import: boolean; cursor?: string }): Promise<TerminalStopResponse> {
+    const ours = () => this.terminals.get(id) === slot;
+    let imported = 0;
+    let failed = false;
+    try {
+      if (opts.import && ours()) {
+        ({ imported, failed } = await this.importTerminalHistory(id, opts.cursor));
+        if (ours()) await this.appendDetachedDurable(id, { kind: "notice", notice: "terminal_ended", detail: st(failed ? "notice.terminal.importFailed" : "notice.terminal.ended") });
+      }
+    } catch (e) {
+      failed = true;
+      void reportError(e, { component: "session", operation: "session.terminal.complete", session_id: id });
+    } finally {
+      if (ours()) {
+        try {
+          this.writeTerminalMeta(id, undefined);
+          const entry = this.disk.get(id);
+          if (entry) {
+            entry.slept = true;
+            entry.status = "ended";
+          }
+        } catch (e) {
+          void reportError(e, { component: "session", operation: "session.terminal.meta_clear", session_id: id });
+        }
+        this.terminals.delete(id);
+        this.emitTerminalPresence(id);
+      }
+    }
+    return { ok: true, imported, ...(failed ? { importFailed: true as const } : {}) };
+  }
+
+  /**
+   * 터미널에서 오간 대화를 provider 기록에서 읽어 이 세션의 기록에 붙인다. 읽기만 한 번 다시 시도하고, 쓰다가 실패하면 다시 쓰지 않는다(중복 방지).
+   * 커서를 못 찾으면(TerminalCursorLostError) 아무것도 쓰지 않고 실패로 돌려준다.
+   * shortcut: 쓰는 도중 서버가 죽으면 이미 쓴 일부가 다음 부팅의 가져오기와 겹쳐 중복될 수 있다, 중복 신고가 들어오면 사건마다 원본 식별자로 거른다.
+   * shortcut: 가져온 사건은 검색 글자 색인에 바로 들어가지 않고 다음 서버 시작의 색인 맞추기가 채운다(그 단계가 복구보다 먼저 돌아 부팅 중 가져온 것도 한 번 더 시작해야 보인다), 바로 보여야 하면 가져온 뒤 그 세션의 색인을 다시 만든다.
+   */
+  private async importTerminalHistory(id: string, cursor: string | undefined): Promise<{ imported: number; failed: boolean }> {
+    const entry = this.disk.get(id);
+    const meta = entry?.meta;
+    if (!entry || !meta?.resumeKey || !meta.cwd) return { imported: 0, failed: true };
+    const services = providerEntry(storedProviderId(meta.provider)).services;
+    let history: Awaited<ReturnType<typeof services.terminal.history>> | undefined;
+    for (let attempt = 0; !history; attempt++) {
+      try {
+        history = await services.terminal.history({ resumeKey: meta.resumeKey, cwd: meta.cwd }, cursor, TERMINAL_HISTORY_TIMEOUT_MS);
+      } catch (e) {
+        if (e instanceof TerminalCursorLostError || attempt >= 1) {
+          void reportError(e, { component: "session", operation: "session.terminal.import", session_id: id });
+          return { imported: 0, failed: true };
+        }
+        await new Promise<void>((r) => setTimeout(r, this.terminalImportRetryMs));
+      }
+    }
+    let imported = 0;
+    let human = false;
+    try {
+      const codec = this.codecOf(id);
+      const filter = codec.persistFilter();
+      for (const ev of store.readRecentEvents(id)) filter.restore(ev);
+      for (const body of history.events) {
+        if (body.kind === "user_msg") {
+          this.appendDetached(id, body, (ev) => filterUserMsgForPersist(stripMutationForPersist(ev)));
+          human = true;
+        } else if (codec.isLiveOnly(body)) continue;
+        else this.appendDetached(id, body as AetherEventBody, (ev) => filter.apply(stripMutationForPersist(ev)));
+        imported++;
+      }
+    } catch (e) {
+      void reportError(e, { component: "session", operation: "session.terminal.import_write", session_id: id });
+      return { imported, failed: true };
+    } finally {
+      if (human && this.disk.get(id) === entry) {
+        const now = Date.now();
+        entry.meta = { ...entry.meta, lastInputAt: now, lastActivityAt: now };
+        entry.lastActivityAt = now;
+      }
+    }
+    return { imported, failed: false };
+  }
+
+  /** 부팅 때 지난 서버가 열어 둔 터미널을 정리한다: 남은 자손을 끄고, 아직 안 가져왔으면 가져온다. 끝날 때까지 대화 실행기는 막혀 있다. */
+  private async recoverTerminals(ids: string[]) {
+    for (const id of ids) {
+      const slot = this.terminals.get(id);
+      const rec = this.disk.get(id)?.meta.terminal;
+      if (!slot || !rec) continue;
+      let ended = false;
+      try {
+        if (rec.pid !== undefined) await sweepOrphans({ pid: rec.pid, token: rec.token, startedAt: rec.startedAt }, this.serverStartedAt);
+        ended = store.tailInfo(id, this.codecOf(id)).lastNotice === "terminal_ended";
+      } catch (e) {
+        void reportError(e, { component: "session", operation: "session.terminal.recover", session_id: id });
+      }
+      slot.finishing = this.completeTerminal(id, slot, { import: !ended, cursor: rec.cursor });
+      await slot.finishing;
+    }
+  }
+
+  /** 서버 종료 때 모든 터미널을 끈다. 기록은 가져오지 않고 meta 표시를 남겨, 다음 부팅이 가져오게 한다. */
+  async stopAllTerminals(): Promise<void> {
+    this.shuttingDownTerminals = true;
+    const runs = [...this.terminals.values()].flatMap((s) => (s.run ? [s.run] : []));
+    if (!runs.length) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cap = new Promise<void>((r) => (timer = setTimeout(r, TERMINAL_SHUTDOWN_CAP_MS)));
+    await Promise.race([Promise.allSettled(runs.map((r) => r.stop("shutdown"))), cap]);
+    clearTimeout(timer);
+  }
+
   /** 지금 대화를 받을 수 없을 만큼 바쁜가. 살아 있든 잠들어 있든 같은 기준이다(작업 대기열이 쓴다). */
   isBusy(id: string): boolean {
     const live = this.sessions.get(id);
@@ -1088,6 +1425,7 @@ class SessionManager {
     const live = this.sessions.get(id);
     // shortcut: 일하는 중 미루기는 60초 고정이다. 계속 바쁘면 무한히 미룬다. 문제가 보이면 상한을 둔다.
     const busy =
+      this.terminals.has(id) ||
       !store.diaryAcceptsInput(id) ||
       (!!live && (live.isTurnOpen || live.hasPendingInput || live.isRewinding || live.hasBlockingCommand || ["running", "waiting", "background"].includes(this.attentionFieldsForLive(live, false).attention ?? "")));
     if (busy) {
@@ -1792,6 +2130,7 @@ class SessionManager {
       archivedAt: s.archivedAt,
       ...autoResumeField(s.autoResume),
       ...handoffField(s),
+      ...this.terminalField(s.id),
       ...(att.backgroundTasks ? { backgroundTasks: att.backgroundTasks, backgroundCanStop: att.backgroundCanStop } : {}),
     };
   }
@@ -1822,6 +2161,7 @@ class SessionManager {
       archivedAt: e.meta.archivedAt,
       ...autoResumeField(e.meta.autoResume),
       ...handoffField(e.meta),
+      ...this.terminalField(id),
     };
   }
 

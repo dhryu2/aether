@@ -16,6 +16,20 @@ export const notice: Dict = {
     en: "Background work tried to use a tool, so its result was discarded.",
   },
 
+  // 터미널 뷰에서 돌아왔을 때 기록에 남기는 한 줄.
+  "notice.terminal.ended": {
+    ko: "터미널 사용을 마쳤어요. 다음 대화는 Aether 설정값(모델, 권한)으로 이어 가요",
+    en: "Terminal session ended. The conversation continues with Aether's settings (model, permissions)",
+  },
+  "notice.terminal.importFailed": {
+    ko: "터미널에서 나눈 대화를 기록으로 가져오지 못했어요. 대화는 그대로 이어서 할 수 있어요",
+    en: "Could not import the terminal conversation into the record. You can still continue the conversation",
+  },
+  "notice.terminal.startFailed": {
+    ko: "터미널을 시작하지 못했어요",
+    en: "Could not start the terminal",
+  },
+
   // 모델을 바꾼 뒤 지금 권한 모드를 쓸 수 없어 수동으로 내렸을 때. 넓은 권한을 몰래 유지하지 않고 알린다.
   "notice.permission.lowered": {
     ko: "이 모델에서는 지금 권한 모드를 쓸 수 없어 수동으로 바꿨어요",

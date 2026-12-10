@@ -43,22 +43,22 @@ const alive = (pid: number) => {
 };
 
 // ---------- 실제 PTY ----------
-const liveIds: { host: PtyHost; id: string }[] = [];
+const liveIds: { host: PtyHost; id: string; exited: () => boolean }[] = [];
 function realRun(host: PtyHost, id: string, args: string[], env: NodeJS.ProcessEnv = { PATH: process.env.PATH }) {
   const events: PtyHostEvent[] = [];
   host.onEvent((e) => e.id === id && events.push(e));
-  liveIds.push({ host, id });
   host.send({ op: "spawn", id, file: process.execPath, args: [FAKE, ...args], cwd: os.tmpdir(), env, cols: 100, rows: 30 });
   const out = () => events.filter((e) => e.ev === "data").map((e) => (e as { data: string }).data).join("");
   const spawned = () => events.find((e) => e.ev === "spawned") as Extract<PtyHostEvent, { ev: "spawned" }> | undefined;
   const exited = () => events.find((e) => e.ev === "exit") as Extract<PtyHostEvent, { ev: "exit" }> | undefined;
+  liveIds.push({ host, id, exited: () => !!exited() });
   return { events, out, spawned, exited };
 }
 
 console.log("[PTY 실행부]");
 const host = createPtyHost();
 try {
-  // 1) spawn
+  // spawn
   const a = realRun(host, "p1", ["echo"]);
   await waitFor(() => a.out().includes("fake-tui ready"));
   const sp = a.spawned();
@@ -68,7 +68,7 @@ try {
   host.send({ op: "kill", id: "p1", mode: "user" });
   await waitFor(() => !!a.exited());
 
-  // 2·3) env
+  // env
   process.env.AETHER_TEST_MARKER = "must-not-leak";
   const e1 = realRun(host, "p2", ["env"], { PATH: process.env.PATH, FOO: "bar", GONE: undefined });
   await waitFor(() => /\{.*\}/.test(a.out() + e1.out()) && /\}/.test(e1.out()));
@@ -86,7 +86,7 @@ try {
   await waitFor(() => !!e2.exited());
   delete process.env.AETHER_TEST_MARKER;
 
-  // 4) 쉬는 TUI는 HUP으로 바로 끝난다
+  // 쉬는 TUI는 HUP으로 바로 끝난다
   const r4 = realRun(host, "p4", ["echo"]);
   await waitFor(() => r4.out().includes("ready"));
   let t0 = Date.now();
@@ -94,7 +94,7 @@ try {
   await waitFor(() => !!r4.exited());
   check(!!r4.exited() && Date.now() - t0 < 500, "user 종료: 쉬는 TUI는 HUP으로 0.5초 안에 끝난다", Date.now() - t0);
 
-  // 5) HUP 무시 → 약 2초에 TERM, HUP·TERM 무시 → 약 3초에 KILL
+  // HUP 무시 → 약 2초에 TERM, HUP·TERM 무시 → 약 3초에 KILL
   const r5 = realRun(host, "p5a", ["ignore-hup"]);
   await waitFor(() => !!r5.spawned());
   await sleep(300);
@@ -112,7 +112,7 @@ try {
   dt = Date.now() - t0;
   check(dt >= 2800 && dt < 3500, "user 종료: HUP·TERM을 무시하면 약 3초에 KILL로 끝난다(3.5초 안)", dt);
 
-  // 6) 자손 정리: 분리된 node(표지)와 같은 그룹의 sleep(그룹)
+  // 자손 정리: 분리된 node(표지)와 같은 그룹의 sleep(그룹)
   const r6 = realRun(host, "p6", ["children"]);
   await waitFor(() => /sleep=\d+/.test(r6.out()));
   const m6 = /detached=(\d+) sleep=(\d+)/.exec(r6.out());
@@ -122,7 +122,7 @@ try {
   await waitFor(() => !!r6.exited(), 6000);
   check(!alive(dPid) && !alive(sPid), "자손: exit 사건 전에 분리된 node와 sleep이 모두 사라진다", { dPid: alive(dPid), sPid: alive(sPid) });
 
-  // 7) shutdown은 2.5초 안
+  // shutdown은 2.5초 안
   const r7 = realRun(host, "p7", ["ignore-hup-term"]);
   await waitFor(() => !!r7.spawned());
   await sleep(300);
@@ -137,28 +137,84 @@ try {
   await waitFor(() => !!r9.exited());
   check(r9.events.filter((e) => e.ev === "exit").length === 1, "스스로 끝나면 exit가 한 번 나온다");
 } finally {
-  for (const { host: h, id } of liveIds) h.send({ op: "kill", id, mode: "shutdown" });
-  await sleep(300);
+  for (const { host: h, id, exited } of liveIds) if (!exited()) h.send({ op: "kill", id, mode: "shutdown" });
+  await waitFor(() => liveIds.every((l) => l.exited()), 6000); // 정리가 끝나야 분리된 자식이 남지 않는다
 }
 
-// 8) 부팅 때 남은 자손 정리
+// 가짜 PTY와 가짜 프로세스 표로 종료 사다리의 예외 경로를 본다
+{
+  function fakePtyHost(listImpl: () => Promise<ProcInfo[]>) {
+    const sigs: { sig: string; at: number }[] = [];
+    let exitFn: (e: { exitCode: number; signal?: number }) => void = () => {};
+    const fakePty = { pid: 4242, onData() {}, onExit: (fn: typeof exitFn) => void (exitFn = fn), write() {}, resize() {}, pause() {}, resume() {}, kill() {} };
+    const t0 = Date.now();
+    const procs = {
+      list: listImpl,
+      kill: (pid: number, sig: string) => {
+        sigs.push({ sig, at: Date.now() - t0 });
+        if (sig === "SIGKILL" && pid === 4242) exitFn({ exitCode: 0, signal: 9 });
+      },
+    };
+    const h = createPtyHost({ loadPty: async () => ({ spawn: () => fakePty }), procs: procs as never, platform: "darwin" });
+    const evs: PtyHostEvent[] = [];
+    h.onEvent((e) => evs.push(e));
+    h.send({ op: "spawn", id: "f", file: "x", args: [], cwd: "/", env: {}, cols: 80, rows: 24 });
+    return { h, sigs, evs, exited: () => evs.some((e) => e.ev === "exit") };
+  }
+  const stubborn = (delay = 0) => async (): Promise<ProcInfo[]> => (await sleep(delay), [{ pid: 4242, pgid: 4242, startedAt: 0, hasToken: () => false }]);
+
+  // 프로세스 조회가 계속 실패해도 TUI 자신에게 신호가 가고 끝내 exit가 나온다
+  const f1 = fakePtyHost(async () => { throw new Error("ps failed"); });
+  await sleep(100);
+  f1.h.send({ op: "kill", id: "f", mode: "user" });
+  await waitFor(f1.exited, 6000);
+  check(f1.sigs.some((x) => x.sig === "SIGHUP") && f1.sigs.some((x) => x.sig === "SIGKILL") && f1.exited(), "조회 실패: 알던 대상(TUI)에 HUP과 마지막 KILL을 보내고 exit가 나온다", f1.sigs);
+
+  // shutdown은 조회가 느려도 2.5초 상한 근처에서 KILL한다
+  const f2 = fakePtyHost(stubborn(800));
+  await sleep(100);
+  const s2 = Date.now();
+  f2.h.send({ op: "kill", id: "f", mode: "shutdown" });
+  await waitFor(f2.exited, 6000);
+  check(f2.exited() && Date.now() - s2 < 3300 && f2.sigs.some((x) => x.sig === "SIGKILL"), "shutdown 상한: 느린 프로세스 표에서도 상한 근처에서 KILL한다", Date.now() - s2);
+
+  // user 정리가 도는 중 shutdown이 오면 TERM 단계를 건너뛰고 상한 안에 끝낸다
+  const f3 = fakePtyHost(stubborn());
+  await sleep(100);
+  const s3 = Date.now();
+  f3.h.send({ op: "kill", id: "f", mode: "user" });
+  await sleep(1500);
+  f3.h.send({ op: "kill", id: "f", mode: "shutdown" });
+  await waitFor(f3.exited, 6000);
+  check(f3.exited() && !f3.sigs.some((x) => x.sig === "SIGTERM") && Date.now() - s3 < 2700, "승격: 도는 중인 user 정리가 shutdown으로 올라 TERM 없이 약 2초에 KILL한다", { ms: Date.now() - s3, sigs: f3.sigs });
+}
+
+// 부팅 때 남은 자손 정리
 {
   const killed: number[] = [];
   const mk = (pid: number, pgid: number, startedAt: number, token?: string): ProcInfo => ({ pid, pgid, startedAt, hasToken: (t) => t === token });
   const table = (list: ProcInfo[]) => ({ list: async () => list, kill: (pid: number) => void killed.push(pid) });
   const rec = { pid: 100, token: "tok", startedAt: 100_000 };
   const serverStartedAt = 200_000;
-  let n = await sweepOrphans(rec, serverStartedAt, table([mk(100, 100, 100_500), mk(101, 100, 150_000), mk(900, 900, 150_000), mk(555, 1, 50, "tok")]));
+  let n = await sweepOrphans(rec, serverStartedAt, table([mk(100, 100, 100_500), mk(101, 100, 150_000), mk(900, 900, 150_000), mk(555, 555, 50, "tok")]), { bootedAt: 0, selfPid: 424242 });
   check(n === 3 && killed.sort().join() === "100,101,555", "고아 정리: 표지 일치와 그룹+시간창 안은 끈다", killed);
   killed.length = 0;
-  n = await sweepOrphans(rec, serverStartedAt, table([mk(100, 100, 10_000), mk(101, 100, 20_000)]));
+  n = await sweepOrphans(rec, serverStartedAt, table([mk(100, 100, 10_000), mk(101, 100, 20_000)]), { bootedAt: 0, selfPid: 424242 });
   check(n === 0 && killed.length === 0, "고아 정리: 그룹만 같고 표지가 없고 터미널 시작 전이면 안 끈다(pid 재사용)", killed);
   killed.length = 0;
-  n = await sweepOrphans(rec, serverStartedAt, table([mk(100, 100, 10_000), mk(101, 100, 10_000, "tok")]));
-  check(killed.sort().join() === "100,101", "고아 정리: 그룹 안에 표지가 보이는 구성원이 있으면 그룹을 끈다", killed);
+  n = await sweepOrphans(rec, serverStartedAt, table([mk(101, 100, 10_000, "tok"), mk(102, 100, 150_000)]), { bootedAt: 0, selfPid: 424242 });
+  check(killed.sort().join() === "101,102", "고아 정리: 대표가 죽었고 그룹 안에 표지가 보이는 구성원이 있으면 그룹을 끈다", killed);
+  killed.length = 0;
+  const opts = { bootedAt: 0, selfPid: 424242 };
+  n = await sweepOrphans(rec, serverStartedAt, table([mk(100, 100, 190_000), mk(101, 100, 190_000)]), opts);
+  check(n === 0 && killed.length === 0, "고아 정리: 재부팅 뒤 같은 pid가 서버 시작 직전에 떠 있으면(시작 시각 불일치) 안 끈다", killed);
+  n = await sweepOrphans(rec, serverStartedAt, table([mk(100, 100, 100_500), mk(101, 100, 100_500)]), { bootedAt: 150_000, selfPid: 424242 });
+  check(n === 0 && killed.length === 0, "고아 정리: 기록이 시스템 부팅보다 이르면 아무것도 안 끈다", killed);
+  n = await sweepOrphans({ pid: 700, token: "tok", startedAt: 100_000 }, serverStartedAt, table([mk(700, 700, 100_500), mk(777, 700, 100_500, "tok"), mk(780, 780, 100_500, "tok"), mk(1, 1, 0, "tok")]), { bootedAt: 0, selfPid: 777 });
+  check(n === 1 && killed.join() === "780", "고아 정리: 서버 자신과 그 그룹, pid 1은 언제나 뺀다", killed);
 }
 
-// 9) 불러오기 실패
+// 불러오기 실패
 {
   const warns: unknown[] = [];
   const origWarn = console.warn;
@@ -214,7 +270,7 @@ const settle = () => sleep(150);
 const mirrorOf = (run: unknown) => (run as { term: any }).term;
 
 {
-  // R1 스냅샷 복원
+  // 스냅샷 복원
   const { run, emit } = await mkRun(60, 20);
   emit("\x1b[?1049h\x1b[2J\x1b[3;5Hhello\x1b[10;20HX\x1b[5;7H");
   await settle();
@@ -228,7 +284,7 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   check(b2.type === "alternate" && linesOf(mirrorOf(run)) === linesOf(t2) && b1.cursorX === b2.cursorX && b1.cursorY === b2.cursorY, "스냅샷을 새 터미널에 쓰면 글자와 커서(대체 화면 포함)가 같다", [b1.cursorX, b1.cursorY, b2.cursorX, b2.cursorY]);
 }
 {
-  // R2 출력 도중 접속
+  // 출력 도중 접속
   const { run, emit, h } = await mkRun(80, 24);
   for (let i = 0; i < 50; i++) emit(`line-${i}\r\n`);
   const v = viewer();
@@ -243,7 +299,7 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   check(v.msgs.at(-1)?.t === "exit", "exit 사건이 화면에 전해진다");
 }
 {
-  // R3 묶기
+  // 묶기
   const { run, emit } = await mkRun();
   const v = viewer();
   run.attach(v.v);
@@ -265,7 +321,7 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   check(v.outs() === 1 && (v.msgs[0].at ?? 0) - t1 < 40, "묶기: 입력 직후에는 약 16ms 뒤에 보낸다", (v.msgs[0]?.at ?? 0) - t1);
 }
 {
-  // R4 크레딧
+  // 크레딧
   const { run, emit } = await mkRun();
   const v = viewer();
   run.attach(v.v);
@@ -286,7 +342,7 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   check(v.msgs.filter((m) => m.t === "snapshot").length === 1, "크레딧: ack 뒤 스냅샷이 한 번 간다");
 }
 {
-  // R5 거울 압력
+  // 거울 압력
   const { run, emit, h } = await mkRun();
   const big = "z".repeat(5 * 1024 * 1024);
   emit(big);
@@ -304,14 +360,14 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   check(!h.sent.some((r) => r.op === "pause"), "거울 압력: 입력 뒤 2초는 다시 멈추지 않는다");
 }
 {
-  // R6 입력 순번
+  // 입력 순번
   const { run, h } = await mkRun();
   const r = [run.input("c", 1, "a", false), run.input("c", 1, "a", false), run.input("c", 3, "x", false), run.input("c", 2, "b", false), run.input("d", 1, "z", false)];
   check("ok" in r[0] && "dup" in r[1] && "gap" in r[2] && (r[2] as { gap: number }).gap === 2 && "ok" in r[3] && "ok" in r[4], "입력 순번: 중복은 무시, 건너뛰면 gap(expected), 새 clientId는 1부터", r);
   check(h.sent.filter((q) => q.op === "write").length === 3, "입력 순번: 중복·건너뛴 입력은 PTY에 쓰지 않는다");
 }
 {
-  // R7 크기 주인
+  // 크기 주인
   const { run, h } = await mkRun(80, 24, "a");
   const v = viewer("a");
   run.attach(v.v);
@@ -332,7 +388,7 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   check(threw && run.cols === 100, "크기 주인: 범위 밖 크기는 RangeError");
 }
 {
-  // R8 대용량 + 느린 화면
+  // 대용량 + 느린 화면
   const { run, emit } = await mkRun();
   const v = viewer();
   run.attach(v.v);
@@ -360,12 +416,34 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   check(linesOf(t2).trimEnd().endsWith("THE-END"), "대용량: ack 뒤 마지막 줄이 일치한다");
 }
 {
-  // R9 스크롤백 상한
+  // 스크롤백 상한
   const { run, emit } = await mkRun(80, 24);
   for (let i = 0; i < 3000; i++) emit(`l${i}\r\n`);
   await settle();
   const len = mirrorOf(run).buffer.active.length;
   check(len <= 24 + TERMINAL_LIMITS.scrollback, "스크롤백: 2000줄을 넘지 않는다", len);
+}
+
+{
+  // 입력 순번과 ack 길이 검증, 끝난 실행 단위에 접속
+  const { run, h } = await mkRun();
+  const bad = (f: () => void) => {
+    try {
+      f();
+      return false;
+    } catch (e) {
+      return e instanceof RangeError;
+    }
+  };
+  check(bad(() => run.input("c", NaN, "a", false)) && bad(() => run.input("c", 1.5, "a", false)) && bad(() => run.input("c", 0, "a", false)), "입력 순번이 정수가 아니거나 1 미만이면 RangeError");
+  check(bad(() => run.ack("c", NaN)) && bad(() => run.ack("c", -1)) && bad(() => run.ack("c", 1.5)), "ack 길이가 정수가 아니거나 음수면 RangeError");
+  check("ok" in run.input("c", 1, "a", false), "검증에 걸린 입력은 순번 상태를 망가뜨리지 않는다");
+  h.emit({ ev: "exit", id: "t", code: 0, signal: null });
+  await settle();
+  const v = viewer();
+  let closed = false;
+  const off = run.attach({ ...v.v, close: () => void (closed = true) });
+  check(v.msgs.length === 1 && v.msgs[0].t === "exit" && closed && ((run as any).viewers as Set<unknown>).size === 0 && typeof off === "function", "끝난 실행 단위에 접속하면 exit만 보내고 닫는다");
 }
 
 console.log(`\n${fail === 0 ? "✅" : "❌"} 통과 ${pass} / 실패 ${fail}`);

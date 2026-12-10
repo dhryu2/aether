@@ -222,6 +222,16 @@ export class TerminalRun {
   }
 
   attach(v: TerminalViewer): () => void {
+    if (this.exited) {
+      // 이미 끝난 실행 단위는 폐기된 거울을 쓰지 않고 끝났음만 알린다.
+      try {
+        v.send({ t: "exit" });
+        v.close();
+      } catch {
+        /* 이미 닫힘 */
+      }
+      return () => {};
+    }
     const vs: ViewerState = { v, inflight: 0, pending: "", needSnapshot: false };
     this.sendSnapshot(vs);
     this.viewers.add(vs);
@@ -231,6 +241,7 @@ export class TerminalRun {
   }
 
   ack(clientId: string, chars: number): void {
+    if (!Number.isInteger(chars) || chars < 0) throw new RangeError("ack 길이가 올바르지 않다");
     for (const vs of this.viewers) {
       if (vs.v.clientId !== clientId) continue;
       vs.inflight = Math.max(0, vs.inflight - chars);
@@ -240,6 +251,7 @@ export class TerminalRun {
   }
 
   input(clientId: string, seq: number, data: string, claim: boolean): InputResult {
+    if (!Number.isInteger(seq) || seq < 1) throw new RangeError("입력 순번이 올바르지 않다");
     const last = this.lastSeq.get(clientId) ?? 0;
     if (seq <= last) return { dup: true };
     if (seq > last + 1) return { gap: last + 1 };

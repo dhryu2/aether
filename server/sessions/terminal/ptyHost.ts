@@ -8,6 +8,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import { createRequire } from "node:module";
 import path from "node:path";
 
@@ -56,14 +57,14 @@ const PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.
 function defaultProcessTable(platform: NodeJS.Platform): ProcessTable {
   return {
     list: () =>
-      new Promise((resolve) => {
+      new Promise((resolve, reject) => {
         const flags = platform === "darwin" ? "-axE" : "-ax";
         execFile(
           "ps",
           [flags, "-o", "pid=,pgid=,lstart=,command="],
-          { env: { LC_ALL: "C", PATH: "/bin:/usr/bin" }, maxBuffer: 64 * 1024 * 1024 },
+          { env: { LC_ALL: "C", PATH: "/bin:/usr/bin" }, maxBuffer: 64 * 1024 * 1024, timeout: 1000 },
           (err, stdout) => {
-            if (err) return resolve([]);
+            if (err) return reject(err); // 조회 실패는 "대상 없음"과 구분한다
             const out: ProcInfo[] = [];
             for (const line of String(stdout).split("\n")) {
               const m = PS_LINE.exec(line);
@@ -85,36 +86,58 @@ function defaultProcessTable(platform: NodeJS.Platform): ProcessTable {
   };
 }
 
-/** 정리 대상 = 표지가 보이는 프로세스 ∪ 그룹 번호가 TUI pid인 프로세스. */
-async function targetsOf(procs: ProcessTable, pid: number, token: string): Promise<number[]> {
-  return (await procs.list()).filter((p) => p.hasToken(token) || p.pgid === pid).map((p) => p.pid);
-}
+type LadderTarget = { pid: number; token: string; alive(): boolean };
+type Ladder = { promise: Promise<void>; promote(): void };
 
-/** 종료 사다리. user = HUP → TERM → KILL, shutdown = HUP → KILL. TUI에 종료 키는 쓰지 않는다. */
-async function killLadder(procs: ProcessTable, pid: number, token: string, mode: "user" | "shutdown"): Promise<void> {
-  let targets = await targetsOf(procs, pid, token);
-  if (!targets.length) return;
-  const sendAll = (ts: number[], sig: NodeJS.Signals) => ts.forEach((p) => procs.kill(p, sig));
-  const waitGone = async (ms: number): Promise<number[]> => {
-    const end = Date.now() + ms;
-    let left = targets;
-    while (Date.now() < end) {
-      await sleep(PTY_KILL.pollMs);
-      left = await targetsOf(procs, pid, token);
-      if (!left.length) break;
-    }
-    return left;
+/**
+ * 종료 사다리. user = HUP → TERM → KILL, shutdown = HUP → KILL(전체 상한 2.5초). TUI에 종료 키는 쓰지 않는다.
+ * 대상 = 표지가 보이는 프로세스 ∪ 그룹 번호가 TUI pid인 프로세스 ∪ 아직 살아 있는 TUI 자신.
+ * 프로세스 조회가 실패해도 알던 대상으로 다음 단계를 진행하고, 마지막에는 알던 대상을 SIGKILL한다.
+ */
+function startLadder(procs: ProcessTable, t: LadderTarget, mode: "user" | "shutdown"): Ladder {
+  let cur = mode;
+  let capAt = mode === "shutdown" ? Date.now() + PTY_KILL.shutdownCapMs : Infinity;
+  const known = new Set<number>();
+  const promote = () => {
+    if (cur === "shutdown") return;
+    cur = "shutdown";
+    capAt = Date.now() + PTY_KILL.shutdownCapMs; // 이미 도는 user 사다리도 이 시점부터 상한이 지켜진다
   };
-  sendAll(targets, "SIGHUP");
-  sendAll(targets, "SIGCONT"); // 멈춘 프로세스도 HUP을 받게 한다
-  targets = await waitGone(mode === "user" ? PTY_KILL.userHupMs : PTY_KILL.shutdownHupMs);
-  if (!targets.length) return;
-  if (mode === "user") {
-    sendAll(targets, "SIGTERM");
-    targets = await waitGone(PTY_KILL.userTermMs);
-    if (!targets.length) return;
-  }
-  sendAll(targets, "SIGKILL");
+  /** 대상을 다시 찾는다. 모두 사라진 것이 확인되면 true. 조회가 실패·지연되면 알던 대상을 그대로 두고 false. */
+  const refresh = async (): Promise<boolean> => {
+    const left = Math.min(capAt - Date.now(), 1500);
+    const list = await Promise.race([procs.list().catch(() => null), sleep(Math.max(left, 0)).then(() => null)]);
+    if (list === null) {
+      if (!t.alive()) known.delete(t.pid); // 이미 끝난 pid는 재사용됐을 수 있어 남기지 않는다
+      return false;
+    }
+    known.clear();
+    for (const p of list) if (p.hasToken(t.token) || p.pgid === t.pid) known.add(p.pid);
+    if (t.alive()) known.add(t.pid);
+    return known.size === 0;
+  };
+  const sendAll = (sig: NodeJS.Signals) => known.forEach((pid) => procs.kill(pid, sig));
+  const wait = async (phaseEnd: number): Promise<boolean> => {
+    for (;;) {
+      const end = Math.min(phaseEnd, capAt);
+      if (Date.now() >= end) return false;
+      await sleep(Math.min(PTY_KILL.pollMs, end - Date.now()));
+      if (await refresh()) return true;
+    }
+  };
+  const run = async () => {
+    if (await refresh()) return;
+    if (t.alive()) known.add(t.pid);
+    sendAll("SIGHUP");
+    sendAll("SIGCONT"); // 멈춘 프로세스도 HUP을 받게 한다
+    if (await wait(Date.now() + PTY_KILL.userHupMs)) return;
+    if (cur === "user") {
+      sendAll("SIGTERM");
+      if (await wait(Date.now() + PTY_KILL.userTermMs)) return;
+    }
+    sendAll("SIGKILL");
+  };
+  return { promise: run(), promote };
 }
 
 /** node-pty prebuilt spawn-helper가 npm 추출 때 실행 비트를 잃는 경우를 첫 사용 전에 한 번 고친다. */
@@ -141,7 +164,7 @@ async function defaultLoadPty(): Promise<unknown> {
   return import("node-pty");
 }
 
-type Live = { pty: PtyProcess; token: string; ladder?: Promise<void> };
+type Live = { pty: PtyProcess; token: string; alive: boolean; ladder?: Ladder };
 
 export function createPtyHost(deps: { loadPty?: () => Promise<unknown>; procs?: ProcessTable; platform?: NodeJS.Platform } = {}): PtyHost {
   const platform = deps.platform ?? process.platform;
@@ -171,8 +194,17 @@ export function createPtyHost(deps: { loadPty?: () => Promise<unknown>; procs?: 
     ));
 
   // shortcut: 윈도우는 자손 정리 없이 pty.kill()만 한다, 윈도우 지원을 정할 때 보강
-  const cleanup = (id: string, l: Live, mode: "user" | "shutdown") =>
-    (l.ladder ??= platform === "win32" ? Promise.resolve(void l.pty.kill()) : killLadder(procs, l.pty.pid, l.token, mode));
+  const cleanup = (l: Live, mode: "user" | "shutdown"): Promise<void> => {
+    if (l.ladder) {
+      if (mode === "shutdown") l.ladder.promote(); // 도는 중이던 user 정리도 상한을 지키게 올린다
+      return l.ladder.promise;
+    }
+    l.ladder =
+      platform === "win32"
+        ? { promise: Promise.resolve(void l.pty.kill()), promote() {} }
+        : startLadder(procs, { pid: l.pty.pid, token: l.token, alive: () => l.alive }, mode);
+    return l.ladder.promise;
+  };
 
   async function spawn(req: PtySpawn) {
     const pty = await getPty();
@@ -188,13 +220,14 @@ export function createPtyHost(deps: { loadPty?: () => Promise<unknown>; procs?: 
     } catch (e) {
       return emit({ ev: "error", id: req.id, code: "spawn_failed", message: e instanceof Error ? e.message : String(e) });
     }
-    const l: Live = { pty: p, token };
+    const l: Live = { pty: p, token, alive: true };
     live.set(req.id, l);
     emit({ ev: "spawned", id: req.id, pid: p.pid, token, startedAt: Date.now() });
     p.onData((data) => emit({ ev: "data", id: req.id, data }));
     p.onExit(({ exitCode, signal }) => {
+      l.alive = false;
       // PTY가 스스로 끝나도 남은 자손(MCP용 프로세스 등)을 같은 사다리로 정리한 뒤 알린다.
-      void cleanup(req.id, l, "user").then(() => {
+      void cleanup(l, "user").then(() => {
         live.delete(req.id);
         emit({ ev: "exit", id: req.id, code: exitCode ?? null, signal: signal ? signal : null });
       });
@@ -210,7 +243,7 @@ export function createPtyHost(deps: { loadPty?: () => Promise<unknown>; procs?: 
       else if (req.op === "resize") l.pty.resize(req.cols, req.rows);
       else if (req.op === "pause") l.pty.pause();
       else if (req.op === "resume") l.pty.resume();
-      else void cleanup(req.id, l, req.mode);
+      else void cleanup(l, req.mode);
     } catch {
       /* 이미 끝난 PTY에 쓴 경우 */
     }
@@ -232,17 +265,42 @@ export function getPtyHost(): PtyHost {
   return (singleton ??= createPtyHost());
 }
 
-/** 부팅 때 지난 서버가 남긴 자손을 바로 끈다. pid가 재사용돼 남의 프로세스를 끄지 않도록 표지나 시간창을 본다. */
+/**
+ * 부팅 때 지난 서버가 남긴 자손을 바로 끈다. pid가 재사용돼 남의 프로세스를 끄지 않도록 표지와 시작 시각을 본다.
+ * 기록이 시스템 부팅 전이면 그 프로세스는 이미 없으므로 아무것도 끄지 않는다. 서버 자신과 그 그룹은 언제나 뺀다.
+ */
 export async function sweepOrphans(
   rec: { pid: number; token: string; startedAt: number },
   serverStartedAt: number,
   procs: ProcessTable = defaultProcessTable(process.platform),
+  opts: { bootedAt?: number; selfPid?: number } = {},
 ): Promise<number> {
-  const all = await procs.list();
+  const bootedAt = opts.bootedAt ?? Date.now() - os.uptime() * 1000;
+  if (rec.startedAt < bootedAt) return 0;
+  const selfPid = opts.selfPid ?? process.pid;
+  let all: ProcInfo[];
+  try {
+    all = await procs.list();
+  } catch {
+    return 0;
+  }
+  const selfPgid = all.find((p) => p.pid === selfPid)?.pgid;
+  const excluded = (p: ProcInfo) => p.pid <= 1 || p.pgid <= 1 || p.pid === selfPid || (selfPgid !== undefined && p.pgid === selfPgid);
   const group = all.filter((p) => p.pgid === rec.pid);
-  const groupOk = group.some((p) => p.hasToken(rec.token) || (p.startedAt >= rec.startedAt - 1000 && p.startedAt <= serverStartedAt));
+  const leader = all.find((p) => p.pid === rec.pid);
+  // ps 시작 시각은 초 단위라 대표가 살아 있으면 ±2초로 같은 프로세스인지 본다. 죽었으면 구성원의 표지·시간창으로 본다.
+  const groupOk = leader
+    ? Math.abs(leader.startedAt - rec.startedAt) <= 2000
+    : group.some((p) => p.hasToken(rec.token) || (p.startedAt >= rec.startedAt - 1000 && p.startedAt <= serverStartedAt));
   const hit = new Set(all.filter((p) => p.hasToken(rec.token)).map((p) => p.pid));
   if (groupOk) for (const p of group) hit.add(p.pid);
-  for (const pid of hit) procs.kill(pid, "SIGKILL");
-  return hit.size;
+  const byPid = new Map(all.map((p) => [p.pid, p]));
+  let n = 0;
+  for (const pid of hit) {
+    const p = byPid.get(pid)!;
+    if (excluded(p)) continue;
+    procs.kill(pid, "SIGKILL");
+    n++;
+  }
+  return n;
 }

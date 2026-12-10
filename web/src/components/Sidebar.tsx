@@ -4,18 +4,19 @@ import { createStorageErrorReporter } from '../lib/errors'
 //   맨 아래에 Agent Brain(참딩)과 설정을 둔다(예전엔 상단바에 있었다).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, Loader, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, TextSearch, X, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, Loader, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, TextSearch, X, type LucideIcon } from 'lucide-react'
 import { actions, chromeSessionId, getState, sessionTurn, useStore } from '../lib/store'
 import { inboxRows } from '../lib/activityInbox'
 import { ConnectionIndicator } from './ConnectionIndicator'
 import { HandChip } from './TopBar'
 import type { TurnState, WorkspaceRoom } from '../lib/types'
+import type { CompactedSession } from '../lib/brain'
 import { MOD, relTime, waitAgeText } from '../lib/format'
 import { besideVictimIndex, focusedSessionId, paneNumberOf, visibleCapacity, visibleSessionIds } from '../lib/splitPane'
 import { cardPreviewLine } from '../lib/attention'
 import { autoResumeTimeText } from '../lib/autoResume'
 import { useNow } from '../lib/hooks'
-import { folderName, groupRoomsByProject, normalizeFolder, splitArchived } from '../lib/sessionGroups'
+import { compactedAsListItem, compactedRows, compactedTitle, folderName, groupRoomsByProject, normalizeFolder, splitArchived } from '../lib/sessionGroups'
 import { sessionRowModel } from '../lib/modelLabel'
 import { t, useT } from '../lib/i18n'
 import chamdingUrl from '../assets/chamding-idle.webp'
@@ -110,6 +111,68 @@ function loadArchiveOpen(): boolean {
     return false
   }
 }
+
+/** 정리된 세션 한 줄. 열어 읽을 수만 있고, 메뉴에는 완전 삭제 하나뿐이다. */
+function CompactedRow({ item }: { item: CompactedSession }) {
+  const st = useStore()
+  const t = useT()
+  const rowRef = useRef<HTMLDivElement>(null)
+  const title = compactedTitle(item, t('nav.sidebar.compactedUntitled'))
+  const label = `${title} · ${t('nav.sidebar.compactedReadOnly')}`
+  const open = st.contextMenu?.anchor?.dataset.compactedId === item.id
+  const menuItems = (
+    <MenuItem danger onClick={() => { actions.closeContextMenu(); actions.requestDelete(compactedAsListItem(item)) }}>
+      {t('nav.session.delete')}
+    </MenuItem>
+  )
+  return (
+    <div
+      ref={rowRef}
+      className="session-row group hit-44-in flex w-full items-center text-left"
+      data-compacted-id={item.id}
+      onContextMenu={onContextMenuFor(() => menuItems)}
+      style={{ gap: 4, minHeight: 56, padding: '8px 8px 8px 10px', borderRadius: R.field }}
+    >
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 flex-col text-left"
+        title={label}
+        aria-label={label}
+        style={{ gap: 2, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
+        onClick={() => {
+          actions.openCompacted(item)
+          if (getState().drawerOpen) actions.toggleDrawer(false)
+        }}
+      >
+        <span className="truncate" style={{ fontSize: 15, fontWeight: 500, color: C.label2, lineHeight: 1.35 }}>{title}</span>
+        <span className="truncate" style={{ fontSize: 13, color: C.label3, lineHeight: 1.35 }}>
+          {[folderName(normalizeFolder(item.cwd ?? '')), relTime(item.lastActivityAt)].filter(Boolean).join(' · ')}
+        </span>
+      </button>
+      <IconButton
+        type="button"
+        className="card-action"
+        size={st.coarsePointer ? 36 : 28}
+        data-session-opt="work-menu"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        label={t('nav.session.menu')}
+        title={t('nav.session.menu')}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (open) return actions.closeContextMenu()
+          const rect = e.currentTarget.getBoundingClientRect()
+          actions.openContextMenu({ x: rect.right - 188, y: rect.bottom + 6, items: menuItems, anchor: rowRef.current ?? e.currentTarget, byKeyboard: e.detail === 0 })
+        }}
+      >
+        <MoreVertical size={14} />
+      </IconButton>
+    </div>
+  )
+}
+
+/** 정리된 세션을 한 번에 그리는 수. 넘으면 「더 보기」로 늘린다. */
+const COMPACTED_PAGE = 50
 
 function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }) {
   const st = useStore()
@@ -289,6 +352,9 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   const [query, setQuery] = useState('')
   const [expanded, setExpanded] = useState<Record<string, boolean>>(loadExpanded)
   const [archiveOpen, setArchiveOpen] = useState(loadArchiveOpen)
+  // 정리된 세션 펼침과 그린 개수. 저장하지 않고 메모리에만 둔다.
+  const [compactedOpen, setCompactedOpen] = useState(false)
+  const [compactedLimit, setCompactedLimit] = useState(COMPACTED_PAGE)
   const { active: activeRooms, archived: archivedRooms } = useMemo(() => splitArchived(s.rooms), [s.rooms])
   const groups = useMemo(() => groupRoomsByProject(activeRooms, s.sessions), [activeRooms, s.sessions])
   const narrow = s.isNarrow
@@ -336,6 +402,8 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   }
 
   const toggleArchive = () => {
+    // 펼칠 때 서버와 맞춘다. 그 사이 자동 정리로 보관 세션이 정리된 세션으로 바뀌었을 수 있다.
+    if (!archiveOpen) void actions.refreshSessions()
     setArchiveOpen((prev) => {
       try {
         localStorage.setItem(ARCHIVE_OPEN_KEY, prev ? '0' : '1')
@@ -378,9 +446,12 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
     if (!q) return archivedRooms
     return archivedRooms.filter((r) => r.title.toLowerCase().includes(q) || (r.preview ?? '').toLowerCase().includes(q))
   }, [archivedRooms, query])
-  const total = groups.reduce((n, g) => n + g.rooms.length, 0) + archivedRooms.length
-  // 검색에 걸린 보관 줄이 있으면 저장값과 관계없이 펼쳐 보여 준다.
-  const archiveExpanded = archiveOpen || (query.trim() !== '' && archivedShown.length > 0)
+  const compactedShown = useMemo(() => compactedRows(s.compacted, s.rooms, query), [s.compacted, s.rooms, query])
+  const total = groups.reduce((n, g) => n + g.rooms.length, 0) + archivedRooms.length + s.compacted.length
+  // 검색에 걸린 보관 줄이 있으면 저장값과 관계없이 펼쳐 보여 준다. 정리된 세션이 걸려도 같다.
+  const searching = query.trim() !== ''
+  const archiveExpanded = archiveOpen || (searching && (archivedShown.length > 0 || compactedShown.length > 0))
+  const compactedExpanded = compactedOpen || (searching && compactedShown.length > 0)
   // 지금 보는 세션이 보관됨이면 그 목록을 펼치고 줄이 보이게 한다(저장값은 바꾸지 않는다).
   const currentId = focusedSessionId(s.focusedId, s.activeId, s.sideIds, visibleCapacity(s.isWide, s.paneW, s.paneH))
   const currentArchived = !!currentId && archivedRooms.some((r) => r.id === currentId)
@@ -655,7 +726,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           </div>
         ) : total === 0 ? (
           <EmptyState title={t('nav.sidebar.emptyTitle')} desc={t('nav.sidebar.emptyHint')} />
-        ) : filtered.length === 0 && archivedShown.length === 0 && query.trim() !== '' ? (
+        ) : filtered.length === 0 && archivedShown.length === 0 && compactedShown.length === 0 && query.trim() !== '' ? (
           <div style={{ padding: '8px 10px', fontSize: 13, color: C.label3 }}>
             {t('nav.sidebar.searchEmpty')}
           </div>
@@ -712,14 +783,14 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           })
         )}
         {/* 보관됨 — 맨 아래에 접어 둔다. 보관한 작업이 없으면(또는 검색에 안 걸리면) 통째로 숨긴다. */}
-        {!(s.loadingSessions && total === 0) && archivedShown.length > 0 && (
+        {!(s.loadingSessions && total === 0) && (archivedShown.length > 0 || compactedShown.length > 0) && (
           <section data-archive-group style={{ marginTop: 6, paddingTop: 4, borderTop: `0.5px solid ${C.sep}` }}>
             <button
               type="button"
               data-project-head
               aria-expanded={archiveExpanded}
               aria-controls="archive-panel"
-              aria-label={t('nav.sidebar.archivedAria', { n: archivedShown.length })}
+              aria-label={t('nav.sidebar.archivedAria', { n: archivedShown.length + compactedShown.length })}
               onClick={toggleArchive}
               className="flex w-full items-center text-left"
               style={{ gap: 6, height: narrow ? 44 : 32, padding: '0 8px', border: 'none', background: 'transparent', cursor: 'pointer' }}
@@ -732,7 +803,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
               <Archive size={14} style={{ color: C.label2, flexShrink: 0 }} aria-hidden />
               <span className="truncate" style={{ fontSize: 13, fontWeight: 600, color: C.label2 }}>{t('nav.sidebar.archived')}</span>
               <span style={{ flexShrink: 0, fontSize: 12.5, color: C.label3 }}>
-                {t('nav.sidebar.sessionCount', { n: archivedShown.length })}
+                {t('nav.sidebar.sessionCount', { n: archivedShown.length + compactedShown.length })}
               </span>
             </button>
             <Collapse open={archiveExpanded} id="archive-panel">
@@ -740,6 +811,45 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
                 {archivedShown.map((room) => (
                   <RoomRow key={room.id} room={room} archived />
                 ))}
+                {compactedShown.length > 0 && (
+                  <>
+                    {/* 보관 줄과 같은 깊이에 둔다. 사이드바는 두 단계까지만 쓴다. */}
+                    <button
+                      type="button"
+                      aria-expanded={compactedExpanded}
+                      aria-controls="compacted-panel"
+                      onClick={() => setCompactedOpen((v) => !v)}
+                      className="flex w-full items-center text-left"
+                      style={{ gap: 6, height: narrow ? 44 : 32, padding: '0 8px', border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    >
+                      {compactedExpanded ? (
+                        <ChevronDown size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
+                      ) : (
+                        <ChevronRight size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
+                      )}
+                      <span className="truncate" style={{ fontSize: 13, fontWeight: 600, color: C.label2 }}>
+                        {t('nav.sidebar.compacted', { n: compactedShown.length })}
+                      </span>
+                    </button>
+                    <Collapse open={compactedExpanded} id="compacted-panel">
+                      <div className="flex flex-col" style={{ gap: 2 }}>
+                        {compactedShown.slice(0, compactedLimit).map((c) => (
+                          <CompactedRow key={c.id} item={c} />
+                        ))}
+                        {compactedShown.length > compactedLimit && (
+                          <button
+                            type="button"
+                            className="press hit-44 text-left"
+                            onClick={() => setCompactedLimit((n) => n + COMPACTED_PAGE)}
+                            style={{ height: narrow ? 44 : 32, padding: '0 10px', border: 'none', background: 'transparent', color: C.tint, fontSize: 13, cursor: 'pointer' }}
+                          >
+                            {t('nav.sidebar.compactedMore', { n: compactedShown.length - compactedLimit })}
+                          </button>
+                        )}
+                      </div>
+                    </Collapse>
+                  </>
+                )}
               </div>
             </Collapse>
           </section>

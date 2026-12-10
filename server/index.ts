@@ -57,6 +57,7 @@ import { configureCanonical } from "./db/canonical";
 import { configureDatabase } from "./db/sqlite";
 import { installServerLog, serverLogDir } from "./observability/serverLog";
 import { probeDatabase } from "./db/status";
+import { sessionLetterReady } from "./db/sessionLetter";
 import { closeStaleRemoteAccess } from "./remote/tailscaleServe";
 
 // 오류 수집기도 같은 파일에 쓰므로 수집 시작 전에 경로를 정한다.
@@ -288,6 +289,7 @@ const onListen = () => {
   // 쉬는 세션을 잠재운다. 대기 시간은 훑을 때마다 설정에서 읽는다.
   setInterval(() => {
     sessionManager.sweepIdle(Date.now()).catch((e) => void reportError(e, { component: "session", operation: "session.sleep.sweep" }));
+    if (sessionLetterReady()) sessionManager.compactOneExpiredArchive(Date.now()).catch((e) => void reportError(e, { component: "session", operation: "session.archive.compact" }));
   }, 60_000).unref();
   console.log(`[aether] 기본 모델: ${listProviders().map((e) => `${e.id}=${e.defaultModel ?? "계정 기본"}`).join(", ")} · 데이터: ${config.dataDir}`);
   console.log(

@@ -71,22 +71,25 @@ try {
   const aliveLetters = JSON.stringify(sql("SELECT seq, part, role, content FROM session_letter WHERE session_id = ? ORDER BY 1,2", alive));
   await recordSearchAudit({ actorId: "t", query: "완전고유어", hits: [{ sessionId: full, seq: 1, part: 0 }, { sessionId: keep, seq: 1, part: 0 }] });
 
-  // 기본 삭제(인자 없는 옛 호출 포함)는 대화 글자를 남긴다
-  const bad400 = await del(keep, "?purge=2");
-  check(bad400.status === 400 && fs.existsSync(folder(keep)) && n("session_event", keep) === keepEvents, "잘못된 purge 값은 400이고 아무것도 지우지 않는다", [bad400.status, fs.existsSync(folder(keep)), n("session_event", keep)]);
-  const r = await del(keep);
-  check(r.status === 200 && !fs.existsSync(folder(keep)), "인자 없는 삭제는 성공하고 폴더가 없어진다");
-  check(n("session_event", keep) === 0 && n("session_event_cursor", keep) === 0, "기본 삭제는 사건 원본을 지운다");
-  check(n("session_letter", keep) === 3 && (await hit("보존고유어")) === 3, "기본 삭제 뒤에도 검색이 된다");
+  // 잘못된 purge 값(0 포함)은 400이고 아무것도 지우지 않는다
+  for (const q of ["?purge=2", "?purge=0"]) {
+    const bad = await del(keep, q);
+    check(bad.status === 400 && fs.existsSync(folder(keep)) && n("session_event", keep) === keepEvents, `${q}는 400이고 아무것도 지우지 않는다`, [bad.status, fs.existsSync(folder(keep)), n("session_event", keep)]);
+  }
+  // 기록만 남기는 삭제는 HTTP가 아니라 서버 안(보관 정리)에서만 쓴다
+  sessionManager.delete(keep, { purge: false });
+  check(!fs.existsSync(folder(keep)), "기록 유지 삭제는 폴더를 없앤다");
+  check(n("session_event", keep) === 0 && n("session_event_cursor", keep) === 0, "기록 유지 삭제는 사건 원본을 지운다");
+  check(n("session_letter", keep) === 3 && (await hit("보존고유어")) === 3, "기록 유지 삭제 뒤에도 검색이 된다");
   const anchor = (await letter.searchSessionLetters({ query: "보존고유어" }))[0];
   const ctx = await letter.getLetterContext(keep, anchor.id);
   check(ctx.window.length >= 3, "앞뒤 문맥이 남는다", ctx.window.length);
-  await del(legacy, "?purge=0");
-  check(n("session_event", legacy) === 0 && (await hit("옛호출고유어")) === 3, "purge=0도 기록을 남긴다");
+  sessionManager.delete(legacy, { purge: false });
+  check(n("session_event", legacy) === 0 && (await hit("옛호출고유어")) === 3, "두 번째 기록 유지 삭제도 글자를 남긴다");
 
-  // 완전 삭제
-  check((await del(full, "?purge=1")).status === 200, "완전 삭제 요청 성공");
-  check(n("session_event", full) + n("session_letter", full) + n("session_letter_session", full) + n("session_letter_progress", full) === 0, "완전 삭제는 원본·글자·세션 정보·재생성 기록을 모두 지운다");
+  // 인자 없는 HTTP 삭제는 완전 삭제
+  check((await del(full)).status === 200, "인자 없는 삭제 요청 성공");
+  check(n("session_event", full) + n("session_letter", full) + n("session_letter_session", full) + n("session_letter_progress", full) === 0, "인자 없는 삭제는 원본·글자·세션 정보·재생성 기록을 모두 지운다");
   check((await hit("완전고유어")) === 0 && sql("SELECT 1 FROM session_letter_fts WHERE session_letter_fts MATCH '완전고유어'").length === 0, "완전 삭제 뒤 검색에서 사라진다");
   check(!String(sql("SELECT hit_keys FROM search_audit")[0].hit_keys).includes(full) && String(sql("SELECT hit_keys FROM search_audit")[0].hit_keys).includes(keep), "검색 감사의 hit_keys에서 지운 세션만 빠진다");
 
@@ -125,7 +128,7 @@ try {
   sql("DELETE FROM session_event WHERE session_id = ?", codexId);
   for (const t of ["session_letter", "session_letter_session", "session_letter_progress"]) sql(`DELETE FROM ${t} WHERE session_id = ?`, codexId);
 
-  // ── 기본 삭제 전 글자 확인(글자가 없으면 만든다 / 못 만들면 원본을 남긴다) ──
+  // ── 기록 유지 삭제 전 글자 확인(글자가 없으면 만든다 / 못 만들면 원본을 남긴다) ──
   const lazyId = crypto.randomUUID();
   store.saveMeta({ id: lazyId, cwd: os.tmpdir(), createdAt: 1000, name: "lazy", provider: "codex" } as never);
   await diary.appendDiaryDurable(lazyId, um(1, "게으른질문"));
@@ -133,8 +136,8 @@ try {
   await diary.appendDiaryDurable(lazyId, codexDone(3));
   sessionManager.restoreFromDisk();
   check(n("session_letter", lazyId) === 0, "(준비) 글자가 아직 없는 세션");
-  await del(lazyId);
-  check(n("session_event", lazyId) === 0 && (await hit("게으른고유답변")) === 1, "글자가 없는 세션을 기본 삭제하면 글자를 만든 뒤 원본을 지운다");
+  sessionManager.delete(lazyId, { purge: false });
+  check(n("session_event", lazyId) === 0 && (await hit("게으른고유답변")) === 1, "글자가 없는 세션을 기록 유지 삭제하면 글자를 만든 뒤 원본을 지운다");
   const richId = crypto.randomUUID();
   store.saveMeta({ id: richId, cwd: os.tmpdir(), createdAt: 1000, name: "rich" } as never);
   await diary.appendDiaryDurable(richId, um(1, "풍부한질문"));
@@ -142,7 +145,7 @@ try {
   await rebuildSessionLetters();
   sql("UPDATE session_letter SET content = '원본과다른말', content_fold = '원본과다른말' WHERE session_id = ?", richId);
   const richEvents = n("session_event", richId);
-  await del(richId);
+  sessionManager.delete(richId, { purge: false });
   check(!fs.existsSync(folder(richId)) && n("session_event", richId) === richEvents && richEvents > 0, "글자를 원본과 맞출 수 없으면 원본을 남긴다");
   sql("DELETE FROM session_event WHERE session_id = ?", richId);
   for (const t of ["session_letter", "session_letter_session", "session_letter_progress"]) sql(`DELETE FROM ${t} WHERE session_id = ?`, richId);

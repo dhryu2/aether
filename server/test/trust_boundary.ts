@@ -74,7 +74,7 @@ const INPUT_TABLE: Record<string, Record<string, InputClass>> = {
     effort: "B", // 형식 가드 + provider가 값 판정(모델마다 받는 강도가 다르다)
     resume: "B", // provider가 형식 판정(isValidResumeKey)
     permissionMode: "B", // 정해진 네 값만 받고, 세션 중 변경은 그 세션이 알려 준 목록에 있는 값만
-    purge: "C", // DELETE /:id?purge=1. 0 또는 1만 받고 그 밖은 400. 1이면 검색 글자까지 지운다
+    purge: "C", // DELETE /:id. 항상 검색 글자까지 지우는 완전 삭제다. purge는 없거나 1만 받고 그 밖은 400
     archived: "C", // 보관·해제 토글. boolean만 받고, 일하는 중·대기 중이면 서버가 거절
     isolateWorkspace: "C", // 새 작업 창 토글. git이 아니면 서버가 거절
     planId: "id", // 우리가 발급한 계획 카드 식별자

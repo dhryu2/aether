@@ -2,7 +2,7 @@
 
 import type { SearchHit } from '@shared/brain'
 
-export type { DeletedSessionRow, SearchHit } from '@shared/brain'
+export type { CompactedSession, DeletedSessionRow, SearchHit } from '@shared/brain'
 
 export type BrainTab = 'review' | 'queue'
 

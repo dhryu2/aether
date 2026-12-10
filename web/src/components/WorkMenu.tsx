@@ -76,6 +76,7 @@ export function WorkMenuItems({
   const t = useT()
   const st = useStore()
   const busyNoteId = useId()
+  const resetNoteId = useId()
 
   const run = (e: MouseEvent, fn: (ev: MouseEvent) => void) => {
     e.stopPropagation()
@@ -123,7 +124,15 @@ export function WorkMenuItems({
           </MenuItem>
         </>
       )}
-      <MenuItem onClick={(e) => run(e, onReset)}>{t('nav.session.reset')}</MenuItem>
+      {session.status !== 'corrupted' && (
+        <>
+          {/* 초기화는 먼저 지금 세션을 보관하므로 보관이 막힌 동안은 쓸 수 없다. */}
+          <MenuItem disabled={archiveBlocked} aria-describedby={archiveBlocked ? resetNoteId : undefined} onClick={(e) => run(e, onReset)}>{t('nav.session.reset')}</MenuItem>
+          {archiveBlocked && (
+            <span id={resetNoteId} style={{ padding: '0 10px 4px', fontSize: 12, color: C.label3 }}>{t('nav.session.resetBusy')}</span>
+          )}
+        </>
+      )}
       {onArchive && (session.archivedAt ? (
         <MenuItem data-session-opt="unarchive" onClick={(e) => run(e, onArchive)}>
           {t('nav.session.unarchive')}

@@ -19,6 +19,7 @@ export function overlayOpen(s: State): boolean {
   return !!(
     s.brainOpen ||
     s.searchOpen ||
+    s.compactedView ||
     s.settingsOpen ||
     s.modalOpen ||
     s.shortcutsOpen ||

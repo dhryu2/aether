@@ -15,8 +15,18 @@ export type SearchHit = {
   ts: number;
   snippet: string;
   session: { displayName: string | null; cwd: string | null; model: string | null; createdAt: number | null };
-  /** 세션은 지워졌고 검색 색인에만 대화가 남아 있다. 열 수 없고 읽기 전용 글로만 본다. */
+  /** 원본을 정리한 보관 세션(폴더 없음)이다. 검색 색인에만 대화가 남아 있어 열 수 없고 읽기 전용 글로만 본다. */
   deleted?: boolean;
+};
+
+/** 원본이 정리되고 검색 글자만 남은 세션 한 개. 「보관됨」 안에서 읽기 전용으로 보인다. */
+export type CompactedSession = {
+  id: string;
+  displayName: string | null;
+  cwd: string | null;
+  model: string | null;
+  createdAt: number | null;
+  lastActivityAt: number;
 };
 
 /** 지운 세션의 대화 글 한 줄(검색 색인에 남은 것). `id`는 다음 쪽을 부를 때 넘긴다. */

@@ -50,7 +50,7 @@ import { agentEventsOf, commandsAvailableOf, modelInfoOf, turnCompletedOf } from
 import { createSearchCoordinator } from './searchCoordinator'
 import { Archive, type LucideIcon } from 'lucide-react'
 import type { AetherEvent, ConnState, HandoffRequestBody, ImageAttachment, DocAttachment, TextAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
-import { hitTerm, type SearchHit, type BrainTab } from './brain'
+import { hitTerm, type CompactedSession, type SearchHit, type BrainTab } from './brain'
 import { openBlockReason } from './searchPalette'
 import type { Locale } from './i18n/types'
 import type { HiddenRangeSummary, TaskQueueResponse } from '@shared/http'
@@ -319,6 +319,8 @@ export type State = {
   modalCwd: string | null // 새 작업 창을 열 때 미리 고를 폴더. null이면 루트부터 고른다.
   deleteTarget: SessionListItem | null // 삭제/초기화 확인 다이얼로그 대상(null = 닫힘)
   deleteMode: 'delete' | 'reset' | 'discard' // deleteTarget이 null이 아닐 때만 의미 있음
+  compacted: CompactedSession[] // 원본은 정리되고 검색 글자만 남은 세션(「보관됨」 안에 읽기 전용으로 보인다)
+  compactedView: CompactedSession | null // 읽기 전용으로 열어 본 정리된 세션(null = 닫힘)
   fileViewer: { sessionId: string; path?: string } | null // 작업 폴더 파일 열어 보기(null = 닫힘). path가 없으면 찾기 화면. sessionId는 실행 id.
   handoffSheet: { sessionId: string; mode: 'form' | 'waiting' | 'result' | 'review' } | null // 새 세션으로 넘기기 창(null = 닫힘). sessionId는 실행 id.
   dialog: DialogState | null // 범용 확인 다이얼로그(null = 닫힘)
@@ -434,6 +436,8 @@ let state: State = {
   fileViewer: null,
   handoffSheet: null,
   deleteMode: 'delete',
+  compacted: [],
+  compactedView: null,
   dialog: null,
   contextMenu: null,
   renameTarget: null,
@@ -1872,6 +1876,18 @@ export const actions = {
     }
   },
 
+  // 정리된 세션 목록. 실패해도 오류를 띄우지 않고 비워 둔다(보조 목록이라 사이드바 나머지를 막지 않는다).
+  async refreshCompacted() {
+    try {
+      set({ compacted: (await api.compactedSessions()).sessions })
+    } catch {
+      set({ compacted: [] })
+    }
+  },
+
+  openCompacted: (c: CompactedSession) => set({ compactedView: c }),
+  closeCompacted: () => set({ compactedView: null }),
+
   async refreshSessions() {
     try {
       const body = await api.listSessions()
@@ -1889,6 +1905,7 @@ export const actions = {
         loadingSessions: false,
         error: null,
       })
+      void actions.refreshCompacted() // 자동 정리로 보관 세션이 정리된 세션으로 바뀌었을 수 있다
       // 부팅 중에는 저장된 칸을 아직 복원하기 전이다. 여기서 걷으면 빈 칸이 저장본을 덮어 쓴다.
       if (!state.booting) {
         const prevChrome = chromeId()
@@ -2624,16 +2641,17 @@ export const actions = {
     }, 60)
   },
 
-  async deleteSession(id: string, purge = false): Promise<{ ok: true } | { ok: false; error: string }> {
+  async deleteSession(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
     const prevChrome = chromeId()
     try {
-      await api.deleteSession(id, purge)
+      await api.deleteSession(id)
     } catch (e) {
       const error = errMsg(e)
       set({ error })
       return { ok: false, error }
     }
     dropLocalSessionState(id)
+    if (state.compactedView?.id === id) set({ compactedView: null })
     await actions.refreshSessions()
     pruneOpenPanes()
     if (!state.activeId) {
@@ -2647,20 +2665,24 @@ export const actions = {
     return { ok: true }
   },
 
-  // 삭제+같은 cwd/model/effort/permissionMode로 재생성 = "초기화". 완전히 새 SDK 세션이라
+  // 보관+같은 cwd/model/effort/permissionMode로 재생성 = "초기화". 완전히 새 SDK 세션이라
   //   frozen systemPrompt(memory 스냅샷)도 새로 읽힘 — 네이티브 /clear로는 안 되는 부분.
+  //   지금 세션은 지우지 않고 「보관됨」으로 옮긴다(일하는 중이라 보관이 막히면 409 문구로 알린다).
   async resetSession(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
     const target = state.sessions.find((x) => x.id === id)
     if (!target) return { ok: false, error: t('session.delete.deleteTitle') }
-    const prevChrome = chromeId()
     try {
-      await api.deleteSession(id)
+      const r = await api.archiveSession(id, true)
+      const at = r.archivedAt ?? Date.now()
+      set({
+        sessions: state.sessions.map((x) => (x.id === id ? { ...x, archivedAt: at } : x)),
+        rooms: state.rooms.map((x) => ((x.sourceSessionId ?? x.id) === id ? { ...x, archivedAt: at } : x)),
+      })
     } catch (e) {
       const error = errMsg(e)
       set({ error })
       return { ok: false, error }
     }
-    dropLocalSessionState(id)
     try {
       // provider도 그대로 물려받는다 — 초기화는 '같은 세션을 새로 여는 것'이라 서비스가 바뀌면 안 된다(8h).
       const r = await api.createSession({
@@ -2677,11 +2699,8 @@ export const actions = {
     } catch (e) {
       const error = errMsg(e)
       set({ error })
-      await actions.refreshSessions() // 삭제는 이미 됐으니 목록만이라도 동기화
-      ensurePrimaryStream()
-      refreshSidePanes()
-      if (chromeId() !== prevChrome) applyChromeFacets(chromeId())
-      return { ok: false, error }
+      await actions.refreshSessions() // 보관은 이미 됐으니 목록만이라도 동기화
+      return { ok: false, error: `${error} ${t('session.delete.resetKeptArchived')}` }
     }
   },
 

@@ -29,7 +29,7 @@ function mergeRows(...lists: DeletedSessionRow[][]): DeletedSessionRow[] {
   return [...byId.values()].sort((a, b) => a.id - b.id)
 }
 
-export function DeletedSessionView({ hit, onBack }: { hit: SearchHit; onBack: () => void }) {
+export function DeletedSessionView({ hit, onBack, backLabel }: { hit: SearchHit; onBack: () => void; backLabel?: string }) {
   const t = useT()
   const [rows, setRows] = useState<DeletedSessionRow[]>([])
   const [moreBefore, setMoreBefore] = useState(false)
@@ -158,7 +158,7 @@ export function DeletedSessionView({ hit, onBack }: { hit: SearchHit; onBack: ()
         style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minHeight: 32, padding: '0 10px 0 4px', border: 'none', borderRadius: R.full, background: 'transparent', color: C.tint, fontSize: 14, cursor: 'pointer' }}
       >
         <ChevronLeft size={18} />
-        {t('brain.search.deletedBack')}
+        {backLabel ?? t('brain.search.deletedBack')}
       </button>
       <div className="flex items-baseline" style={{ gap: 8, margin: '12px 0 4px' }}>
         <span className="truncate" style={{ fontSize: 15, fontWeight: 600, color: C.label }}>{sessionWorkTitle(hit.session, t('nav.session.untitled'))}</span>

@@ -73,6 +73,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:localeBoot", file: path.join(TEST_DIR, "..", "..", "web", "test", "localeBoot.test.ts") },
   { name: "web:sessionGroups", file: path.join(TEST_DIR, "..", "..", "web", "test", "sessionGroups.test.ts") },
   { name: "web:splitArchived", file: path.join(TEST_DIR, "..", "..", "web", "test", "splitArchived.test.ts") },
+  { name: "web:compactedRows", file: path.join(TEST_DIR, "..", "..", "web", "test", "compactedRows.test.ts") },
   { name: "web:requestTimeout", file: path.join(TEST_DIR, "..", "..", "web", "test", "requestTimeout.test.ts") },
   { name: "web:teamTask", file: path.join(TEST_DIR, "..", "..", "web", "test", "teamTask.test.ts") },
   { name: "web:workTitle", file: path.join(TEST_DIR, "..", "..", "web", "test", "workTitle.test.ts") },

@@ -209,6 +209,28 @@ export async function hasLetterSession(sessionId: string): Promise<boolean> {
   return database().prepare("SELECT 1 AS ok FROM session_letter_session WHERE session_id = ? LIMIT 1").get(sessionId) !== undefined;
 }
 
+export type CompactedLetterRow = { sessionId: string; displayName: string | null; cwd: string | null; model: string | null; createdAt: number | null; lastTs: number | null };
+
+/** 색인에 있는 세션 전부와 마지막 글 시각. 지워진 세션인지는 부르는 쪽이 가린다. */
+export async function listLetterSessions(): Promise<CompactedLetterRow[]> {
+  assertOpen();
+  const rows = database()
+    .prepare(
+      `SELECT s.session_id, s.display_name, s.cwd, s.model, s.created_at,
+        (SELECT ts FROM session_letter l WHERE l.session_id = s.session_id ORDER BY seq DESC, part DESC LIMIT 1) AS last_ts
+       FROM session_letter_session s`,
+    )
+    .all() as { session_id: string; display_name: string | null; cwd: string | null; model: string | null; created_at: number | bigint | null; last_ts: number | bigint | null }[];
+  return rows.map((r) => ({
+    sessionId: r.session_id,
+    displayName: r.display_name,
+    cwd: r.cwd,
+    model: r.model,
+    createdAt: r.created_at === null ? null : asInt(r.created_at),
+    lastTs: r.last_ts === null ? null : asInt(r.last_ts),
+  }));
+}
+
 /** 마지막 재생성 기록. 없으면 null(한 번도 안 만들었거나 실시간 색인이 무효화했다). */
 export async function readLetterProgress(sessionId: string): Promise<LetterProgress | null> {
   assertOpen();

@@ -26,7 +26,10 @@ export const nav: Dict = {
   'nav.session.unarchive': { ko: '보관 해제', en: 'Unarchive' },
   'nav.session.archiveBusy': { ko: '작업이 끝난 뒤에 보관할 수 있어요', en: 'Available once the work finishes' },
   'nav.toast.archived': { ko: '세션을 보관했어요', en: 'Work archived' },
-  'nav.toast.archivedHint': { ko: '「보관됨」에서 다시 볼 수 있어요', en: 'Find it under Archived' },
+  'nav.toast.archivedHint': {
+    ko: '「보관됨」에서 다시 볼 수 있어요. 30일이 지나면 읽기 전용 기록으로 정리돼요',
+    en: 'Find it under Archived. After 30 days it becomes a read-only record',
+  },
   'nav.toast.undo': { ko: '실행 취소', en: 'Undo' },
   'nav.toast.unarchived': { ko: '보관을 해제했어요', en: 'Unarchived' },
   'nav.session.archivedBanner': {
@@ -34,6 +37,7 @@ export const nav: Dict = {
     en: 'This work is archived. Unarchive it to continue.',
   },
   'nav.session.reset': { ko: '세션 초기화', en: 'Reset work' },
+  'nav.session.resetBusy': { ko: '작업이 끝난 뒤에 초기화할 수 있어요', en: 'Available once the work finishes' },
   'nav.session.resetTitle': {
     ko: '세션 초기화 — 같은 폴더·설정으로 대화만 새로 시작',
     en: 'Reset work — start a new conversation with the same folder/settings',
@@ -119,6 +123,10 @@ export const nav: Dict = {
   'nav.sidebar.sessionCount': { ko: '세션 {n}개', en: '{n} work items' },
   'nav.sidebar.archived': { ko: '보관됨', en: 'Archived' },
   'nav.sidebar.archivedAria': { ko: '보관됨, 세션 {n}개', en: 'Archived, {n} items' },
+  'nav.sidebar.compacted': { ko: '정리된 세션 {n}개', en: '{n} cleaned-up sessions' },
+  'nav.sidebar.compactedMore': { ko: '더 보기 (남은 {n}개)', en: 'Show more ({n} left)' },
+  'nav.sidebar.compactedUntitled': { ko: '제목 없는 세션', en: 'Untitled session' },
+  'nav.sidebar.compactedReadOnly': { ko: '읽기 전용 기록', en: 'Read-only record' },
   'nav.sidebar.archivedMeta': { ko: '{folder} · 보관 {when}', en: '{folder} · archived {when}' },
   'nav.sidebar.search': { ko: '세션 검색', en: 'Search work' },
   'nav.sidebar.searchEmpty': { ko: '검색된 세션이 없어요.', en: 'No matching work found.' },

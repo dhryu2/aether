@@ -25,7 +25,7 @@ import type {
   BackgroundModelSetting,
   BackgroundModelChoicesResponse,
 } from './types'
-import type { DeletedSessionRow, SearchHit } from './brain'
+import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewFileDiffResponse, ReviewListResponse, ReviewMarkResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TaskQueueResponse, TaskQueueItem } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
@@ -310,9 +310,9 @@ export const api = {
       { method: 'POST', body: JSON.stringify({ seq, restoreFiles }) },
     ),
 
-  // purge면 검색 글자까지 지운다. 빼면 대화 기록(검색 글자)을 남긴다.
-  deleteSession: (id: string, purge = false) =>
-    req<{ ok: true; existed: boolean }>(`/api/sessions/${id}${purge ? '?purge=1' : ''}`, { method: 'DELETE' }),
+  // 삭제는 항상 완전 삭제다. 검색 글자까지 지운다.
+  deleteSession: (id: string) =>
+    req<{ ok: true; existed: boolean }>(`/api/sessions/${id}?purge=1`, { method: 'DELETE' }),
 
   renameSession: (id: string, name: string) =>
     req<{ ok: true; name: string }>(`/api/sessions/${id}/name`, { method: 'POST', body: JSON.stringify({ name }) }),
@@ -427,6 +427,8 @@ export const api = {
     req<ReviewRequestResponse>(`/api/review/${encodeURIComponent(id)}/request`, { method: 'POST', body: JSON.stringify({ provider } satisfies ReviewRequestBody) }),
 
   // ── Agent Brain(7e) ──
+  /** 원본은 정리되고 검색 글자만 남은 세션 목록. 「보관됨」 안에서 읽기 전용으로 보인다. */
+  compactedSessions: () => req<{ sessions: CompactedSession[] }>('/api/search/compacted-sessions'),
   /** 지운 세션의 대화 글 한 쪽(검색 색인, 읽기 전용). after는 그 id 뒤, before는 그 id 앞의 줄이다. */
   deletedSessionPage: (id: string, opts: { after?: number; before?: number } = {}) =>
     req<{ rows: DeletedSessionRow[] }>(

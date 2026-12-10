@@ -26,8 +26,7 @@ export function DeleteConfirmModal() {
   if (!target) return null
   const name = sessionWorkTitle(target, t('nav.session.untitled'))
   const rel = relTime(target.createdAt)
-  const isDelete = !isReset && !isDiscard
-  const confirm = async (purge = false) => {
+  const confirm = async () => {
     if (busy) return
     setBusy(true)
     setError('')
@@ -35,7 +34,7 @@ export function DeleteConfirmModal() {
       ? await actions.resetSession(target.id)
       : isDiscard
         ? await actions.discardWorkspace(target.id, true)
-        : await actions.deleteSession(target.id, purge)
+        : await actions.deleteSession(target.id)
     setBusy(false)
     if (!r.ok) {
       setError(r.error)
@@ -59,7 +58,7 @@ export function DeleteConfirmModal() {
     <ModalShell onClose={actions.cancelDelete} zIndex={Z.root.deleteConfirm} initialFocusRef={cancelRef}>
       <ModalCard variant="alert" data-window="delete">
         <AlertDialogBody
-          tone={isReset || isDelete ? 'warn' : 'danger'}
+          tone={isReset ? 'warn' : 'danger'}
           title={
             isDiscard
               ? t('session.delete.askDiscard', { name })
@@ -76,12 +75,6 @@ export function DeleteConfirmModal() {
                   <span>{t('session.delete.copyDirty')}</span>
                 </div>
               )}
-              {isDelete && (
-                <div style={{ marginTop: 10, fontSize: 13, lineHeight: 1.45, color: C.label2 }}>
-                  <div>{t('session.delete.keepRecordHint')}</div>
-                  <div style={{ marginTop: 4, color: C.del }}>{t('session.delete.purgeHint')}</div>
-                </div>
-              )}
               {error && (
                 <div role="alert" data-session-opt="delete-error" style={{ marginTop: 10, fontSize: 13, lineHeight: 1.45, color: C.del }}>
                   {t(failKey, { error })}
@@ -89,8 +82,7 @@ export function DeleteConfirmModal() {
               )}
             </>
           }
-          confirmLabel={isDiscard ? t('session.delete.discardConfirm') : isReset ? t('session.delete.resetConfirm') : t('session.delete.keepRecordConfirm')}
-          secondary={isDelete ? { label: t('session.delete.purgeConfirm'), onClick: () => void confirm(true) } : undefined}
+          confirmLabel={isDiscard ? t('session.delete.discardConfirm') : isReset ? t('session.delete.resetConfirm') : t('session.delete.purgeConfirm')}
           cancelLabel={t('common.cancel')}
           onConfirm={() => void confirm()}
           onCancel={actions.cancelDelete}

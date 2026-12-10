@@ -20,7 +20,7 @@ import * as store from "./persistence";
 import { ensureLettersBeforeDelete } from "../search/rebuildLetter";
 import { codecFor, providerEntry, storedProviderId } from "../providers/registry";
 import { HOLD_EVENT_KINDS, orphanHoldResolves, orphanHoldWaiting } from "./orphanHolds";
-import { applyIsolatedWorkspace, discardIsolatedWorkspace, folderHeadCommit, folderUncommittedChanges, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
+import { applyIsolatedWorkspace, discardIsolatedWorkspace, folderHeadCommit, folderUncommittedChanges, isolatedWorkspaceExists, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
 import { lastWorkPreview } from "./workPreview";
 import type { ProviderEventCodec } from "./codec/types";
 import type { ProviderId } from "../providers/types";
@@ -35,6 +35,8 @@ import { st } from "../i18n";
 import { deriveWorkTitle, resolveWorkTitle } from "../../shared/workTitle";
 import { forgetRewoundLetters, parseHiddenRanges, previewRewind, rewindDisk, RewindError, sessionWasRewound, type HiddenRange, type RewindOutcome } from "./rewind";
 
+/** 보관한 세션을 읽기 전용 기록으로 정리하기까지의 시간. */
+const ARCHIVE_COMPACT_MS = 30 * 24 * 3600_000;
 const NAME_MAX = 80;
 /** 일하는 중이라 자동 재개를 미룰 때의 간격. */
 const AUTO_RESUME_BUSY_DEFER_MS = 60_000;
@@ -148,6 +150,10 @@ class SessionManager {
   /** 방금 잠든 세션의 실행기가 내려가기를 기다리는 약속. 같은 세션을 다시 띄우기 전에 기다려 프로세스가 둘 뜨지 않게 한다. */
   private sleepSettling = new Map<string, Promise<void>>();
   private sweeping = false;
+  /** 보관 정리를 한 번에 하나만 돈다. */
+  private compacting = false;
+  /** 정리를 시도했다가 막힌 세션. 서버가 다시 뜰 때까지 되풀이하지 않는다. */
+  private compactSkip = new Set<string>();
   /** 인증 방식이 바뀌기 전에 실행기를 띄운 세션. 잠들었다 깨면 새 세션 객체가 되어 여기서 빠진다. */
   private credentialSwitch = new WeakSet<LiveSession>();
 
@@ -391,6 +397,39 @@ class SessionManager {
       this.emitPresence(this.toPresenceFromDisk(id, entry!));
     }
     return { archivedAt: next };
+  }
+
+  /**
+   * 보관한 지 30일이 지난 세션 하나를 「기록만 남기고 삭제」 상태로 정리한다(원본 사건·폴더는 지우고 검색 글자는 남긴다).
+   * 60초마다 서버가 부른다(검색 글자 색인이 열려 있을 때만). 정리한 세션 id를 돌려주고, 할 것이 없거나 막히면 null이다.
+   * 분리 복사본이 남은 세션은 건너뛴다 — delete가 복사본을 버리기 때문이다.
+   */
+  async compactOneExpiredArchive(now: number): Promise<string | null> {
+    if (this.compacting) return null;
+    this.compacting = true;
+    try {
+      const cutoff = now - ARCHIVE_COMPACT_MS;
+      const due = [...this.disk.entries()]
+        .filter(([id, e]) => !this.sessions.has(id) && e.status !== "corrupted" && !!e.meta.archivedAt && e.meta.archivedAt <= cutoff && !restoreIsolation(e.meta.isolation) && !this.compactSkip.has(id))
+        .sort((a, b) => a[1].meta.archivedAt! - b[1].meta.archivedAt!)[0];
+      if (!due) return null;
+      const [id, entry] = due;
+      try {
+        // 분리 복사본이 남아 있으면 건너뛴다. delete가 복사본을 브랜치째 버리므로, 커밋만 하고 반영하지 않은 작업도 사라진다.
+        if (entry.meta.workspaceSource && isolatedWorkspaceExists(entry.meta.cwd ?? "")) {
+          this.compactSkip.add(id);
+          return null;
+        }
+        this.delete(id, { purge: false });
+        return id;
+      } catch (e) {
+        this.compactSkip.add(id);
+        void reportError(e, { component: "session", operation: "session.archive.compact", session_id: id });
+        return null;
+      }
+    } finally {
+      this.compacting = false;
+    }
   }
 
   /** 보관된 세션인가. 알림·대화 재개 차단이 쓴다. */

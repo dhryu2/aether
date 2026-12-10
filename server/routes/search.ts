@@ -10,7 +10,7 @@ import { reportError } from "../observability/report";
  */
 import { Router, type Request, type Response } from "express";
 import { st } from "../i18n";
-import { getLetterSessionPage, searchSessionLetters, sessionLetterReady } from "../db/sessionLetter";
+import { getLetterSessionPage, listLetterSessions, searchSessionLetters, sessionLetterReady } from "../db/sessionLetter";
 import { recordSearchAudit } from "../db/searchAudit";
 import { readSearchSummarize, writeSearchSummarize } from "../search/summarySetting";
 import { sessionManager } from "../sessions/SessionManager";
@@ -78,6 +78,21 @@ searchRouter.get("/", async (req: Request, res: Response) => {
     res.json({ results });
   } catch (err) {
     void reportResponseError(res, err, { component: "routes", operation: "search.query.run" }); console.error("[aether] 검색 실패:", err);
+    res.status(500).json({ error: st("routes.search.failed") });
+  }
+});
+
+// 원본은 정리됐고 검색 글자만 남은 세션 목록. 화면이 「보관됨」 안에 읽기 전용으로 보인다.
+searchRouter.get("/compacted-sessions", async (_req: Request, res: Response) => {
+  try {
+    if (!sessionLetterReady()) throw new Error("세션 글자 색인을 열지 못했다");
+    const sessions = (await listLetterSessions())
+      .filter((r) => !sessionExists(r.sessionId) && !sessionManager.isExternal(r.sessionId))
+      .map((r) => ({ id: r.sessionId, displayName: r.displayName, cwd: r.cwd, model: r.model, createdAt: r.createdAt, lastActivityAt: r.lastTs ?? r.createdAt ?? 0 }))
+      .sort((a, b) => b.lastActivityAt - a.lastActivityAt);
+    res.json({ sessions });
+  } catch (err) {
+    void reportResponseError(res, err, { component: "routes", operation: "search.compacted.list" }); console.error("[aether] 정리된 세션 목록 실패:", err);
     res.status(500).json({ error: st("routes.search.failed") });
   }
 });

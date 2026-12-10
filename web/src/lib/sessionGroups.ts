@@ -1,6 +1,7 @@
 // 세션 목록을 작업 폴더 기준으로 묶는다. 화면 사이드바가 쓰고, 부팅 시 기본 세션 선택은 여전히 sessionOrder.ts다.
 //   묶음 열쇠 = 원래 고른 폴더(workspaceSource)가 있으면 그것, 없으면 지금 도는 폴더(cwd).
 //   작업 폴더를 분리한 세션이 원 프로젝트 밖으로 빠지지 않게 하려는 규칙이다.
+import type { CompactedSession } from './brain'
 import type { SessionListItem } from './types'
 import { sortSessions, sortTs } from './sessionOrder'
 
@@ -216,4 +217,35 @@ export function splitArchived<T extends { archivedAt?: number }>(items: readonly
   for (const item of items) (item.archivedAt ? archived : active).push(item)
   archived.sort((a, b) => (b.archivedAt ?? 0) - (a.archivedAt ?? 0))
   return { active, archived }
+}
+
+/** 정리된 세션의 제목. 이름이 비면 폴더 이름, 그것도 없으면 화면이 준 문구. */
+export function compactedTitle(c: Pick<CompactedSession, 'displayName' | 'cwd'>, untitled: string): string {
+  return c.displayName?.trim() || folderName(normalizeFolder(c.cwd ?? '')) || untitled
+}
+
+/** 「보관됨」 안에 보일 정리된 세션. 지금 방 목록에 있는 것은 빼고, 제목·폴더 이름을 대소문자 없이 걸러 최근 활동 순으로 만든다. */
+export function compactedRows(compacted: readonly CompactedSession[], rooms: readonly { id: string; sourceSessionId?: string }[], query: string): CompactedSession[] {
+  // 방 id는 `dm:<세션 id>` 모양이라 실행 id(sourceSessionId)로 견준다.
+  const known = new Set(rooms.map((r) => r.sourceSessionId ?? r.id))
+  const q = query.trim().toLowerCase()
+  return compacted
+    .filter((c) => !known.has(c.id))
+    .filter((c) => !q || (c.displayName ?? '').toLowerCase().includes(q) || folderName(normalizeFolder(c.cwd ?? '')).toLowerCase().includes(q))
+    .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+}
+
+/** 삭제 확인 창에 넘길 최소 항목. 방이 없는 정리된 세션이라 필요한 값만 채운다. */
+export function compactedAsListItem(c: CompactedSession): SessionListItem {
+  return {
+    id: c.id,
+    cwd: c.cwd ?? '',
+    displayName: c.displayName ?? '',
+    provider: '',
+    model: c.model ?? '',
+    permissionMode: 'manual',
+    status: 'ended',
+    createdAt: c.createdAt ?? 0,
+    lastActivityAt: c.lastActivityAt,
+  }
 }

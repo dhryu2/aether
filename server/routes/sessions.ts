@@ -923,12 +923,12 @@ sessionsRouter.post("/:id/archive", (req: Request, res: Response) => {
 
 // 세션 영구 삭제(라이브 종료 + 디스크 제거). 멱등 — 이미 없으면 existed:false로 ok 반환.
 // 복사본에 변경이 있어도 삭제면 그 복사본을 버린다. 폴더를 지우지 못하면 세션은 남기고 이유를 돌려준다.
-// ?purge=1이면 검색 글자까지 지운다. 인자가 없거나 0이면 대화 기록(검색 글자)을 남긴다. 그 밖의 값은 400.
+// 삭제는 항상 완전 삭제다(검색 글자까지). purge는 없거나 1만 받고 그 밖의 값은 400.
 sessionsRouter.delete("/:id", (req: Request, res: Response) => {
   const raw = req.query.purge;
-  if (raw !== undefined && raw !== "0" && raw !== "1") return res.status(400).json({ error: st("routes.sessions.deletePurgeInvalid") });
+  if (raw !== undefined && raw !== "1") return res.status(400).json({ error: st("routes.sessions.deletePurgeInvalid") });
   try {
-    const existed = sessionManager.delete(String(req.params.id), { purge: raw === "1" });
+    const existed = sessionManager.delete(String(req.params.id), { purge: true });
     res.json({ ok: true, existed });
   } catch (err) {
     void reportError(err, { component: "routes", operation: "session.delete.request", session_id: String(req.params.id) });

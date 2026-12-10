@@ -11,6 +11,7 @@ import { actions, useStore } from '../../lib/store'
 import { reportClientError } from '../../lib/errorReporting'
 import { t } from '../../lib/i18n'
 import { SearchPalette } from '../brain/SearchPalette'
+import { CompactedSessionModal } from '../brain/CompactedSessionModal'
 import { NewSessionModal } from '../NewSessionModal'
 import { DeleteConfirmModal } from '../DeleteConfirmModal'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -57,6 +58,7 @@ export function Overlays() {
       <DeleteConfirmModal />
       <RenameModal />
       <SearchPalette />
+      <CompactedSessionModal />
       {s.handoffSheet && <HandoffSheet />}
       {s.fileViewer && <FileViewer />}
       {s.settingsOpen && <SettingsModal />}

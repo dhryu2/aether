@@ -216,25 +216,20 @@ export const session: Dict = {
   'session.delete.askDelete': { ko: "'{name}' 세션을 삭제할까요?", en: "Delete the work '{name}'?" },
   'session.delete.askReset': { ko: "'{name}' 세션을 초기화할까요?", en: "Reset the work '{name}'?" },
   'session.delete.askDiscard': { ko: "'{name}' 세션의 복사본을 버릴까요?", en: "Discard the copy of the work '{name}'?" },
-  'session.delete.deleteMsg': { ko: '되돌릴 수 없어요.', en: 'This cannot be undone.' },
+  'session.delete.deleteMsg': {
+    ko: '대화와 검색 기록까지 모두 지워요. 되돌릴 수 없어요.',
+    en: 'The chat and its search history are erased. This cannot be undone.',
+  },
   'session.delete.resetMsg': {
-    ko: '대화는 지워지고, 폴더와 모델과 설정은 그대로 남아요.',
-    en: 'The chat is cleared. The folder, model, and settings stay.',
+    ko: '지금 세션은 「보관됨」으로 옮기고, 같은 폴더·모델·설정으로 새 세션을 열어요.',
+    en: 'This session moves to Archived, and a new one opens with the same folder, model, and settings.',
   },
   'session.delete.discardMsg': {
     ko: '대화는 남고, 복사본의 파일은 사라져요.',
     en: 'The chat stays, and the files in the copy go away.',
   },
-  'session.delete.keepRecordConfirm': { ko: '기록만 남기고 삭제', en: 'Delete, keep history' },
   'session.delete.purgeConfirm': { ko: '완전 삭제', en: 'Delete everything' },
-  'session.delete.keepRecordHint': {
-    ko: '기록만 남기고 삭제: 목록에서 지우지만 대화는 과거 검색에 남습니다.',
-    en: 'Delete, keep history: removes it from the list, but the conversation stays in past search.',
-  },
-  'session.delete.purgeHint': {
-    ko: '완전 삭제: 대화 기록까지 지워 과거 검색에서도 사라집니다. 되돌릴 수 없습니다. 다만 이전에 만든 백업에는 남아 있어서, 그 백업을 복원하면 다시 나타납니다.',
-    en: 'Delete everything: also erases the conversation, so it disappears from past search. This cannot be undone. Earlier backups still contain it, and restoring one brings it back.',
-  },
+  'session.delete.resetKeptArchived': { ko: '기존 세션은 「보관됨」으로 옮겼어요.', en: 'The previous session was moved to Archived.' },
   'session.delete.discardConfirm': { ko: '버리기', en: 'Discard' },
   'session.delete.copyDirty': {
     ko: '복사본에 반영하지 않은 변경이 사라져요.',

@@ -153,7 +153,7 @@ function* visibleNewestFirst(sessionId: string): Generator<AetherEvent> {
   for (const ev of store.eventsNewestFirst(sessionId)) if (!ranges.length || !isHiddenSeq(ev.seq, ranges)) yield ev;
 }
 
-const SSE_HEADERS = {
+export const SSE_HEADERS = {
   "Content-Type": "text/event-stream",
   "Cache-Control": "no-cache, no-transform", // no-transform: 프록시/압축 변형 금지(load-bearing)
   Connection: "keep-alive",

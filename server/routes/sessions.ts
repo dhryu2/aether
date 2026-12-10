@@ -34,7 +34,7 @@ import { reportError } from "../observability/report";
 import { Router, type Request, type Response } from "express";
 import { briefModelText, isBriefRequest, stripBriefAlias } from "../agent-brief/rules";
 import { config } from "../config";
-import { CorruptedSessionError, HandoffError, ModelRejectedError, sessionManager } from "../sessions/SessionManager";
+import { CorruptedSessionError, HandoffError, ModelRejectedError, TerminalActiveError, sessionManager } from "../sessions/SessionManager";
 import { HANDOFF_FOCUS_MAX } from "../sessions/handoff";
 import { resolveWorkFolder } from "../sessions/safePath";
 import { WorkspaceCopyError } from "../sessions/isolatedWorkspace";
@@ -66,6 +66,7 @@ function providerErrorText(err: unknown): string {
  * (경로 등 경계 정보를 응답에 싣지 않는다 — fs.ts와 동일 정책).
  */
 function replyResumeFailure(res: Response, what: string, err: unknown, sessionId: string) {
+  if (err instanceof TerminalActiveError) return res.status(409).json({ error: st("routes.terminal.terminal_active"), code: "terminal_active" });
   if (err instanceof RewindError && err.code === "busy") return res.status(409).json({ error: st("routes.sessions.rewind.busy") });
   // 응답 문구와 상태 판정은 유지한다. 수집 여부는 생성 지점의 중립 원인만 따른다.
   const cause = !isExpectedError(err) && err instanceof Error ? err.cause ?? err : err;
@@ -257,7 +258,8 @@ sessionsRouter.get("/", async (_req: Request, res: Response) => {
       lastActivityAt: item.lastActivityAt,
       lastInputAt: item.lastInputAt,
       preview: item.preview,
-      asleep: !sessionManager.get(item.id),
+      terminal: item.terminal,
+      asleep: !sessionManager.get(item.id) && !item.terminal, // 터미널 동안은 대화 실행기가 없어도 깨울 대상이 아니다
     }));
 
     res.json({

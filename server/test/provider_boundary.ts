@@ -179,9 +179,11 @@ check(
   kinds.length === 3 && kinds[0].dynamic === false && !kinds[0].typeOnly && kinds.some((k) => k.dynamic) && kinds.some((k) => k.typeOnly),
   "importsFromSource가 정적·동적·타입 전용 import를 구분",
 );
-// 앱 안 로그인 중계를 걷어냈으므로 node-pty를 가져오는 곳이 하나도 없어야 한다.
+// node-pty를 가져오는 파일은 터미널 PTY 관리자 하나뿐이고, 그 import는 쓰는 순간 불러오는 동적 import거나 타입 전용이다.
+const PTY_HOST = "sessions/terminal/ptyHost.ts";
 const ptyUsers = files.filter((rel) => importsOf(rel).some((im) => im.spec === NODE_PTY));
-check(ptyUsers.length === 0, `node-pty를 가져오는 파일이 없다 (위반: ${ptyUsers.join(", ") || "없음"})`);
+check(ptyUsers.length === 1 && ptyUsers[0] === PTY_HOST, `node-pty를 가져오는 파일은 ${PTY_HOST} 하나다 (실제: ${ptyUsers.join(", ") || "없음"})`);
+check(importsOf(PTY_HOST).filter((im) => im.spec === NODE_PTY).every((im) => im.dynamic || im.typeOnly), "ptyHost의 node-pty import는 동적이거나 타입 전용이다");
 
 // ── 2. provider 원본 이벤트 모양 직접 검사 금지(D2.6 — 판정은 codec 안에서만) ──
 /** 주석 속 문구가 위반으로 잡히지 않게 라인·블록 주석을 지운 뒤 검사한다. */
@@ -392,6 +394,8 @@ const MODEL_SPAWN_SITES = [
   "sessions/runtimes/antigravity.ts", // 세션당 agy acp stdio
   "providers/antigravity/distill.ts", // 배경 작업 agy 한 번 실행
   "providers/antigravity/env.ts", // spawnAntigravityCli와 runAntigravityCli — 목록·사용량·상태 조회 spawn 한곳
+  // 터미널 기록 읽기용 프로세스를 띄우는 어댑터 파일. 파일이 생기면 저절로 검사 대상이 된다.
+  ...["codex/terminal.ts", "providers/grok/terminal.ts", "providers/antigravity/terminal.ts"].filter((rel) => fs.existsSync(path.join(SERVER_DIR, rel))),
 ];
 const envOffenders = MODEL_SPAWN_SITES.filter((rel) => {
   const src = stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"));
@@ -409,12 +413,14 @@ const SPAWN_SYNTAX = /\bquery\s*\(\s*\{|\bnew\s+CodexAppServer\s*\(|\bnew\s+Grok
 const discovered = files.filter(
   (rel) =>
     rel !== "codex/appServer.ts" &&
+    rel !== PTY_HOST && // 환경은 호출자가 넘긴다. 아래에서 process.env 미참조를 따로 본다
     !rel.startsWith("test" + path.sep) &&
     !rel.startsWith("spikes" + path.sep) &&
     SPAWN_SYNTAX.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))),
 );
 const unlisted = discovered.filter((rel) => !MODEL_SPAWN_SITES.includes(rel));
 check(unlisted.length === 0, `모델을 띄우는 구문이 전부 위 목록에 있다 (목록에 없는 곳: ${unlisted.join(", ") || "없음"})`);
+check(!/\bprocess\s*\.\s*env\b/.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, PTY_HOST), "utf8"))), "ptyHost 코드에 process.env 참조가 없다(자식 환경은 호출자가 넘긴 것만 쓴다)");
 // 통신선의 기본값도 걸러진 환경이어야 한다 — 새 호출자가 env를 잊었을 때 안전한 쪽으로 떨어지게.
 const appServerSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "codex/appServer.ts"), "utf8"));
 check(/env\s*:\s*opts\.env\s*\?\?\s*modelEnv\s*\(\)/.test(appServerSource), "app-server spawn의 env 기본값이 걸러진 환경이다(잊어도 비밀이 안 샌다)");
@@ -512,6 +518,11 @@ check(
 );
 const neutralBridgeCode = stripComments(fs.readFileSync(path.join(SERVER_DIR, "providers/knowledgeBridge.ts"), "utf8"));
 check(!PROVIDER_WORD_RE.test(neutralBridgeCode), "providers/knowledgeBridge.ts 코드에 codex·grok·claude·ollama·antigravity 문자열이 없다");
+// 터미널 공통 계층과 경로는 provider를 모른다.
+const neutralTerminalFiles = [...files.filter((rel) => rel.startsWith("sessions" + path.sep + "terminal" + path.sep)), "routes/terminal.ts"];
+check(neutralTerminalFiles.length >= 3, `터미널 공통 파일을 실제로 찾는다(검사기가 헛돌지 않음): ${neutralTerminalFiles.join(", ")}`);
+const terminalWordOffenders = neutralTerminalFiles.filter((rel) => PROVIDER_WORD_RE.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))));
+check(terminalWordOffenders.length === 0, `sessions/terminal과 routes/terminal.ts 코드에 provider 이름이 없다 (위반: ${terminalWordOffenders.join(", ") || "없음"})`);
 
 const IMPORT_SPEC_RE = /(?:from\s*|import\s*\(\s*|import\s+)["']([^"']+)["']/g;
 /** 파일이 가져오는 상대경로를 서버 루트 기준으로 풀어 준다(확장자 없음). */

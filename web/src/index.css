@@ -604,23 +604,6 @@ a,
   -webkit-touch-callout: none;
   user-select: none;
 }
-/* 사용량 표시 자체가 넘기기 메뉴를 여는 버튼이다. 화살표는 옆 칩과 같다. */
-.usage-menu-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  height: 24px;
-  padding: 0 4px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  cursor: pointer;
-}
-@media (hover: hover) and (pointer: fine) {
-  .usage-menu-btn:hover {
-    background: var(--c-fill);
-  }
-}
 .response-copy-btn:hover {
   background: var(--c-fill);
   color: var(--c-label);

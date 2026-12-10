@@ -32,8 +32,7 @@ import { C, Z, alpha } from '../../design/tokens'
 import { MAX_ATTACH, classify, isHeic, parseFile, pasteDecision, pastedName, splitParsed, type Attachment, type PendingAttach, type Rejected } from '../../lib/attachments'
 import { buildSlashCmds, parseSlashCommand, withBriefAlias, type SlashCmd } from '../../lib/slashCommands'
 import { ctxOf } from '../ctxOf'
-import { CTX_WARN_PCT } from '../UsageChip'
-import { UsageHandoff } from '../UsageHandoff'
+import { CTX_WARN_PCT, UsageChip } from '../UsageChip'
 import { LimitChip } from './LimitChip'
 import { ModelPicker } from '../ModelPicker'
 import { EffortPicker } from '../EffortPicker'
@@ -873,7 +872,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
               )}
               {active && !s.isNarrow && (paneW >= USAGE_MIN_W || (ctxOf(s.convos[execId]) ?? 0) >= CTX_WARN_PCT) && (
                 <span style={{ display: 'inline-flex', flexShrink: 0, padding: '0 6px' }}>
-                  <UsageHandoff roomId={sessionId} items={s.convos[execId]} loading={!!s.loadingConvo[execId]} compact direction="up" align="left" />
+                  <UsageChip items={s.convos[execId]} loading={!!s.loadingConvo[execId]} compact />
                 </span>
               )}
               {active && s.limitWarning && limitProvider && <LimitChip sessionId={execId} provider={limitProvider} busy={busy} />}

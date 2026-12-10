@@ -1,9 +1,8 @@
-// 새 세션으로 넘기기 문자열 — HandoffSheet.tsx, WorkMenu.tsx, PaneMenu.tsx, UsageHandoff.tsx, Sidebar.tsx, Composer.tsx, Bubbles.tsx, store.ts.
+// 새 세션으로 넘기기 문자열 — HandoffSheet.tsx, WorkMenu.tsx, PaneMenu.tsx, Sidebar.tsx, Composer.tsx, Bubbles.tsx, store.ts.
 import type { Dict } from './types'
 
 export const handoff: Dict = {
   // 메뉴
-  'handoff.usage.hint': { ko: ', 눌러서 새 세션으로 넘기기', en: ', click to hand off to a new session' },
   'handoff.menu.item': { ko: '새 세션으로 넘기기…', en: 'Hand off to a new session…' },
   'handoff.menu.busy': { ko: '작업 중이라 지금은 넘길 수 없어요', en: 'Working now, so it cannot be handed off yet' },
   'handoff.review.menuItem': { ko: '검토 맡기기…', en: 'Ask for a Review…' },

@@ -394,9 +394,20 @@ const MODEL_SPAWN_SITES = [
   "sessions/runtimes/antigravity.ts", // 세션당 agy acp stdio
   "providers/antigravity/distill.ts", // 배경 작업 agy 한 번 실행
   "providers/antigravity/env.ts", // spawnAntigravityCli와 runAntigravityCli — 목록·사용량·상태 조회 spawn 한곳
-  // 터미널 기록 읽기용 프로세스를 띄우는 어댑터 파일. 파일이 생기면 저절로 검사 대상이 된다.
-  ...["codex/terminal.ts", "providers/grok/terminal.ts", "providers/antigravity/terminal.ts"].filter((rel) => fs.existsSync(path.join(SERVER_DIR, rel))),
+  // 터미널 기록 읽기용 프로세스를 띄우는 어댑터 파일(Ollama는 codex/terminal.ts를 같이 쓴다).
+  "codex/terminal.ts",
+  "providers/grok/terminal.ts",
+  "providers/antigravity/terminal.ts",
 ];
+// 터미널 어댑터는 화면과 기록 읽기 프로세스의 환경을 각자의 환경 함수로 거른다.
+const TERMINAL_ENV_FN: Record<string, RegExp> = {
+  "providers/claude/terminal.ts": /\bclaudeModelEnv\s*\(/,
+  "codex/terminal.ts": /\bmodelEnv\s*\(/,
+  "providers/grok/terminal.ts": /\bgrokChildEnv\s*\(/,
+  "providers/antigravity/terminal.ts": /\bantigravityChildEnv\s*\(/,
+};
+const terminalEnvMissing = Object.entries(TERMINAL_ENV_FN).filter(([rel, re]) => !re.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8")))).map(([rel]) => rel);
+check(terminalEnvMissing.length === 0, `각 어댑터 terminal.ts가 자기 환경 함수를 부른다 (빠진 곳: ${terminalEnvMissing.join(", ") || "없음"})`);
 const envOffenders = MODEL_SPAWN_SITES.filter((rel) => {
   const src = stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"));
   return !/\bmodelEnv\s*\(/.test(src) && !/\bclaudeModelEnv\s*\(/.test(src) && !/\bgrokChildEnv\s*\(/.test(src) && !/\bspawnGrokCli\s*\(/.test(src) && !/\bantigravityChildEnv\s*\(/.test(src) && !/\bspawnAntigravityCli\s*\(/.test(src);

@@ -14,6 +14,9 @@ process.env.CLAUDE_CODE_ENTRYPOINT = "cli";
 const { claudeTerminal, claudeHistoryFrom } = await import("../providers/claude/terminal");
 const { grokTerminal, grokHistoryFrom } = await import("../providers/grok/terminal");
 const { antigravityTerminal, antigravityHistoryFrom } = await import("../providers/antigravity/terminal");
+const { codexLaunchArgs, codexHistoryFrom, createCodexTerminal } = await import("../codex/terminal");
+const { ollamaServices } = await import("../providers/ollama/services");
+const { codexCodec } = await import("../sessions/codec/codex");
 const { claudeCodec } = await import("../sessions/codec/claude");
 const { grokCodec } = await import("../sessions/codec/grok");
 const { antigravityCodec } = await import("../sessions/codec/antigravity");
@@ -152,6 +155,63 @@ console.log("Antigravity launch");
   check(flat.every((a) => !a.includes("high") && !a.some((x) => /effort/i.test(x))), "A7 effort 인자 없음");
   check(flat[0].length === 4 && has(flat[1], "--mode", "accept-edits") && has(flat[2], "--mode", "auto") && flat[3].includes("--dangerously-skip-permissions"), "A7 모드 넷(manual은 인자 없음)");
   check(launches[0].env.AGY_CLI_DISABLE_AUTO_UPDATE === "1", "A7 자동 업데이트 끔");
+}
+
+// ── Codex · Ollama ──
+console.log("Codex launch");
+{
+  const setup = { configOverrides: [], env: {} };
+  const flat = MODES.map((m) => codexLaunchArgs(opts(m, { model: "m1", effort: "high" }), setup));
+  check(flat.every((a) => a.includes("--no-daemon") && has(a, "-c", "check_for_update_on_startup=false") && has(a, "resume") && has(a, "-m", "m1") && a.includes("11111111-2222-4333-8444-555566667777")), "A5 --no-daemon·업데이트 확인 끔·이어가기 키·모델");
+  check(flat.every((a) => has(a, "-c", 'model_reasoning_effort="high"')) && !codexLaunchArgs(opts("manual"), setup).some((a) => a.includes("model_reasoning_effort")), "A5 effort는 -c 설정으로, 없으면 인자도 없다");
+  check(
+    has(flat[0], "-a", "on-request", "-s", "workspace-write") && has(flat[1], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-c", 'approvals_reviewer="auto_review"') && !flat[1].some((a) => a.includes("approvals_reviewer")) && flat[3].includes("--dangerously-bypass-approvals-and-sandbox") && !flat[3].includes("-a"),
+    "A5 모드 넷",
+  );
+  check(flat.every((a) => !a.some((x) => x.includes("untrusted") || x.includes("daemon_auto_start"))), "A5 untrusted·데몬 자동 시작 설정이 어느 모드에도 없다");
+  const l = await createCodexTerminal(() => setup).launch(opts("manual"));
+  check(l.args.includes("--no-daemon") && l.env.AETHER_AUTH_TOKEN === undefined, "A5 launch 결과");
+}
+console.log("Ollama launch");
+{
+  const l = await ollamaServices.terminal.launch(opts("manual"));
+  const home = l.env.CODEX_HOME ?? "";
+  check(home === path.join(process.env.AETHER_DATA_DIR!, "ollama-codex-home"), "A6 CODEX_HOME은 데이터 폴더의 전용 폴더", home);
+  const cs = l.args.flatMap((a, i) => (l.args[i - 1] === "-c" ? [a] : []));
+  check(cs.some((c) => c.startsWith("model_provider=")) && cs.some((c) => c.includes(".name=")) && cs.some((c) => c.includes("base_url")) && cs.some((c) => c.includes("wire_api")), "A6 공급처 설정 -c 넷", cs);
+}
+console.log("Codex history");
+{
+  const turn = (id: string, items: unknown[], completedAt: number) => ({ id, items, itemsView: "full", status: "completed", error: null, startedAt: completedAt - 1, completedAt, durationMs: 1000 });
+  const thread = {
+    id: "th-1",
+    turns: [
+      turn("tn-1", [
+        { type: "userMessage", id: "it-1", clientId: null, content: [{ type: "text", text: "deploy ", text_elements: [] }, { type: "text", text: "확인해줘", text_elements: [] }] },
+        { type: "reasoning", id: "it-2", summary: ["요약"], content: ["읽자"] },
+        { type: "agentMessage", id: "it-3", text: "확인했습니다", phase: null, memoryCitation: null },
+      ], 3),
+      turn("tn-2", [
+        { type: "userMessage", id: "it-4", clientId: null, content: [{ type: "text", text: "고마워", text_elements: [] }] },
+        { type: "agentMessage", id: "it-5", text: "천만에요", phase: null, memoryCitation: null },
+      ], 5),
+    ],
+  } as never;
+  const all = codexHistoryFrom(thread);
+  check(all.cursor === "tn-2" && all.events.length === 9, "A10 커서는 마지막 턴 id, since 없으면 전부", all.events.length);
+  check((all.events[1] as { text: string }).text === "deploy 확인해줘", "A10 글 부분만 이어 붙여 user_msg");
+  const first = all.events[0] as { msg: { params: { turn: { items: unknown[]; status: string } } } };
+  const done = all.events[4] as { msg: { method: string; params: { turn: { items: unknown[] } } } };
+  check(first.msg.params.turn.status === "inProgress" && done.msg.method === "turn/completed" && done.msg.params.turn.items.length === 0, "A10 턴 시작·끝 알림, 끝 알림의 항목 목록은 비운다");
+  const k = kindsOf(codexCodec, all);
+  const fixture = fs.readFileSync(path.join(import.meta.dirname, "fixtures/codex_events.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as AetherEvent);
+  const fx = fixture.filter((e) => e.kind === "codex" && ["turn/started", "item/completed", "turn/completed"].includes((e.msg as { method: string }).method));
+  const fxTypes = fx.flatMap((e) => codexCodec.normalize(e).map((a) => a.type));
+  check(k.liveOnly === 0 && k.types.filter((t) => t !== "user_text").slice(0, 3).join() === fxTypes.slice(0, 3).join(), "A10 정규화 종류 순서가 저장된 사건과 같고 라이브 전용 0건", { k: k.types, fx: fxTypes });
+  check(codexHistoryFrom(thread, "tn-1").events.length === 4 && codexHistoryFrom(thread, "tn-2").events.length === 0, "A10 since 이후 턴만");
+  let lost = false;
+  try { codexHistoryFrom(thread, "nope"); } catch (e) { lost = e instanceof TerminalCursorLostError; }
+  check(lost && codexHistoryFrom({ id: "t", turns: [] } as never).cursor === "", "A10 없는 since는 TerminalCursorLostError, 빈 기록 커서는 빈 문자열");
 }
 
 console.log(`\n${fail === 0 ? "✅" : "❌"} terminal_adapters: ${pass} 통과, ${fail} 실패`);

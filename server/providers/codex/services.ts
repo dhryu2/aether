@@ -8,7 +8,7 @@
  *     (Phase 8 §0.1-4: provider 장애 시 조용한 fallback 금지).
  */
 import { codexAuth } from "./auth";
-import { terminalNotImplemented } from "../terminalPlaceholder";
+import { createCodexTerminal } from "../../codex/terminal";
 import { controlRequest } from "../../codex/control";
 import { usageFromCodexRateLimits } from "./usage";
 import type { GetAccountRateLimitsResponse } from "../../codex/protocol/v2/GetAccountRateLimitsResponse";
@@ -26,7 +26,7 @@ export function isValidCodexResumeKey(key: string): boolean {
 export const codexServices: ProviderServices = {
   provider: "codex",
   displayName: "Codex",
-  terminal: terminalNotImplemented,
+  terminal: createCodexTerminal(() => ({ configOverrides: [], env: {} })),
   planReview: false,
   auth: codexAuth,
   distill: runCodexDistill,

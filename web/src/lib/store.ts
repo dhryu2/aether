@@ -968,10 +968,11 @@ function reconcileEffortToModel(id = chromeId()) {
  * 이 세션이 잠들어 있나 — 서버가 준 목록의 상태 값만 보고 판정한다.
  * 'active'가 아니면(완료·중단·크래시) 프로세스가 없다는 뜻이라 깨울 수 있고, 'corrupted'는 깨울 수 없다.
  * 목록에 없는 id는 판정할 근거가 없으므로 false(깨우려 들지 않는다).
+ * 터미널 뷰가 열려 있으면 대화 실행기가 없어도 깨울 대상이 아니므로 false.
  */
 export function isSessionAsleep(sessions: SessionListItem[], id: string): boolean {
   const s = sessions.find((x) => x.id === id)
-  return !!s && s.status !== 'active' && s.status !== 'corrupted'
+  return !!s && !s.terminal && s.status !== 'active' && s.status !== 'corrupted'
 }
 
 /**

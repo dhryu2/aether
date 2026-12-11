@@ -27,7 +27,7 @@ import type {
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewFileDiffResponse, ReviewListResponse, ReviewMarkResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TaskQueueResponse, TaskQueueItem } from '@shared/http'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TaskQueueResponse, TaskQueueItem, TerminalStopResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 
@@ -113,16 +113,17 @@ async function req<T>(url: string, init?: ReqInit): Promise<T> {
     clearTimeout(to)
   }
   if (!res.ok) {
-    let body: { error?: string } | null
+    let body: { error?: string; expected?: number } | null
     try {
-      body = (await res.json()) as { error?: string }
+      body = (await res.json()) as { error?: string; expected?: number }
     } catch {
       // JSON이 아닌 실패 응답은 HTTP 상태 번호와 상태 문구를 그대로 표시한다.
       body = null
     }
     const detail = body?.error ?? ''
-    const err = new Error(detail || `${res.status} ${res.statusText}`) as Error & { status?: number }
+    const err = new Error(detail || `${res.status} ${res.statusText}`) as Error & { status?: number; expected?: number }
     err.status = res.status
+    if (typeof body?.expected === 'number') err.expected = body.expected // 입력 순번이 어긋났을 때 서버가 기대하는 순번
     reportApiResponseError(err, res)
     throw err
   }
@@ -294,6 +295,33 @@ export const api = {
   //   spawn이 30초를 넘길 수 있어 타임아웃만 늘린다.
   wakeSession: (id: string) =>
     req<{ ok: true; alreadyAwake: boolean }>(`/api/sessions/${id}/wake`, { method: 'POST', timeoutMs: 120_000 }),
+
+  // 터미널 뷰 — 세션을 터미널 화면으로 넘기고 되돌린다. 기록을 옮기느라 끝나기까지 오래 걸릴 수 있다.
+  startTerminal: (id: string, clientId: string, cols: number, rows: number) =>
+    req<{ ok: true; already?: true }>(`/api/sessions/${id}/terminal`, { method: 'POST', body: JSON.stringify({ clientId, cols, rows }) }),
+
+  stopTerminal: (id: string) =>
+    req<TerminalStopResponse>(`/api/sessions/${id}/terminal`, { method: 'DELETE', timeoutMs: 90_000 }),
+
+  // 입력 순번이 어긋나면(409) 서버가 기대하는 순번을 { gap }으로 돌려준다. 그 밖의 실패는 던진다.
+  terminalInput: async (id: string, clientId: string, seq: number, data: string, claim: boolean): Promise<{ ok: true } | { gap: number }> => {
+    try {
+      await req<void>(`/api/sessions/${id}/terminal/input`, { method: 'POST', body: JSON.stringify({ clientId, seq, data, claim }) })
+      return { ok: true }
+    } catch (e) {
+      const { status, expected } = e as { status?: number; expected?: number }
+      if (status === 409 && typeof expected === 'number') return { gap: expected }
+      throw e
+    }
+  },
+
+  terminalResize: (id: string, clientId: string, cols: number, rows: number) =>
+    req<void>(`/api/sessions/${id}/terminal/resize`, { method: 'POST', body: JSON.stringify({ clientId, cols, rows }) }),
+
+  terminalAck: (id: string, clientId: string, chars: number) =>
+    req<void>(`/api/sessions/${id}/terminal/ack`, { method: 'POST', body: JSON.stringify({ clientId, chars }) }),
+
+  terminalStreamUrl: (id: string, clientId: string) => `/api/sessions/${id}/terminal/stream?clientId=${encodeURIComponent(clientId)}`,
 
   interrupt: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/interrupt`, { method: 'POST' }),
 

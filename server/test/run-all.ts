@@ -47,6 +47,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:deriveTurn", file: path.join(TEST_DIR, "..", "..", "web", "test", "deriveTurn.test.ts") },
   { name: "web:modelLabel", file: path.join(TEST_DIR, "..", "..", "web", "test", "modelLabel.test.ts") },
   { name: "web:deviceLabel", file: path.join(TEST_DIR, "..", "..", "web", "test", "deviceLabel.test.ts") },
+  { name: "web:terminalInput", file: path.join(TEST_DIR, "..", "..", "web", "test", "terminalInput.test.ts") },
   { name: "web:paneView", file: path.join(TEST_DIR, "..", "..", "web", "test", "paneView.test.ts") },
   { name: "web:searchPalette", file: path.join(TEST_DIR, "..", "..", "web", "test", "searchPalette.test.ts") },
   { name: "web:scrollAnchor", file: path.join(TEST_DIR, "..", "..", "web", "test", "scrollAnchor.test.ts") },

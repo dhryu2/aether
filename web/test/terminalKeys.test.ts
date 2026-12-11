@@ -23,6 +23,9 @@ check('Ctrl+a·z', applyCtrl('a') === '\x01' && applyCtrl('z') === '\x1a')
 check('Ctrl+[ = Esc, Ctrl+Space = NUL', applyCtrl('[') === '\x1b' && applyCtrl(' ') === '\x00')
 check('바꿀 수 없는 입력은 그대로', applyCtrl('한') === '한' && applyCtrl('1') === '1' && applyCtrl('abc') === 'abc')
 
+// 키 줄의 키는 Ctrl이 켜져 있어도 원래 바이트 그대로다(Ctrl만 꺼진다)
+check('Ctrl 조합 뜻이 없는 키 줄 바이트는 그대로', (['esc', 'tab', 'shiftTab', 'enter', 'up', 'down', 'left', 'right'] as const).every((k) => applyCtrl(specialKeyBytes(k, false)) === specialKeyBytes(k, false) && applyCtrl(specialKeyBytes(k, true)) === specialKeyBytes(k, true)))
+
 // 화면이 아는 막힘 사유
 const base = { attention: 'idle' as const }
 check('막힘 없음', presenceBlockReason({ ...base }) === undefined && presenceBlockReason(undefined) === undefined)

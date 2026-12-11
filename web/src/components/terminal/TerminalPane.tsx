@@ -8,7 +8,8 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import { api } from '../../lib/api'
-import { createAckCounter, createInputQueue, newClientId, parseStreamMessage } from '../../lib/terminal'
+import { createAckCounter, createInputQueue, createOutputFlow, newClientId, parseStreamMessage } from '../../lib/terminal'
+import { openSse, type SseHandle } from '../../lib/sseTransport'
 import { applyCtrl, specialKeyBytes, type SpecialKey } from '../../lib/terminalKeys'
 import { buildTerminalTheme } from '../../lib/terminalTheme'
 import { startTerminalMeasure } from '../../lib/terminalMeasure'
@@ -100,7 +101,12 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     let pasteTimer: ReturnType<typeof setTimeout> | undefined
     keyRef.current = {
       // 키 줄은 사람이 누른 것이므로 항상 주인 요청(claim)으로 보낸다.
-      key: (k) => queue.push(specialKeyBytes(k, term.modes.applicationCursorKeysMode), true),
+      // Ctrl은 다음 키 하나에만 적용된다. 키 줄의 키도 그 하나로 치고, 조합 뜻이 없으면 원래 바이트를 보낸 채 꺼진다.
+      key: (k) => {
+        const data = specialKeyBytes(k, term.modes.applicationCursorKeysMode)
+        if (ctrlRef.current) { ctrlRef.current = false; setCtrlOn(false) }
+        queue.push(applyCtrl(data), true)
+      },
       ctrl: () => { ctrlRef.current = !ctrlRef.current; setCtrlOn(ctrlRef.current) },
       paste: () => {
         navigator.clipboard.readText().then((text) => { touch(); term.paste(text) }).catch(() => {
@@ -156,30 +162,69 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     })
     ro.observe(host)
 
-    const es = new EventSource(api.terminalStreamUrl(sessionId, clientId))
-    es.onmessage = (ev) => {
-      const m = parseStreamMessage(ev.data)
-      if (!m) return
-      setReconnecting(false)
-      if (m.t === 'snapshot') {
-        acker.reset()
-        term.reset()
-        follow(m)
-        term.write(m.data, () => { acker.written(m.data.length) })
-      } else if (m.t === 'out') {
-        term.write(m.data, () => { acker.written(m.data.length); measure?.written() })
-      } else if (m.t === 'size') {
-        follow(m)
-      } else {
-        es.close() // 종료는 presence가 알려 본문을 대화로 되돌린다
-      }
+    // 출력 스트림. 공통 전송(토큰이 있으면 헤더 인증)으로 열고, 끊기거나 거절당하면 점점 길게 쉬며 다시 연다.
+    // 서버는 새 연결마다 흐름 제어 몫을 0에서 시작하므로 연결이 열릴 때만 ack 상태를 비운다(옛 연결의 쓰기 완료는 flow가 거른다).
+    const flow = createOutputFlow(acker)
+    let closed = false
+    let disposed = false // 해제된 뒤에도 xterm 쓰기 대기열은 콜백을 부르므로 그 안의 일은 건너뛴다
+    let backoff = 600
+    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let es: SseHandle | null = null
+    const connect = () => {
+      if (closed) return
+      es = openSse({
+        url: api.terminalStreamUrl(sessionId, clientId),
+        sessionId,
+        onOpen: () => {
+          backoff = 600
+          flow.open()
+        },
+        onMessage: (data) => {
+          const m = parseStreamMessage(data)
+          if (!m) return
+          setReconnecting(false)
+          const g = flow.token()
+          const acked = (n: number) => { if (!disposed) flow.written(g, n) }
+          if (m.t === 'snapshot') {
+            // 쓰기는 대기열을 거치므로 화면 지우기도 그 순서 안에서 한다. 아니면 앞선 출력의 꼬리가 지운 뒤에 그려진다.
+            term.write('', () => {
+              if (disposed) return
+              term.reset()
+              follow(m)
+              term.write(m.data, () => acked(m.data.length))
+            })
+          } else if (m.t === 'out') {
+            term.write(m.data, () => { acked(m.data.length); measure?.written() })
+          } else if (m.t === 'size') {
+            term.write('', () => { if (!disposed) follow(m) })
+          } else {
+            closed = true
+            es?.close() // 종료는 presence가 알려 본문을 대화로 되돌린다
+          }
+        },
+        onError: () => {
+          es?.close()
+          es = null
+          if (closed) return
+          setReconnecting(true)
+          retryTimer = setTimeout(connect, backoff)
+          backoff = Math.min(Math.round(backoff * 1.8), 10000)
+        },
+      })
     }
-    es.onerror = () => setReconnecting(true)
+    connect()
 
-    if (!coarse) term.focus() // 폰은 가상 키보드가 저절로 올라오지 않게 둔다
+    // 이 기기에서 스위치를 눌러 들어왔거나 포커스가 비어 있을 때만 가져온다. 다른 칸·다른 입력란을 쓰는 중이면 뺏지 않는다.
+    const active = document.activeElement
+    const idle = !active || active === document.body || active === document.documentElement
+    const mine = !!active?.closest(`[data-view-switch="${sessionId}"]`)
+    if (!coarse && (idle || mine)) term.focus() // 폰은 가상 키보드가 저절로 올라오지 않게 둔다
 
     return () => {
-      es.close()
+      closed = true
+      disposed = true
+      clearTimeout(retryTimer)
+      es?.close()
       ro.disconnect()
       cancelAnimationFrame(raf)
       clearTimeout(droppedTimer)

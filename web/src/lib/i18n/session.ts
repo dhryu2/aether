@@ -379,7 +379,7 @@ export const session: Dict = {
   'session.terminal.progress.stopping': { ko: '대화 화면으로 돌아가는 중이에요. 몇 초 걸려요.', en: 'Returning to the chat view. This takes a few seconds.' },
   'session.terminal.approvalNote': { ko: '터미널에서는 승인 방식이 대화 화면과 다를 수 있어요.', en: 'Approvals in the terminal may work differently from the chat view.' },
   'session.terminal.reconnecting': { ko: '다시 연결하는 중…', en: 'Reconnecting…' },
-  'session.terminal.inputDropped': { ko: '연결이 끊긴 동안 친 글자 일부를 보내지 못했어요.', en: 'Some keystrokes typed while disconnected were not sent.' },
+  'session.terminal.inputDropped': { ko: '입력 일부를 보내지 못했어요.', en: 'Some of your input could not be sent.' },
   'session.terminal.loadFailed': { ko: '터미널 화면을 불러오지 못했어요.', en: "Couldn't load the terminal view." },
   'session.terminal.retry': { ko: '다시 시도', en: 'Try again' },
   'session.terminal.importFailed': {

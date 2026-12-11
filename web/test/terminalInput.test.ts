@@ -2,7 +2,7 @@
  * 터미널 입력 큐·출력 확인(ack)·세션 잠듦 판정 시험. 실행: npx tsx web/test/terminalInput.test.ts
  * 가짜 타이머와 가짜 post로 결정적으로 돈다.
  */
-import { FIRST_SEQ, createAckCounter, createInputQueue, newClientId, parseStreamMessage } from '../src/lib/terminal'
+import { FIRST_SEQ, createAckCounter, createInputQueue, createOutputFlow, newClientId, parseStreamMessage } from '../src/lib/terminal'
 import { isSessionAsleep } from '../src/lib/store'
 import type { SessionListItem } from '../src/lib/types'
 
@@ -34,7 +34,7 @@ function fakeTimers() {
   }
 }
 
-type Call = { seq: number; data: string; claim: boolean; resolve(r: { ok: true } | { gap: number }): void; reject(): void }
+type Call = { seq: number; data: string; claim: boolean; resolve(r: { ok: true } | { gap: number }): void; reject(e?: unknown): void }
 function fakePost() {
   const calls: Call[] = []
   const post = (seq: number, data: string, claim: boolean) =>
@@ -162,7 +162,55 @@ function fakePost() {
   a.written(10)
   a.reset()
   await t.advance(1000)
-  check('스냅샷 reset은 쌓인 양과 타이머를 버린다', posts.length === 2)
+  check('새 연결 reset은 쌓인 양과 타이머를 버린다', posts.length === 2)
+}
+
+// 연결 흐름: 같은 연결의 스냅샷(open을 부르지 않음)을 오가도 서버 몫이 0으로 돌아오고, 새 연결 뒤 옛 쓰기 완료는 무시된다
+{
+  const t = fakeTimers()
+  let acked = 0
+  const flow = createOutputFlow(createAckCounter({ post: (n) => { acked += n }, setTimer: t.setTimer, clearTimer: t.clearTimer }))
+  flow.open()
+  let sent = 0
+  const tok = flow.token()
+  for (const size of [1000, 300 * 1024, 50, 70 * 1024, 7]) { // 출력과 스냅샷을 섞어, 확인 전에 스냅샷이 끼어드는 순서로 보낸다
+    sent += size
+    flow.written(tok, size)
+  }
+  await t.advance(1000)
+  check('스냅샷을 거쳐도 서버 몫이 0', sent - acked === 0)
+  flow.written(tok, 500) // 아직 확인 안 보낸 양
+  flow.open() // 재연결 — 서버 몫도 새로 0
+  flow.written(tok, 700) // 옛 연결의 늦은 쓰기 완료
+  await t.advance(1000)
+  check('재연결 뒤 옛 연결의 확인은 버려진다', acked === sent)
+}
+
+// 4xx 거절은 버리고 알린다. 일시 실패(5xx·네트워크)는 계속 다시 보낸다
+{
+  const f = fakePost()
+  const t = fakeTimers()
+  let dropped = 0
+  const q = createInputQueue({ post: f.post, onDropped: () => dropped++, setTimer: t.setTimer })
+  q.push('a', false)
+  f.calls[0].reject(Object.assign(new Error('x'), { status: 413 }))
+  await tick()
+  check('gap이 아닌 4xx는 묶음을 버리고 알린다', dropped === 1 && t.delays().length === 0)
+  q.push('b', false)
+  await tick()
+  check('버린 뒤 다음 입력은 같은 순번으로 보낸다', f.calls[1].seq === FIRST_SEQ && f.calls[1].data === 'b')
+  f.calls[1].reject(Object.assign(new Error('x'), { status: 503 }))
+  await tick()
+  check('5xx는 다시 보낸다', dropped === 1 && t.delays().length === 1)
+}
+
+// 64K 경계가 서로게이트 쌍 중간이면 한 칸 앞에서 자른다
+{
+  const f = fakePost()
+  const q = createInputQueue({ post: f.post, onDropped: () => {} })
+  q.push('x'.repeat(65535) + '😀', false) // 65536번째 글자가 쌍의 앞 절반
+  const first = f.calls[0].data
+  check('짝 글자를 가르지 않는다', first.length === 65535 && first.charCodeAt(first.length - 1) === 0x78)
 }
 
 // 스트림 해석, 클라이언트 id

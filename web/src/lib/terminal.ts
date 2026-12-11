@@ -44,8 +44,16 @@ export function createInputQueue(o: { post: InputPost; onDropped(): void; setTim
         delay = RETRY_MIN_MS
         pump()
       },
-      () => {
+      (e) => {
         if (mine !== epoch) return
+        // 서버가 거절한 요청(gap이 아닌 4xx)은 다시 보내도 같은 답이므로 이 묶음을 버리고 알린다. 408·429는 일시 실패다.
+        const status = (e as { status?: number } | null)?.status
+        if (typeof status === 'number' && status >= 400 && status < 500 && status !== 408 && status !== 429) {
+          inflight = null
+          delay = RETRY_MIN_MS
+          o.onDropped()
+          return pump()
+        }
         failing = true
         const wait = delay
         delay = Math.min(delay * 2, RETRY_MAX_MS)
@@ -55,8 +63,11 @@ export function createInputQueue(o: { post: InputPost; onDropped(): void; setTim
   }
   const pump = () => {
     if (inflight || !pending) return
-    inflight = { data: pending.slice(0, CHUNK_CHARS), claim: pendingClaim }
-    pending = pending.slice(CHUNK_CHARS)
+    let n = Math.min(CHUNK_CHARS, pending.length)
+    const last = pending.charCodeAt(n - 1)
+    if (n < pending.length && n > 1 && last >= 0xd800 && last <= 0xdbff) n-- // 짝 글자 중간에서 자르지 않는다
+    inflight = { data: pending.slice(0, n), claim: pendingClaim }
+    pending = pending.slice(n)
     if (!pending) pendingClaim = false
     send()
   }
@@ -104,11 +115,25 @@ export function createAckCounter(o: { post(chars: number): void; setTimer?: type
       if (sum >= ACK_CHARS) flush()
       else if (timer === null) timer = setTimer(flush, ACK_MS)
     },
-    // 스냅샷은 서버가 흐름 제어 몫을 이미 새로 셈하므로 쌓아 둔 양을 버린다.
+    // 새 연결에서만 쓴다. 서버는 연결마다 흐름 제어 몫을 0에서 시작하므로 이전 연결의 미확인 양은 의미가 없다.
+    // 같은 연결의 스냅샷은 서버가 보낸 양에 더해 세므로 비우면 안 된다.
     reset() {
       stop()
       sum = 0
     },
+  }
+}
+
+/**
+ * 연결 단위 출력 확인. 서버는 연결마다 흐름 제어 몫을 0에서 시작하므로 연결이 열릴 때만 open()으로 비운다(스냅샷에서는 부르지 않는다).
+ * written()의 token은 쓰기를 맡길 때 받은 값이며, 그 사이 새 연결이 열렸으면 옛 연결의 쓰기 완료는 무시한다.
+ */
+export function createOutputFlow(acker: { written(chars: number): void; reset(): void }) {
+  let gen = 0
+  return {
+    open() { gen++; acker.reset() },
+    token: () => gen,
+    written(token: number, chars: number) { if (token === gen) acker.written(chars) },
   }
 }
 
@@ -139,16 +164,44 @@ export function parseStreamMessage(raw: string): TerminalStreamMessage | null {
 
 const CLIENT_ID_KEY = 'aether.terminalClientId'
 let memoryId: string | null = null
-/** 이 탭의 클라이언트 id. 같은 탭에서 새로고침해도 유지된다. 저장소를 못 쓰면 메모리에만 둔다. */
+const makeId = () => `c${crypto.randomUUID().replace(/-/g, '')}`
+/**
+ * 이 탭의 클라이언트 id. 같은 탭에서 새로고침해도 유지돼 크기 주인 자리를 잇는다. 저장소를 못 쓰면 메모리에만 둔다.
+ * 브라우저의 탭 복제는 저장소를 그대로 베끼므로 아래 감시가 겹침을 알아채 새 탭 쪽 id를 바꾼다.
+ */
 export function newClientId(): string {
+  idUsed = true
   try {
     const saved = sessionStorage.getItem(CLIENT_ID_KEY)
-    if (saved) return saved
+    if (saved) return (memoryId = saved)
   } catch { /* 저장소 접근이 막혀도 동작한다 */ }
-  memoryId ??= `c${crypto.randomUUID().replace(/-/g, '')}`
+  memoryId ??= makeId()
   try { sessionStorage.setItem(CLIENT_ID_KEY, memoryId) } catch { /* 위와 같다 */ }
   return memoryId
 }
+
+// 탭 복제 감시: 열 때 자기 id를 알리고(probing), 먼저 열려 있던 탭이 같은 id라고 답하면 새 id로 바꾼다.
+// id를 한 번이라도 꺼내 쓴 뒤(idUsed)에는 바꾸지 않아 진입 요청과 터미널 창이 같은 id를 쓴다.
+// shortcut: 두 탭이 거의 동시에 열리면 서로 probing이라 못 잡고, 얼어 있는 탭은 답하지 못한다. 서버가 같은 id를 한 기기로 보는 불편으로 그친다.
+let idUsed = false
+try {
+  if (typeof BroadcastChannel !== 'undefined' && typeof sessionStorage !== 'undefined') {
+    const ch = new BroadcastChannel('aether.terminalClientId')
+    let probing = true
+    setTimeout(() => { probing = false }, 1000)
+    ch.onmessage = (e: MessageEvent<{ t: 'hello' | 'taken'; id: string }>) => {
+      const { t, id } = e.data ?? {}
+      if (id !== memoryId) return
+      if (t === 'hello' && !probing) ch.postMessage({ t: 'taken', id })
+      else if (t === 'taken' && probing && !idUsed) {
+        memoryId = makeId()
+        try { sessionStorage.setItem(CLIENT_ID_KEY, memoryId) } catch { /* 메모리 값만 쓴다 */ }
+      }
+    }
+    ch.postMessage({ t: 'hello', id: newClientId() })
+    idUsed = false
+  }
+} catch { /* 저장소·채널을 못 쓰는 브라우저에서는 감시만 건너뛴다 */ }
 
 /** 화면이 이미 아는 값으로 알 수 있는 터미널 전환 막힘 사유. 나머지 사유는 서버 거절 코드로 안다. */
 export type PresenceBlock = 'archived' | 'waiting' | 'background' | 'busy' | 'handoff' | 'auto_resume'

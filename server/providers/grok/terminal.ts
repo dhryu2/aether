@@ -83,7 +83,7 @@ export const grokTerminal: ProviderTerminal = {
     const l = resolveLaunch(resolveGrokBin());
     return {
       file: l.command,
-      args: [...l.args, ...MODE[o.permissionMode], "-r", o.resumeKey, ...(o.model ? ["-m", o.model] : []), ...(o.effort ? ["--reasoning-effort", o.effort] : [])],
+      args: [...l.args, ...MODE[o.permissionMode], "--no-alt-screen", "-r", o.resumeKey, ...(o.model ? ["-m", o.model] : []), ...(o.effort ? ["--reasoning-effort", o.effort] : [])],
       env: grokChildEnv({ GROK_DISABLE_AUTOUPDATER: "1" }),
     };
   },

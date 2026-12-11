@@ -81,7 +81,8 @@ export const claudeTerminal: ProviderTerminal = {
       file: l.command,
       args: [...l.args, "--resume", o.resumeKey, ...(o.model ? ["--model", o.model] : []), ...(o.effort ? ["--effort", o.effort] : []), ...MODE[o.permissionMode]],
       // 두 번째 인자 false: 접속 이름표(CLAUDE_CODE_ENTRYPOINT)를 지운 채 둔다. 터미널은 사람이 직접 쓰는 화면이라 서버 이름을 달지 않는다.
-      env: { ...claudeModelEnv(claudeCredentials, false), DISABLE_AUTOUPDATER: "1" },
+      // 전체 화면 모드(사용자 설정 tui: fullscreen)는 지나간 줄을 터미널에 남기지 않아 스크롤바와 터치 스크롤이 듣지 않는다
+      env: { ...claudeModelEnv(claudeCredentials, false), DISABLE_AUTOUPDATER: "1", CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1" },
     };
   },
   async history(o, since, timeoutMs) {

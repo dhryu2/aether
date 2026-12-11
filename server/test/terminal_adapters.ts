@@ -58,7 +58,7 @@ console.log("Claude launch");
   check(flat.every((a) => has(a, "--resume", "11111111-2222-4333-8444-555566667777") && has(a, "--model", "haiku") && has(a, "--effort", "low")), "이어가기 키·모델·effort 인자");
   check(has(flat[0], "--permission-mode", "manual") && has(flat[1], "--permission-mode", "acceptEdits") && has(flat[2], "--permission-mode", "auto") && flat[3].includes("--dangerously-skip-permissions"), "모드 넷");
   const env = launches[0].env;
-  check(env.DISABLE_AUTOUPDATER === "1" && env.CLAUDECODE === undefined && env.CLAUDE_CODE_ENTRYPOINT === undefined, "자동 업데이트 끔, 부모 세션 변수·접속 이름표 없음");
+  check(env.DISABLE_AUTOUPDATER === "1" && env.CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN === "1" && env.CLAUDECODE === undefined && env.CLAUDE_CODE_ENTRYPOINT === undefined, "자동 업데이트·전체 화면 끔, 부모 세션 변수·접속 이름표 없음");
   const bare = (await claudeTerminal.launch(opts("manual"))).args;
   check(!bare.includes("--model") && !bare.includes("--effort"), "모델·effort가 없으면 인자도 없다");
 }
@@ -172,7 +172,7 @@ console.log("Grok launch");
 {
   const launches = await Promise.all(MODES.map((m) => grokTerminal.launch(opts(m, { model: "m1", effort: "high" }))));
   const flat = launches.map((l) => l.args);
-  check(flat.every((a) => has(a, "-r", "11111111-2222-4333-8444-555566667777") && has(a, "-m", "m1") && has(a, "--reasoning-effort", "high") && !a.includes("--fork-session")), "-r·모델·effort, fork 없음");
+  check(flat.every((a) => has(a, "-r", "11111111-2222-4333-8444-555566667777") && has(a, "-m", "m1") && has(a, "--reasoning-effort", "high") && !a.includes("--fork-session") && a.includes("--no-alt-screen")), "-r·모델·effort·--no-alt-screen, fork 없음");
   check(
     has(flat[0], "--permission-mode", "default", "--sandbox", "workspace") && has(flat[1], "--permission-mode", "acceptEdits") && has(flat[2], "--permission-mode", "auto") && flat[3].includes("--always-approve") && !flat[3].includes("--permission-mode"),
     "모드 넷",

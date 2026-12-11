@@ -113,16 +113,17 @@ async function req<T>(url: string, init?: ReqInit): Promise<T> {
     clearTimeout(to)
   }
   if (!res.ok) {
-    let body: { error?: string; expected?: number } | null
+    let body: { error?: string; expected?: number; code?: string } | null
     try {
-      body = (await res.json()) as { error?: string; expected?: number }
+      body = (await res.json()) as { error?: string; expected?: number; code?: string }
     } catch {
       // JSON이 아닌 실패 응답은 HTTP 상태 번호와 상태 문구를 그대로 표시한다.
       body = null
     }
     const detail = body?.error ?? ''
-    const err = new Error(detail || `${res.status} ${res.statusText}`) as Error & { status?: number; expected?: number }
+    const err = new Error(detail || `${res.status} ${res.statusText}`) as Error & { status?: number; expected?: number; code?: string }
     err.status = res.status
+    if (typeof body?.code === 'string') err.code = body.code // 서버가 거절 사유를 코드로 줄 때(터미널 전환 등)
     if (typeof body?.expected === 'number') err.expected = body.expected // 입력 순번이 어긋났을 때 서버가 기대하는 순번
     reportApiResponseError(err, res)
     throw err
@@ -298,7 +299,7 @@ export const api = {
 
   // 터미널 뷰 — 세션을 터미널 화면으로 넘기고 되돌린다. 기록을 옮기느라 끝나기까지 오래 걸릴 수 있다.
   startTerminal: (id: string, clientId: string, cols: number, rows: number) =>
-    req<{ ok: true; already?: true }>(`/api/sessions/${id}/terminal`, { method: 'POST', body: JSON.stringify({ clientId, cols, rows }) }),
+    req<{ ok: true; already?: true }>(`/api/sessions/${id}/terminal`, { method: 'POST', body: JSON.stringify({ clientId, cols, rows }), timeoutMs: 90_000 }),
 
   stopTerminal: (id: string) =>
     req<TerminalStopResponse>(`/api/sessions/${id}/terminal`, { method: 'DELETE', timeoutMs: 90_000 }),

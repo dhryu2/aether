@@ -3,6 +3,9 @@ import type { TerminalStreamMessage } from '@shared/http'
 
 const CHUNK_CHARS = 64 * 1024 // 서버가 한 요청에 받는 상한과 같다
 const MAX_BUFFERED_CHARS = 1024 * 1024 // 전송이 막힌 동안 쌓아 둘 수 있는 입력의 상한
+// 새 큐의 첫 순번. 서버는 같은 실행 동안 기기별 마지막 순번을 기억하므로(새로고침·창 다시 열기 뒤에도 남는다) 1부터 세면 입력이 중복으로 버려진다.
+// 일부러 아주 큰 값을 보내 서버가 기대 순번을 gap으로 알려 주게 한다. gap 요청은 쓰이지 않으므로 데이터가 두 번 쓰이지 않는다.
+export const FIRST_SEQ = 2 ** 31
 const RETRY_MIN_MS = 250
 const RETRY_MAX_MS = 5000
 export const ACK_CHARS = 128 * 1024
@@ -16,7 +19,7 @@ type InputPost = (seq: number, data: string, claim: boolean) => Promise<{ ok: tr
  */
 export function createInputQueue(o: { post: InputPost; onDropped(): void; setTimer?: typeof setTimeout }) {
   const setTimer = o.setTimer ?? setTimeout
-  let seq = 1
+  let seq = FIRST_SEQ
   let pending = ''
   let pendingClaim = false
   let inflight: { data: string; claim: boolean } | null = null
@@ -68,7 +71,7 @@ export function createInputQueue(o: { post: InputPost; onDropped(): void; setTim
     },
     reset() {
       epoch++
-      seq = 1
+      seq = FIRST_SEQ
       pending = ''
       pendingClaim = false
       inflight = null

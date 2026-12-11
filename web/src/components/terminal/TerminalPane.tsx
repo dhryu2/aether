@@ -1,0 +1,200 @@
+// 터미널 창 — 세션을 터미널 화면으로 보여 주고 입력을 보낸다. 지연 로딩되는 별도 묶음이라 default export다.
+//   출력은 서버가 SSE 한 줄기로 보내고, 입력·크기·확인(ack)은 REST로 보낸다. 규칙은 lib/terminal.ts.
+import { useEffect, useRef, useState } from 'react'
+import { CircleAlert } from 'lucide-react'
+import { Terminal } from '@xterm/xterm'
+import { FitAddon } from '@xterm/addon-fit'
+import { Unicode11Addon } from '@xterm/addon-unicode11'
+import { WebglAddon } from '@xterm/addon-webgl'
+import '@xterm/xterm/css/xterm.css'
+import { api } from '../../lib/api'
+import { createAckCounter, createInputQueue, newClientId, parseStreamMessage } from '../../lib/terminal'
+import { buildTerminalTheme } from '../../lib/terminalTheme'
+import { startTerminalMeasure } from '../../lib/terminalMeasure'
+import { getEffectiveTheme, useEffectiveTheme } from '../../lib/theme'
+import { useStore } from '../../lib/store'
+import { useT } from '../../lib/i18n'
+import { C, R } from '../../design/tokens'
+
+const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
+const CLAIM_WINDOW_MS = 500
+
+const readVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name)
+
+export default function TerminalPane({ sessionId }: { sessionId: string }) {
+  const s = useStore()
+  const t = useT()
+  const mode = useEffectiveTheme()
+  const hostRef = useRef<HTMLDivElement>(null)
+  const termRef = useRef<Terminal | null>(null)
+  const narrowRef = useRef(s.isNarrow)
+  const coarseRef = useRef(s.coarsePointer)
+  const [reconnecting, setReconnecting] = useState(false)
+  const [dropped, setDropped] = useState(false)
+
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const clientId = newClientId()
+    const coarse = coarseRef.current
+    const term = new Terminal({
+      fontFamily: FONT,
+      fontSize: narrowRef.current ? 12 : 13,
+      lineHeight: 1.2,
+      fontWeightBold: 600,
+      cursorBlink: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+      minimumContrastRatio: 4.5,
+      scrollback: 2000,
+      allowProposedApi: true, // 유니코드 11 폭 계산에 필요하다
+      theme: buildTerminalTheme(readVar, getEffectiveTheme()),
+    })
+    termRef.current = term
+    const fit = new FitAddon()
+    term.loadAddon(fit)
+    term.loadAddon(new Unicode11Addon())
+    term.unicode.activeVersion = '11'
+    term.open(host)
+    // 데스크탑만 GPU 렌더러를 쓴다. 못 쓰거나 그림 문맥을 잃으면 기본(DOM) 렌더러로 남는다.
+    if (!coarse) {
+      try {
+        const gl = new WebglAddon()
+        gl.onContextLoss(() => gl.dispose())
+        term.loadAddon(gl)
+      } catch { /* 기본 렌더러로 계속한다 */ }
+    }
+
+    const measure = startTerminalMeasure()
+    const acker = createAckCounter({ post: (n) => void api.terminalAck(sessionId, clientId, n).catch(() => {}) })
+    let droppedTimer: ReturnType<typeof setTimeout> | undefined
+    const queue = createInputQueue({
+      post: (seq, data, claim) => api.terminalInput(sessionId, clientId, seq, data, claim),
+      onDropped: () => {
+        setDropped(true)
+        clearTimeout(droppedTimer)
+        droppedTimer = setTimeout(() => setDropped(false), 5000)
+      },
+    })
+
+    // 사람이 직접 친 입력인지 가른다. 최근 500ms 안에 키·붙여넣기·한글 조합 끝이 없었다면 xterm의 자동 응답으로 본다.
+    let lastUserAt = -Infinity
+    const touch = () => { lastUserAt = performance.now() }
+    const onKeydown = () => { touch(); measure?.keydown() }
+    host.addEventListener('keydown', onKeydown, true)
+    host.addEventListener('paste', touch, true)
+    host.addEventListener('compositionend', touch, true)
+    const dataSub = term.onData((d) => queue.push(d, performance.now() - lastUserAt < CLAIM_WINDOW_MS))
+
+    // 터미널 안에서는 Tab·Esc·Ctrl 조합이 모두 프로그램으로 가므로 F6이 포커스를 밖(보기 전환)으로 보내는 탈출 키다.
+    term.attachCustomKeyEventHandler((e) => {
+      if (e.key !== 'F6') return true
+      if (e.type === 'keydown') {
+        e.preventDefault()
+        document.querySelector<HTMLElement>(`[data-view-switch="${sessionId}"] button`)?.focus()
+      }
+      return false
+    })
+
+    // 크기: 내가 주인이면 창 크기에 맞추고 달라졌을 때 서버에 알린다. 다른 기기가 주인이면 그 크기를 따른다.
+    let iAmOwner = false // 첫 스냅샷의 owner로 정한다. 그 전에 크기를 보내면 보기만 해도 주인이 바뀐다
+    let lastSent = ''
+    const applyFit = () => {
+      if (!iAmOwner) return
+      const d = fit.proposeDimensions()
+      if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows)) return
+      const cols = Math.max(20, Math.min(500, d.cols))
+      const rows = Math.max(5, Math.min(200, d.rows))
+      if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows)
+      const key = `${cols}x${rows}`
+      if (key !== lastSent) {
+        lastSent = key
+        void api.terminalResize(sessionId, clientId, cols, rows).catch(() => { lastSent = '' })
+      }
+    }
+    const follow = (m: { cols: number; rows: number; owner?: string }) => {
+      iAmOwner = m.owner === undefined || m.owner === clientId
+      if (m.cols !== term.cols || m.rows !== term.rows) term.resize(m.cols, m.rows)
+      lastSent = iAmOwner ? `${m.cols}x${m.rows}` : ''
+      applyFit()
+    }
+    let raf = 0
+    const ro = new ResizeObserver(() => {
+      cancelAnimationFrame(raf)
+      raf = requestAnimationFrame(applyFit)
+    })
+    ro.observe(host)
+
+    const es = new EventSource(api.terminalStreamUrl(sessionId, clientId))
+    es.onmessage = (ev) => {
+      const m = parseStreamMessage(ev.data)
+      if (!m) return
+      setReconnecting(false)
+      if (m.t === 'snapshot') {
+        acker.reset()
+        term.reset()
+        follow(m)
+        term.write(m.data, () => { acker.written(m.data.length) })
+      } else if (m.t === 'out') {
+        term.write(m.data, () => { acker.written(m.data.length); measure?.written() })
+      } else if (m.t === 'size') {
+        follow(m)
+      } else {
+        es.close() // 종료는 presence가 알려 본문을 대화로 되돌린다
+      }
+    }
+    es.onerror = () => setReconnecting(true)
+
+    if (!coarse) term.focus() // 폰은 가상 키보드가 저절로 올라오지 않게 둔다
+
+    return () => {
+      es.close()
+      ro.disconnect()
+      cancelAnimationFrame(raf)
+      clearTimeout(droppedTimer)
+      host.removeEventListener('keydown', onKeydown, true)
+      host.removeEventListener('paste', touch, true)
+      host.removeEventListener('compositionend', touch, true)
+      dataSub.dispose()
+      queue.reset()
+      acker.reset()
+      measure?.stop()
+      term.dispose()
+      termRef.current = null
+    }
+  }, [sessionId])
+
+  // 밝음·어두움이 바뀌면 색을 다시 읽는다.
+  useEffect(() => {
+    const term = termRef.current
+    if (term) term.options.theme = buildTerminalTheme(readVar, mode)
+  }, [mode])
+
+  const narrow = s.isNarrow
+  const pill = { position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 1, padding: '4px 10px', borderRadius: R.full, fontSize: 12, fontWeight: 500 } as const
+  return (
+    <div
+      data-terminal-pane=""
+      role="region"
+      aria-label={t('session.terminal.region')}
+      aria-describedby={`terminal-hint-${sessionId}`}
+      className="relative flex min-h-0 min-w-0 flex-1"
+      style={{
+        margin: narrow ? '0 0 env(safe-area-inset-bottom)' : '0 8px 8px',
+        padding: narrow ? '6px 8px' : '10px 12px',
+        background: C.cell,
+        border: `0.5px solid ${C.sep}`,
+        borderRadius: narrow ? 0 : R.field,
+        overflow: 'hidden',
+      }}
+    >
+      <span id={`terminal-hint-${sessionId}`} className="sr-only">{t('session.terminal.leaveHint')}</span>
+      <div ref={hostRef} style={{ flex: 1, minWidth: 0, minHeight: 0 }} />
+      {reconnecting && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.reconnecting')}</div>}
+      {dropped && (
+        <div role="status" className="flex items-center" style={{ ...pill, gap: 6, background: C.attnSoft, color: C.attn }}>
+          <CircleAlert size={13} aria-hidden />
+          {t('session.terminal.inputDropped')}
+        </div>
+      )}
+    </div>
+  )
+}

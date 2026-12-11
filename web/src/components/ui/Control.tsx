@@ -107,6 +107,8 @@ export function Switch({
 export type SegmentItem<T extends string> = {
   value: T
   label: ReactNode
+  /** 막힌 칸. 눌러도 동작하지 않고 흐리게 보이며 `aria-disabled`를 단다. */
+  disabled?: boolean
 }
 
 /**
@@ -233,11 +235,12 @@ export function SegmentedControl<T extends string>({
             id={tabs ? `${tabs.id}-tab-${it.value}` : undefined}
             role={tabs ? 'tab' : undefined}
             aria-pressed={tabs ? undefined : on}
+            aria-disabled={it.disabled || undefined}
             aria-selected={tabs ? on : undefined}
             aria-controls={tabs ? `${tabs.id}-panel-${it.value}` : undefined}
             tabIndex={tabs && !on ? -1 : undefined}
             onKeyDown={tabs ? (e) => onTabKey(e, i) : undefined}
-            onClick={() => onChange(it.value)}
+            onClick={() => { if (!it.disabled) onChange(it.value) }}
             className="relative"
             style={{
               flex: fullWidth ? 1 : undefined,
@@ -251,7 +254,8 @@ export function SegmentedControl<T extends string>({
               fontSize,
               fontWeight: 600,
               whiteSpace: 'nowrap',
-              cursor: 'pointer',
+              cursor: it.disabled ? 'default' : 'pointer',
+              opacity: it.disabled ? 0.45 : undefined,
               background: 'transparent',
               color: on ? C.label : roomy ? C.label2 : C.label3,
               transition: 'color var(--dur-press) var(--ease-state)',

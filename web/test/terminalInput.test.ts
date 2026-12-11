@@ -2,7 +2,7 @@
  * 터미널 입력 큐·출력 확인(ack)·세션 잠듦 판정 시험. 실행: npx tsx web/test/terminalInput.test.ts
  * 가짜 타이머와 가짜 post로 결정적으로 돈다.
  */
-import { createAckCounter, createInputQueue, newClientId, parseStreamMessage } from '../src/lib/terminal'
+import { FIRST_SEQ, createAckCounter, createInputQueue, newClientId, parseStreamMessage } from '../src/lib/terminal'
 import { isSessionAsleep } from '../src/lib/store'
 import type { SessionListItem } from '../src/lib/types'
 
@@ -49,10 +49,10 @@ function fakePost() {
   q.push('a', false)
   q.push('b', true)
   q.push('c', false)
-  check('요청은 한 번에 하나', f.calls.length === 1 && f.calls[0].seq === 1 && f.calls[0].data === 'a')
+  check('요청은 한 번에 하나', f.calls.length === 1 && f.calls[0].seq === FIRST_SEQ && f.calls[0].data === 'a')
   f.calls[0].resolve({ ok: true })
   await tick()
-  check('대기 중 입력은 하나로 묶고 claim은 OR', f.calls.length === 2 && f.calls[1].seq === 2 && f.calls[1].data === 'bc' && f.calls[1].claim === true)
+  check('대기 중 입력은 하나로 묶고 claim은 OR', f.calls.length === 2 && f.calls[1].seq === FIRST_SEQ + 1 && f.calls[1].data === 'bc' && f.calls[1].claim === true)
 }
 
 // 64K 분할
@@ -66,7 +66,7 @@ function fakePost() {
     sizes.push(f.calls[i].data.length)
     f.calls[i].resolve({ ok: true })
   }
-  check('64K씩 나눠 보낸다', sizes[0] === 65536 && sizes[1] === 65536 && sizes[2] === 5 && f.calls.map((c) => c.seq).join() === '1,2,3')
+  check('64K씩 나눠 보낸다', sizes[0] === 65536 && sizes[1] === 65536 && sizes[2] === 5 && f.calls.map((c) => c.seq).join() === `${FIRST_SEQ},${FIRST_SEQ + 1},${FIRST_SEQ + 2}`)
 }
 
 // 재전송: 같은 seq, 250ms부터 2배, 최대 5초, 중복 없음
@@ -84,10 +84,10 @@ function fakePost() {
     await t.advance(t.delays()[0])
   }
   check('재전송 간격 250ms부터 2배, 최대 5초', waits.join() === '250,500,1000,2000,4000,5000,5000,5000')
-  check('재전송은 같은 seq·내용, 새 요청이 끼지 않는다', f.calls.length === 9 && f.calls.every((c) => c.seq === 1 && c.data === 'hi'))
+  check('재전송은 같은 seq·내용, 새 요청이 끼지 않는다', f.calls.length === 9 && f.calls.every((c) => c.seq === FIRST_SEQ && c.data === 'hi'))
   f.calls[8].resolve({ ok: true })
   await tick()
-  check('성공 뒤 묶인 입력이 다음 seq로 나간다', f.calls[9].seq === 2 && f.calls[9].data === '!')
+  check('성공 뒤 묶인 입력이 다음 seq로 나간다', f.calls[9].seq === FIRST_SEQ + 1 && f.calls[9].data === '!')
 }
 
 // gap: seq를 기대값으로 바꿔 같은 내용을 다시 보낸다
@@ -102,6 +102,26 @@ function fakePost() {
   await tick()
   q.push('d', false)
   check('이후 seq는 expected 다음부터', f.calls[2].seq === 8)
+}
+
+// 서버가 기기별 마지막 순번(100)을 기억하는 상태에서 새 큐의 첫 입력은 gap을 거쳐 한 번만 쓰인다
+{
+  let last = 100
+  const written: string[] = []
+  const post = async (seq: number, data: string) => {
+    if (seq <= last) return { ok: true as const } // 중복: 쓰지 않고 성공으로 답한다
+    if (seq > last + 1) return { gap: last + 1 }
+    last = seq
+    written.push(data)
+    return { ok: true as const }
+  }
+  const q = createInputQueue({ post, onDropped: () => {} })
+  q.push('hello', true)
+  for (let i = 0; i < 5; i++) await tick()
+  check('서버 last가 100이어도 첫 입력이 한 번만 쓰인다', written.join() === 'hello' && last === 101)
+  q.push('!', false)
+  for (let i = 0; i < 5; i++) await tick()
+  check('이어지는 입력도 순서대로 쓰인다', written.join() === 'hello,!' && last === 102)
 }
 
 // 1M 상한
@@ -121,7 +141,7 @@ function fakePost() {
   check('상한 아래면 계속 받는다', dropped === 1)
   q.reset()
   q.push('after', false)
-  check('reset 뒤 seq는 1부터', f.calls[f.calls.length - 1].seq === 1 && f.calls[f.calls.length - 1].data === 'after')
+  check('reset 뒤 seq는 처음 값부터', f.calls[f.calls.length - 1].seq === FIRST_SEQ && f.calls[f.calls.length - 1].data === 'after')
 }
 
 // ack

@@ -50,6 +50,8 @@ export function useGlobalShortcuts(s: State) {
       const modSearch = MOD === '⌘' ? e.metaKey : e.ctrlKey
       const el = e.target as HTMLElement | null
       const editable = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)
+      // 터미널에 포커스가 있으면 Esc와 Ctrl 조합은 터미널 프로그램의 키라 앱이 가로채지 않는다.
+      if (el?.closest?.('[data-terminal-pane]') && (e.key === 'Escape' || e.ctrlKey)) return
       // 확인 창·삭제 창이 맨 위에 있으면 검색·찾기·워크스페이스·설정 단축키는 아무것도 하지 않는다.
       const confirmOpen = !!(s.dialog || s.deleteTarget)
       if (modSearch && e.key.toLowerCase() === 'k') {

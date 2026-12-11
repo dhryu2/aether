@@ -17,6 +17,9 @@ import { FindBar } from '../FindBar'
 import { Tag } from '../TopBar'
 import { TodoChip } from '../TodoChip'
 import { AutoResumeChip } from '../AutoResumeChip'
+import { ViewSwitch } from '../terminal/ViewSwitch'
+import { TerminalProgress } from '../terminal/TerminalProgress'
+import { TerminalSlot } from '../terminal/TerminalSlot'
 import { PaneMenu, PaneMenuItems } from './PaneMenu'
 import { TurnOutlinePopover } from './TurnOutlinePopover'
 import { onContextMenuFor } from '../contextMenuFor'
@@ -197,6 +200,7 @@ export function ConversationPane({
               {t('nav.split.hiddenChip', { n: hiddenPanes.length })}
             </button>
           )}
+          {exec && <ViewSwitch sessionId={exec} phase={room?.terminal} placement={multi ? 'pane' : 'island'} />}
           <AutoResumeChip plan={room?.autoResume} placement="pane" compact={s.isNarrow} />
           {exec && <TodoChip sessionId={exec} placement="pane" compact={s.isNarrow} />}
           {exec && <TurnOutlinePopover roomId={sessionId} execId={exec} />}
@@ -299,9 +303,11 @@ export function ConversationPane({
           </button>
         </div>
       )}
-      {exec && <Stream key={exec} sessionId={exec} />}
+      {exec && !room?.terminal && <Stream key={exec} sessionId={exec} />}
+      {exec && room?.terminal === 'running' && <TerminalSlot key={exec} sessionId={exec} />}
+      {room?.terminal && room.terminal !== 'running' && <TerminalProgress phase={room.terminal} />}
       {focused && <FindBar pane />}
-      {room?.archivedAt && exec ? (
+      {room?.terminal ? null : room?.archivedAt && exec ? (
         // 보관된 작업은 읽기 전용이다. 입력창 대신 안내와 해제 버튼을 둔다(바깥 여백은 Composer와 같은 규칙).
         //   떠 있는 입력창과 달리 대화 칸 맨 아래에 흐름대로 앉는다(높이를 따로 알릴 필요가 없다).
         <div

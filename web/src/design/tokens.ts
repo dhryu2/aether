@@ -221,3 +221,13 @@ export const MS = {
 export const FONT = {
   mono: 'var(--font-mono)',
 } as const
+
+/**
+ * 터미널(xterm)에만 쓰는 색. xterm은 CSS 변수를 못 읽어 값을 직접 받는다.
+ * 자홍·청록은 앱 토큰에 없어 코드 블록 강조와 같은 값을 빌린다. 선택 바탕은 강조색 채움을 카드 바탕에 섞은 값(밝음 22%, 어두움 38%).
+ */
+export const TERM = {
+  magenta: { light: '#a626a4', dark: '#c678dd' },
+  cyan: { light: '#0184bc', dark: '#56b6c2' },
+  selection: { light: '#c7def5', dark: '#153a74' },
+} as const

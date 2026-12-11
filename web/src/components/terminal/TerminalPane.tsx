@@ -9,12 +9,15 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import { api } from '../../lib/api'
 import { createAckCounter, createInputQueue, newClientId, parseStreamMessage } from '../../lib/terminal'
+import { applyCtrl, specialKeyBytes, type SpecialKey } from '../../lib/terminalKeys'
 import { buildTerminalTheme } from '../../lib/terminalTheme'
 import { startTerminalMeasure } from '../../lib/terminalMeasure'
 import { getEffectiveTheme, useEffectiveTheme } from '../../lib/theme'
 import { useStore } from '../../lib/store'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
+import { Button } from '../ui'
+import { TerminalKeys } from './TerminalKeys'
 
 const FONT = "ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace"
 const CLAIM_WINDOW_MS = 500
@@ -31,6 +34,12 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
   const coarseRef = useRef(s.coarsePointer)
   const [reconnecting, setReconnecting] = useState(false)
   const [dropped, setDropped] = useState(false)
+  const [ctrlOn, setCtrlOn] = useState(false)
+  const [otherOwner, setOtherOwner] = useState(false)
+  // 키 줄·크기 맞추기 버튼이 효과 안의 큐·창을 쓰기 위한 통로
+  const keyRef = useRef<{ key(k: SpecialKey): void; paste(): void; ctrl(): void; claimSize(): void } | null>(null)
+  const ctrlRef = useRef(false)
+  const [pasteDenied, setPasteDenied] = useState(false)
 
   useEffect(() => {
     const host = hostRef.current
@@ -82,7 +91,30 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     host.addEventListener('keydown', onKeydown, true)
     host.addEventListener('paste', touch, true)
     host.addEventListener('compositionend', touch, true)
-    const dataSub = term.onData((d) => queue.push(d, performance.now() - lastUserAt < CLAIM_WINDOW_MS))
+    // Ctrl을 켠 채 친 글자는 제어 문자로 바꾼다. 한글 조합 중 글자는 xterm이 보류하고 확정 글자만 내므로 그대로 보낸다.
+    const dataSub = term.onData((d) => {
+      let data = d
+      if (ctrlRef.current) { data = applyCtrl(d); ctrlRef.current = false; setCtrlOn(false) }
+      queue.push(data, performance.now() - lastUserAt < CLAIM_WINDOW_MS)
+    })
+    let pasteTimer: ReturnType<typeof setTimeout> | undefined
+    keyRef.current = {
+      // 키 줄은 사람이 누른 것이므로 항상 주인 요청(claim)으로 보낸다.
+      key: (k) => queue.push(specialKeyBytes(k, term.modes.applicationCursorKeysMode), true),
+      ctrl: () => { ctrlRef.current = !ctrlRef.current; setCtrlOn(ctrlRef.current) },
+      paste: () => {
+        navigator.clipboard.readText().then((text) => { touch(); term.paste(text) }).catch(() => {
+          setPasteDenied(true)
+          clearTimeout(pasteTimer)
+          pasteTimer = setTimeout(() => setPasteDenied(false), 5000)
+        })
+      },
+      claimSize: () => {
+        const d = fit.proposeDimensions()
+        if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows)) return
+        void api.terminalResize(sessionId, clientId, Math.max(20, Math.min(500, d.cols)), Math.max(5, Math.min(200, d.rows))).catch(() => {})
+      },
+    }
 
     // 터미널 안에서는 Tab·Esc·Ctrl 조합이 모두 프로그램으로 가므로 F6이 포커스를 밖(보기 전환)으로 보내는 탈출 키다.
     term.attachCustomKeyEventHandler((e) => {
@@ -112,6 +144,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     }
     const follow = (m: { cols: number; rows: number; owner?: string }) => {
       iAmOwner = m.owner === undefined || m.owner === clientId
+      setOtherOwner(!iAmOwner)
       if (m.cols !== term.cols || m.rows !== term.rows) term.resize(m.cols, m.rows)
       lastSent = iAmOwner ? `${m.cols}x${m.rows}` : ''
       applyFit()
@@ -150,6 +183,8 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       ro.disconnect()
       cancelAnimationFrame(raf)
       clearTimeout(droppedTimer)
+      clearTimeout(pasteTimer)
+      keyRef.current = null
       host.removeEventListener('keydown', onKeydown, true)
       host.removeEventListener('paste', touch, true)
       host.removeEventListener('compositionend', touch, true)
@@ -176,7 +211,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       role="region"
       aria-label={t('session.terminal.region')}
       aria-describedby={`terminal-hint-${sessionId}`}
-      className="relative flex min-h-0 min-w-0 flex-1"
+      className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       style={{
         margin: narrow ? '0 0 env(safe-area-inset-bottom)' : '0 8px 8px',
         padding: narrow ? '6px 8px' : '10px 12px',
@@ -188,7 +223,17 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     >
       <span id={`terminal-hint-${sessionId}`} className="sr-only">{t('session.terminal.leaveHint')}</span>
       <div ref={hostRef} style={{ flex: 1, minWidth: 0, minHeight: 0 }} />
+      {otherOwner && (
+        <div className="flex items-center justify-end" style={{ flexShrink: 0, gap: 8, paddingTop: 4, fontSize: 12, color: C.label2 }}>
+          {t('session.terminal.ownerOther')}
+          <Button tone="gray" height={s.coarsePointer ? 44 : 28} paddingX={10} fontSize={12} onClick={() => keyRef.current?.claimSize()}>{t('session.terminal.ownerFit')}</Button>
+        </div>
+      )}
+      {s.coarsePointer && (
+        <TerminalKeys ctrlOn={ctrlOn} onKey={(k) => keyRef.current?.key(k)} onCtrl={() => keyRef.current?.ctrl()} onPaste={() => keyRef.current?.paste()} />
+      )}
       {reconnecting && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.reconnecting')}</div>}
+      {pasteDenied && <div role="status" style={{ ...pill, top: 40, background: C.fill, color: C.label2 }}>{t('session.terminal.pasteDenied')}</div>}
       {dropped && (
         <div role="status" className="flex items-center" style={{ ...pill, gap: 6, background: C.attnSoft, color: C.attn }}>
           <CircleAlert size={13} aria-hidden />

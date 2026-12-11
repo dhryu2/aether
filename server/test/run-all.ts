@@ -49,6 +49,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:deviceLabel", file: path.join(TEST_DIR, "..", "..", "web", "test", "deviceLabel.test.ts") },
   { name: "web:terminalInput", file: path.join(TEST_DIR, "..", "..", "web", "test", "terminalInput.test.ts") },
   { name: "web:terminalTheme", file: path.join(TEST_DIR, "..", "..", "web", "test", "terminalTheme.test.ts") },
+  { name: "web:terminalKeys", file: path.join(TEST_DIR, "..", "..", "web", "test", "terminalKeys.test.ts") },
   { name: "web:paneView", file: path.join(TEST_DIR, "..", "..", "web", "test", "paneView.test.ts") },
   { name: "web:searchPalette", file: path.join(TEST_DIR, "..", "..", "web", "test", "searchPalette.test.ts") },
   { name: "web:scrollAnchor", file: path.join(TEST_DIR, "..", "..", "web", "test", "scrollAnchor.test.ts") },

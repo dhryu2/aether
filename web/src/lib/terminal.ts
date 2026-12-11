@@ -1,5 +1,5 @@
 // 터미널 뷰의 순수 로직 — React와 xterm을 모른다. 입력 전송 큐, 출력 흐름 제어(ack), 스트림 메시지 해석.
-import type { TerminalStreamMessage } from '@shared/http'
+import type { TerminalStreamMessage, WorkspaceRoom } from '@shared/http'
 
 const CHUNK_CHARS = 64 * 1024 // 서버가 한 요청에 받는 상한과 같다
 const MAX_BUFFERED_CHARS = 1024 * 1024 // 전송이 막힌 동안 쌓아 둘 수 있는 입력의 상한
@@ -148,4 +148,19 @@ export function newClientId(): string {
   memoryId ??= `c${crypto.randomUUID().replace(/-/g, '')}`
   try { sessionStorage.setItem(CLIENT_ID_KEY, memoryId) } catch { /* 위와 같다 */ }
   return memoryId
+}
+
+/** 화면이 이미 아는 값으로 알 수 있는 터미널 전환 막힘 사유. 나머지 사유는 서버 거절 코드로 안다. */
+export type PresenceBlock = 'archived' | 'waiting' | 'background' | 'busy' | 'handoff' | 'auto_resume'
+
+export function presenceBlockReason(r: Pick<WorkspaceRoom, 'archivedAt' | 'attention' | 'attentionKind' | 'backgroundTasks' | 'handoffState' | 'autoResume'> | undefined): PresenceBlock | undefined {
+  if (!r) return undefined
+  if (r.archivedAt) return 'archived'
+  if (r.attention === 'waiting' && (r.attentionKind === 'permission' || r.attentionKind === 'question' || r.attentionKind === 'plan')) return 'waiting'
+  if (r.backgroundTasks?.length) return 'background'
+  if (r.attention === 'running') return 'busy'
+  // 넘기기가 한도를 기다리는 동안엔 자동 재개 예약이 함께 있어, 풀 수 있는 쪽(예약 취소)을 먼저 안내한다.
+  if (r.autoResume && (r.autoResume.at !== undefined || !r.autoResume.gaveUp)) return 'auto_resume'
+  if (r.handoffState === 'writing' || r.handoffState === 'waiting_limit') return 'handoff'
+  return undefined
 }

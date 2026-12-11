@@ -2,11 +2,11 @@
 // 눌린 칸은 서버 응답을 기다리지 않고 먼저 옮기고, 실패하면 되돌리고 사유를 말풍선으로 보인다.
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
-import { newClientId } from '../../lib/terminal'
-import { actions, useStore } from '../../lib/store'
+import { newClientId, presenceBlockReason, type PresenceBlock } from '../../lib/terminal'
+import { actions, oldestPendingCardSeq, useStore } from '../../lib/store'
 import { useT } from '../../lib/i18n'
 import { C } from '../../design/tokens'
-import { PopoverSurface, SegmentedControl, Spinner } from '../ui'
+import { Button, PopoverSurface, SegmentedControl, Spinner } from '../ui'
 import type { TerminalPhase } from '../../../../shared/http'
 
 type View = 'chat' | 'terminal'
@@ -29,7 +29,8 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
   // 누른 칸. 눌렀을 때의 presence 단계(from)가 바뀌면 presence가 따라온 것이므로 더는 쓰지 않는다.
   const [held, setPending] = useState<{ view: View; from?: TerminalPhase } | null>(null)
   const pending = held && held.from === phase ? held.view : null
-  const [error, setError] = useState<string | null>(null)
+  // 말풍선. 서버가 거절한 사유나, 미리 흐리게 한 칸을 눌렀을 때의 사유와 그것을 푸는 버튼 하나.
+  const [bubble, setBubble] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
   const errTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => { clearTimeout(errTimer.current); clearTimeout(holdTimer.current) }, [])
@@ -39,17 +40,45 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
   // 진행 중에도 알약은 가는 쪽에 이미 가 있다.
   const current: View = pending ?? (phase === 'starting' || phase === 'running' ? 'terminal' : 'chat')
   const phone = s.isNarrow
+  const room = s.rooms.find((r) => r.sourceSessionId === sessionId)
+  const block = phase ? undefined : presenceBlockReason(room)
 
   const fail = (e: unknown) => {
     const code = (e as { code?: string }).code
-    setError(t(`session.terminal.blocked.${code && BLOCKED_CODES.has(code) ? code : 'failed'}`))
+    showBubble({ text: t(`session.terminal.blocked.${code && BLOCKED_CODES.has(code) ? code : 'failed'}`) })
+  }
+
+  const showBubble = (b: NonNullable<typeof bubble>) => {
+    setBubble(b)
     clearTimeout(errTimer.current)
-    errTimer.current = setTimeout(() => setError(null), 8000)
+    errTimer.current = setTimeout(() => setBubble(null), 8000)
+  }
+
+  // 이미 있는 동작을 부르는 버튼 하나. 사유가 "누르면 풀리는" 경우에만 둔다.
+  const unblockAction = (b: PresenceBlock) => {
+    if (b === 'archived') return { label: t('nav.session.unarchive'), run: () => void actions.unarchiveSession(sessionId) }
+    if (b === 'auto_resume') return { label: t('session.terminal.action.cancelAutoResume'), run: () => void api.cancelAutoResume(sessionId).catch(fail) }
+    if (b === 'waiting') {
+      const seq = oldestPendingCardSeq(s.convos[sessionId])
+      if (seq != null) return { label: t('stream.runningOrb.goAnswer'), run: () => actions.jumpInSession(seq, sessionId) }
+    }
+    return undefined
+  }
+  const explainBlock = () => {
+    if (!block) return
+    showBubble({ text: t(`session.terminal.blocked.${block}`), action: unblockAction(block) })
+  }
+
+  // 터미널에서 돌아갈 때는 진행 중인 작업이 끊기므로 매번 묻는다.
+  const askChange = (next: View) => {
+    if (next === 'chat' && current === 'terminal') {
+      actions.showConfirm({ tone: 'warn', title: t('session.terminal.exit.title'), message: t('session.terminal.exit.message'), confirmLabel: t('session.terminal.exit.confirm'), onConfirm: () => void change(next) })
+    } else void change(next)
   }
 
   const change = async (next: View) => {
     if (next === current || busy) return
-    setError(null)
+    setBubble(null)
     setPending({ view: next, from: phase })
     try {
       if (next === 'terminal') {
@@ -86,17 +115,22 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
       <SegmentedControl<View>
         size="compact"
         value={current}
-        onChange={(v) => void change(v)}
+        onChange={askChange}
         itemHeight={height}
         itemMinWidth={placement === 'island' ? 56 : 52}
         items={[
           { value: 'chat', label: label('chat'), disabled: busy },
-          { value: 'terminal', label: label('terminal'), disabled: busy },
+          { value: 'terminal', label: label('terminal'), disabled: busy || !!block, onDisabledClick: busy ? undefined : explainBlock },
         ]}
       />
-      {error && (
+      {bubble && (
         <PopoverSurface role="alert" direction="down" align="right" style={{ width: 280, padding: '10px 12px', fontSize: 13, lineHeight: 1.4, color: C.label2 }}>
-          {error}
+          {bubble.text}
+          {bubble.action && (
+            <div style={{ marginTop: 8 }}>
+              <Button tone="gray" height={phone ? 44 : 32} paddingX={14} onClick={() => { setBubble(null); bubble.action?.run() }}>{bubble.action.label}</Button>
+            </div>
+          )}
         </PopoverSurface>
       )}
     </span>

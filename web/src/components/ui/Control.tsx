@@ -109,6 +109,8 @@ export type SegmentItem<T extends string> = {
   label: ReactNode
   /** 막힌 칸. 눌러도 동작하지 않고 흐리게 보이며 `aria-disabled`를 단다. */
   disabled?: boolean
+  /** 막힌 칸을 눌렀을 때 부른다(사유 안내용). */
+  onDisabledClick?: () => void
 }
 
 /**
@@ -240,7 +242,7 @@ export function SegmentedControl<T extends string>({
             aria-controls={tabs ? `${tabs.id}-panel-${it.value}` : undefined}
             tabIndex={tabs && !on ? -1 : undefined}
             onKeyDown={tabs ? (e) => onTabKey(e, i) : undefined}
-            onClick={() => { if (!it.disabled) onChange(it.value) }}
+            onClick={() => { if (it.disabled) it.onDisabledClick?.(); else onChange(it.value) }}
             className="relative"
             style={{
               flex: fullWidth ? 1 : undefined,

@@ -4,7 +4,7 @@ import { createStorageErrorReporter } from '../lib/errors'
 //   맨 아래에 Agent Brain(참딩)과 설정을 둔다(예전엔 상단바에 있었다).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, TextSearch, X, type LucideIcon } from 'lucide-react'
+import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquareTerminal, TextSearch, X, type LucideIcon } from 'lucide-react'
 import { actions, chromeSessionId, getState, sessionTurn, useStore } from '../lib/store'
 import { inboxRows } from '../lib/activityInbox'
 import { ConnectionIndicator } from './ConnectionIndicator'
@@ -197,12 +197,15 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
   // 기다림·실패는 무엇을 기다리는지(권한·질문 문구)가 더 쓸모 있다. 일함·끝남은 짧은 상태말.
   //   나머지는 마지막 말(미리보기)을 보여 주고, 그것도 없으면 상태말.
   const meta =
-    tone === 'attn' || tone === 'del'
+    room.terminal
+      ? t(`session.terminal.row.${room.terminal}`)
+      : tone === 'attn' || tone === 'del'
       ? room.attentionPreview || phrase
       : tone === 'run' || tone === 'bg' || tone === 'ok'
         ? phrase
         : cardPreviewLine(room, '') || phrase
-  const metaColor = tone ? TONE_COLOR[tone] : C.label2
+  // 터미널이 무엇을 기다리는지 모르므로 상태 색 없이 중립 색으로 둔다.
+  const metaColor = tone && !room.terminal ? TONE_COLOR[tone] : C.label2
   // 보관된 줄은 상태 표시 없이 「폴더 · 보관 N일 전」 한 줄만 둔다.
   const archivedMeta = archived
     ? t('nav.sidebar.archivedMeta', { folder: folderName(normalizeFolder(room.cwd)), when: relTime(room.archivedAt ?? 0) })
@@ -252,7 +255,9 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
         ) : (
         <span className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 13, lineHeight: 1.35 }}>
           <span className="flex min-w-0 items-center" style={{ gap: 4, color: metaColor, fontWeight: tone === 'attn' ? 500 : 400 }}>
-            {Icon && <Icon size={13} className={tone === 'run' ? 'spin' : undefined} style={{ flexShrink: 0 }} aria-hidden />}
+            {room.terminal
+              ? <SquareTerminal size={13} style={{ flexShrink: 0 }} aria-hidden />
+              : Icon && <Icon size={13} className={tone === 'run' ? 'spin' : undefined} style={{ flexShrink: 0 }} aria-hidden />}
             <span className="truncate">{meta}</span>
           </span>
           {tone === 'attn' && room.attentionSince != null && <WaitAge since={room.attentionSince} prefix="· " />}

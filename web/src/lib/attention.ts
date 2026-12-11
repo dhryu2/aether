@@ -62,6 +62,7 @@ export function parsePresenceSession(raw: unknown): PresenceSession | null {
     status: o.status as PresenceSession['status'],
   }
   if (typeof o.displayName === 'string') out.displayName = o.displayName
+  if (o.terminal === 'starting' || o.terminal === 'running' || o.terminal === 'stopping') out.terminal = o.terminal
   if (typeof o.attentionKind === 'string') out.attentionKind = o.attentionKind as PresenceSession['attentionKind']
   if (typeof o.attentionPreview === 'string') out.attentionPreview = o.attentionPreview
   if (typeof o.attentionSince === 'number') out.attentionSince = o.attentionSince
@@ -139,6 +140,7 @@ export function patchSessionFromPresence(item: SessionListItem, p: PresenceSessi
   return {
     ...item,
     displayName: p.displayName ?? item.displayName,
+    terminal: p.terminal, // 없으면 터미널이 닫힌 것이다 — 그대로 덮어쓴다
     attention: p.attention,
     attentionKind: p.attentionKind,
     attentionPreview: p.attentionPreview,
@@ -161,6 +163,7 @@ export function patchRoomFromPresence(room: WorkspaceRoom, p: PresenceSession): 
   return {
     ...room,
     title: p.displayName ?? room.title,
+    terminal: p.terminal, // 없으면 터미널이 닫힌 것이다 — 그대로 덮어쓴다
     attention: p.attention,
     attentionKind: p.attentionKind,
     attentionPreview: p.attentionPreview,

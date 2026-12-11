@@ -1162,7 +1162,8 @@ class SessionManager {
       if (live.backgroundTasks.length) return "background";
       if (this.isBusyLive(live)) return "busy";
     }
-    if (!m.resumeKey) return "no_resume_key";
+    // 식별자가 있어도 사람 말이 한 번도 없으면 provider 쪽에 이어갈 대화가 아직 없다
+    if (!m.resumeKey || !store.hasUserMessage(id)) return "no_resume_key";
     const job = m.handoffJob;
     if ((this.handoffWatch.has(id) && job?.state !== "asking") || job?.state === "writing") return "handoff";
     const plan = m.autoResume;

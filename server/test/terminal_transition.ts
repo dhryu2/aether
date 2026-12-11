@@ -141,6 +141,12 @@ try {
     delete diskEntry(id).meta.resumeKey;
     check(sessionManager.terminalBlockReason(id) === "no_resume_key", "이어갈 식별자 없음: no_resume_key");
     diskEntry(id).meta.resumeKey = key;
+    {
+      const fresh = sessionManager.create({ cwd: ROOT, provider: mock.MOCK_PROVIDER });
+      fresh.resumeKey = "fresh-key"; // provider가 시작 때 식별자를 먼저 준 상태
+      check(sessionManager.terminalBlockReason(fresh.id) === "no_resume_key", "식별자가 있어도 사람 말이 없는 새 세션: no_resume_key");
+      sessionManager.delete(fresh.id);
+    }
     sessionManager.updateDiskMeta(id, { handoffJob: { state: "writing", requestedAt: 1 } });
     check(sessionManager.terminalBlockReason(id) === "handoff", "인계서 쓰는 중: handoff");
     sessionManager.updateDiskMeta(id, { handoffJob: undefined });

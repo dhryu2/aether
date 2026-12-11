@@ -149,6 +149,12 @@ export function firstUserMessageText(id: string): string | null {
   return null;
 }
 
+/** 사람 말(user_msg)이 한 번이라도 저장됐는가. */
+export function hasUserMessage(id: string): boolean {
+  assertReadable(id);
+  return !eventRowsOfKindNewestFirst(id, "user_msg").next().done;
+}
+
 /** 사람이 마지막으로 글을 보낸 시각. 이 값이 저장되기 전에 만든 세션을 복원할 때 쓴다. */
 export function lastUserInputTs(id: string): number | undefined {
   if (sessionDiaryMode() === "blocked") return undefined;

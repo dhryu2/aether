@@ -44,6 +44,10 @@ check('앱 커서 모드가 Esc·Tab에는 영향 없음', specialKeyBytes('esc'
   check('붙든 게 없으면 지우기는 DEL', type('deleteContentBackward', null) && sent.at(-1) === '\x7f')
   type('insertText', 'ㅇ'); type('insertReplacementText', '아'); type('insertText', '.')
   check('입력기가 처리한 기호는 앞 글자 뒤에 보낸다', sent.slice(-2).join('|') === '아|.')
+  type('insertText', 'ㅎ'); type('insertReplacementText', '해')
+  check('Shift는 붙든 글자를 보내지 않는다', h.keydown(16) === false && shown === '해')
+  type('insertReplacementText', '했'); h.keydown(13)
+  check('쌍자음 받침이 한 글자로 나간다', sent.at(-1) === '했' && !sent.includes('해'))
   h.composition(true)
   check('표준 조합 이벤트가 오면 xterm에 맡긴다', h.keydown(229) === false && h.input('insertText', '가') === false)
 }

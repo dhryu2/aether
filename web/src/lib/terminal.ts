@@ -261,6 +261,8 @@ export function createHangulInput(send: (text: string) => void, preview: (text: 
     composition(on: boolean) { composing = on; if (on) flush() },
     keydown(keyCode: number): boolean {
       if (composing) return false
+      // Shift·Ctrl·Alt·Caps Lock·Command는 혼자 글자를 만들지 않고 입력기도 조합을 이어 가므로 붙든 글자를 그대로 둔다(쌍자음 Shift).
+      if (keyCode === 16 || keyCode === 17 || keyCode === 18 || keyCode === 20 || keyCode === 91 || keyCode === 93) return false
       ime = keyCode === 229
       if (!ime) flush()
       return ime

@@ -152,14 +152,15 @@ export const mockServices: ProviderServices = {
       mockState.terminalCalls.push({ op: "history", opts: o, since, timeoutMs });
       const next = mockState.terminalHistory.shift();
       if (next instanceof Error) throw next;
-      return next ?? { events: [], cursor: since ?? "" };
+      // 진입 때(since 없음)는 이어갈 대화가 있는 기록을 답한다. 돌아올 때는 새 사건이 없다.
+      return next ?? { events: since === undefined ? [{ kind: "user_msg", text: "이전 대화" }] : [], cursor: since ?? "" };
     },
   },
 };
 
 /** 테스트가 들여다보는 관측점(가짜 provider가 실제로 불렸는지). */
 export const mockState = {
-  /** 터미널 기록 가져오기가 차례로 돌려줄 값. Error면 던진다. 비면 빈 기록을 답한다. */
+  /** 터미널 기록 가져오기가 차례로 돌려줄 값. Error면 던진다. 비면 진입에는 사건 하나, 복귀에는 빈 기록을 답한다. */
   terminalHistory: [] as (TerminalHistory | Error)[],
   terminalCalls: [] as ({ op: "launch"; opts: TerminalLaunchOptions } | { op: "history"; opts: { resumeKey: string; cwd: string }; since: string | undefined; timeoutMs: number })[],
   distillCalls: [] as string[],

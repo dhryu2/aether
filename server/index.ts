@@ -143,6 +143,8 @@ app.use("/api/sessions", createAuthMiddleware(selectStrategy()));
 // 이미지 첨부 메시지 라우트만 큰 한도로 파싱(전역은 256kb 유지 — DoS 표면 축소). 먼저 파싱하면 _body 마킹으로 아래 전역 json은 skip.
 // inflate: false — 압축된 요청 본문은 풀지 않고 415로 거절한다(압축 폭탄 방지, 쓰는 클라이언트 없음).
 app.post("/api/sessions/:id/message", express.json({ limit: config.imageBodyLimit, inflate: false }));
+// 터미널 입력은 64K 글자까지 받는다. 제어 문자는 JSON에서 6바이트라 전역 256kb로는 모자란다.
+app.post("/api/sessions/:id/terminal/input", express.json({ limit: "512kb", inflate: false }));
 app.use(express.json({ limit: config.bodyLimit, inflate: false }));
 
 // ── 인증 (기본 off). password 모드는 시크릿 fail-fast + serve loopback 신뢰 ──

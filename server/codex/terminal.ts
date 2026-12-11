@@ -16,11 +16,13 @@ export type CodexTerminalSetup = { configOverrides: readonly string[]; env: Reco
 
 // 화면(TUI)은 `approval_policy="untrusted"`를 받지 않고 꺼진다. 어떤 모드에도 넣지 않는다.
 const ON_REQUEST = ["-a", "on-request", "-s", "workspace-write"];
+// 승인 검토자는 대화 실행기처럼 항상 고정한다(사용자 설정 파일의 값이 새어 들지 않게).
+const REVIEWER = (who: "user" | "auto_review") => ["-c", `approvals_reviewer="${who}"`];
 /** 권한 모드 → TUI 인자. */
 const MODE: Record<PermissionMode, string[]> = {
-  manual: ON_REQUEST,
-  edits: ON_REQUEST,
-  auto: [...ON_REQUEST, "-c", 'approvals_reviewer="auto_review"'],
+  manual: [...ON_REQUEST, ...REVIEWER("user")],
+  edits: [...ON_REQUEST, ...REVIEWER("user")],
+  auto: [...ON_REQUEST, ...REVIEWER("auto_review")],
   full: ["--dangerously-bypass-approvals-and-sandbox"],
 };
 

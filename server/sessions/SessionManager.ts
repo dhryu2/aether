@@ -147,6 +147,8 @@ type TerminalSlot = { phase: TerminalPhase; run?: TerminalRun; /** 띄우는 중
 
 /** 터미널 진입·복귀 때 provider 기록을 읽는 상한(ms). */
 const TERMINAL_HISTORY_TIMEOUT_MS = 30_000;
+/** 터미널이 스스로 끝났는데 이보다 일찍이고 가져올 대화도 없으면 정상 종료가 아니라 시작 실패로 본다. */
+const TERMINAL_QUICK_EXIT_MS = 10_000;
 /** 터미널 종료 때 서버가 기다리는 전체 상한(ms). */
 const TERMINAL_SHUTDOWN_CAP_MS = 2500;
 
@@ -1224,8 +1226,12 @@ class SessionManager {
       const target = { resumeKey: entry.meta.resumeKey, cwd };
       let cursor: string;
       try {
-        cursor = (await services.terminal.history(target, undefined, TERMINAL_HISTORY_TIMEOUT_MS)).cursor;
+        const first = await services.terminal.history(target, undefined, TERMINAL_HISTORY_TIMEOUT_MS);
+        cursor = first.cursor;
+        // 되감기 뒤 깨운 세션처럼 식별자만 있고 provider 쪽에 대화가 없으면 터미널이 이어갈 것이 없다
+        if (!first.events.length) throw new TerminalBlockedError("no_resume_key");
       } catch (e) {
+        if (e instanceof TerminalBlockedError) throw e;
         void reportError(e, { component: "session", operation: "session.terminal.cursor", session_id: id });
         throw new TerminalBlockedError("history_unavailable");
       }
@@ -1260,7 +1266,7 @@ class SessionManager {
       slot.run = run;
       slot.phase = "running";
       run.onExit(() => {
-        if (!this.shuttingDownTerminals && this.terminals.get(id) === slot) void this.finishTerminal(id);
+        if (!this.shuttingDownTerminals && this.terminals.get(id) === slot) void this.finishTerminal(id, true);
       });
       this.emitTerminalPresence(id);
       return "started";
@@ -1274,8 +1280,8 @@ class SessionManager {
   private async abortTerminalEntry(id: string, slot: TerminalSlot, startedNotice: boolean) {
     if (this.terminals.get(id) !== slot) return;
     try {
-      if (this.disk.get(id)?.meta.terminal) this.writeTerminalMeta(id, undefined);
       if (startedNotice) await this.appendDetachedDurable(id, { kind: "notice", notice: "terminal_ended", detail: st("notice.terminal.startFailed") });
+      if (this.disk.get(id)?.meta.terminal) this.writeTerminalMeta(id, undefined);
     } catch (e) {
       void reportError(e, { component: "session", operation: "session.terminal.abort", session_id: id });
     } finally {
@@ -1294,10 +1300,12 @@ class SessionManager {
   }
 
   /** 터미널을 끄고 기록을 가져와 대화 세션으로 돌린다. DELETE와 터미널 자진 종료가 겹쳐도 한 번만 돈다. */
-  private finishTerminal(id: string): Promise<TerminalStopResponse> {
+  private finishTerminal(id: string, selfEnded = false): Promise<TerminalStopResponse> {
     const slot = this.terminals.get(id);
     if (!slot) return Promise.resolve({ ok: true, imported: 0 });
     slot.finishing ??= (async () => {
+      const startedAt = this.disk.get(id)?.meta.terminal?.startedAt;
+      const quick = selfEnded && startedAt !== undefined && Date.now() - startedAt < TERMINAL_QUICK_EXIT_MS;
       slot.phase = "stopping";
       this.emitTerminalPresence(id);
       try {
@@ -1305,20 +1313,22 @@ class SessionManager {
       } catch (e) {
         void reportError(e, { component: "session", operation: "session.terminal.stop", session_id: id });
       }
-      return this.completeTerminal(id, slot, { import: true, cursor: this.disk.get(id)?.meta.terminal?.cursor });
+      return this.completeTerminal(id, slot, { import: true, cursor: this.disk.get(id)?.meta.terminal?.cursor, quick });
     })();
     return slot.finishing;
   }
 
   /** 가져오기, 복귀 안내, meta 표시 삭제, 잠든 세션으로 전환, 슬롯 삭제. 중간에 세션이 지워지면 더 쓰지 않는다. */
-  private async completeTerminal(id: string, slot: TerminalSlot, opts: { import: boolean; cursor?: string }): Promise<TerminalStopResponse> {
+  private async completeTerminal(id: string, slot: TerminalSlot, opts: { import: boolean; cursor?: string; quick?: boolean }): Promise<TerminalStopResponse> {
     const ours = () => this.terminals.get(id) === slot;
     let imported = 0;
     let failed = false;
     try {
       if (opts.import && ours()) {
         ({ imported, failed } = await this.importTerminalHistory(id, opts.cursor));
-        if (ours()) await this.appendDetachedDurable(id, { kind: "notice", notice: "terminal_ended", detail: st(failed ? "notice.terminal.importFailed" : "notice.terminal.ended") });
+        // 금방 스스로 끝났고 가져온 것도 없으면 정상 종료와 구별해 알린다(provider 무관 판정)
+        const key = failed ? "notice.terminal.importFailed" : opts.quick && imported === 0 ? "notice.terminal.quickExit" : "notice.terminal.ended";
+        if (ours()) await this.appendDetachedDurable(id, { kind: "notice", notice: "terminal_ended", detail: st(key) });
       }
     } catch (e) {
       failed = true;
@@ -1352,11 +1362,20 @@ class SessionManager {
     const entry = this.disk.get(id);
     const meta = entry?.meta;
     if (!entry || !meta?.resumeKey || !meta.cwd) return { imported: 0, failed: true };
-    const services = providerEntry(storedProviderId(meta.provider)).services;
+    let services: ReturnType<typeof providerEntry>["services"];
+    let cwd = meta.cwd;
+    try {
+      services = providerEntry(storedProviderId(meta.provider)).services;
+    } catch (e) {
+      void reportError(e, { component: "session", operation: "session.terminal.import", session_id: id });
+      return { imported: 0, failed: true };
+    }
+    // 진입 때와 같은 폴더 해석을 쓴다. 풀리지 않으면 저장된 폴더로 간다.
+    try { cwd = this.resolveResumeCwd(meta); } catch { /* meta.cwd 유지 */ }
     let history: Awaited<ReturnType<typeof services.terminal.history>> | undefined;
     for (let attempt = 0; !history; attempt++) {
       try {
-        history = await services.terminal.history({ resumeKey: meta.resumeKey, cwd: meta.cwd }, cursor, TERMINAL_HISTORY_TIMEOUT_MS);
+        history = await services.terminal.history({ resumeKey: meta.resumeKey, cwd }, cursor, TERMINAL_HISTORY_TIMEOUT_MS);
       } catch (e) {
         if (e instanceof TerminalCursorLostError || attempt >= 1) {
           void reportError(e, { component: "session", operation: "session.terminal.import", session_id: id });

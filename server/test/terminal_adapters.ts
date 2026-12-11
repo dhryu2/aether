@@ -73,16 +73,33 @@ console.log("Claude history");
     m("assistant", "a2", { role: "assistant", content: [{ type: "text", text: "완료" }] }),
   ];
   const all = claudeHistoryFrom(msgs);
-  check(all.cursor === "a2" && all.events.length === 7, "커서는 마지막 uuid, since 없으면 전부", all);
+  check(all.cursor.startsWith("a2@") && all.events.length === 7, "커서는 마지막 uuid와 시각, since 없으면 전부", all);
   check(all.events[0].kind === "user_msg" && (all.events[0] as { text: string }).text === "빌드해줘" && all.events[4].kind === "user_msg" && (all.events[4] as { text: string }).text === "다시", "사람 글은 user_msg(문자열·글 블록 모두)");
   check(all.events[2].kind === "sdk" && all.events[1].kind === "sdk" && (all.events[3] as { msg: { type: string } }).msg.type === "result" && (all.events.at(-1) as { msg: { type: string } }).msg.type === "result", "도구 결과와 모델 답은 sdk, 다음 사람 글 앞과 끝에 성공 결과를 합성해 턴을 닫는다");
   const after = claudeHistoryFrom(msgs, "u2");
-  check(after.events.length === 3 && after.cursor === "a2", "since 이후만", after);
+  check(after.events.length === 3 && after.cursor.startsWith("a2@"), "since 이후만", after);
   check(claudeHistoryFrom(msgs, "a2").events.length === 0, "since가 마지막이면 빈 목록");
   let lost = false;
   try { claudeHistoryFrom(msgs, "nope"); } catch (e) { lost = e instanceof TerminalCursorLostError; }
   check(lost, "없는 since는 TerminalCursorLostError");
+  check(claudeHistoryFrom(msgs, all.cursor).events.length === 0, "uuid@시각 커서도 읽는다");
   check(claudeHistoryFrom([], undefined).cursor === "", "빈 기록의 커서는 빈 문자열");
+  {
+    // 압축으로 커서 uuid가 사라진 기록: 커서 시각 이후만 가져오고 압축 요약 글은 뺀다
+    const t = (x: unknown, ts: number) => ({ ...(x as object), timestamp: new Date(ts).toISOString() }) as never;
+    const squashed = [
+      t(m("user", "s0", { role: "user", content: "This session is being continued from a previous conversation that ran out of context.\n요약" }), 2000),
+      t(m("user", "n1", { role: "user", content: "압축 뒤 말" }), 2100),
+      t(m("assistant", "n2", { role: "assistant", content: [{ type: "text", text: "답" }] }), 2200),
+    ];
+    const got = claudeHistoryFrom(squashed, "gone@1500");
+    check(got.events[0].kind === "user_msg" && (got.events[0] as { text: string }).text.startsWith("This session is being continued") && got.events.length === 5, "압축 경계로 사라진 커서는 시각 이후를 가져오고 요약 글은 남긴다", got);
+    const old = [t(m("user", "o1", { role: "user", content: "보존된 옛 말" }), 1000), ...squashed];
+    check(!JSON.stringify(claudeHistoryFrom(old, "gone@1500").events).includes("보존된 옛 말"), "시각 이전 메시지는 메시지마다 걸러 다시 가져오지 않는다");
+    let lost2 = false;
+    try { claudeHistoryFrom(squashed, "gone@9000"); } catch (e) { lost2 = e instanceof TerminalCursorLostError; }
+    check(lost2, "시각 이후 메시지도 없으면 여전히 TerminalCursorLostError");
+  }
   const sub = claudeHistoryFrom([m("user", "x1", { content: "하위" }, "tool-1")]);
   check(sub.events[0].kind === "sdk", "하위 에이전트 메시지는 사람 글이 아니다");
   const k = kindsOf(claudeCodec, all);
@@ -113,7 +130,7 @@ for (const [label, kind, historyFrom, codec] of [
   console.log(`${label} history`);
   const h = historyFrom(replay);
   const methods = h.events.map((e) => (e.kind === "user_msg" ? "user_msg" : ((e as { msg: { method: string; params: { update?: { sessionUpdate: string } } } }).msg.params.update?.sessionUpdate ?? (e as { msg: { method: string } }).msg.method)));
-  check(h.cursor === "2", "커서는 사람 말 묶음 수", h.cursor);
+  check(h.cursor === "u10", "커서는 걸러낸 뒤 남은 원본 알림 수", h.cursor);
   check((h.events[0] as { text: string }).text === "파일 확인해줘" && h.events.every((e) => e.kind === "user_msg" || e.kind === kind), `사람 말 조각은 이어 붙고 kind는 ${kind}`);
   check(
     methods.join() === "user_msg,session/prompt_started,tool_call,tool_call_update,agent_thought,agent_message,session/prompt_result,user_msg,session/prompt_started,agent_message,session/prompt_result",
@@ -123,13 +140,29 @@ for (const [label, kind, historyFrom, codec] of [
   const merged = h.events.find((e) => e.kind !== "user_msg" && (e as { msg: { params: { update?: { sessionUpdate: string } } } }).msg.params?.update?.sessionUpdate === "agent_message") as { msg: { params: { update: { content: { text: string } } } } };
   check(merged.msg.params.update.content.text === "확인 완료", "답 조각이 이어 붙는다");
   const split = historyFrom([replay[1], upd({ sessionUpdate: "available_commands_update", availableCommands: [] }), replay[2], upd({ sessionUpdate: "session_info_update", title: "t" })]);
-  check(split.cursor === "1" && (split.events[0] as { text: string }).text === "파일 확인해줘", "무시하는 알림이 사람 말 조각 사이에 끼어도 말이 쪼개지지 않는다", split.cursor);
+  check(split.cursor === "u2" && (split.events[0] as { text: string }).text === "파일 확인해줘", "무시하는 알림이 사람 말 조각 사이에 끼어도 말이 쪼개지지 않는다", split.cursor);
   const rest = historyFrom(replay, "1");
   check(rest.events.length === 4 && (rest.events[0] as { text: string }).text === "고마워", "since 이후 턴만", rest.events.length);
-  check(historyFrom(replay, "2").events.length === 0 && historyFrom([], "").cursor === "0", "since가 끝이면 빈 목록, 빈 기록 커서 0");
+  check(historyFrom(replay, "2").events.length === 0 && historyFrom([], "").cursor === "u0", "옛 형식 since가 끝이면 빈 목록, 빈 기록 커서 u0");
   let lost = false;
   try { historyFrom(replay, "3"); } catch (e) { lost = e instanceof TerminalCursorLostError; }
   check(lost, "기록이 since보다 적으면 TerminalCursorLostError");
+  {
+    // 답 없이 끝난 마지막 턴 뒤에 터미널 첫 말이 오면 묶음 수는 그대로여도 새 커서로는 빠지지 않는다
+    const before = [replay[1], replay[2]];
+    const cur = historyFrom(before).cursor;
+    const after = historyFrom([...before, upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "터미널 첫 말" } }), upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "터미널 답" } })], cur);
+    check(after.events.length === 4 && (after.events[0] as { text: string }).text === "터미널 첫 말", "답 없는 턴 뒤의 터미널 첫 턴도 가져온다", after.events.length);
+    // 꼬리에 대화 아닌 알림이 붙어도 커서가 그 앞에서 멈춘다
+    const tail = [upd({ sessionUpdate: "usage_update", used: 1 })];
+    const cur2 = historyFrom([...before, ...tail]).cursor;
+    check(cur2 === cur, "꼬리 메타 알림은 커서에 세지 않는다", [cur, cur2]);
+    const after2 = historyFrom([...before, ...tail, upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "터미널 첫 말" } }), upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "답" } })], cur2);
+    check(after2.events.length === 4 && (after2.events[0] as { text: string }).text === "터미널 첫 말", "꼬리 메타 알림 뒤에도 첫 터미널 턴이 안 잘린다", after2.events.length);
+    let lost3 = false;
+    try { historyFrom(before, "u9"); } catch (e) { lost3 = e instanceof TerminalCursorLostError; }
+    check(lost3, "새 형식 커서가 기록보다 길면 TerminalCursorLostError");
+  }
   const k = kindsOf(codec, h);
   check(k.liveOnly === 0 && k.types.join() === wantTypes.join(), `${label} 정규화 순서·라이브 전용 0건`, k);
 }
@@ -167,7 +200,7 @@ console.log("Codex launch");
   check(flat.every((a) => a.includes("--no-daemon") && has(a, "-c", "check_for_update_on_startup=false") && has(a, "resume") && has(a, "-m", "m1") && a.includes("11111111-2222-4333-8444-555566667777")), "--no-daemon·업데이트 확인 끔·이어가기 키·모델");
   check(flat.every((a) => has(a, "-c", 'model_reasoning_effort="high"')) && !codexLaunchArgs(opts("manual"), setup).some((a) => a.includes("model_reasoning_effort")), "effort는 -c 설정으로, 없으면 인자도 없다");
   check(
-    has(flat[0], "-a", "on-request", "-s", "workspace-write") && has(flat[1], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-c", 'approvals_reviewer="auto_review"') && !flat[1].some((a) => a.includes("approvals_reviewer")) && flat[3].includes("--dangerously-bypass-approvals-and-sandbox") && !flat[3].includes("-a"),
+    has(flat[0], "-a", "on-request", "-s", "workspace-write") && has(flat[1], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-c", 'approvals_reviewer="auto_review"') && has(flat[0], "-c", 'approvals_reviewer="user"') && has(flat[1], "-c", 'approvals_reviewer="user"') && flat[2].filter((a) => a.includes("approvals_reviewer")).length === 1 && flat[3].includes("--dangerously-bypass-approvals-and-sandbox") && !flat[3].includes("-a"),
     "모드 넷",
   );
   check(flat.every((a) => !a.some((x) => x.includes("untrusted") || x.includes("daemon_auto_start"))), "untrusted·데몬 자동 시작 설정이 어느 모드에도 없다");

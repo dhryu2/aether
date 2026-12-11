@@ -25,6 +25,10 @@ export const notice: Dict = {
     ko: "터미널에서 나눈 대화를 기록으로 가져오지 못했어요. 대화는 그대로 이어서 할 수 있어요",
     en: "Could not import the terminal conversation into the record. You can still continue the conversation",
   },
+  "notice.terminal.quickExit": {
+    ko: "터미널이 바로 종료됐어요. 대화를 이어 갈 수 없었을 수 있어요",
+    en: "The terminal exited right away. The conversation may not have been able to continue",
+  },
   "notice.terminal.startFailed": {
     ko: "터미널을 시작하지 못했어요",
     en: "Could not start the terminal",

@@ -296,7 +296,7 @@ try {
   {
     reset();
     const id = await session(true, { model: "m-saved", permissionMode: "edits" });
-    mock.mockState.terminalHistory.push({ events: [], cursor: "c1" });
+    mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "이전 대화" }], cursor: "c1" });
     mock.mockState.terminalHistory.push({
       events: [
         ({ kind: "user_msg", text: "터미널에서 한 말", images: [{ media_type: "image/png", data: "A".repeat(600) }] }) as never,
@@ -344,7 +344,7 @@ try {
   {
     reset();
     const id = await session(true);
-    mock.mockState.terminalHistory.push({ events: [], cursor: "c1" });
+    mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "이전 대화" }], cursor: "c1" });
     mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "한 번만" }], cursor: "c2" });
     await enter(id);
     const [r1, r2] = await Promise.all([sessionManager.exitTerminal(id), sessionManager.exitTerminal(id)]);
@@ -361,7 +361,7 @@ try {
   {
     reset();
     const id = await session(true);
-    mock.mockState.terminalHistory.push({ events: [], cursor: "c1" }, new Error("1차 실패"), { events: [{ kind: "user_msg", text: "재시도 뒤 성공" }], cursor: "c2" });
+    mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "이전 대화" }], cursor: "c1" }, new Error("1차 실패"), { events: [{ kind: "user_msg", text: "재시도 뒤 성공" }], cursor: "c2" });
     await enter(id);
     const r = await sessionManager.exitTerminal(id);
     check(histCalls().length === 3 && r.imported === 1 && !r.importFailed, "한 번 실패하면 짧은 지연 뒤 1회 다시 읽어 성공한다", [histCalls().length, r]);
@@ -370,7 +370,7 @@ try {
   {
     reset();
     const id = await session(true);
-    mock.mockState.terminalHistory.push({ events: [], cursor: "c1" }, new Error("1차"), new Error("2차"));
+    mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "이전 대화" }], cursor: "c1" }, new Error("1차"), new Error("2차"));
     await enter(id);
     const r = await sessionManager.exitTerminal(id);
     const last = store.readRecentEvents(id).at(-1) as { notice?: string; detail?: string };
@@ -382,7 +382,7 @@ try {
   {
     reset();
     const id = await session(true);
-    mock.mockState.terminalHistory.push({ events: [], cursor: "c1" }, new TerminalCursorLostError("커서 없음"));
+    mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "이전 대화" }], cursor: "c1" }, new TerminalCursorLostError("커서 없음"));
     await enter(id);
     const before = store.readRecentEvents(id).length;
     const r = await sessionManager.exitTerminal(id);
@@ -412,6 +412,31 @@ try {
       check(((): boolean => { try { return !!sessionManager.getOrResume(id); } catch { return false; } })(), "다시 대화로 이어 갈 수 있다");
       sessionManager.delete(id);
     }
+  }
+
+  console.log("\n=== 대화가 없는 식별자로는 진입하지 않는다 ===");
+  {
+    reset();
+    const id = await session(true);
+    mock.mockState.terminalHistory.push({ events: [], cursor: "c0" });
+    const before = kinds(id).length;
+    const e = await rejection(sessionManager.enterTerminal(id, REQ));
+    check(codeOf(e) === "no_resume_key", "provider 기록이 비어 있으면 no_resume_key로 막힌다", codeOf(e));
+    check(!slots().has(id) && metaOf(id)?.terminal === undefined && kinds(id).length === before, "슬롯·meta·안내가 남지 않는다", kinds(id).slice(-2));
+    check(!mock.mockState.terminalCalls.some((c) => c.op === "launch"), "프로그램은 띄우지 않는다");
+    sessionManager.delete(id);
+  }
+
+  console.log("\n=== 금방 스스로 끝났고 가져올 것이 없으면 바로 종료 안내 ===");
+  {
+    reset();
+    const id = await session(true);
+    launchArgs = ["exit-after", "100"];
+    await enter(id);
+    check(await waitUntil(() => sessionManager.terminalPhaseOf(id) === undefined), "자진 종료로 복귀한다");
+    const last = store.readRecentEvents(id).at(-1) as { notice?: string; detail?: string };
+    check(last.notice === "terminal_ended" && last.detail === st("notice.terminal.quickExit"), "바로 종료 문구가 남는다", last);
+    sessionManager.delete(id);
   }
 
   console.log("\n=== 이름 변경이 터미널 표시를 보존한다 ===");

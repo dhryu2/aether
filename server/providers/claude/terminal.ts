@@ -28,18 +28,37 @@ function humanText(message: unknown): string | undefined {
   return text || undefined;
 }
 
-/** SDK가 읽어 온 메시지를 가져올 사건으로 바꾼다. 커서는 마지막 메시지 uuid. 시험용으로 따로 export. */
+/** 커서는 `마지막 메시지 uuid@만든 시각(ms)`. 시각은 압축으로 uuid를 잃었을 때 쓴다. 옛 형식(uuid만)도 읽는다. */
+const cursorOf = (uuid: string) => `${uuid}@${Date.now()}`;
+/** SDK 실제 반환에는 있으나 타입에는 없는 시각 필드. */
+const stampOf = (m: ClaudeSessionMessage) => Date.parse((m as { timestamp?: string }).timestamp ?? "");
+
+/**
+ * SDK가 읽어 온 메시지를 가져올 사건으로 바꾼다. 시험용으로 따로 export.
+ * 터미널 안에서 대화가 압축되면 SDK가 압축 경계 앞 메시지를 돌려주지 않아 커서 uuid가 사라진다.
+ * 그때는 커서에 적힌 시각 이후의 메시지만 하나씩 가려 가져온다(압축 보존 구간의 옛 메시지는 거른다).
+ * 압축 전 터미널 대화는 가져올 수 없으므로, 압축 요약 글은 일부러 남겨 빠진 부분을 사람이 볼 수 있게 한다.
+ */
 export function claudeHistoryFrom(msgs: ClaudeSessionMessage[], since?: string): TerminalHistory {
   let from = 0;
+  let lostUuid = false;
+  let at = NaN;
   if (since) {
-    const at = msgs.findIndex((m) => m.uuid === since);
-    if (at < 0) throw new TerminalCursorLostError("터미널 진입 시점의 기록을 찾지 못했다");
-    from = at + 1;
+    const sep = since.lastIndexOf("@");
+    const uuid = sep < 0 ? since : since.slice(0, sep);
+    if (sep >= 0) at = Number(since.slice(sep + 1));
+    const found = msgs.findIndex((m) => m.uuid === uuid);
+    if (found >= 0) from = found + 1;
+    else {
+      if (!Number.isFinite(at) || !msgs.some((m) => stampOf(m) >= at)) throw new TerminalCursorLostError("터미널 진입 시점의 기록을 찾지 못했다");
+      lostUuid = true;
+    }
   }
-  const mapped: TerminalHistoryEvent[] = msgs.slice(from).map((m) => {
+  const mapped: TerminalHistoryEvent[] = msgs.slice(from).flatMap((m): TerminalHistoryEvent[] => {
+    if (lostUuid && !(stampOf(m) >= at)) return [];
     const text = m.type === "user" && m.parent_tool_use_id === null ? humanText(m.message) : undefined;
-    if (text !== undefined) return { kind: "user_msg", text };
-    return { kind: "sdk", msg: { type: m.type, uuid: m.uuid, session_id: m.session_id, message: m.message, parent_tool_use_id: m.parent_tool_use_id } };
+    if (text !== undefined) return [{ kind: "user_msg", text }];
+    return [{ kind: "sdk", msg: { type: m.type, uuid: m.uuid, session_id: m.session_id, message: m.message, parent_tool_use_id: m.parent_tool_use_id } }];
   });
   // 세션 파일에는 턴 끝 결과가 없다. 대화 중 저장되는 것과 같게, 다음 사람 글 앞과 맨 끝에 성공 결과를 합성해 턴을 닫는다.
   const turnEnd: TerminalHistoryEvent = { kind: "sdk", msg: { type: "result", subtype: "success", is_error: false } };
@@ -51,7 +70,8 @@ export function claudeHistoryFrom(msgs: ClaudeSessionMessage[], since?: string):
     open = true;
   }
   if (open) events.push(turnEnd);
-  return { events, cursor: msgs.at(-1)?.uuid ?? since ?? "" };
+  const last = msgs.at(-1)?.uuid;
+  return { events, cursor: last ? cursorOf(last) : since ?? "" };
 }
 
 export const claudeTerminal: ProviderTerminal = {

@@ -50,6 +50,7 @@ const unregister = __registerProviderForTest(mock.mockEntry);
 
 // 실제 서버처럼 인증 → 터미널 라우터 → 스트림 → 세션 라우터 순서로 붙인다.
 const app = express();
+app.post("/api/sessions/:id/terminal/input", express.json({ limit: "512kb" })); // index.ts와 같은 방식
 app.use(express.json({ limit: "256kb" }));
 // "revokable" 자격은 revoked가 켜지면 더는 유효하지 않다(기기 자격 취소를 흉내 낸다).
 let revoked = false;
@@ -195,6 +196,7 @@ try {
     check(gap.status === 409 && gap.json?.code === "input_gap" && gap.json?.expected === 2, "순번이 건너뛰면 409 input_gap과 expected", gap);
     check((await send(2, "y".repeat(64 * 1024 + 1))).status === 413, "64K 초과는 413");
     check((await send(2, "z".repeat(64 * 1024))).status === 204, "64K 정확히는 허용");
+    check((await send(3, "\x01".repeat(64 * 1024))).status === 204, "제어 문자 64K(JSON 약 384KB)도 허용");
     check((await call("POST", `/${id}/terminal/input`, { clientId: CID, seq: 0, data: "a" })).status === 400, "순번이 1 미만이면 400");
     await call("DELETE", `/${id}/terminal`);
     sessionManager.delete(id);
@@ -247,7 +249,7 @@ try {
   {
     const id = await sleepingSession();
     check((await call("DELETE", `/${id}/terminal`)).json?.code === "terminal_inactive", "열려 있지 않으면 409 terminal_inactive");
-    mock.mockState.terminalHistory.push({ events: [], cursor: "c1" });
+    mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "이전 대화" }], cursor: "c1" });
     mock.mockState.terminalHistory.push({ events: [{ kind: "user_msg", text: "터미널에서 한 말" }], cursor: "c2" });
     await enterReq(id);
     track(id);

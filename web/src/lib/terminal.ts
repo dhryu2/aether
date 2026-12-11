@@ -237,3 +237,52 @@ export function createTouchScroll(lineHeight: () => number) {
     },
   }
 }
+
+const HANGUL = /[ᄀ-ᇿ㄰-㆏ꥠ-꥿가-힯ힰ-퟿]/
+
+/**
+ * Safari·iOS 한글 입력기는 조합 이벤트 없이 첫 자모를 insertText로, 조합 갱신(ㅎ → 하 → 한)을 insertReplacementText로 보낸다.
+ * xterm은 갱신을 버리고 자모를 따로 보내므로, 조합 중인 글자를 여기서 붙들었다가 다음 입력이 올 때 보낸다.
+ * keydown·input은 true를 돌려주면 xterm에 넘기지 않는다. 표준 조합 이벤트(Chrome 등)가 오는 동안은 xterm에 맡긴다.
+ */
+export function createHangulInput(send: (text: string) => void, preview: (text: string) => void) {
+  let pending = ''
+  let ime = false // 마지막 keydown이 입력기 처리(keyCode 229)였는가
+  let composing = false
+  const hold = (t: string) => { pending = t; preview(t) }
+  const flush = () => {
+    if (!pending) return
+    const t = pending
+    hold('')
+    send(t)
+  }
+  return {
+    flush,
+    composition(on: boolean) { composing = on; if (on) flush() },
+    keydown(keyCode: number): boolean {
+      if (composing) return false
+      ime = keyCode === 229
+      if (!ime) flush()
+      return ime
+    },
+    // shortcut: 갱신이 붙든 글자 전체를 바꾼다고 본다. 입력기가 두 글자 중 뒤만 바꾸는 경우가 나오면 getTargetRanges로 범위를 본다.
+    input(type: string, data: string | null): boolean {
+      if (composing) return false
+      if (type === 'insertReplacementText' && data) { hold(data); return true }
+      if (type === 'insertText' && data) {
+        flush()
+        if (HANGUL.test(data)) { hold(data); return true }
+        if (ime) { send(data); return true }
+        return false
+      }
+      if (type === 'deleteContentBackward' && (pending || ime)) {
+        if (pending) hold('')
+        else send('\x7f')
+        return true
+      }
+      if ((type === 'insertLineBreak' || type === 'insertParagraph') && ime) { flush(); send('\r'); return true }
+      flush()
+      return false
+    },
+  }
+}

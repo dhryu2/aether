@@ -8,7 +8,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import { api } from '../../lib/api'
-import { createAckCounter, createInputQueue, createOutputFlow, createTouchScroll, newClientId, parseStreamMessage } from '../../lib/terminal'
+import { createAckCounter, createInputQueue, createOutputFlow, createHangulInput, createTouchScroll, newClientId, parseStreamMessage } from '../../lib/terminal'
 import { openSse, type SseHandle } from '../../lib/sseTransport'
 import { applyCtrl, specialKeyBytes, type SpecialKey } from '../../lib/terminalKeys'
 import { buildTerminalTheme } from '../../lib/terminalTheme'
@@ -107,6 +107,32 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     }
     host.addEventListener('touchstart', onTouchStart, { passive: true })
     host.addEventListener('touchmove', onTouchMove, { passive: false })
+    // Safari·iOS 한글: 조합 중인 글자를 붙들었다가 다음 입력에서 보낸다. 그 사이엔 xterm의 조합 표시 자리에 미리 보여 준다.
+    const hangul = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent)
+      ? createHangulInput((t) => { touch(); term.input(t, true) }, (t) => {
+        const view = term.element?.querySelector<HTMLElement>('.composition-view')
+        const screen = term.element?.querySelector<HTMLElement>('.xterm-screen')
+        if (!view || !screen) return
+        const w = screen.clientWidth / term.cols
+        const h = screen.clientHeight / term.rows
+        const buf = term.buffer.active
+        Object.assign(view.style, { left: `${Math.min(buf.cursorX, term.cols - 1) * w}px`, top: `${buf.cursorY * h}px`, height: `${h}px`, lineHeight: `${h}px`, fontFamily: term.options.fontFamily ?? '', fontSize: `${term.options.fontSize}px` })
+        view.textContent = t
+        view.classList.toggle('active', t !== '')
+      })
+      : undefined
+    const onImeKey = (e: KeyboardEvent) => { if (hangul?.keydown(e.keyCode)) e.stopPropagation() }
+    const onImeInput = (e: Event) => { const ie = e as InputEvent; if (hangul?.input(ie.inputType, ie.data)) e.stopPropagation() }
+    const onCompStart = () => hangul?.composition(true)
+    const onCompEnd = () => hangul?.composition(false)
+    const onImeBlur = () => hangul?.flush()
+    if (hangul) {
+      host.addEventListener('keydown', onImeKey, true)
+      host.addEventListener('input', onImeInput, true)
+      host.addEventListener('compositionstart', onCompStart, true)
+      host.addEventListener('compositionend', onCompEnd, true)
+      host.addEventListener('focusout', onImeBlur, true)
+    }
     // Ctrl을 켠 채 친 글자는 제어 문자로 바꾼다. 한글 조합 중 글자는 xterm이 보류하고 확정 글자만 내므로 그대로 보낸다.
     const dataSub = term.onData((d) => {
       let data = d
@@ -118,12 +144,14 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       // 키 줄은 사람이 누른 것이므로 항상 주인 요청(claim)으로 보낸다.
       // Ctrl은 다음 키 하나에만 적용된다. 키 줄의 키도 그 하나로 치고, 조합 뜻이 없으면 원래 바이트를 보낸 채 꺼진다.
       key: (k) => {
+        hangul?.flush()
         const data = specialKeyBytes(k, term.modes.applicationCursorKeysMode)
         if (ctrlRef.current) { ctrlRef.current = false; setCtrlOn(false) }
         queue.push(applyCtrl(data), true)
       },
       ctrl: () => { ctrlRef.current = !ctrlRef.current; setCtrlOn(ctrlRef.current) },
       paste: () => {
+        hangul?.flush()
         navigator.clipboard.readText().then((text) => { touch(); term.paste(text) }).catch(() => {
           setPasteDenied(true)
           clearTimeout(pasteTimer)
@@ -248,6 +276,11 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       host.removeEventListener('keydown', onKeydown, true)
       host.removeEventListener('paste', touch, true)
       host.removeEventListener('compositionend', touch, true)
+      host.removeEventListener('keydown', onImeKey, true)
+      host.removeEventListener('input', onImeInput, true)
+      host.removeEventListener('compositionstart', onCompStart, true)
+      host.removeEventListener('compositionend', onCompEnd, true)
+      host.removeEventListener('focusout', onImeBlur, true)
       host.removeEventListener('touchstart', onTouchStart)
       host.removeEventListener('touchmove', onTouchMove)
       dataSub.dispose()

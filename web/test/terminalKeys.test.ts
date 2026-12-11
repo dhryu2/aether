@@ -2,7 +2,7 @@
  * 터미널 폰 키 줄 바이트, Ctrl 조합, 화면이 아는 막힘 사유 시험. 실행: npx tsx web/test/terminalKeys.test.ts
  */
 import { applyCtrl, specialKeyBytes } from '../src/lib/terminalKeys'
-import { createTouchScroll, presenceBlockReason } from '../src/lib/terminal'
+import { createHangulInput, createTouchScroll, presenceBlockReason } from '../src/lib/terminal'
 
 let fail = 0
 const check = (name: string, ok: boolean) => {
@@ -25,6 +25,27 @@ check('앱 커서 모드가 Esc·Tab에는 영향 없음', specialKeyBytes('esc'
   check('아래로 끌면 위(지난 내용)로 간다', sw.move(118) === -2)
   sw.start(50)
   check('새로 손대면 쌓인 나머지를 버린다', sw.move(45) === 0)
+}
+
+// Safari 한글: 조합 이벤트 없이 insertText·insertReplacementText만 온다
+{
+  const sent: string[] = []
+  let shown = ''
+  const h = createHangulInput((t) => sent.push(t), (t) => { shown = t })
+  const type = (kind: string, data: string | null) => { const blocked = h.keydown(229); return blocked && h.input(kind, data) }
+  type('insertText', 'ㅎ'); type('insertReplacementText', '하'); type('insertReplacementText', '한')
+  check('조합 중엔 보내지 않고 미리 보여 준다', sent.length === 0 && shown === '한')
+  type('insertText', 'ㄱ')
+  check('다음 자모가 오면 앞 글자를 보낸다', sent.join('|') === '한' && shown === 'ㄱ')
+  type('insertReplacementText', '그'); type('insertReplacementText', '글')
+  check('Enter(일반 키)는 붙든 글자를 먼저 보내고 xterm에 넘긴다', h.keydown(13) === false && sent.join('|') === '한|글' && shown === '')
+  type('insertText', 'ㅇ'); type('deleteContentBackward', null)
+  check('조합 중 지우기는 붙든 자모만 버린다', sent.join('|') === '한|글' && shown === '')
+  check('붙든 게 없으면 지우기는 DEL', type('deleteContentBackward', null) && sent.at(-1) === '\x7f')
+  type('insertText', 'ㅇ'); type('insertReplacementText', '아'); type('insertText', '.')
+  check('입력기가 처리한 기호는 앞 글자 뒤에 보낸다', sent.slice(-2).join('|') === '아|.')
+  h.composition(true)
+  check('표준 조합 이벤트가 오면 xterm에 맡긴다', h.keydown(229) === false && h.input('insertText', '가') === false)
 }
 
 // Ctrl 조합

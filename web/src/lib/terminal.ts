@@ -217,3 +217,23 @@ export function presenceBlockReason(r: Pick<WorkspaceRoom, 'archivedAt' | 'atten
   if (r.handoffState === 'writing' || r.handoffState === 'waiting_limit') return 'handoff'
   return undefined
 }
+
+/**
+ * 손가락 끌기를 줄 수로 바꾼다. xterm은 터치를 스크롤로 바꾸지 않는다.
+ * move는 손가락 y 좌표를 받아 이번에 움직일 줄 수를 돌려준다. 음수면 위(지난 내용)로 간다.
+ */
+export function createTouchScroll(lineHeight: () => number) {
+  let lastY = 0
+  let rest = 0
+  return {
+    start(y: number) { lastY = y; rest = 0 },
+    move(y: number): number {
+      const h = Math.max(1, lineHeight())
+      rest += lastY - y
+      lastY = y
+      const lines = Math.trunc(rest / h)
+      rest -= lines * h
+      return lines
+    },
+  }
+}

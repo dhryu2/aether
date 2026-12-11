@@ -197,7 +197,7 @@ console.log("Codex launch");
 {
   const setup = { configOverrides: [], env: {} };
   const flat = MODES.map((m) => codexLaunchArgs(opts(m, { model: "m1", effort: "high" }), setup));
-  check(flat.every((a) => a.includes("--no-daemon") && has(a, "-c", "check_for_update_on_startup=false") && has(a, "resume") && has(a, "-m", "m1") && a.includes("11111111-2222-4333-8444-555566667777")), "--no-daemon·업데이트 확인 끔·이어가기 키·모델");
+  check(flat.every((a) => a.includes("--no-daemon") && a.includes("--no-alt-screen") && has(a, "-c", "check_for_update_on_startup=false") && has(a, "resume") && has(a, "-m", "m1") && a.includes("11111111-2222-4333-8444-555566667777")), "--no-daemon·--no-alt-screen·업데이트 확인 끔·이어가기 키·모델");
   check(flat.every((a) => has(a, "-c", 'model_reasoning_effort="high"')) && !codexLaunchArgs(opts("manual"), setup).some((a) => a.includes("model_reasoning_effort")), "effort는 -c 설정으로, 없으면 인자도 없다");
   check(
     has(flat[0], "-a", "on-request", "-s", "workspace-write") && has(flat[1], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-c", 'approvals_reviewer="auto_review"') && has(flat[0], "-c", 'approvals_reviewer="user"') && has(flat[1], "-c", 'approvals_reviewer="user"') && flat[2].filter((a) => a.includes("approvals_reviewer")).length === 1 && flat[3].includes("--dangerously-bypass-approvals-and-sandbox") && !flat[3].includes("-a"),

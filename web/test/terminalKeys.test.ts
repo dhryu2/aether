@@ -2,7 +2,7 @@
  * 터미널 폰 키 줄 바이트, Ctrl 조합, 화면이 아는 막힘 사유 시험. 실행: npx tsx web/test/terminalKeys.test.ts
  */
 import { applyCtrl, specialKeyBytes } from '../src/lib/terminalKeys'
-import { presenceBlockReason } from '../src/lib/terminal'
+import { createTouchScroll, presenceBlockReason } from '../src/lib/terminal'
 
 let fail = 0
 const check = (name: string, ok: boolean) => {
@@ -16,6 +16,16 @@ check('Tab·⇧Tab·Enter', specialKeyBytes('tab', false) === '\t' && specialKey
 check('방향키 기본 모드는 ESC [', specialKeyBytes('up', false) === '\x1b[A' && specialKeyBytes('left', false) === '\x1b[D')
 check('앱 커서 모드는 ESC O', specialKeyBytes('up', true) === '\x1bOA' && specialKeyBytes('down', true) === '\x1bOB' && specialKeyBytes('right', true) === '\x1bOC' && specialKeyBytes('left', true) === '\x1bOD')
 check('앱 커서 모드가 Esc·Tab에는 영향 없음', specialKeyBytes('esc', true) === '\x1b' && specialKeyBytes('tab', true) === '\t')
+
+// 손가락 끌기 → 줄 수(줄 높이 10)
+{
+  const sw = createTouchScroll(() => 10)
+  sw.start(100)
+  check('줄 높이 미만은 0줄, 나머지는 쌓인다', sw.move(95) === 0 && sw.move(88) === 1)
+  check('아래로 끌면 위(지난 내용)로 간다', sw.move(118) === -2)
+  sw.start(50)
+  check('새로 손대면 쌓인 나머지를 버린다', sw.move(45) === 0)
+}
 
 // Ctrl 조합
 check('Ctrl+c = 0x03, 대문자도 같음', applyCtrl('c') === '\x03' && applyCtrl('C') === '\x03')

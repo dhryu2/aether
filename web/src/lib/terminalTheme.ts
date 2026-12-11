@@ -24,6 +24,10 @@ export function buildTerminalTheme(read: (name: string) => string, mode: Mode): 
     cursor: blue,
     cursorAccent: v('--c-cell'),
     selectionBackground: TERM.selection[mode],
+    // xterm 기본 스크롤바는 바탕과 거의 같아 안 보인다. 글자색 계열 반투명으로 둔다.
+    scrollbarSliderBackground: light ? 'rgba(0,0,0,0.28)' : 'rgba(255,255,255,0.28)',
+    scrollbarSliderHoverBackground: light ? 'rgba(0,0,0,0.42)' : 'rgba(255,255,255,0.42)',
+    scrollbarSliderActiveBackground: light ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.55)',
     black, red, green, yellow, blue, magenta: TERM.magenta[mode], cyan: TERM.cyan[mode], white,
     brightBlack, brightRed: red, brightGreen: green, brightYellow: yellow, brightBlue: blue,
     brightMagenta: TERM.magenta[mode], brightCyan: TERM.cyan[mode], brightWhite,

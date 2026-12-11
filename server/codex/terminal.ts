@@ -38,6 +38,7 @@ export function codexLaunchArgs(o: TerminalLaunchOptions, setup: CodexTerminalSe
     ...(o.effort ? ["-c", `model_reasoning_effort="${o.effort}"`] : []),
     "resume",
     "--no-daemon",
+    "--no-alt-screen", // 전체 화면 모드는 지나간 줄을 터미널에 남기지 않아 위로 스크롤할 수 없다
     ...MODE[o.permissionMode],
     o.resumeKey,
     ...(o.model ? ["-m", o.model] : []),

@@ -25,6 +25,7 @@ check('bright 색은 기본 색과 같다', (['Red', 'Green', 'Yellow', 'Blue', 
   return light[`bright${c}` as 'brightRed'] === light[k] && dark[`bright${c}` as 'brightRed'] === dark[k]
 }))
 check('자홍·청록은 두 모드에서 다른 상수', light.magenta === '#a626a4' && dark.magenta === '#c678dd' && light.cyan === '#0184bc' && dark.cyan === '#56b6c2')
+check('스크롤바 색이 두 모드 모두 있다', !!light.scrollbarSliderBackground && !!dark.scrollbarSliderHoverBackground && light.scrollbarSliderActiveBackground !== dark.scrollbarSliderActiveBackground)
 check('선택 바탕 상수', light.selectionBackground === '#c7def5' && dark.selectionBackground === '#153a74')
 
 check('빈 표본의 백분위는 0', percentile([], 95) === 0)

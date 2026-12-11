@@ -8,7 +8,7 @@ import { Unicode11Addon } from '@xterm/addon-unicode11'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import { api } from '../../lib/api'
-import { createAckCounter, createInputQueue, createOutputFlow, newClientId, parseStreamMessage } from '../../lib/terminal'
+import { createAckCounter, createInputQueue, createOutputFlow, createTouchScroll, newClientId, parseStreamMessage } from '../../lib/terminal'
 import { openSse, type SseHandle } from '../../lib/sseTransport'
 import { applyCtrl, specialKeyBytes, type SpecialKey } from '../../lib/terminalKeys'
 import { buildTerminalTheme } from '../../lib/terminalTheme'
@@ -92,6 +92,21 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     host.addEventListener('keydown', onKeydown, true)
     host.addEventListener('paste', touch, true)
     host.addEventListener('compositionend', touch, true)
+    // 손가락 끌기: TUI가 마우스를 받으면 휠 신호로 넘기고, 아니면 지나간 줄을 스크롤한다.
+    const swipe = createTouchScroll(() => host.clientHeight / term.rows)
+    const onTouchStart = (e: TouchEvent) => { if (e.touches.length === 1) swipe.start(e.touches[0].clientY) }
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length !== 1) return
+      const t0 = e.touches[0]
+      const lines = swipe.move(t0.clientY)
+      e.preventDefault()
+      if (!lines) return
+      if (term.modes.mouseTrackingMode !== 'none') {
+        term.element?.querySelector('.xterm-screen')?.dispatchEvent(new WheelEvent('wheel', { deltaY: lines, deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: t0.clientX, clientY: t0.clientY, bubbles: true, cancelable: true }))
+      } else term.scrollLines(lines)
+    }
+    host.addEventListener('touchstart', onTouchStart, { passive: true })
+    host.addEventListener('touchmove', onTouchMove, { passive: false })
     // Ctrl을 켠 채 친 글자는 제어 문자로 바꾼다. 한글 조합 중 글자는 xterm이 보류하고 확정 글자만 내므로 그대로 보낸다.
     const dataSub = term.onData((d) => {
       let data = d
@@ -233,6 +248,8 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       host.removeEventListener('keydown', onKeydown, true)
       host.removeEventListener('paste', touch, true)
       host.removeEventListener('compositionend', touch, true)
+      host.removeEventListener('touchstart', onTouchStart)
+      host.removeEventListener('touchmove', onTouchMove)
       dataSub.dispose()
       queue.reset()
       acker.reset()

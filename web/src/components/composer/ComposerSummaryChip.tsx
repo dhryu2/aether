@@ -55,7 +55,7 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
   const isFull = permSum.kind === 'all'
 
   return (
-    <div ref={ref} style={{ position: 'relative', minWidth: 0, maxWidth: '100%' }}>
+    <div ref={ref} style={{ position: 'relative', flexShrink: 1, minWidth: 0, maxWidth: '100%' }}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -73,14 +73,19 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
           gap: 5,
           cursor: 'pointer',
           minWidth: 0,
+          overflow: 'hidden',
         }}
       >
         {loading ? (
           <Skeleton width={84} height={11} aria-label={t('session.model.checking')} />
         ) : (
           <span className="inline-flex min-w-0 items-center" style={{ gap: 5, fontSize: 12.5, fontWeight: 500, color: C.label }}>
-            <span className="truncate" style={{ maxWidth: store.isNarrow ? 92 : 76 }}>{modelLabel}</span>
-            <span aria-hidden style={{ color: C.label3 }}>·</span>
+            {modelLabel && (
+              <>
+                <span className="truncate" style={{ minWidth: 0, maxWidth: store.isNarrow ? 110 : 76 }}>{modelLabel}</span>
+                <span aria-hidden style={{ color: C.label3, flexShrink: 0 }}>·</span>
+              </>
+            )}
             <span className="inline-flex shrink-0 items-center" style={{ gap: 3, color: isFull ? C.attn : C.label2, fontWeight: isFull ? 600 : 500 }}>
               <Shield size={12} aria-hidden />
               <span>{permSum.label}</span>

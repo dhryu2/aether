@@ -102,7 +102,7 @@ export function MobileWaitingView() {
         <ConnectionIndicator state={s.conn} compact />
       </header>
 
-      <div className="scroll-area flex-1 overflow-y-auto" style={{ padding: 14 }}>
+      <div className="scroll-area flex-1 overflow-y-auto" style={{ padding: '14px 14px calc(14px + var(--mobile-tabbar-h))' }}>
         {items.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 20px' }}>
             <ChamdingMascot state="success" size={68} interactive playOnMount priority={1} />

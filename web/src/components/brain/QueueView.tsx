@@ -74,6 +74,7 @@ export function QueueView({ docked = false }: { docked?: boolean } = {}) {
       q={s.taskQueue}
       failed={failed}
       narrow={s.isNarrow}
+      padBottom={!docked && s.isNarrow}
       sessions={s.sessions}
       onRetry={() => void actions.refreshTaskQueue().then((ok) => setFailed(!ok))}
       onStart={(body) => void actions.startTaskQueue(body)}
@@ -90,10 +91,11 @@ export function QueueView({ docked = false }: { docked?: boolean } = {}) {
   )
 }
 
-export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onStop, onRemove, onMove, onRetryItem, onClearDone, onOpen }: {
+export function QueueBody({ q, failed, narrow, padBottom = false, sessions, onRetry, onStart, onStop, onRemove, onMove, onRetryItem, onClearDone, onOpen }: {
   q: TaskQueueResponse | null
   failed: boolean
   narrow: boolean
+  padBottom?: boolean
   sessions: readonly SessionListItem[]
   onRetry: () => void
   onStart: (body: { startAt?: number; limitHours: number }) => void
@@ -108,7 +110,7 @@ export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onSto
   const h = narrow ? 44 : 40
   if (!q) {
     return (
-      <div className="scroll-area" style={{ height: '100%', overflow: 'auto' }}>
+      <div className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
         {failed ? (
           <div className="flex flex-col items-start" style={{ gap: 12 }}>
             <div style={{ fontSize: 14, color: C.label2 }}>{t('brain.queue.loadFailed')}</div>
@@ -136,7 +138,7 @@ export function QueueBody({ q, failed, narrow, sessions, onRetry, onStart, onSto
   const reason = idle && q.stopReason && q.stopReason !== 'manual' ? t(`brain.queue.stopReason.${q.stopReason}`) : null
 
   return (
-    <div className="scroll-area" style={{ height: '100%', overflow: 'auto' }}>
+    <div className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
       <div className="flex flex-col" style={{ gap: 16, maxWidth: 720 }}>
         <div role="status">
           <div style={{ fontSize: 16, fontWeight: 600, color: C.label }}>{statusText}</div>

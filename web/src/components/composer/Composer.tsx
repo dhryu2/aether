@@ -793,6 +793,9 @@ export function Composer({ sessionId }: { sessionId: string }) {
           onStopAll={() => bgTasks.forEach((x) => !bgStopping.has(x.id) && stopBgTask(x.id))}
           isNarrow={s.isNarrow}
         />
+        {active && (s.isNarrow || chipsTight) && s.limitWarning && limitProvider && (
+          <LimitChip strip sessionId={execId} provider={limitProvider} busy={busy} />
+        )}
         {/* 500px 미만 좁은 칸과 폰은 아랫줄의 단일 요약 칩을 쓰므로 별도 칩 줄을 띄우지 않는다. */}
         <div ref={slashBoxRef} style={{ position: 'relative' }}>
           {showSlash && <SlashMenu cmds={slashCmds} sel={sel} onHover={setSlashSel} onPick={acceptSlash} />}
@@ -847,9 +850,18 @@ export function Composer({ sessionId }: { sessionId: string }) {
                 ),
               )}
             </div>
-            {/* 아랫줄. 좁은 화면은 버튼 사이를 8 띄운다 — 마우스 기기의 좁은 창은 버튼이 36이라, 누름 범위를 44까지 넓힌 것(hit-44)이
-                옆 버튼과 겹치지 않는 최소 간격이 8이다. 터치 기기는 버튼 자체가 44다. 가운데 빈 곳을 눌러도 글 칸이 켜진다. */}
-            <div className="flex items-center" style={{ gap: s.isNarrow ? 8 : 2, minWidth: 0 }}>
+            {/* 아랫줄. 터치 기기는 버튼 자체가 44라 간격 4로 충분하고, 마우스 좁은 창은 36 버튼의 44 누름 범위가 겹치지 않게 8을 둔다.
+                빈 곳을 눌러도 글 칸이 켜진다. 좁은 화면의 한도 경고는 위쪽 별도 줄로 빼 요약 칩과 겹치지 않게 한다. */}
+            <div
+              className="flex items-center"
+              style={{ gap: s.coarsePointer ? 4 : s.isNarrow ? 8 : 2, minWidth: 0, cursor: 'text' }}
+              onMouseDown={(e) => {
+                if (e.target === e.currentTarget) {
+                  e.preventDefault()
+                  focusLastText()
+                }
+              }}
+            >
               <ComposerPlusMenu
                 attachDisabled={loading || attach.length + pending.length >= MAX_ATTACH}
                 size={btn}
@@ -872,21 +884,20 @@ export function Composer({ sessionId }: { sessionId: string }) {
                   <UsageChip items={s.convos[execId]} loading={!!s.loadingConvo[execId]} compact />
                 </span>
               )}
-              {active && s.limitWarning && limitProvider && <LimitChip sessionId={execId} provider={limitProvider} busy={busy} />}
-              <div
-                className="flex-1 self-stretch"
-                style={{ cursor: 'text' }}
-                onMouseDown={(e) => {
-                  e.preventDefault()
-                  focusLastText()
-                }}
-              />
-              <MicButton disabled={loading} size={btn} onText={appendSpoken} />
-              {busy && !loading && <InterruptButton sessionId={sessionId} size={btn} />}
-              {canQueueHere && (
-                <QueueAddButton enabled={queueText.length > 0 && queueTextOnly && !loading} onlyText={!queueTextOnly} busy={queuing} size={btn} narrow={s.isNarrow} onClick={() => void addToQueue()} />
+              {active && !s.isNarrow && !chipsTight && s.limitWarning && limitProvider && (
+                <LimitChip sessionId={execId} provider={limitProvider} busy={busy} />
               )}
-              <SendButton enabled={canSend} size={btn} sent={sent} onClick={submit} onSendBrief={submitBrief} />
+              <div
+                className="flex shrink-0 items-center"
+                style={{ marginLeft: 'auto', gap: s.coarsePointer ? 4 : s.isNarrow ? 8 : 2 }}
+              >
+                <MicButton disabled={loading} size={btn} onText={appendSpoken} />
+                {busy && !loading && <InterruptButton sessionId={sessionId} size={btn} />}
+                {canQueueHere && (
+                  <QueueAddButton enabled={queueText.length > 0 && queueTextOnly && !loading} onlyText={!queueTextOnly} busy={queuing} size={btn} narrow={s.isNarrow} onClick={() => void addToQueue()} />
+                )}
+                <SendButton enabled={canSend} size={btn} sent={sent} onClick={submit} onSendBrief={submitBrief} />
+              </div>
             </div>
           </div>
         </div>

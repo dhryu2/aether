@@ -199,8 +199,10 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
 
   const canCompare = (rows?.length ?? 0) >= 2 || loadFanoutGroups().length > 0
 
+  const mobileTabPad = !docked && s.isNarrow ? 'var(--mobile-tabbar-h)' : undefined
+
   const listPane = (
-    <div className="scroll-area" style={narrow ? { flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', margin: '0 -12px' } : { width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', paddingRight: 8 }}>
+    <div className="scroll-area" style={narrow ? { flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', margin: '0 -12px', paddingBottom: mobileTabPad } : { width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', paddingRight: 8 }}>
       {canCompare && (
         <div style={{ padding: '0 12px 8px', display: 'flex', justifyContent: 'flex-end' }}>
           <Button tone="gray" height={32} paddingX={10} fontSize={12.5} onClick={() => setCompareOpen(true)}>
@@ -251,7 +253,7 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
       <div className="brain-sr" role="status" aria-live="polite">{live}</div>
       {(!narrow || !showDetail) && listPane}
       {showDetail && selected && (
-        <div style={{ flex: 1, minWidth: 0, minHeight: 0, maxWidth: 760 }}>
+        <div style={{ flex: 1, minWidth: 0, minHeight: 0, maxWidth: 760, paddingBottom: mobileTabPad }}>
           <ReviewDetail
             row={selected}
             narrow={narrow}

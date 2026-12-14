@@ -704,7 +704,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
         )}
       </label>
 
-      <div className="scroll-area min-h-0 flex-1 overflow-y-auto" style={{ overflowX: 'hidden' }}>
+      <div className="scroll-area min-h-0 flex-1 overflow-y-auto" style={{ overflowX: 'hidden', paddingBottom: fullScreen ? 'var(--mobile-tabbar-h)' : undefined }}>
         {/* 그룹이 닫혀 있어도 기다리는·작업 중인 세션을 바로 찾도록 맨 위에 모은다. */}
         {query.trim() === '' && waitingRooms.length > 0 && (
           <section data-active-strip="" style={{ marginBottom: 10 }}>

@@ -151,7 +151,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
           flex: 1,
           minHeight: 0,
           overflow: 'hidden',
-          padding: docked ? '12px 14px 14px' : '12px 14px 16px',
+          padding: docked ? '12px 14px 14px' : '12px 14px 0',
           display: 'flex',
           flexDirection: 'column',
         }}

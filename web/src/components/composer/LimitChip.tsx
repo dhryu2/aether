@@ -32,7 +32,7 @@ function refresh(provider: string) {
     .catch(() => { /* 표시만 그대로 둔다. 막히면 대화 배너가 알린다. */ })
 }
 
-export function LimitChip({ sessionId, provider, busy }: { sessionId: string; provider: string; busy: boolean }) {
+export function LimitChip({ sessionId, provider, busy, strip = false }: { sessionId: string; provider: string; busy: boolean; strip?: boolean }) {
   const t = useT()
   const narrow = useStore().isNarrow
   const snap = useSyncExternalStore(subscribe, () => latest.get(provider))
@@ -42,7 +42,9 @@ export function LimitChip({ sessionId, provider, busy }: { sessionId: string; pr
   //   같은 이유로 오래 쉬면 이미 지난 소진 예측 시각이 남을 수 있다. 다음 읽기에서 고쳐진다.
   useEffect(() => refresh(provider), [sessionId, provider, busy])
 
-  return (windows ?? []).map((win) => {
+  if (!windows || windows.length === 0) return null
+
+  const items = windows.map((win) => {
     const tone = ctxTone(Math.round(win.utilization!))
     const text = `${rateLimitLabel(win.key, t, win.windowMinutes, win.group)} ${Math.round(win.utilization!)}%`
     const reset = win.resetsAt ? new Date(win.resetsAt) : null
@@ -62,15 +64,26 @@ export function LimitChip({ sessionId, provider, busy }: { sessionId: string; pr
           fontSize: 11,
           fontWeight: tone.warn ? 700 : 400,
           color: tone.text,
-          padding: '0 6px',
+          padding: strip ? 0 : '0 6px',
           minWidth: 0,
           whiteSpace: 'nowrap',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
+          maxWidth: strip ? '100%' : undefined,
         }}
       >
         {narrow ? text : withBy}
       </span>
     )
   })
+
+  if (strip) {
+    return (
+      <div className="flex flex-wrap items-center" style={{ gap: '2px 10px', padding: '0 8px', minWidth: 0 }}>
+        {items}
+      </div>
+    )
+  }
+
+  return items
 }

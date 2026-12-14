@@ -169,12 +169,12 @@ export default function App() {
             <div className="relative min-h-0 flex-1 overflow-hidden">
               <div
                 ref={topRef}
-                className="nav-layer absolute inset-0"
+                className="nav-layer absolute inset-0 overflow-hidden"
                 inert={inChat ? true : undefined}
                 aria-hidden={inChat ? true : undefined}
                 style={{ background: 'var(--c-bg)', transform: inChat ? `translateX(-${BACK_PARALLAX_PCT}%)` : 'none' }}
               >
-                <div key={s.mobileTopTab} className={`flex h-full flex-col ${tabDir ?? ''}`} style={{ paddingBottom: 'var(--mobile-tabbar-h)' }}>
+                <div key={s.mobileTopTab} className={`flex h-full flex-col ${tabDir ?? ''}`}>
                   <div className="relative flex min-h-0 flex-1 flex-col">
                     {s.mobileTopTab === 'waiting' ? (
                       <MobileWaitingView />
@@ -192,7 +192,7 @@ export default function App() {
               {layer.mounted && (
                 <div
                   ref={chatRef}
-                  className="nav-layer absolute inset-0"
+                  className="nav-layer absolute inset-0 flex flex-col overflow-hidden"
                   inert={layer.shown ? undefined : true}
                   aria-hidden={layer.shown ? undefined : true}
                   style={{ background: 'var(--c-bg)', transform: layer.shown ? 'none' : 'translateX(100%)', boxShadow: `-8px 0 24px ${alpha.ink(0.12)}` }}

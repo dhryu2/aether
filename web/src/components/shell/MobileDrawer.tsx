@@ -6,18 +6,11 @@ import { useEffect, useRef } from 'react'
 import { actions, getState } from '../../lib/store'
 import { useEscape, useScrimClose } from '../../lib/hooks'
 import { Sidebar } from '../Sidebar'
+import { EDGE_PX, LOCK_PX, FLING_PX_PER_MS, standalone } from '../../lib/edgeSwipe'
 import { Z, alpha } from '../../design/tokens'
 
 // 닫히면 판 폭에 왼쪽 여백까지 더 밀어 그림자 끝도 화면 밖으로 나가게 한다.
 const restTransform = (open: boolean) => (open ? 'translateX(0)' : 'translateX(calc(-100% - 24px))')
-const EDGE_PX = 24 // 열기 제스처가 시작될 수 있는 왼쪽 끝 폭
-const LOCK_PX = 10 // 이만큼 움직인 뒤에 가로인지 세로인지 정한다
-const FLING_PX_PER_MS = 0.4 // 이보다 빠르게 튕기면 절반을 못 넘어도 그 방향으로 정한다
-
-// Safari 탭에서는 왼쪽 끝 스와이프가 브라우저 '뒤로 가기'라 열기 제스처를 홈 화면 앱에서만 켠다.
-const standalone = () =>
-  window.matchMedia('(display-mode: standalone)').matches ||
-  (navigator as Navigator & { standalone?: boolean }).standalone === true
 
 export function MobileDrawer({ open }: { open: boolean }) {
   const scrim = useScrimClose(() => actions.toggleDrawer(false))
@@ -42,7 +35,8 @@ export function MobileDrawer({ open }: { open: boolean }) {
       if (e.touches.length !== 1 || document.querySelector('[aria-modal="true"]')) return
       const t = e.touches[0]
       const startOpen = getState().drawerOpen
-      if (!startOpen && (t.clientX > EDGE_PX || !standalone())) return
+      // 대화방에서는 왼쪽 끝 스와이프가 뒤로가기(useEdgeBack)라 서랍을 열지 않는다. 열린 서랍을 닫는 것만 남긴다.
+      if (!startOpen && (t.clientX > EDGE_PX || !standalone() || getState().mobileInChat)) return
       const travel = panelRef.current!.getBoundingClientRect().width + 32
       g = { x0: t.clientX, y0: t.clientY, startOpen, travel, dragging: false, x: 0, lastX: t.clientX, lastT: e.timeStamp, v: 0 }
     }

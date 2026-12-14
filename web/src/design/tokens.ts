@@ -215,6 +215,10 @@ export const SH = {
 export const MS = {
   /** 닫힘·사라짐(--dur-out) */
   out: 150,
+  /** 폰 목록↔대화방 화면 이동(--dur-nav) */
+  nav: 360,
+  /** 폰 하단 탭 알약 이동(--dur-tab) */
+  tab: 260,
 } as const
 
 /** 글꼴 — 하드코딩된 "'Geist Mono', monospace" 8곳을 대신한다. */

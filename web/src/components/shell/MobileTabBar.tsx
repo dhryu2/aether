@@ -1,10 +1,12 @@
 // 모바일 상위 화면 하단 탭 막대(기다림 · 세션 · 검토).
-//   대화방(mobileInChat)에 들어가면 숨겨서 키보드와 입력창 가시 영역을 확보한다.
+//   상위 층 안에서 콘텐츠 위에 떠 있는 유리 캡슐이다. 대화방은 별도 층이라 탭 막대와 겹치지 않는다.
 import { Bell, ClipboardCheck, MessageSquare } from 'lucide-react'
 import { actions, useStoreSelector, type MobileTopTab } from '../../lib/store'
 import { inboxRows } from '../../lib/activityInbox'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
+
+const GAP = 4
 
 const TABS: { id: MobileTopTab; labelKey: string; Icon: typeof Bell }[] = [
   { id: 'waiting', labelKey: 'nav.mobile.tab.waiting', Icon: Bell },
@@ -22,16 +24,36 @@ export function MobileTabBar() {
     <nav
       aria-label="Aether"
       data-mobile-tabbar=""
+      className="glass"
       style={{
-        flexShrink: 0,
+        position: 'absolute',
+        left: 12,
+        right: 12,
+        bottom: 'max(10px, env(safe-area-inset-bottom))',
+        zIndex: 5,
         display: 'grid',
         gridTemplateColumns: 'repeat(3, 1fr)',
-        gap: 6,
-        padding: '8px 12px max(10px, env(safe-area-inset-bottom))',
-        background: C.cell,
-        borderTop: `0.5px solid ${C.sep}`,
+        gap: GAP,
+        padding: 4,
+        borderRadius: R.full,
       }}
     >
+      {/* 선택 알약 — 칸 폭은 같아서 자기 폭(100%)+간격만큼씩 옮기면 된다. 재지 않으므로 첫 그림부터 제자리다. */}
+      <span
+        aria-hidden
+        className="mtab-pill"
+        style={{
+          position: 'absolute',
+          left: 4,
+          top: 4,
+          bottom: 4,
+          width: `calc((100% - 8px - ${2 * GAP}px) / 3)`,
+          transform: `translateX(calc(${Math.max(0, TABS.findIndex((x) => x.id === tab))} * (100% + ${GAP}px)))`,
+          borderRadius: R.full,
+          background: C.tintSoft,
+          pointerEvents: 'none',
+        }}
+      />
       {TABS.map(({ id, labelKey, Icon }) => {
         const active = tab === id
         const badge = id === 'waiting' ? waitingCount : id === 'review' ? reviewCount : 0
@@ -45,11 +67,11 @@ export function MobileTabBar() {
             className="press flex flex-col items-center justify-center"
             style={{
               position: 'relative',
-              minHeight: 48,
+              minHeight: 52,
               gap: 3,
               border: 'none',
-              borderRadius: R.field,
-              background: active ? C.tintSoft : 'transparent',
+              borderRadius: R.full,
+              background: 'transparent',
               color: active ? C.tint : C.label2,
               fontSize: 11.5,
               fontWeight: active ? 600 : 500,

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEdgeBack, BACK_PARALLAX_PCT } from './components/shell/useEdgeBack'
 import { actions, useStore, showLoadMask } from './lib/store'
 import { paneLayout, visibleCapacity, visibleSessionIds } from './lib/splitPane'
 import { useBodyScrollLock, useExitAnim } from './lib/hooks'
 import { useT } from './lib/i18n'
-import { MS } from './design/tokens'
+import { MS, alpha } from './design/tokens'
 import { tabTitle } from './lib/activityInbox'
 import { Sidebar } from './components/Sidebar'
 import { BrainDockedPanel, BrainMobileView } from './components/brain/BrainOverlay'
@@ -42,6 +43,24 @@ function PaneNoteAnnouncer() {
   )
 }
 
+const TOP_TABS = ['waiting', 'sessions', 'review'] as const
+
+/** 대화방 층의 마운트와 열림. 들어올 때는 화면 밖에 그린 뒤 두 프레임 지나 밀어 넣고, 나갈 때는 이동이 끝난 뒤 내린다. */
+function useChatLayer(inChat: boolean) {
+  const [mounted, setMounted] = useState(inChat)
+  const [entered, setEntered] = useState(inChat)
+  if (inChat && !mounted) setMounted(true)
+  useEffect(() => {
+    if (inChat) {
+      const id = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)))
+      return () => cancelAnimationFrame(id)
+    }
+    const id = window.setTimeout(() => { setMounted(false); setEntered(false) }, MS.nav + 60)
+    return () => clearTimeout(id)
+  }, [inChat])
+  return { mounted, shown: inChat && entered }
+}
+
 export default function App() {
   const s = useStore()
   const narrow = s.isNarrow
@@ -78,68 +97,112 @@ export default function App() {
   useBodyScrollLock(narrow && s.drawerOpen)
 
   // 모바일은 상위 화면(기다림·세션·검토)과 대화방 화면을 나눈다. 대화방에 들어가면 하단 탭 막대를 숨긴다.
-  const showMobileTop = narrow && !s.mobileInChat
+  const inChat = narrow && s.mobileInChat
+  const layer = useChatLayer(inChat)
+  const topRef = useRef<HTMLDivElement>(null)
+  const chatRef = useRef<HTMLDivElement>(null)
+  const dimRef = useRef<HTMLDivElement>(null)
+  useEdgeBack(narrow, chatRef, topRef, dimRef)
+  // 대화방에서 나오면 입력창 포커스를 풀어 키보드가 전환과 함께 내려가게 한다.
+  useEffect(() => {
+    const el = document.activeElement
+    if (!inChat && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) el.blur()
+  }, [inChat])
+  // 상위 탭이 바뀌면 이동 방향(좌/우)대로 본문이 살짝 미끄러져 들어온다. 처음 그릴 때는 움직이지 않는다.
+  const tabIdx = TOP_TABS.indexOf(s.mobileTopTab)
+  const [prevTab, setPrevTab] = useState(tabIdx)
+  const [tabDir, setTabDir] = useState<'tab-in-r' | 'tab-in-l' | undefined>(undefined)
+  if (prevTab !== tabIdx) {
+    setPrevTab(tabIdx)
+    setTabDir(tabIdx > prevTab ? 'tab-in-r' : 'tab-in-l')
+  }
+
+  const chatBody = (
+      <div className="flex min-h-0 flex-1">
+        {!narrow && <Sidebar />}
+        <main
+          ref={attachPaneBox}
+          className="main-edge relative flex min-h-0 min-w-0 flex-1 flex-col"
+          data-wide={s.isWide ? 'true' : 'false'}
+          data-split={paneIds.length >= 2 ? '1' : '0'}
+          style={{ '--bar-h': '0px' } as CSSProperties}
+        >
+          {paneIds.length > 0 ? (
+            <div
+              className="pane-grid"
+              style={{ gridTemplateColumns: layout.columns, gridTemplateRows: layout.rows }}
+            >
+              {paneIds.map((id, i) => (
+                <PaneErrorBoundary
+                  key={id}
+                  place={zoomedId ? layout.places[0] : layout.places[i]}
+                  hidden={!!zoomedId && id !== zoomedId}
+                  onClose={paneIds.length >= 2 ? () => actions.closePane(id) : undefined}
+                >
+                  <ConversationPane
+                    sessionId={id}
+                    index={i}
+                    top={zoomedId ? true : (layout.places[i]?.top ?? false)}
+                    place={zoomedId ? layout.places[0] : layout.places[i]}
+                    zoomed={id === zoomedId}
+                    hidden={!!zoomedId && id !== zoomedId}
+                    showHead
+                    onClose={paneIds.length >= 2 ? () => actions.closePane(id) : undefined}
+                  />
+                </PaneErrorBoundary>
+              ))}
+            </div>
+          ) : (
+            <NoActive />
+          )}
+          {mask.mounted && <LoadMask reconnecting={!s.booting} closing={mask.closing} />}
+        </main>
+        {!narrow && <BrainDockedPanel />}
+      </div>
+  )
 
   return (
     <AuthGate>
       <div className="app-root">
         <div className="relative z-10 flex h-full flex-col" inert={narrow && s.drawerOpen ? true : undefined}>
-          {showMobileTop ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="relative flex min-h-0 flex-1 flex-col">
-                {s.mobileTopTab === 'waiting' ? (
-                  <MobileWaitingView />
-                ) : s.mobileTopTab === 'review' ? (
-                  <BrainMobileView />
-                ) : (
-                  <Sidebar fullScreen />
-                )}
-                {mask.mounted && <LoadMask reconnecting={!s.booting} closing={mask.closing} />}
+          {narrow ? (
+            <div className="relative min-h-0 flex-1 overflow-hidden">
+              <div
+                ref={topRef}
+                className="nav-layer absolute inset-0"
+                inert={inChat ? true : undefined}
+                aria-hidden={inChat ? true : undefined}
+                style={{ background: 'var(--c-bg)', transform: inChat ? `translateX(-${BACK_PARALLAX_PCT}%)` : 'none' }}
+              >
+                <div key={s.mobileTopTab} className={`flex h-full flex-col ${tabDir ?? ''}`} style={{ paddingBottom: 'var(--mobile-tabbar-h)' }}>
+                  <div className="relative flex min-h-0 flex-1 flex-col">
+                    {s.mobileTopTab === 'waiting' ? (
+                      <MobileWaitingView />
+                    ) : s.mobileTopTab === 'review' ? (
+                      <BrainMobileView />
+                    ) : (
+                      <Sidebar fullScreen />
+                    )}
+                    {mask.mounted && <LoadMask reconnecting={!s.booting} closing={mask.closing} />}
+                  </div>
+                </div>
+                <MobileTabBar />
+                <div ref={dimRef} className="nav-dim" aria-hidden style={{ position: 'absolute', inset: 0, zIndex: 6, pointerEvents: 'none', background: alpha.ink(0.18), opacity: inChat ? 1 : 0 }} />
               </div>
-              <MobileTabBar />
+              {layer.mounted && (
+                <div
+                  ref={chatRef}
+                  className="nav-layer absolute inset-0"
+                  inert={layer.shown ? undefined : true}
+                  aria-hidden={layer.shown ? undefined : true}
+                  style={{ background: 'var(--c-bg)', transform: layer.shown ? 'none' : 'translateX(100%)', boxShadow: `-8px 0 24px ${alpha.ink(0.12)}` }}
+                >
+                  {chatBody}
+                </div>
+              )}
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1">
-              {!narrow && <Sidebar />}
-              <main
-                ref={attachPaneBox}
-                className="main-edge relative flex min-h-0 min-w-0 flex-1 flex-col"
-                data-wide={s.isWide ? 'true' : 'false'}
-                data-split={paneIds.length >= 2 ? '1' : '0'}
-                style={{ '--bar-h': '0px' } as CSSProperties}
-              >
-                {paneIds.length > 0 ? (
-                  <div
-                    className="pane-grid"
-                    style={{ gridTemplateColumns: layout.columns, gridTemplateRows: layout.rows }}
-                  >
-                    {paneIds.map((id, i) => (
-                      <PaneErrorBoundary
-                        key={id}
-                        place={zoomedId ? layout.places[0] : layout.places[i]}
-                        hidden={!!zoomedId && id !== zoomedId}
-                        onClose={paneIds.length >= 2 ? () => actions.closePane(id) : undefined}
-                      >
-                        <ConversationPane
-                          sessionId={id}
-                          index={i}
-                          top={zoomedId ? true : (layout.places[i]?.top ?? false)}
-                          place={zoomedId ? layout.places[0] : layout.places[i]}
-                          zoomed={id === zoomedId}
-                          hidden={!!zoomedId && id !== zoomedId}
-                          showHead
-                          onClose={paneIds.length >= 2 ? () => actions.closePane(id) : undefined}
-                        />
-                      </PaneErrorBoundary>
-                    ))}
-                  </div>
-                ) : (
-                  <NoActive />
-                )}
-                {mask.mounted && <LoadMask reconnecting={!s.booting} closing={mask.closing} />}
-              </main>
-              {!narrow && <BrainDockedPanel />}
-            </div>
+            chatBody
           )}
         </div>
 

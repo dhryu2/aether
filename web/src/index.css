@@ -219,6 +219,14 @@
   --ease-enter: cubic-bezier(0.2, 0, 0, 1); /* 들어올 때 — 빠르게 와서 부드럽게 멈춘다 */
   --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15); /* 나갈 때 — 천천히 떠나 빠르게 빠진다 */
   --ease-state: cubic-bezier(0.4, 0, 0.2, 1); /* 제자리에서 상태만 바뀔 때 */
+  --dur-nav: 360ms; /* 폰 목록↔대화방 화면 이동. tokens.ts MS.nav와 같아야 한다 */
+  --dur-tab: 260ms; /* 폰 하단 탭 선택 알약 이동. tokens.ts MS.tab과 같아야 한다 */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1); /* 빠르게 가서 오버슈트 없이 안착 */
+  /* 떠 있는 하단 탭 막대가 차지하는 높이(막대 60 + 아래 여백 + 콘텐츠와의 간격 8). 상위 탭 본문이 이만큼 비운다. */
+  --mobile-tabbar-h: calc(68px + max(10px, env(safe-area-inset-bottom)));
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --ease-spring: linear(0, 0.18 5%, 0.43 12%, 0.65 20%, 0.82 30%, 0.92 42%, 0.97 55%, 0.99 70%, 1); }
 }
 
 html,
@@ -318,7 +326,7 @@ a,
 
 /* 누름 — 살짝 작아지고 흐려진다. 물결은 쓰지 않는다. */
 .press {
-  transition: background var(--dur-press) var(--ease-state), transform var(--dur-press) var(--ease-state), opacity var(--dur-press) var(--ease-state);
+  transition: background var(--dur-press) var(--ease-state), transform var(--dur-press) var(--ease-spring), opacity var(--dur-press) var(--ease-state);
 }
 .press:active {
   transform: scale(0.97);
@@ -1211,6 +1219,15 @@ a,
    첫 그림에서는 .seg-pill-anim이 없어 제자리에 놓이고, 한 프레임 뒤부터 transition이 붙는다. */
 .seg-pill-anim { transition: transform var(--dur-panel) var(--ease-enter), width var(--dur-panel) var(--ease-enter), height var(--dur-panel) var(--ease-enter); }
 @media (prefers-reduced-motion: reduce) { .seg-pill-anim { transition: none; } }
+
+/* 폰 목록↔대화방 2층 스택(App.tsx). 대화방이 오른쪽에서 밀려 들어오고 뒤 화면은 살짝 밀린다. */
+.nav-layer { transition: transform var(--dur-nav) var(--ease-spring); }
+.nav-dim { transition: opacity var(--dur-nav) var(--ease-spring); }
+@media (prefers-reduced-motion: reduce) { .nav-layer, .nav-dim { transition: none; } }
+
+/* 폰 하단 탭 막대의 선택 알약(MobileTabBar.tsx). 선택이 바뀌면 가로로 미끄러진다. 첫 그림에서는 바뀐 적이 없어 제자리다. */
+.mtab-pill { transition: transform var(--dur-tab) var(--ease-spring); }
+@media (prefers-reduced-motion: reduce) { .mtab-pill { transition: none; } }
 
 /* Agent Brain 세로 탭의 선택 상자(brain/BrainTabs.tsx). 칸 높이가 고정이라 세로로만 미끄러진다. */
 .tab-pill { transition: transform var(--dur-panel) var(--ease-enter); }

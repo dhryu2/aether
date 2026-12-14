@@ -553,6 +553,15 @@ try {
     const b = await session(true);
     await enter(a);
     await enter(b);
+    // 전역 상태 스냅샷(toPresence)에도 열려 있는 터미널 단계가 빠지지 않아야 새로고침·재연결 시 터미널 창이 닫히지 않는다.
+    const snap = sessionManager.presenceSnapshot();
+    const snapA = snap.find((p) => p.id === a);
+    check(snapA?.terminal === "running", "전역 상태 초기 스냅샷(presenceSnapshot)에 terminal 필드가 들어 있다", snapA);
+    check(sessionManager.isBusy(a) && sessionManager.activeTerminalCount() >= 2, "터미널 실행 중 세션은 isBusy=true, activeTerminalCount에 포함된다");
+    // stopping 단계에서는 terminalRunOf가 undefined를 돌려줘 입력·크기 요청을 막는다.
+    (slots().get(a) as { phase: string }).phase = "stopping";
+    check(sessionManager.terminalRunOf(a) === undefined, "stopping 단계에서는 terminalRunOf가 undefined다");
+    (slots().get(a) as { phase: string }).phase = "running";
     const calls = histCalls().length;
     const t0 = Date.now();
     await sessionManager.stopAllTerminals();

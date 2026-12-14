@@ -19,6 +19,9 @@ const MODE: Record<PermissionMode, string[]> = {
   full: ["--dangerously-skip-permissions"],
 };
 
+/** CLI 내부 로컬 명령 기록 태그. 세션 파일에 user 메시지로 남지만 사람 대화가 아니다. */
+const LOCAL_CMD_RE = /^\s*<(?:command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat)\b/;
+
 /** 사람이 친 글이면 그 글을, 도구 결과·빈 글이면 undefined. */
 function humanText(message: unknown): string | undefined {
   const content = (message as { content?: unknown } | null)?.content;
@@ -28,8 +31,8 @@ function humanText(message: unknown): string | undefined {
   return text || undefined;
 }
 
-/** 커서는 `마지막 메시지 uuid@만든 시각(ms)`. 시각은 압축으로 uuid를 잃었을 때 쓴다. 옛 형식(uuid만)도 읽는다. */
-const cursorOf = (uuid: string) => `${uuid}@${Date.now()}`;
+/** 커서는 `마지막 메시지 uuid@시각(ms)`. 시각은 압축으로 uuid를 잃었을 때 쓴다. 옛 형식(uuid만)도 읽는다. */
+const cursorOf = (uuid: string, lastStamp: number) => `${uuid}@${Math.max(Number.isFinite(lastStamp) ? lastStamp + 1 : 0, Date.now())}`;
 /** SDK 실제 반환에는 있으나 타입에는 없는 시각 필드. */
 const stampOf = (m: ClaudeSessionMessage) => Date.parse((m as { timestamp?: string }).timestamp ?? "");
 
@@ -57,10 +60,13 @@ export function claudeHistoryFrom(msgs: ClaudeSessionMessage[], since?: string):
   const mapped: TerminalHistoryEvent[] = msgs.slice(from).flatMap((m): TerminalHistoryEvent[] => {
     if (lostUuid && !(stampOf(m) >= at)) return [];
     const text = m.type === "user" && m.parent_tool_use_id === null ? humanText(m.message) : undefined;
-    if (text !== undefined) return [{ kind: "user_msg", text }];
+    if (text !== undefined) {
+      if (LOCAL_CMD_RE.test(text)) return [];
+      return [{ kind: "user_msg", text }];
+    }
     return [{ kind: "sdk", msg: { type: m.type, uuid: m.uuid, session_id: m.session_id, message: m.message, parent_tool_use_id: m.parent_tool_use_id } }];
   });
-  // 세션 파일에는 턴 끝 결과가 없다. 대화 중 저장되는 것과 같게, 다음 사람 글 앞과 맨 끝에 성공 결과를 합성해 턴을 닫는다.
+  // 세션 파일에는 턴 끝 결과가 없다. 대화 중 저장되는 것과 같게, 다음 사람 글 앞과 맨 끝에 결과를 합성해 턴을 닫는다.
   const turnEnd: TerminalHistoryEvent = { kind: "sdk", msg: { type: "result", subtype: "success", is_error: false } };
   const events: TerminalHistoryEvent[] = [];
   let open = false;
@@ -70,8 +76,8 @@ export function claudeHistoryFrom(msgs: ClaudeSessionMessage[], since?: string):
     open = true;
   }
   if (open) events.push(turnEnd);
-  const last = msgs.at(-1)?.uuid;
-  return { events, cursor: last ? cursorOf(last) : since ?? "" };
+  const lastMsg = msgs.at(-1);
+  return { events, cursor: lastMsg?.uuid ? cursorOf(lastMsg.uuid, stampOf(lastMsg)) : since ?? "" };
 }
 
 export const claudeTerminal: ProviderTerminal = {

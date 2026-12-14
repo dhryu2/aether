@@ -123,7 +123,7 @@ for (const rel of files) {
 check(sdkOffenders.length === 0, `SDK 런타임 import는 허용 목록 안에서만 (위반: ${sdkOffenders.join(", ") || "없음"})`);
 check(sdkRuntimeUsers.includes("providers/claude/sdk.ts"), "sdk.ts가 실제로 SDK를 불러온다(검사기가 헛돌지 않음)");
 // 나머지 Claude 어댑터는 SDK 값을 직접 가져오지 않고 sdk.ts의 `loadClaudeSdk`로 받는다.
-for (const rel of ["sessions/runtimes/claude.ts", "providers/claude/distill.ts"]) {
+for (const rel of ["sessions/runtimes/claude.ts", "providers/claude/distill.ts", "providers/claude/terminal.ts"]) {
   const src = stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"));
   check(/\bloadClaudeSdk\b/.test(src) && /import\s*\{[^}]*\bloadClaudeSdk\b[^}]*\}\s*from/.test(src), `${rel}는 loadClaudeSdk로 SDK를 받는다`);
 }
@@ -408,6 +408,8 @@ const TERMINAL_ENV_FN: Record<string, RegExp> = {
 };
 const terminalEnvMissing = Object.entries(TERMINAL_ENV_FN).filter(([rel, re]) => !re.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8")))).map(([rel]) => rel);
 check(terminalEnvMissing.length === 0, `각 어댑터 terminal.ts가 자기 환경 함수를 부른다 (빠진 곳: ${terminalEnvMissing.join(", ") || "없음"})`);
+const terminalRawEnvOffenders = Object.keys(TERMINAL_ENV_FN).filter((rel) => /\bprocess\s*\.\s*env\b/.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))));
+check(terminalRawEnvOffenders.length === 0, `각 어댑터 terminal.ts에 process.env 직접 참조가 없다 (위반: ${terminalRawEnvOffenders.join(", ") || "없음"})`);
 const envOffenders = MODEL_SPAWN_SITES.filter((rel) => {
   const src = stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"));
   return !/\bmodelEnv\s*\(/.test(src) && !/\bclaudeModelEnv\s*\(/.test(src) && !/\bgrokChildEnv\s*\(/.test(src) && !/\bspawnGrokCli\s*\(/.test(src) && !/\bantigravityChildEnv\s*\(/.test(src) && !/\bspawnAntigravityCli\s*\(/.test(src);

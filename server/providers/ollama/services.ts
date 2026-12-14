@@ -21,7 +21,7 @@ export const ollamaServices: ProviderServices = {
   // backend.ts가 이 파일을 가져오므로 호출 때 읽는다(순환 import 회피).
   terminal: createCodexTerminal(() => {
     const b = ollamaBackend();
-    return { configOverrides: b.configOverrides, env: b.env };
+    return { configOverrides: b.configOverrides, env: b.env, contextWindow: b.contextWindow };
   }),
   planReview: false,
   distill: runOllamaDistill,

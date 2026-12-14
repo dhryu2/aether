@@ -47,7 +47,7 @@ export type TerminalErrorResponse = { error: string; code: TerminalErrorCode; ex
 export type TerminalStartRequest = { clientId: string; cols: number; rows: number };
 export type TerminalInputRequest = { clientId: string; seq: number; data: string; claim: boolean };
 export type TerminalResizeRequest = { clientId: string; cols: number; rows: number };
-/** chars는 받은 `data` 문자열 길이(UTF-16 코드 단위)의 누적이다. */
+/** chars는 직전 ack 이후로 받은 `data` 문자열 길이(UTF-16 코드 단위)의 증분이다. */
 export type TerminalAckRequest = { clientId: string; chars: number };
 export type TerminalStopResponse = { ok: true; imported: number; importFailed?: true };
 export type TerminalStreamMessage =

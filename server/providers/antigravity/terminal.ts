@@ -10,17 +10,21 @@ import { antigravityAcpArgs } from "./args";
 import { antigravityChildEnv, resolveAntigravityBin } from "./env";
 import { ANTIGRAVITY_CLIENT_CAPABILITIES, ANTIGRAVITY_CLIENT_INFO, AntigravityStdio } from "./transport";
 
+// 세션 전용 비영속 설정으로 대체 화면을 끄고(스크롤 유지), 수동 모드에서는 전역 기본 모드(Auto 등) 상속을 막는다.
+const NO_ALT_SETTINGS = JSON.stringify({ altScreenMode: "never" });
+const MANUAL_SETTINGS = JSON.stringify({ agentMode: "", altScreenMode: "never" });
+
 /** 권한 모드 → TUI 인자. */
 const MODE: Record<PermissionMode, string[]> = {
-  manual: [],
-  edits: ["--mode", "accept-edits"],
-  auto: ["--mode", "auto"],
-  full: ["--dangerously-skip-permissions"],
+  manual: ["--settings", MANUAL_SETTINGS],
+  edits: ["--settings", NO_ALT_SETTINGS, "--mode", "accept-edits"],
+  auto: ["--settings", NO_ALT_SETTINGS, "--mode", "auto"],
+  full: ["--settings", NO_ALT_SETTINGS, "--dangerously-skip-permissions"],
 };
 
 /** 대화 중에도 저장하지 않고 버리는 알림. 사람 말 조각 사이에 끼어도 말이 쪼개지지 않게 먼저 거른다. */
 const IGNORED = new Set(["available_commands_update", "current_mode_update", "session_info_update", "config_option_update"]);
-/** 대화 내용 알림. 커서는 이 중 마지막 것까지만 센다. */
+/** 대화 내용 알림. 커서는 이 알림들의 개수(`c<N>`)만 센다. 비-대화 알림이 늘거나 줄어도 위치가 어긋나지 않는다. */
 const CONTENT = new Set(["user_message_chunk", "agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update"]);
 const rec = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const textOf = (update: Record<string, unknown>) => (typeof rec(update.content)?.text === "string" ? (rec(update.content)!.text as string) : "");
@@ -28,53 +32,93 @@ const textOf = (update: Record<string, unknown>) => (typeof rec(update.content)?
 /**
  * `session/update` 알림의 params({sessionId, update})를 사람 말 묶음별로 모아 가져올 사건으로 바꾼다.
  * 저장 모양은 대화 중 저장되는 것과 같다: 조각은 이어 붙여 한 건으로, 턴마다 시작·끝 사건을 붙인다.
- * 커서는 `u` + 걸러낸 뒤 남은 원본 알림 중 마지막 대화 내용 알림의 위치+1이다(꼬리에 붙는 메타 알림은 세지 않는다. 말 묶음 수를 쓰면 답 없이 끝난 마지막 턴에 터미널 첫 말이 합쳐져 빠진다).
- * 그 위치에서 자른 뒤 묶는다. 옛 형식(숫자만, 묶음 수)도 읽는다. since보다 기록이 짧으면 TerminalCursorLostError다. 시험용으로 따로 export.
+ * 커서는 `c` + 대화 내용 알림(CONTENT) 개수다(비-대화 알림의 증감에 영향받지 않는다).
+ * 옛 형식(`u<N>` 원본 위치, 숫자만=묶음 수)도 함께 읽는다. since보다 기록이 짧으면 TerminalCursorLostError다. 시험용으로 따로 export.
  */
 export function antigravityHistoryFrom(updates: unknown[], since?: string): TerminalHistory {
   const kept: unknown[] = [];
+  let contentCount = 0;
   for (const raw of updates) {
     const kind = rec(rec(raw)?.update)?.sessionUpdate;
-    if (typeof kind === "string" && !IGNORED.has(kind)) kept.push(raw);
+    if (typeof kind === "string" && !IGNORED.has(kind)) {
+      kept.push(raw);
+      if (CONTENT.has(kind)) contentCount++;
+    }
   }
-  // 새 형식 커서면 그 위치에서 먼저 자른다. 옛 형식은 전부 묶은 뒤 묶음 수로 자른다.
-  const cut = since?.startsWith("u") ? Number(since.slice(1)) : undefined;
-  if (cut !== undefined && (!Number.isInteger(cut) || cut < 0 || cut > kept.length)) throw new TerminalCursorLostError("터미널 진입 시점의 기록을 찾지 못했다");
-  const turns: { user: string; sessionId: unknown; body: TerminalHistoryEvent[]; thought: string; message: string }[] = [];
+  let sliceStart = 0;
+  let legacyTurnFrom: number | undefined;
+  if (since?.startsWith("c")) {
+    const cut = Number(since.slice(1));
+    if (!Number.isInteger(cut) || cut < 0 || cut > contentCount) throw new TerminalCursorLostError("터미널 진입 시점의 기록을 찾지 못했다");
+    let seen = 0;
+    sliceStart = kept.length;
+    for (let i = 0; i < kept.length; i++) {
+      const kind = rec(rec(kept[i])?.update)?.sessionUpdate as string;
+      if (seen === cut) {
+        sliceStart = i;
+        break;
+      }
+      if (CONTENT.has(kind)) seen++;
+    }
+  } else if (since?.startsWith("u")) {
+    const cut = Number(since.slice(1));
+    if (!Number.isInteger(cut) || cut < 0 || cut > kept.length) throw new TerminalCursorLostError("터미널 진입 시점의 기록을 찾지 못했다");
+    sliceStart = cut;
+  } else if (since) {
+    legacyTurnFrom = Number(since);
+  }
+  type TurnAcc = { user?: string; sessionId: unknown; body: TerminalHistoryEvent[]; thought: string; message: string };
+  const turns: TurnAcc[] = [];
+  const flushBuffers = (turn: TurnAcc) => {
+    if (turn.thought.trim()) {
+      turn.body.push({ kind: "antigravity", msg: { method: "session/update", params: { sessionId: turn.sessionId, update: { sessionUpdate: "agent_thought", content: { type: "text", text: turn.thought } } } } });
+    }
+    turn.thought = "";
+    if (turn.message.trim()) {
+      turn.body.push({ kind: "antigravity", msg: { method: "session/update", params: { sessionId: turn.sessionId, update: { sessionUpdate: "agent_message", content: { type: "text", text: turn.message } } } } });
+    }
+    turn.message = "";
+  };
   // shortcut: 기록에 메시지 식별자가 없어 사람 말 조각이 연달아 오면 한 말로 합친다(응답 없는 턴 뒤의 말과도 합쳐짐), 식별자가 생기면 그걸로 경계를 나눈다.
   let prevUser = false;
-  for (const raw of kept.slice(cut ?? 0)) {
+  for (const raw of kept.slice(sliceStart)) {
     const update = rec(rec(raw)?.update)!;
     const kind = update.sessionUpdate as string;
     if (kind === "user_message_chunk") {
-      if (prevUser && turns.length) turns.at(-1)!.user += textOf(update);
+      if (prevUser && turns.length && turns.at(-1)!.user !== undefined) turns.at(-1)!.user += textOf(update);
       else turns.push({ user: textOf(update), sessionId: rec(raw)?.sessionId, body: [], thought: "", message: "" });
       prevUser = true;
       continue;
     }
     prevUser = false;
-    const turn = turns.at(-1);
-    if (!turn) continue;
+    let turn = turns.at(-1);
+    if (!turn) {
+      // 답 없이 끝난 턴 직후의 후속 응답(도구·답변)도 유실되지 않게 턴을 열어 받는다.
+      if (!CONTENT.has(kind)) continue;
+      turn = { sessionId: rec(raw)?.sessionId, body: [], thought: "", message: "" };
+      turns.push(turn);
+    }
     if (kind === "agent_thought_chunk") turn.thought += textOf(update);
     else if (kind === "agent_message_chunk") turn.message += textOf(update);
-    else turn.body.push({ kind: "antigravity", msg: { method: "session/update", params: { sessionId: turn.sessionId, update } } });
+    else {
+      // 도구 호출 전 누적된 생각·설명 조각을 먼저 비워 원래 시간순을 보존한다.
+      flushBuffers(turn);
+      turn.body.push({ kind: "antigravity", msg: { method: "session/update", params: { sessionId: turn.sessionId, update } } });
+    }
   }
-  const from = cut !== undefined ? 0 : since ? Number(since) : 0;
+  const from = legacyTurnFrom ?? 0;
   if (!Number.isInteger(from) || from < 0 || from > turns.length) throw new TerminalCursorLostError("터미널 진입 시점의 기록을 찾지 못했다");
   const events: TerminalHistoryEvent[] = [];
   for (const t of turns.slice(from)) {
-    const flush = (sessionUpdate: string, text: string): TerminalHistoryEvent[] =>
-      text.trim() ? [{ kind: "antigravity", msg: { method: "session/update", params: { sessionId: t.sessionId, update: { sessionUpdate, content: { type: "text", text } } } } }] : [];
+    flushBuffers(t);
+    if (t.user !== undefined) events.push({ kind: "user_msg", text: t.user });
     events.push(
-      { kind: "user_msg", text: t.user },
       { kind: "antigravity", msg: { method: "session/prompt_started", params: { sessionId: t.sessionId } } },
       ...t.body,
-      ...flush("agent_thought", t.thought),
-      ...flush("agent_message", t.message),
       { kind: "antigravity", msg: { method: "session/prompt_result", params: { stopReason: "end_turn" } } },
     );
   }
-  return { events, cursor: `u${kept.map((raw) => CONTENT.has(rec(rec(raw)?.update)?.sessionUpdate as string)).lastIndexOf(true) + 1}` };
+  return { events, cursor: `c${contentCount}` };
 }
 
 export const antigravityTerminal: ProviderTerminal = {

@@ -225,9 +225,13 @@ async function runProvider(name: string, avail: Record<string, any>): Promise<Ro
 async function main() {
   const wanted = opt("provider") ? [opt("provider")!] : ALL;
   let logs = "";
+  const childEnv: NodeJS.ProcessEnv = { ...process.env, PORT: String(PORT), AETHER_DATA_DIR: DATA_DIR, AETHER_AUTH_MODE: "off", AETHER_SEARCH: "0", AETHER_SERVE_STATIC: "0" };
+  // 운영 앱에서 물려받은 설정·DB 경로를 지워 시험 서버가 운영 데이터를 열지 못하게 한다.
+  delete childEnv.AETHER_CONFIG;
+  delete childEnv.AETHER_DB_PATH;
   const child = spawn("node", ["--import", "tsx", "index.ts"], {
     cwd: SERVER_DIR,
-    env: { ...process.env, PORT: String(PORT), AETHER_DATA_DIR: DATA_DIR, AETHER_AUTH_MODE: "off", AETHER_SEARCH: "0", AETHER_SERVE_STATIC: "0" },
+    env: childEnv,
     detached: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -252,7 +256,9 @@ async function main() {
     await delay(500);
     fs.rmSync(DATA_DIR, { recursive: true, force: true });
   }
-  const bad = rows.filter((r) => !r.skipped && (r.error || !r.entered || !r.ended || !r.turn2 || r.importFailed));
+  const bad = rows.filter(
+    (r) => !r.skipped && (r.error || !r.entered || !r.ended || !r.turn2 || r.importFailed || r.flags.includes("스냅샷 못 받음") || r.flags.includes("빈 화면")),
+  );
   console.log(`\n요약: 통과 ${rows.filter((r) => !r.skipped).length - bad.length}, 실패 ${bad.length}, 건너뜀 ${rows.filter((r) => r.skipped).length}`);
   if (bad.length) process.exit(1);
 }

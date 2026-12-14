@@ -100,23 +100,44 @@ terminalRouter.get("/:id/terminal/stream", (req: Request, res: Response) => {
   res.flushHeaders?.();
   let closed = false;
   let detach = () => {};
-  const hb = setInterval(() => {
-    endIfRevoked(req, res, cleanup); // 기기 자격이 취소되면 출력을 끊는다
-    if (!closed) res.write(": hb\n\n");
-  }, HEARTBEAT_MS);
+  let hb: ReturnType<typeof setInterval> | undefined;
   function cleanup() {
     if (closed) return;
     closed = true;
-    clearInterval(hb);
+    if (hb) clearInterval(hb);
+    hb = undefined;
     detach();
   }
-  detach = run.attach({
-    clientId,
-    send: (m) => void res.write(`data: ${JSON.stringify(m)}\n\n`),
-    close: () => void res.end(),
-  });
+  function safeWrite(chunk: string) {
+    if (closed || res.writableEnded || res.destroyed) { cleanup(); return; }
+    try {
+      res.write(chunk);
+    } catch {
+      cleanup();
+    }
+  }
   req.on("close", cleanup);
   res.on("error", cleanup);
+  try {
+    detach = run.attach({
+      clientId,
+      send: (m) => safeWrite(`data: ${JSON.stringify(m)}\n\n`),
+      close: () => {
+        cleanup();
+        if (!res.writableEnded) res.end();
+      },
+    });
+  } catch {
+    cleanup();
+    if (!res.writableEnded) res.end();
+    return;
+  }
+  if (!closed) {
+    hb = setInterval(() => {
+      endIfRevoked(req, res, cleanup); // 기기 자격이 취소되면 출력을 끊는다
+      if (!closed) safeWrite(": hb\n\n");
+    }, HEARTBEAT_MS);
+  }
 });
 
 /** 터미널 동안 대화 상태를 바꾸는 경로를 막는다. 슬롯이 없으면 그대로 지나간다. */

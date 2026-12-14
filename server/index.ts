@@ -216,7 +216,7 @@ app.use("/api/system", systemRouter);
 // 관리 앱 전용(토큰). 토큰이 없으면 붙이지 않아 아래 /api 404 가드가 답한다.
 if (adminToken) {
   app.use("/api/admin", createAdminRouter(adminToken, screenRegistry, () =>
-    sessionManager.all().filter((s) => s.isTurnOpen || s.hasPendingInput || s.backgroundTasks.length > 0).length));
+    sessionManager.all().filter((s) => s.isTurnOpen || s.hasPendingInput || s.backgroundTasks.length > 0).length + sessionManager.activeTerminalCount()));
 }
 
 // 자동 재개 설정(보호) — 한도가 풀리면 이어 가기의 켜기·기본 문장.

@@ -70,7 +70,7 @@ function defaultProcessTable(platform: NodeJS.Platform): ProcessTable {
               const m = PS_LINE.exec(line);
               if (!m) continue;
               const cmd = m[4];
-              out.push({ pid: Number(m[1]), pgid: Number(m[2]), startedAt: Date.parse(m[3]), hasToken: (t) => cmd.includes(`${TOKEN_ENV}=${t}`) });
+              out.push({ pid: Number(m[1]), pgid: Number(m[2]), startedAt: Date.parse(m[3]), hasToken: (t) => t.length > 0 && cmd.includes(`${TOKEN_ENV}=${t}`) });
             }
             resolve(out);
           },
@@ -130,7 +130,7 @@ function startLadder(procs: ProcessTable, t: LadderTarget, mode: "user" | "shutd
     if (t.alive()) known.add(t.pid);
     sendAll("SIGHUP");
     sendAll("SIGCONT"); // 멈춘 프로세스도 HUP을 받게 한다
-    if (await wait(Date.now() + PTY_KILL.userHupMs)) return;
+    if (await wait(Date.now() + (cur === "shutdown" ? PTY_KILL.shutdownHupMs : PTY_KILL.userHupMs))) return;
     if (cur === "user") {
       sendAll("SIGTERM");
       if (await wait(Date.now() + PTY_KILL.userTermMs)) return;

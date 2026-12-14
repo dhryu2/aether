@@ -102,6 +102,11 @@ console.log("Claude history");
   }
   const sub = claudeHistoryFrom([m("user", "x1", { content: "하위" }, "tool-1")]);
   check(sub.events[0].kind === "sdk", "하위 에이전트 메시지는 사람 글이 아니다");
+  const localCmd = claudeHistoryFrom([
+    m("user", "lc1", { role: "user", content: "<command-name>/compact</command-name>" }),
+    m("user", "lc2", { role: "user", content: "<local-command-stdout>compacted</local-command-stdout>" }),
+  ]);
+  check(localCmd.events.length === 0, "CLI 로컬 명령 태그는 사람 말풍선으로 가져오지 않는다", localCmd.events);
   const k = kindsOf(claudeCodec, all);
   check(k.liveOnly === 0 && k.types.join() === "user_text,text,tool_call,tool_result,turn_completed,user_text,text,turn_completed", "Claude 정규화 순서·라이브 전용 0건", k);
 }
@@ -121,7 +126,7 @@ const replay = [
   upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "고마워" } }),
   upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "천만에요" } }),
 ];
-const wantTypes = ["user_text", "turn_started", "tool_call", "tool_result", "reasoning", "text", "turn_completed", "user_text", "turn_started", "text", "turn_completed"];
+const wantTypes = ["user_text", "turn_started", "reasoning", "tool_call", "tool_result", "text", "turn_completed", "user_text", "turn_started", "text", "turn_completed"];
 
 for (const [label, kind, historyFrom, codec] of [
   ["Grok", "grok", grokHistoryFrom, grokCodec],
@@ -130,20 +135,20 @@ for (const [label, kind, historyFrom, codec] of [
   console.log(`${label} history`);
   const h = historyFrom(replay);
   const methods = h.events.map((e) => (e.kind === "user_msg" ? "user_msg" : ((e as { msg: { method: string; params: { update?: { sessionUpdate: string } } } }).msg.params.update?.sessionUpdate ?? (e as { msg: { method: string } }).msg.method)));
-  check(h.cursor === "u10", "커서는 걸러낸 뒤 남은 원본 알림 수", h.cursor);
+  check(h.cursor === "c10", "커서는 대화 내용 알림 개수(c<N>)", h.cursor);
   check((h.events[0] as { text: string }).text === "파일 확인해줘" && h.events.every((e) => e.kind === "user_msg" || e.kind === kind), `사람 말 조각은 이어 붙고 kind는 ${kind}`);
   check(
-    methods.join() === "user_msg,session/prompt_started,tool_call,tool_call_update,agent_thought,agent_message,session/prompt_result,user_msg,session/prompt_started,agent_message,session/prompt_result",
-    "조각은 한 건으로, 턴은 시작·끝 사건으로 감싼다",
+    methods.join() === "user_msg,session/prompt_started,agent_thought,tool_call,tool_call_update,agent_message,session/prompt_result,user_msg,session/prompt_started,agent_message,session/prompt_result",
+    "조각은 한 건으로, 도구 호출 앞 생각·설명의 시간순을 보존하고 턴은 시작·끝 사건으로 감싼다",
     methods,
   );
   const merged = h.events.find((e) => e.kind !== "user_msg" && (e as { msg: { params: { update?: { sessionUpdate: string } } } }).msg.params?.update?.sessionUpdate === "agent_message") as { msg: { params: { update: { content: { text: string } } } } };
   check(merged.msg.params.update.content.text === "확인 완료", "답 조각이 이어 붙는다");
-  const split = historyFrom([replay[1], upd({ sessionUpdate: "available_commands_update", availableCommands: [] }), replay[2], upd({ sessionUpdate: "session_info_update", title: "t" })]);
-  check(split.cursor === "u2" && (split.events[0] as { text: string }).text === "파일 확인해줘", "무시하는 알림이 사람 말 조각 사이에 끼어도 말이 쪼개지지 않는다", split.cursor);
+  const split = historyFrom([replay[1], upd({ sessionUpdate: "available_commands_update", availableCommands: [] }), upd({ sessionUpdate: "session_info_update", title: "t" }), replay[2]]);
+  check(split.cursor === "c2" && (split.events[0] as { text: string }).text === "파일 확인해줘", "무시하는 알림이 사람 말 조각 사이에 끼어도 말이 쪼개지지 않는다", split.cursor);
   const rest = historyFrom(replay, "1");
   check(rest.events.length === 4 && (rest.events[0] as { text: string }).text === "고마워", "since 이후 턴만", rest.events.length);
-  check(historyFrom(replay, "2").events.length === 0 && historyFrom([], "").cursor === "u0", "옛 형식 since가 끝이면 빈 목록, 빈 기록 커서 u0");
+  check(historyFrom(replay, "2").events.length === 0 && historyFrom([], "").cursor === "c0", "옛 형식 since가 끝이면 빈 목록, 빈 기록 커서 c0");
   let lost = false;
   try { historyFrom(replay, "3"); } catch (e) { lost = e instanceof TerminalCursorLostError; }
   check(lost, "기록이 since보다 적으면 TerminalCursorLostError");
@@ -153,14 +158,22 @@ for (const [label, kind, historyFrom, codec] of [
     const cur = historyFrom(before).cursor;
     const after = historyFrom([...before, upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "터미널 첫 말" } }), upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "터미널 답" } })], cur);
     check(after.events.length === 4 && (after.events[0] as { text: string }).text === "터미널 첫 말", "답 없는 턴 뒤의 터미널 첫 턴도 가져온다", after.events.length);
-    // 꼬리에 대화 아닌 알림이 붙어도 커서가 그 앞에서 멈춘다
-    const tail = [upd({ sessionUpdate: "usage_update", used: 1 })];
-    const cur2 = historyFrom([...before, ...tail]).cursor;
-    check(cur2 === cur, "꼬리 메타 알림은 커서에 세지 않는다", [cur, cur2]);
-    const after2 = historyFrom([...before, ...tail, upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "터미널 첫 말" } }), upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "답" } })], cur2);
-    check(after2.events.length === 4 && (after2.events[0] as { text: string }).text === "터미널 첫 말", "꼬리 메타 알림 뒤에도 첫 터미널 턴이 안 잘린다", after2.events.length);
+    // 중간에 비-대화 알림(usage_update)이 진입 때 있었다가 복귀 때 빠져도 새 터미널 턴이 유실되지 않는다
+    const withUsage = [replay[1], upd({ sessionUpdate: "usage_update", used: 1 }), replay[2], upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "이전 답" } })];
+    const curWithUsage = historyFrom(withUsage).cursor;
+    const withoutUsageAfter = [
+      replay[1],
+      replay[2],
+      upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "이전 답" } }),
+      upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "새 말" } }),
+      upd({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "새 답" } }),
+    ];
+    const got = historyFrom(withoutUsageAfter, curWithUsage);
+    check(got.events.length === 4 && (got.events[0] as { text: string }).text === "새 말", "중간 비-대화 알림 개수가 달라져도 새 터미널 턴을 유실 없이 가져온다", got);
+    // 옛 u<N> 커서 형식도 계속 읽는다
+    check(historyFrom([...before, upd({ sessionUpdate: "user_message_chunk", content: { type: "text", text: "옛 커서 뒤" } })], "u2").events.length === 3, "옛 u<N> 커서 하위 호환");
     let lost3 = false;
-    try { historyFrom(before, "u9"); } catch (e) { lost3 = e instanceof TerminalCursorLostError; }
+    try { historyFrom(before, "c9"); } catch (e) { lost3 = e instanceof TerminalCursorLostError; }
     check(lost3, "새 형식 커서가 기록보다 길면 TerminalCursorLostError");
   }
   const k = kindsOf(codec, h);
@@ -188,7 +201,19 @@ console.log("Antigravity launch");
   const flat = launches.map((l) => l.args);
   check(flat.every((a) => has(a, "--conversation", "11111111-2222-4333-8444-555566667777") && has(a, "--model", "m1")), "--conversation·모델");
   check(flat.every((a) => !a.includes("high") && !a.some((x) => /effort/i.test(x))), "effort 인자 없음");
-  check(flat[0].length === 4 && has(flat[1], "--mode", "accept-edits") && has(flat[2], "--mode", "auto") && flat[3].includes("--dangerously-skip-permissions"), "모드 넷(manual은 인자 없음)");
+  check(
+    flat.every((a) => has(a, "--settings") && a[a.indexOf("--settings") + 1]?.includes('"altScreenMode":"never"')),
+    "모든 모드에서 대체 화면 끔(--settings)",
+    flat,
+  );
+  check(
+    flat[0][flat[0].indexOf("--settings") + 1]?.includes('"agentMode":""') &&
+      has(flat[1], "--mode", "accept-edits") &&
+      has(flat[2], "--mode", "auto") &&
+      flat[3].includes("--dangerously-skip-permissions"),
+    "모드 넷(manual은 agentMode 빈값으로 전역 자동 승인 상속 차단)",
+    flat,
+  );
   check(launches[0].env.AGY_CLI_DISABLE_AUTO_UPDATE === "1", "자동 업데이트 끔");
 }
 
@@ -200,8 +225,18 @@ console.log("Codex launch");
   check(flat.every((a) => a.includes("--no-daemon") && a.includes("--no-alt-screen") && has(a, "-c", "check_for_update_on_startup=false") && has(a, "resume") && has(a, "-m", "m1") && a.includes("11111111-2222-4333-8444-555566667777")), "--no-daemon·--no-alt-screen·업데이트 확인 끔·이어가기 키·모델");
   check(flat.every((a) => has(a, "-c", 'model_reasoning_effort="high"')) && !codexLaunchArgs(opts("manual"), setup).some((a) => a.includes("model_reasoning_effort")), "effort는 -c 설정으로, 없으면 인자도 없다");
   check(
-    has(flat[0], "-a", "on-request", "-s", "workspace-write") && has(flat[1], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-a", "on-request", "-s", "workspace-write") && has(flat[2], "-c", 'approvals_reviewer="auto_review"') && has(flat[0], "-c", 'approvals_reviewer="user"') && has(flat[1], "-c", 'approvals_reviewer="user"') && flat[2].filter((a) => a.includes("approvals_reviewer")).length === 1 && flat[3].includes("--dangerously-bypass-approvals-and-sandbox") && !flat[3].includes("-a"),
-    "모드 넷",
+    has(flat[0], "-a", "on-request", "-s", "workspace-write") &&
+      has(flat[0], "-c", "sandbox_workspace_write.exclude_tmpdir_env_var=true") &&
+      has(flat[0], "-c", "sandbox_workspace_write.exclude_slash_tmp=true") &&
+      has(flat[1], "-a", "on-request", "-s", "workspace-write") &&
+      has(flat[2], "-a", "on-request", "-s", "workspace-write") &&
+      has(flat[2], "-c", 'approvals_reviewer="auto_review"') &&
+      has(flat[0], "-c", 'approvals_reviewer="user"') &&
+      has(flat[1], "-c", 'approvals_reviewer="user"') &&
+      flat[2].filter((a) => a.includes("approvals_reviewer")).length === 1 &&
+      flat[3].includes("--dangerously-bypass-approvals-and-sandbox") &&
+      !flat[3].includes("-a"),
+    "모드 넷(/tmp·TMPDIR 쓰기 제한 포함)",
   );
   check(flat.every((a) => !a.some((x) => x.includes("untrusted") || x.includes("daemon_auto_start"))), "untrusted·데몬 자동 시작 설정이 어느 모드에도 없다");
   const l = await createCodexTerminal(() => setup).launch(opts("manual"));
@@ -247,8 +282,34 @@ console.log("Codex history");
   let lost = false;
   try { codexHistoryFrom(thread, "nope"); } catch (e) { lost = e instanceof TerminalCursorLostError; }
   let partial: unknown;
-  try { codexHistoryFrom({ id: "t", turns: [{ ...turn("tn-9", [], 1), itemsView: "summary" }] } as never); } catch (e) { partial = e; }
-  check(partial instanceof Error && !(partial instanceof TerminalCursorLostError), "항목이 전부 실리지 않은 턴은 커서 손실이 아닌 일반 오류");
+  try { codexHistoryFrom({ id: "t", turns: [turn("tn-1", [], 1), { ...turn("tn-9", [], 2), itemsView: "summary" }] } as never, "tn-1"); } catch (e) { partial = e; }
+  check(partial instanceof Error && !(partial instanceof TerminalCursorLostError), "복귀 시 항목이 전부 실리지 않은 턴은 커서 손실이 아닌 일반 오류");
+  const entryWithSummary = codexHistoryFrom({ id: "t", turns: [{ ...turn("tn-9", [], 1), itemsView: "summary" }] } as never);
+  check(entryWithSummary.cursor === "tn-9" && entryWithSummary.events.length > 0, "진입 커서 확인에서는 과거 요약 턴이 있어도 막지 않는다");
+  // 도구 항목(commandExecution·fileChange)은 item/started와 item/completed 쌍으로 방출돼 tool_call과 tool_result가 모두 살아난다
+  const toolThread = {
+    id: "th-tools",
+    turns: [
+      turn("tn-t1", [
+        { type: "userMessage", id: "u-1", clientId: null, content: [{ type: "text", text: "고쳐줘", text_elements: [] }] },
+        { type: "commandExecution", id: "cmd-1", command: "npm test", cwd: "/repo/alpha", processId: null, status: "completed", commandActions: [], aggregatedOutput: "ok", exitCode: 0, durationMs: 10 },
+        { type: "fileChange", id: "fc-1", status: "completed", changes: [{ path: "/repo/alpha/a.ts", kind: { type: "update", move_path: null }, diff: "+x" }] },
+        { type: "agentMessage", id: "a-1", text: "끝", phase: null, memoryCitation: null },
+      ], 10),
+    ],
+  } as never;
+  const toolHist = codexHistoryFrom(toolThread);
+  const toolNorm = toolHist.events.map((body, i) => ({ seq: i + 1, ts: i + 1, ...body }) as AetherEvent).flatMap((e) => codexCodec.normalize(e));
+  const toolCalls = toolNorm.filter((e) => e.type === "tool_call");
+  const toolResults = toolNorm.filter((e) => e.type === "tool_result");
+  check(
+    toolCalls.length === 2 &&
+      toolResults.length === 2 &&
+      toolCalls.some((c) => c.type === "tool_call" && c.target === "npm test") &&
+      toolCalls.some((c) => c.type === "tool_call" && c.paths?.includes("/repo/alpha/a.ts")),
+    "Codex 도구 항목은 started·completed 쌍으로 정규화돼 명령과 수정 경로가 보존된다",
+    { toolCalls, toolResults },
+  );
   check(lost && codexHistoryFrom({ id: "t", turns: [] } as never).cursor === "", "없는 since는 TerminalCursorLostError, 빈 기록 커서는 빈 문자열");
 }
 

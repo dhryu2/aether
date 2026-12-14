@@ -143,7 +143,15 @@ export class TerminalBlockedError extends Error {
 }
 
 /** 세션 하나의 터미널 상태. 슬롯이 있는 동안 그 세션의 대화 실행기는 뜨지 않는다. finishing은 닫는 절차가 한 번만 돌게 하는 약속. */
-type TerminalSlot = { phase: TerminalPhase; run?: TerminalRun; /** 띄우는 중이라 아직 run으로 올리지 않은 실행 단위. 서버 종료가 이것도 끈다. */ pending?: TerminalRun; finishing?: Promise<TerminalStopResponse> };
+type TerminalSlot = {
+  phase: TerminalPhase;
+  run?: TerminalRun;
+  /** 띄우는 중이라 아직 run으로 올리지 않은 실행 단위. 서버 종료가 이것도 끈다. */
+  pending?: TerminalRun;
+  /** TerminalRun.create 진행 중 약속. 서버 종료와 겹치면 생성이 끝나는 즉시 정리한다. */
+  creating?: Promise<TerminalRun>;
+  finishing?: Promise<TerminalStopResponse>;
+};
 
 /** 터미널 진입·복귀 때 provider 기록을 읽는 상한(ms). */
 const TERMINAL_HISTORY_TIMEOUT_MS = 30_000;
@@ -806,6 +814,7 @@ class SessionManager {
   /** 고른 사용자 말부터 대화를 숨기고, restoreFiles면 저장해 둔 파일도 되돌린다. 진행 중이면 거절한다. */
   async rewind(id: string, seq: number, restoreFiles = true): Promise<RewindOutcome> {
     if (!UUID_RE.test(id)) throw new RewindError("missing");
+    if (this.terminals.has(id)) throw new RewindError("busy");
     // 먼저 검사해야 두 번째 요청의 finally가 첫 요청의 표시를 지우지 않는다.
     if (this.rewindsInFlight.has(id)) throw new RewindError("busy");
     this.rewindsInFlight.add(id);
@@ -858,7 +867,8 @@ class SessionManager {
     const termSlot = this.terminals.get(id);
     if (termSlot) {
       this.terminals.delete(id);
-      void termSlot.run?.stop("shutdown").catch((e) => void reportError(e, { component: "session", operation: "session.terminal.stop_on_delete", session_id: id }));
+      const active = termSlot.run ?? termSlot.pending;
+      void active?.stop("shutdown").catch((e) => void reportError(e, { component: "session", operation: "session.terminal.stop_on_delete", session_id: id }));
     }
     const live = this.sessions.get(id);
     if (live) {
@@ -1141,7 +1151,13 @@ class SessionManager {
   }
 
   terminalRunOf(id: string): TerminalRun | undefined {
-    return this.terminals.get(id)?.run;
+    const slot = this.terminals.get(id);
+    return slot?.phase === "running" ? slot.run : undefined;
+  }
+
+  /** 지금 열려 있거나 전환 중인 터미널 수(관리 앱 상태 표시용). */
+  activeTerminalCount(): number {
+    return this.terminals.size;
   }
 
   /** 지금 이 세션을 터미널로 넘길 수 없는 이유. 없으면 undefined. 동기라 진입 직전에 부르면 경쟁 없이 판정된다. */
@@ -1249,16 +1265,20 @@ class SessionManager {
       startedNotice = true;
       let run: TerminalRun;
       try {
-        run = await TerminalRun.create({ id, host: getPtyHost(), spawn: { ...launch, cwd: target.cwd, cols: req.cols, rows: req.rows }, owner: req.clientId });
+        const creating = TerminalRun.create({ id, host: getPtyHost(), spawn: { ...launch, cwd: target.cwd, cols: req.cols, rows: req.rows }, owner: req.clientId });
+        slot.creating = creating;
+        run = await creating;
+        slot.creating = undefined;
         slot.pending = run;
         await run.started();
       } catch (e) {
+        slot.creating = undefined;
         void reportError(e, { component: "session", operation: "session.terminal.spawn", session_id: id });
         const code = (e as { code?: string }).code;
         throw new TerminalBlockedError(code === "unavailable" ? "unavailable" : "launch_failed");
       }
       if (!stillOurs()) {
-        void run.stop("shutdown").catch(() => {});
+        await run.stop("shutdown").catch(() => {});
         throw new TerminalBlockedError("transitioning");
       }
       this.writeTerminalMeta(id, { startedAt: run.startedAt ?? Date.now(), cursor, token: run.token ?? "", pid: run.pid });
@@ -1313,6 +1333,8 @@ class SessionManager {
       } catch (e) {
         void reportError(e, { component: "session", operation: "session.terminal.stop", session_id: id });
       }
+      // 서버가 내려가는 중이면 기록을 일부만 쓰고 끊기지 않도록 meta 표시를 남기고 다음 부팅 복구에 맡긴다.
+      if (this.shuttingDownTerminals) return { ok: true, imported: 0 };
       return this.completeTerminal(id, slot, { import: true, cursor: this.disk.get(id)?.meta.terminal?.cursor, quick });
     })();
     return slot.finishing;
@@ -1384,6 +1406,8 @@ class SessionManager {
         await new Promise<void>((r) => setTimeout(r, this.terminalImportRetryMs));
       }
     }
+    // 기록을 읽는 사이 세션이 삭제됐으면 닫힌 기록기에 쓰지 않는다.
+    if (this.disk.get(id) !== entry) return { imported: 0, failed: false };
     let imported = 0;
     let human = false;
     try {
@@ -1411,15 +1435,26 @@ class SessionManager {
     return { imported, failed: false };
   }
 
-  /** 부팅 때 지난 서버가 열어 둔 터미널을 정리한다: 남은 자손을 끄고, 아직 안 가져왔으면 가져온다. 끝날 때까지 대화 실행기는 막혀 있다. */
+  /** 부팅 때 지난 서버가 열어 둔 터미널을 정리한다: 모든 세션의 남은 자손을 먼저 끄고, 아직 안 가져왔으면 가져온다. 끝날 때까지 대화 실행기는 막혀 있다. */
   private async recoverTerminals(ids: string[]) {
+    // 앞 세션 기록 읽기가 느려도 뒤 세션의 고아 프로세스가 오래 남지 않도록 고아 정리부터 한꺼번에 끝낸다.
+    await Promise.allSettled(
+      ids.map(async (id) => {
+        const rec = this.disk.get(id)?.meta.terminal;
+        if (!rec || rec.pid === undefined) return;
+        try {
+          await sweepOrphans({ pid: rec.pid, token: rec.token, startedAt: rec.startedAt }, this.serverStartedAt);
+        } catch (e) {
+          void reportError(e, { component: "session", operation: "session.terminal.recover", session_id: id });
+        }
+      }),
+    );
     for (const id of ids) {
       const slot = this.terminals.get(id);
       const rec = this.disk.get(id)?.meta.terminal;
       if (!slot || !rec) continue;
       let ended = false;
       try {
-        if (rec.pid !== undefined) await sweepOrphans({ pid: rec.pid, token: rec.token, startedAt: rec.startedAt }, this.serverStartedAt);
         ended = store.tailInfo(id, this.codecOf(id)).lastNotice === "terminal_ended";
       } catch (e) {
         void reportError(e, { component: "session", operation: "session.terminal.recover", session_id: id });
@@ -1432,16 +1467,22 @@ class SessionManager {
   /** 서버 종료 때 모든 터미널을 끈다. 기록은 가져오지 않고 meta 표시를 남겨, 다음 부팅이 가져오게 한다. */
   async stopAllTerminals(): Promise<void> {
     this.shuttingDownTerminals = true;
-    const runs = [...this.terminals.values()].flatMap((s) => { const r = s.run ?? s.pending; return r ? [r] : []; });
-    if (!runs.length) return;
+    const tasks: Promise<unknown>[] = [];
+    for (const s of this.terminals.values()) {
+      const r = s.run ?? s.pending;
+      if (r) tasks.push(r.stop("shutdown"));
+      else if (s.creating) tasks.push(s.creating.then((created) => created.stop("shutdown")));
+    }
+    if (!tasks.length) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const cap = new Promise<void>((r) => (timer = setTimeout(r, TERMINAL_SHUTDOWN_CAP_MS)));
-    await Promise.race([Promise.allSettled(runs.map((r) => r.stop("shutdown"))), cap]);
+    await Promise.race([Promise.allSettled(tasks), cap]);
     clearTimeout(timer);
   }
 
   /** 지금 대화를 받을 수 없을 만큼 바쁜가. 살아 있든 잠들어 있든 같은 기준이다(작업 대기열이 쓴다). */
   isBusy(id: string): boolean {
+    if (this.terminals.has(id)) return true;
     const live = this.sessions.get(id);
     return live ? this.isBusyLive(live) : !store.diaryAcceptsInput(id);
   }
@@ -1570,6 +1611,7 @@ class SessionManager {
 
   /** 잠재워도 되는가. 하나라도 일하거나 사람을 기다리면 안 된다. 화면을 보고 있는지는 보지 않는다(열린 탭이 실행기를 영구히 붙잡는다). */
   private canSleep(live: LiveSession, now: number, idleMs: number): boolean {
+    if (this.terminals.has(live.id)) return false;
     if (live.isEnded || live.isDisposed || now - live.idleSince < idleMs) return false;
     // 이어갈 식별자가 없으면 깨워도 이어 갈 수 없다. 되돌린 세션만 식별자 없이 깨울 수 있다.
     if (!live.resumeKey && !sessionWasRewound(live)) return false;
@@ -2161,6 +2203,7 @@ class SessionManager {
       archivedAt: item.archivedAt,
       ...autoResumeField(item.autoResume),
       ...handoffField(item),
+      ...(item.terminal ? { terminal: item.terminal } : {}),
       ...(item.backgroundTasks ? { backgroundTasks: item.backgroundTasks, backgroundCanStop: item.backgroundCanStop } : {}),
     };
   }

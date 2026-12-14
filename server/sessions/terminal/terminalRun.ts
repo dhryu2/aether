@@ -233,8 +233,8 @@ export class TerminalRun {
       return () => {};
     }
     const vs: ViewerState = { v, inflight: 0, pending: "", needSnapshot: false };
-    this.sendSnapshot(vs);
     this.viewers.add(vs);
+    this.sendSnapshot(vs);
     return () => {
       this.viewers.delete(vs);
     };

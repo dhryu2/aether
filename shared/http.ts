@@ -106,6 +106,8 @@ export type UsageWindow = {
   utilization: number | null;
   resetsAt?: string | null;
   windowMinutes?: number;
+  /** 한도 창이 특정 모델군이나 묶음에 속할 때의 이름. 없으면 서비스 전체 창이다. */
+  group?: string;
 };
 export type UsageResponse = {
   costUsd?: number;

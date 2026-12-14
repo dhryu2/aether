@@ -83,6 +83,27 @@ async function main() {
   check(usage.windowsAvailable && usage.windows.length === 1 && usage.windows[0].utilization === 25 && usage.windows[0].windowMinutes === 10080 && usage.windows[0].resetsAt === "2026-12-10T00:00:00.000Z", "사용량: used = 1 - remaining_fraction, 창 길이와 초기화 시각", usage);
   check(JSON.stringify(usageFromAntigravity({ command: { data: { groups: [{ buckets: [{ id: "a", window: "daily", remaining_fraction: 1.5 }, { id: "b" }, { id: "c", window: "weird", remaining_fraction: 0 }] }] } } }))
     === JSON.stringify({ windowsAvailable: true, windows: [{ key: "a", utilization: 0, resetsAt: null, windowMinutes: 1440 }, { key: "c", utilization: 100, resetsAt: null }] }), "사용량: 범위를 벗어난 값은 0~100으로 맞추고 읽지 못한 칸은 건너뛴다");
+  check(
+    JSON.stringify(usageFromAntigravity({
+      command: {
+        data: {
+          groups: [
+            { name: "Gemini Models", buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.9 }, { id: "gemini-5h", window: "5h", remaining_fraction: 0.6 }] },
+            { name: "Claude and GPT models", buckets: [{ id: "3p-weekly", window: "weekly", remaining_fraction: 0.05 }, { id: "3p-5h", window: "5h", remaining_fraction: 1 }] },
+          ],
+        },
+      },
+    })) === JSON.stringify({
+      windowsAvailable: true,
+      windows: [
+        { key: "gemini-weekly", utilization: 10, resetsAt: null, windowMinutes: 10080, group: "Gemini Models" },
+        { key: "gemini-5h", utilization: 40, resetsAt: null, windowMinutes: 300, group: "Gemini Models" },
+        { key: "3p-weekly", utilization: 95, resetsAt: null, windowMinutes: 10080, group: "Claude and GPT models" },
+        { key: "3p-5h", utilization: 0, resetsAt: null, windowMinutes: 300, group: "Claude and GPT models" },
+      ],
+    }),
+    "사용량: 모델 그룹 이름과 5h 창 길이를 함께 옮긴다",
+  );
   check(usageFromAntigravity({}).windowsAvailable === false && usageFromAntigravity(null).windows.length === 0, "사용량: 모르는 모양은 빈 목록이다(지어내지 않는다)");
   process.env.FAKE_AGY_USAGE = "fail";
   check(await readAntigravityAccountUsage(3000).then(() => false, () => true), "사용량: 실패하면 던진다");

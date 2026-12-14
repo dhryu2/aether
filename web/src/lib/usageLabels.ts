@@ -23,7 +23,7 @@ function durationLabel(minutes: number, t: Translate): string {
   return t('stream.rateLimit.lastHours', { n: Math.round(minutes / 60) })
 }
 
-export function rateLimitLabel(limitType: string | undefined, t: Translate, windowMinutes?: number): string {
+function baseRateLimitLabel(limitType: string | undefined, t: Translate, windowMinutes?: number): string {
   switch (limitType) {
     case 'five_hour':
       return t('stream.rateLimit.fiveHour')
@@ -43,6 +43,12 @@ export function rateLimitLabel(limitType: string | undefined, t: Translate, wind
       if (typeof windowMinutes === 'number' && windowMinutes > 0) return durationLabel(windowMinutes, t)
       return limitType || t('stream.rateLimit.default')
   }
+}
+
+export function rateLimitLabel(limitType: string | undefined, t: Translate, windowMinutes?: number, group?: string): string {
+  const base = baseRateLimitLabel(limitType, t, windowMinutes)
+  const prefix = group?.trim()
+  return prefix ? `${prefix} · ${base}` : base
 }
 
 /** 입력창에 경고로 보일 사용률. 남은 한도가 30% 이하일 때다. */

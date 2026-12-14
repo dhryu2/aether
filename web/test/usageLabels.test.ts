@@ -40,6 +40,11 @@ eq('길이를 모르면 받은 이름 그대로', rateLimitLabel('brand_new_wind
 eq('이름도 없으면 일반 문구', rateLimitLabel(undefined, t), 'stream.rateLimit.default')
 eq('길이가 0이면 지어내지 않는다', rateLimitLabel('brand_new_window', t, 0), 'brand_new_window')
 
+// ④ 그룹이 있는 창
+eq('그룹이 있으면 기간 라벨 앞에 붙인다', rateLimitLabel('gemini-weekly', t, 10080, 'Gemini Models'), 'Gemini Models · stream.rateLimit.lastDays(7)')
+eq('5시간 창에도 그룹을 붙인다', rateLimitLabel('3p-5h', t, 300, 'Claude and GPT models'), 'Claude and GPT models · stream.rateLimit.lastHours(5)')
+eq('그룹이 공백뿐이면 붙이지 않는다', rateLimitLabel('codex_primary', t, 10080, '   '), 'stream.rateLimit.lastDays(7)')
+
 // 입력창 경고는 경계를 넘은 창을 모두 보이고 나머지는 뺀다
 const keys = (windows: { key: string; utilization: number | null }[]) => warningWindows(windows).map((w) => w.key).join()
 eq('둘 다 경고면 둘 다', keys([{ key: 'week', utilization: 90 }, { key: 'session', utilization: 80 }]), 'week,session')

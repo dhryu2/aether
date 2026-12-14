@@ -68,7 +68,7 @@ function windowBlocks(usage: AccountUsageEntry['usage'], t: ReturnType<typeof us
     const detail = reset && !Number.isNaN(reset.getTime())
       ? t('session.status.resetAt', { date: fmtShortDateTime(reset.getTime()) })
       : null
-    return <UsageBlock key={w.key} label={rateLimitLabel(w.key, t, w.windowMinutes)} pct={w.utilization} detail={detail} />
+    return <UsageBlock key={w.key} label={rateLimitLabel(w.key, t, w.windowMinutes, w.group)} pct={w.utilization} detail={detail} />
   })
 }
 

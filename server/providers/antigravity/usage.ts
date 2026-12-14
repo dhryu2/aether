@@ -13,25 +13,38 @@ function asRecord(v: unknown): Record<string, unknown> | null {
 
 /** 창 이름 → 분. 모르는 이름은 길이를 싣지 않는다(화면이 키를 그대로 보여 준다). */
 const WINDOW_MINUTES: Record<string, number> = { daily: 1440, weekly: 10_080, monthly: 43_200 };
+const UNIT_MINUTES: Record<string, number> = { m: 1, h: 60, d: 1440, w: 10_080 };
+
+function parseWindowMinutes(window: string): number | undefined {
+  if (WINDOW_MINUTES[window]) return WINDOW_MINUTES[window];
+  const match = /^(\d+)\s*([mhdw])$/.exec(window);
+  if (!match) return undefined;
+  const amount = Number(match[1]);
+  return amount > 0 ? amount * UNIT_MINUTES[match[2]] : undefined;
+}
 
 export function usageFromAntigravity(raw: unknown): ProviderUsage {
   const data = asRecord(asRecord(asRecord(raw)?.command)?.data);
   const groups = Array.isArray(data?.groups) ? data.groups : [];
   const windows: UsageWindow[] = [];
   for (const g of groups) {
-    const buckets = asRecord(g)?.buckets;
+    const groupRec = asRecord(g);
+    const group = typeof groupRec?.name === "string" ? groupRec.name.trim() : "";
+    const buckets = groupRec?.buckets;
     for (const b of Array.isArray(buckets) ? buckets : []) {
       const rec = asRecord(b);
       const remaining = rec?.remaining_fraction;
       if (!rec || typeof remaining !== "number" || !Number.isFinite(remaining)) continue;
-      const window = typeof rec.window === "string" ? rec.window.toLowerCase() : "";
+      const window = typeof rec.window === "string" ? rec.window.trim().toLowerCase() : "";
       const id = typeof rec.id === "string" && rec.id ? rec.id : window || "bucket";
       const reset = typeof rec.reset_time === "string" ? Date.parse(rec.reset_time) : NaN;
+      const windowMinutes = parseWindowMinutes(window);
       windows.push({
         key: id,
         utilization: Math.round(Math.min(1, Math.max(0, 1 - remaining)) * 100),
         resetsAt: Number.isFinite(reset) ? new Date(reset).toISOString() : null,
-        ...(WINDOW_MINUTES[window] ? { windowMinutes: WINDOW_MINUTES[window] } : {}),
+        ...(windowMinutes ? { windowMinutes } : {}),
+        ...(group ? { group } : {}),
       });
     }
   }

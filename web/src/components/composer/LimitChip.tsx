@@ -44,7 +44,7 @@ export function LimitChip({ sessionId, provider, busy }: { sessionId: string; pr
 
   return (windows ?? []).map((win) => {
     const tone = ctxTone(Math.round(win.utilization!))
-    const text = `${rateLimitLabel(win.key, t, win.windowMinutes)} ${Math.round(win.utilization!)}%`
+    const text = `${rateLimitLabel(win.key, t, win.windowMinutes, win.group)} ${Math.round(win.utilization!)}%`
     const reset = win.resetsAt ? new Date(win.resetsAt) : null
     const projected = projectedLimitAt(win, snap!.at)
     const by = projected ? t('session.status.limitBy', { time: fmtDateTime(projected) }) : ''

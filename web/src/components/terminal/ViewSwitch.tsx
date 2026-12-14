@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../../lib/api'
 import { newClientId, presenceBlockReason, type PresenceBlock } from '../../lib/terminal'
 import { actions, oldestPendingCardSeq, useStore } from '../../lib/store'
+import { useDismiss } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { C } from '../../design/tokens'
 import { Button, PopoverSurface, SegmentedControl, Spinner } from '../ui'
@@ -31,9 +32,11 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
   const pending = held && held.from === phase ? held.view : null
   // 말풍선. 서버가 거절한 사유나, 미리 흐리게 한 칸을 눌렀을 때의 사유와 그것을 푸는 버튼 하나.
   const [bubble, setBubble] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
+  const wrapRef = useRef<HTMLSpanElement>(null)
   const errTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => { clearTimeout(errTimer.current); clearTimeout(holdTimer.current) }, [])
+  useDismiss(wrapRef, () => setBubble(null), !!bubble)
 
   const transitioning = phase === 'starting' || phase === 'stopping'
   const busy = transitioning || pending !== null
@@ -103,13 +106,14 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
       {t(`session.terminal.switch.${v}`)}
     </>
   )
-  const height = placement === 'island' ? 28 : phone ? 32 : 24
+  const height = phone ? 32 : placement === 'island' ? 28 : 24
   return (
     <span
+      ref={wrapRef}
       data-view-switch={sessionId}
       role="group"
       aria-label={t('session.terminal.switch.group')}
-      className={phone ? 'hit-44' : undefined}
+      className={phone ? 'hit-44-in' : undefined}
       style={{ position: 'relative', display: 'inline-flex', flexShrink: 0 }}
     >
       <SegmentedControl<View>
@@ -117,10 +121,16 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
         value={current}
         onChange={askChange}
         itemHeight={height}
-        itemMinWidth={placement === 'island' ? 56 : 52}
+        itemMinWidth={phone || placement === 'island' ? 56 : 52}
         items={[
           { value: 'chat', label: label('chat'), disabled: busy },
-          { value: 'terminal', label: label('terminal'), disabled: busy || !!block, onDisabledClick: busy ? undefined : explainBlock },
+          {
+            value: 'terminal',
+            label: label('terminal'),
+            disabled: busy || !!block,
+            onDisabledClick: busy ? undefined : explainBlock,
+            onDisabledHint: busy ? undefined : explainBlock,
+          },
         ]}
       />
       {bubble && (

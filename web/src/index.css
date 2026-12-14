@@ -1880,3 +1880,10 @@ a,
     backdrop-filter: none;
   }
 }
+
+/* xterm 기본 조합 미리보기 상자는 검은 바탕·흰 글자 고정이라 밝은 테마에서 검게 깜빡인다. 앱 카드 색을 따르게 맞춘다. */
+.xterm .composition-view {
+  background: var(--c-cell);
+  color: var(--c-label);
+  border-radius: 2px;
+}

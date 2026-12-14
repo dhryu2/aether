@@ -23,8 +23,11 @@ check('앱 커서 모드가 Esc·Tab에는 영향 없음', specialKeyBytes('esc'
   sw.start(100)
   check('줄 높이 미만은 0줄, 나머지는 쌓인다', sw.move(95) === 0 && sw.move(88) === 1)
   check('아래로 끌면 위(지난 내용)로 간다', sw.move(118) === -2)
-  sw.start(50)
-  check('새로 손대면 쌓인 나머지를 버린다', sw.move(45) === 0)
+  sw.start(50, 1)
+  check('새로 손대면 쌓인 나머지를 버린다', sw.move(45, 1) === 0)
+  check('다른 손가락(id 변경)으로 바뀌면 기준점을 새로 잡아 뛰지 않는다', sw.move(300, 2) === 0 && sw.move(288, 2) === 1)
+  sw.end()
+  check('터치 종료 뒤엔 scrolling 상태가 꺼진다', sw.scrolling() === false)
 }
 
 // Safari 한글: 조합 이벤트 없이 insertText·insertReplacementText만 온다
@@ -48,6 +51,8 @@ check('앱 커서 모드가 Esc·Tab에는 영향 없음', specialKeyBytes('esc'
   check('Shift는 붙든 글자를 보내지 않는다', h.keydown(16) === false && shown === '해')
   type('insertReplacementText', '했'); h.keydown(13)
   check('쌍자음 받침이 한 글자로 나간다', sent.at(-1) === '했' && !sent.includes('해'))
+  type('insertText', '가')
+  check('Safari 한글 모드에서 화살표·Esc가 keyCode 229로 와도 조합 글자를 보내고 xterm으로 넘긴다', h.keydown(229, 'ArrowLeft') === false && sent.at(-1) === '가' && h.keydown(229, 'Escape') === false)
   h.composition(true)
   check('표준 조합 이벤트가 오면 xterm에 맡긴다', h.keydown(229) === false && h.input('insertText', '가') === false)
 }

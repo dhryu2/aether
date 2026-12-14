@@ -220,17 +220,29 @@ export function presenceBlockReason(r: Pick<WorkspaceRoom, 'archivedAt' | 'atten
 
 /**
  * 손가락 끌기를 줄 수로 바꾼다. xterm은 터치를 스크롤로 바꾸지 않는다.
- * move는 손가락 y 좌표를 받아 이번에 움직일 줄 수를 돌려준다. 음수면 위(지난 내용)로 간다.
+ * 터치 식별자(id)를 추적해 두 손가락 뒤 한 손가락으로 바뀔 때 화면이 크게 뛰지 않게 한다.
+ * move는 이번에 움직일 줄 수를 돌려준다. 음수면 위(지난 내용)로 간다.
  */
 export function createTouchScroll(lineHeight: () => number) {
+  let activeId: number | null = null
   let lastY = 0
   let rest = 0
+  let moved = false
   return {
-    start(y: number) { lastY = y; rest = 0 },
-    move(y: number): number {
+    start(y: number, id = 0) { activeId = id; lastY = y; rest = 0; moved = false },
+    end() { activeId = null; rest = 0; moved = false },
+    scrolling() { return moved },
+    move(y: number, id = 0): number {
+      if (activeId !== id) {
+        activeId = id
+        lastY = y
+        rest = 0
+        return 0
+      }
       const h = Math.max(1, lineHeight())
       rest += lastY - y
       lastY = y
+      if (Math.abs(rest) >= 4) moved = true
       const lines = Math.trunc(rest / h)
       rest -= lines * h
       return lines
@@ -239,6 +251,12 @@ export function createTouchScroll(lineHeight: () => number) {
 }
 
 const HANGUL = /[ᄀ-ᇿ㄰-㆏ꥠ-꥿가-힯ힰ-퟿]/
+// 탐색·제어 키는 Safari 한글 입력기에서 keyCode 229로 올 때도 input 이벤트가 없으므로 xterm에 그대로 넘긴다.
+const PASS_THROUGH_KEYS = new Set([
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Escape', 'Tab',
+  'Home', 'End', 'PageUp', 'PageDown', 'Delete',
+  'F1', 'F2', 'F3', 'F4', 'F5', 'F6', 'F7', 'F8', 'F9', 'F10', 'F11', 'F12',
+])
 
 /**
  * Safari·iOS 한글 입력기는 조합 이벤트 없이 첫 자모를 insertText로, 조합 갱신(ㅎ → 하 → 한)을 insertReplacementText로 보낸다.
@@ -259,10 +277,15 @@ export function createHangulInput(send: (text: string) => void, preview: (text: 
   return {
     flush,
     composition(on: boolean) { composing = on; if (on) flush() },
-    keydown(keyCode: number): boolean {
+    keydown(keyCode: number, key?: string): boolean {
       if (composing) return false
       // Shift·Ctrl·Alt·Caps Lock·Command는 혼자 글자를 만들지 않고 입력기도 조합을 이어 가므로 붙든 글자를 그대로 둔다(쌍자음 Shift).
       if (keyCode === 16 || keyCode === 17 || keyCode === 18 || keyCode === 20 || keyCode === 91 || keyCode === 93) return false
+      if (key && PASS_THROUGH_KEYS.has(key)) {
+        ime = false
+        flush()
+        return false
+      }
       ime = keyCode === 229
       if (!ime) flush()
       return ime

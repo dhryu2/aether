@@ -111,6 +111,8 @@ export type SegmentItem<T extends string> = {
   disabled?: boolean
   /** 막힌 칸을 눌렀을 때 부른다(사유 안내용). */
   onDisabledClick?: () => void
+  /** 막힌 칸에 마우스를 올리거나 키보드 초점이 갔을 때 부른다(사유 안내용). */
+  onDisabledHint?: () => void
 }
 
 /**
@@ -243,6 +245,8 @@ export function SegmentedControl<T extends string>({
             tabIndex={tabs && !on ? -1 : undefined}
             onKeyDown={tabs ? (e) => onTabKey(e, i) : undefined}
             onClick={() => { if (it.disabled) it.onDisabledClick?.(); else onChange(it.value) }}
+            onMouseEnter={it.disabled && it.onDisabledHint ? () => it.onDisabledHint?.() : undefined}
+            onFocus={it.disabled && it.onDisabledHint ? () => it.onDisabledHint?.() : undefined}
             className="relative"
             style={{
               flex: fullWidth ? 1 : undefined,

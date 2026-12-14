@@ -230,4 +230,7 @@ export const TERM = {
   magenta: { light: '#a626a4', dark: '#c678dd' },
   cyan: { light: '#0184bc', dark: '#56b6c2' },
   selection: { light: '#c7def5', dark: '#153a74' },
+  scrollbar: { light: 'rgba(0,0,0,0.28)', dark: 'rgba(255,255,255,0.28)' },
+  scrollbarHover: { light: 'rgba(0,0,0,0.42)', dark: 'rgba(255,255,255,0.42)' },
+  scrollbarActive: { light: 'rgba(0,0,0,0.55)', dark: 'rgba(255,255,255,0.55)' },
 } as const

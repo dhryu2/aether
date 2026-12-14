@@ -118,24 +118,22 @@ export function ConversationPane({
       onFocusCapture={() => actions.focusPane(sessionId)}
       style={{ gridColumn: place?.column, gridRow: place?.row }}
     >
-      {showHead && (
+      {showHead && (s.isNarrow ? (
+        // 폰은 한 줄에 제목·스위치·칩을 모두 넣으면 제목이 2~4글자로 잘리므로, 제목 줄과 칩 줄 둘로 나눈다.
         <div
-          className="flex min-w-0 items-center"
-          // 칸 머리에만 건다(본문 전체가 아니다). 칸 메뉴와 같은 항목이다.
+          className="flex min-w-0 flex-col"
           onContextMenu={onContextMenuFor(() => (
             <PaneMenuItems sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} close={actions.closeContextMenu} />
           ))}
           style={{
             flexShrink: 0,
-            gap: 8,
-            height: s.isNarrow ? 48 : 42,
             marginTop: top ? 'var(--bar-h, 0px)' : 0,
-            padding: s.isNarrow ? 'calc(env(safe-area-inset-top) + 2px) 8px 2px 6px' : '0 10px 0 14px',
+            paddingTop: 'calc(env(safe-area-inset-top) + 2px)',
             borderBottom: `0.5px solid ${C.sepSoft}`,
-            background: s.isNarrow ? C.cell : undefined,
+            background: C.cell,
           }}
         >
-          {s.isNarrow && (
+          <div className="flex min-w-0 items-center" style={{ height: 42, gap: 6, padding: '0 8px 0 6px' }}>
             <button
               type="button"
               aria-label={t('nav.mobile.back')}
@@ -145,7 +143,62 @@ export function ConversationPane({
             >
               <ChevronLeft size={20} aria-hidden />
             </button>
-          )}
+            <div className="flex min-w-0 items-center" style={{ flex: 1, gap: 6 }}>
+              {waiting && <AttentionDot attention="waiting" size={8} />}
+              <span
+                className="truncate"
+                title={headTitle}
+                style={{ minWidth: 0, fontSize: 15, fontWeight: 600, color: C.label }}
+              >
+                {title}
+              </span>
+              {s.conn !== 'connected' && <ConnectionIndicator state={s.conn} compact />}
+              {since != null && (
+                <span className="inline-flex" style={{ flexShrink: 0, gap: 4 }}>
+                  <WaitAge since={since} />
+                  <span style={{ fontSize: 12.5, color: C.label3 }}>{t('nav.split.waitingSuffix')}</span>
+                </span>
+              )}
+              {sess?.isolated && <Tag opt="isolated" color={C.label2}>{t('nav.session.isolated')}</Tag>}
+              {sess?.needsApply && <Tag opt="needs-apply" color={C.attn}>{t('nav.session.needsApply')}</Tag>}
+              {sess?.applyBlocked && <Tag opt="apply-blocked" color={C.attn}>{t('nav.session.applyBlocked')}</Tag>}
+            </div>
+            <PaneMenu sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} />
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center" style={{ gap: 6, padding: '0 10px 8px' }}>
+            {exec && <ViewSwitch sessionId={exec} phase={room?.terminal} placement="pane" />}
+            {mobileWaitingCount > 0 && (
+              <button
+                type="button"
+                data-mobile-others-waiting=""
+                onClick={() => actions.setMobileTopTab('waiting')}
+                className="press hit-44"
+                style={{ flexShrink: 0, height: 28, padding: '0 10px', border: 'none', borderRadius: R.full, background: C.attnSoft, color: C.attn, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
+              >
+                {t('nav.mobile.waitingOthers', { n: mobileWaitingCount })}
+              </button>
+            )}
+            <AutoResumeChip plan={room?.autoResume} placement="pane" compact />
+            {exec && <TodoChip sessionId={exec} placement="pane" compact />}
+            {exec && !room?.terminal && <TurnOutlinePopover roomId={sessionId} execId={exec} />}
+          </div>
+        </div>
+      ) : (
+        <div
+          className="flex min-w-0 items-center"
+          // 칸 머리에만 건다(본문 전체가 아니다). 칸 메뉴와 같은 항목이다.
+          onContextMenu={onContextMenuFor(() => (
+            <PaneMenuItems sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} close={actions.closeContextMenu} />
+          ))}
+          style={{
+            flexShrink: 0,
+            gap: 8,
+            height: 42,
+            marginTop: top ? 'var(--bar-h, 0px)' : 0,
+            padding: '0 10px 0 14px',
+            borderBottom: `0.5px solid ${C.sepSoft}`,
+          }}
+        >
           <div className="flex min-w-0 items-center" style={{ flex: 1, gap: 8 }}>
             {waiting && <AttentionDot attention="waiting" size={8} />}
             <span
@@ -153,19 +206,18 @@ export function ConversationPane({
               title={headTitle}
               style={{
                 minWidth: 0,
-                fontSize: s.isNarrow ? 15 : 14,
+                fontSize: 14,
                 fontWeight: focused || !multi ? 600 : 500,
                 color: C.label,
               }}
             >
               {title}
             </span>
-            {!s.isNarrow && sess && showProviderTag(s) && (
+            {sess && showProviderTag(s) && (
               <span data-provider-id={sess.provider} style={{ flexShrink: 0, fontSize: 12, color: C.label3 }}>
                 {providerName(s, sess.provider)}
               </span>
             )}
-            {s.isNarrow && s.conn !== 'connected' && <ConnectionIndicator state={s.conn} compact />}
             {since != null && (
               <span className="inline-flex" style={{ flexShrink: 0, gap: 4 }}>
                 <WaitAge since={since} />
@@ -176,17 +228,6 @@ export function ConversationPane({
             {sess?.needsApply && <Tag opt="needs-apply" color={C.attn}>{t('nav.session.needsApply')}</Tag>}
             {sess?.applyBlocked && <Tag opt="apply-blocked" color={C.attn}>{t('nav.session.applyBlocked')}</Tag>}
           </div>
-          {mobileWaitingCount > 0 && (
-            <button
-              type="button"
-              data-mobile-others-waiting=""
-              onClick={() => actions.setMobileTopTab('waiting')}
-              className="press hit-44"
-              style={{ flexShrink: 0, height: 28, padding: '0 10px', border: 'none', borderRadius: R.full, background: C.attnSoft, color: C.attn, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-            >
-              {t('nav.mobile.waitingOthers', { n: mobileWaitingCount })}
-            </button>
-          )}
           {hiddenPanes.length > 0 && (
             // 창이 좁아 칸 수 상한을 넘은 칸. 누르면 가장 앞의 숨은 칸과 이 칸의 자리를 맞바꾼다.
             <button
@@ -201,9 +242,9 @@ export function ConversationPane({
             </button>
           )}
           {exec && <ViewSwitch sessionId={exec} phase={room?.terminal} placement={multi ? 'pane' : 'island'} />}
-          <AutoResumeChip plan={room?.autoResume} placement="pane" compact={s.isNarrow} />
-          {exec && <TodoChip sessionId={exec} placement="pane" compact={s.isNarrow} />}
-          {exec && <TurnOutlinePopover roomId={sessionId} execId={exec} />}
+          <AutoResumeChip plan={room?.autoResume} placement="pane" compact={false} />
+          {exec && <TodoChip sessionId={exec} placement="pane" compact={false} />}
+          {exec && !room?.terminal && <TurnOutlinePopover roomId={sessionId} execId={exec} />}
           {othersWaiting.length > 0 && (
             // 확대 중에도 다른 칸의 대기를 놓치지 않게. 누르면 확대를 풀고 가장 오래 기다린 칸으로 간다(포커스 이동이 확대를 푼다).
             <button
@@ -216,7 +257,7 @@ export function ConversationPane({
               {t('nav.split.othersWaiting', { n: othersWaiting.length })}
             </button>
           )}
-          {!s.isNarrow && focused && (
+          {focused && !room?.terminal && (
             <IconButton
               type="button"
               data-find-toggle
@@ -258,7 +299,7 @@ export function ConversationPane({
             </IconButton>
           )}
         </div>
-      )}
+      ))}
       {firstConflict && conflictOther && (
         <div
           data-file-conflict=""
@@ -306,7 +347,7 @@ export function ConversationPane({
       {exec && !room?.terminal && <Stream key={exec} sessionId={exec} />}
       {exec && room?.terminal === 'running' && <TerminalSlot key={exec} sessionId={exec} />}
       {room?.terminal && room.terminal !== 'running' && <TerminalProgress phase={room.terminal} />}
-      {focused && <FindBar pane />}
+      {focused && !room?.terminal && <FindBar pane />}
       {room?.terminal ? null : room?.archivedAt && exec ? (
         // 보관된 작업은 읽기 전용이다. 입력창 대신 안내와 해제 버튼을 둔다(바깥 여백은 Composer와 같은 규칙).
         //   떠 있는 입력창과 달리 대화 칸 맨 아래에 흐름대로 앉는다(높이를 따로 알릴 필요가 없다).

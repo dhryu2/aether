@@ -25,6 +25,7 @@ const ROWS: [string, string][] = [
   ['Enter', 'session.shortcuts.reviewOpen'],
   ['E', 'session.shortcuts.reviewDone'],
   ['Z', 'session.shortcuts.reviewUndo'],
+  ['F6', 'session.shortcuts.terminalLeave'],
   ['Esc', 'session.shortcuts.escape'],
   ['?', 'session.shortcuts.help'],
 ]

@@ -206,6 +206,7 @@ export const session: Dict = {
   'session.shortcuts.reviewOpen': { ko: '검토함에서 세션 열기', en: 'Open the session from Review' },
   'session.shortcuts.reviewDone': { ko: '검토함에서 검토 완료', en: 'Mark reviewed in Review' },
   'session.shortcuts.reviewUndo': { ko: '검토함에서 방금 한 검토 완료 되돌리기', en: 'Undo the last review in Review' },
+  'session.shortcuts.terminalLeave': { ko: '터미널에서 나와 보기 전환으로 이동', en: 'Leave the terminal and focus the view switch' },
   'session.shortcuts.escape': { ko: '두 번 눌러 응답 중단 · 열린 창 닫기', en: 'Press twice to stop the running turn · close open dialog' },
   'session.shortcuts.help': { ko: '이 도움말 열기/닫기', en: 'Open/close this help' },
 
@@ -388,8 +389,8 @@ export const session: Dict = {
   },
   'session.terminal.exit.title': { ko: '대화 화면으로 돌아갈까요?', en: 'Return to the chat view?' },
   'session.terminal.exit.message': {
-    ko: '터미널 프로그램을 끄고 대화 화면으로 돌아갑니다. 진행 중인 작업은 끊깁니다. 터미널에서 바꾼 모델과 권한 모드는 이 세션 설정으로 돌아갑니다.\n\n터미널 프로그램을 직접 종료해도 대화 화면으로 돌아옵니다.',
-    en: "This closes the terminal program and returns to the chat view. Work in progress will be interrupted. The model and permission mode changed in the terminal revert to this session's settings.\n\nQuitting the terminal program yourself also returns you to the chat view.",
+    ko: '진행 중인 작업은 끊기고, 터미널에서 바꾼 모델과 권한 설정은 원래 세션 설정으로 돌아가요.\n\n터미널 프로그램을 직접 종료해도 대화 화면으로 돌아와요.',
+    en: "Work in progress will be interrupted, and any model or permission changes made in the terminal revert to this session's settings.\n\nQuitting the terminal program yourself also returns to the chat view.",
   },
   'session.terminal.exit.confirm': { ko: '돌아가기', en: 'Return' },
   'session.terminal.action.cancelAutoResume': { ko: '예약 취소', en: 'Cancel schedule' },

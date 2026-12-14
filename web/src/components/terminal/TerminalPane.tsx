@@ -93,20 +93,29 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     host.addEventListener('paste', touch, true)
     host.addEventListener('compositionend', touch, true)
     // 손가락 끌기: TUI가 마우스를 받으면 휠 신호로 넘기고, 아니면 지나간 줄을 스크롤한다.
-    const swipe = createTouchScroll(() => host.clientHeight / term.rows)
-    const onTouchStart = (e: TouchEvent) => { if (e.touches.length === 1) swipe.start(e.touches[0].clientY) }
+    const swipe = createTouchScroll(() => host.clientHeight / Math.max(1, term.rows))
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) swipe.start(e.touches[0].clientY, e.touches[0].identifier)
+      else swipe.end()
+    }
     const onTouchMove = (e: TouchEvent) => {
-      if (e.touches.length !== 1) return
+      if (e.touches.length !== 1) { swipe.end(); return }
       const t0 = e.touches[0]
-      const lines = swipe.move(t0.clientY)
-      e.preventDefault()
+      const lines = swipe.move(t0.clientY, t0.identifier)
+      if (swipe.scrolling()) e.preventDefault()
       if (!lines) return
       if (term.modes.mouseTrackingMode !== 'none') {
         term.element?.querySelector('.xterm-screen')?.dispatchEvent(new WheelEvent('wheel', { deltaY: lines, deltaMode: WheelEvent.DOM_DELTA_LINE, clientX: t0.clientX, clientY: t0.clientY, bubbles: true, cancelable: true }))
       } else term.scrollLines(lines)
     }
+    const onTouchEnd = (e: TouchEvent) => {
+      if (e.touches.length === 1) swipe.start(e.touches[0].clientY, e.touches[0].identifier)
+      else swipe.end()
+    }
     host.addEventListener('touchstart', onTouchStart, { passive: true })
     host.addEventListener('touchmove', onTouchMove, { passive: false })
+    host.addEventListener('touchend', onTouchEnd, { passive: true })
+    host.addEventListener('touchcancel', onTouchEnd, { passive: true })
     // Safari·iOS 한글: 조합 중인 글자를 붙들었다가 다음 입력에서 보낸다. 그 사이엔 xterm의 조합 표시 자리에 미리 보여 준다.
     const hangul = /AppleWebKit/.test(navigator.userAgent) && !/Chrome|Chromium|Android/.test(navigator.userAgent)
       ? createHangulInput((t) => { touch(); term.input(t, true) }, (t) => {
@@ -121,7 +130,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
         view.classList.toggle('active', t !== '')
       })
       : undefined
-    const onImeKey = (e: KeyboardEvent) => { if (hangul?.keydown(e.keyCode)) e.stopPropagation() }
+    const onImeKey = (e: KeyboardEvent) => { if (hangul?.keydown(e.keyCode, e.key)) e.stopPropagation() }
     const onImeInput = (e: Event) => { const ie = e as InputEvent; if (hangul?.input(ie.inputType, ie.data)) e.stopPropagation() }
     const onCompStart = () => hangul?.composition(true)
     const onCompEnd = () => hangul?.composition(false)
@@ -146,8 +155,9 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       key: (k) => {
         hangul?.flush()
         const data = specialKeyBytes(k, term.modes.applicationCursorKeysMode)
+        const out = ctrlRef.current ? applyCtrl(data) : data
         if (ctrlRef.current) { ctrlRef.current = false; setCtrlOn(false) }
-        queue.push(applyCtrl(data), true)
+        queue.push(out, true)
       },
       ctrl: () => { ctrlRef.current = !ctrlRef.current; setCtrlOn(ctrlRef.current) },
       paste: () => {
@@ -283,6 +293,8 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       host.removeEventListener('focusout', onImeBlur, true)
       host.removeEventListener('touchstart', onTouchStart)
       host.removeEventListener('touchmove', onTouchMove)
+      host.removeEventListener('touchend', onTouchEnd)
+      host.removeEventListener('touchcancel', onTouchEnd)
       dataSub.dispose()
       queue.reset()
       acker.reset()
@@ -299,7 +311,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
   }, [mode])
 
   const narrow = s.isNarrow
-  const pill = { position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 1, padding: '4px 10px', borderRadius: R.full, fontSize: 12, fontWeight: 500 } as const
+  const pill = { padding: '4px 10px', borderRadius: R.full, fontSize: 12, fontWeight: 500 } as const
   return (
     <div
       data-terminal-pane=""
@@ -317,7 +329,10 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       }}
     >
       <span id={`terminal-hint-${sessionId}`} className="sr-only">{t('session.terminal.leaveHint')}</span>
-      <div ref={hostRef} style={{ flex: 1, minWidth: 0, minHeight: 0 }} />
+      {/* 다른 기기가 화면 크기 주인일 때는 좁은 화면에서 오른쪽이 잘릴 수 있으므로 가로 스크롤을 허용한다. */}
+      <div className={otherOwner ? 'scroll-area' : undefined} style={{ flex: 1, minWidth: 0, minHeight: 0, overflowX: otherOwner ? 'auto' : 'hidden', overflowY: 'hidden' }}>
+        <div ref={hostRef} style={{ width: '100%', height: '100%' }} />
+      </div>
       {otherOwner && (
         <div className="flex items-center justify-end" style={{ flexShrink: 0, gap: 8, paddingTop: 4, fontSize: 12, color: C.label2 }}>
           {t('session.terminal.ownerOther')}
@@ -327,12 +342,19 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       {s.coarsePointer && (
         <TerminalKeys ctrlOn={ctrlOn} onKey={(k) => keyRef.current?.key(k)} onCtrl={() => keyRef.current?.ctrl()} onPaste={() => keyRef.current?.paste()} />
       )}
-      {reconnecting && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.reconnecting')}</div>}
-      {pasteDenied && <div role="status" style={{ ...pill, top: 40, background: C.fill, color: C.label2 }}>{t('session.terminal.pasteDenied')}</div>}
-      {dropped && (
-        <div role="status" className="flex items-center" style={{ ...pill, gap: 6, background: C.attnSoft, color: C.attn }}>
-          <CircleAlert size={13} aria-hidden />
-          {t('session.terminal.inputDropped')}
+      {(reconnecting || pasteDenied || dropped) && (
+        <div
+          className="flex flex-col items-center"
+          style={{ position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 1, gap: 6, pointerEvents: 'none', maxWidth: 'calc(100% - 16px)' }}
+        >
+          {reconnecting && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.reconnecting')}</div>}
+          {pasteDenied && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.pasteDenied')}</div>}
+          {dropped && (
+            <div role="status" className="flex items-center" style={{ ...pill, gap: 6, background: C.attnSoft, color: C.attn }}>
+              <CircleAlert size={13} aria-hidden />
+              {t('session.terminal.inputDropped')}
+            </div>
+          )}
         </div>
       )}
     </div>

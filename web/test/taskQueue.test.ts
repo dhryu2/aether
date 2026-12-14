@@ -52,7 +52,7 @@ const render = (q: object | null, extra: object = {}, sessions: object[] = []) =
 
 {
   const out = text(render(base))
-  check('빈 상태 문구', out.includes('아직 맡긴 작업이 없어요') || out.includes('No queued tasks yet'))
+  check('빈 상태 문구', out.includes('대기 중인 작업이 없어요') || out.includes('No queued tasks yet'))
   check('기다리는 작업이 없으면 시작 양식이 없다', !out.includes('승인이 필요하면') && !out.includes('stops where approval'))
 }
 {
@@ -62,26 +62,26 @@ const render = (q: object | null, extra: object = {}, sessions: object[] = []) =
 {
   const q = { ...base, items: mk(1, 'waiting') }
   const out = text(render(q, {}, [{ id: 's0', displayName: '예시 작업', permissionMode: 'manual' }]))
-  check('시작 양식에 안내 문장이 늘 보인다', out.includes('승인이 필요하면 그 자리에서 멈춰요') || out.includes('stops where approval is needed'))
+  check('시작 양식에 안내 문장이 늘 보인다', out.includes('승인이 필요하면 그 지점에서 일시 중지돼요') || out.includes('stops where approval is needed'))
   check('시작 버튼과 시간 상한이 있다', (out.includes('시작') || out.includes('Start')) && (out.includes('4시간') || out.includes('4 h')))
   check('세션 제목과 권한 모드 이름이 있다', out.includes('예시 작업') && (out.includes('수동') || out.includes('Manual')))
-  check('기다리는 작업에는 빼기가 있다', out.includes('빼기') || out.includes('Remove'))
+  check('기다리는 작업에는 제거가 있다', out.includes('제거') || out.includes('Remove'))
 }
 {
   const q = { ...base, run: 'running', deadlineAt: Date.now() + 3_600_000, items: [...mk(1, 'running').map((x) => ({ ...x, id: 'r' })), ...mk(1, 'waiting').map((x) => ({ ...x, id: 'w', sessionId: 'sx' }))] }
   const out = text(render(q, {}, [{ id: 's0', displayName: '돌고 있는 세션', permissionMode: 'auto', attention: 'waiting', attentionKind: 'permission' }]))
-  check('도는 중이면 멈추기와 옆 글', (out.includes('멈추기') || out.includes('Stop')) && (out.includes('도는 작업은 끝까지 돌아요') || out.includes('keeps going')))
+  check('실행 중이면 중지와 옆 글', (out.includes('중지') || out.includes('Stop')) && (out.includes('진행 중인 작업은 끝까지 완료돼요') || out.includes('keeps going')))
   check('도는 중이면 시작 양식이 없다', !out.includes('승인이 필요하면'))
-  check('승인 대기 글자', out.includes('승인을 기다려요') || out.includes('Waiting for approval'))
-  check('지워진 세션 표시', out.includes('지워진 세션') || out.includes('Deleted session'))
+  check('승인 대기 글자', out.includes('승인 대기') || out.includes('Waiting for approval'))
+  check('삭제된 세션 표시', out.includes('삭제된 세션') || out.includes('Deleted session'))
   const html = render(q, {}, [{ id: 's0', displayName: '돌고 있는 세션', permissionMode: 'auto' }])
-  check('빼기는 돌지 않는 작업에만(2개 중 1개)', (text(html).match(/빼기|Remove/g) ?? []).length === 1)
+  check('제거는 돌지 않는 작업에만(2개 중 1개)', (text(html).match(/제거|Remove/g) ?? []).length === 1)
   check('지워진 세션에는 열기가 없다(2개 중 1개)', (text(html).match(/열기|Open/g) ?? []).length === 1)
 }
 {
   const q = { ...base, items: mk(10, 'waiting') }
   check('가득 차면 안내 한 줄', /10개까지|up to 10/.test(text(render(q))))
-  check('멈춘 이유가 보인다(사람이 멈춘 경우 제외)', /모두 마쳤어요|All done/.test(text(render({ ...base, stopReason: 'all_done' }))) && !/모두 마쳤어요|All done/.test(text(render({ ...base, stopReason: 'manual' }))))
+  check('멈춘 이유가 보인다(사람이 멈춘 경우 제외)', /모든 작업을 완료했어요|All done/.test(text(render({ ...base, stopReason: 'all_done' }))) && !/모든 작업을 완료했어요|All done/.test(text(render({ ...base, stopReason: 'manual' }))))
 }
 
 await vite.close()

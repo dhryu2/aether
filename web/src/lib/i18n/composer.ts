@@ -16,7 +16,7 @@ export const composer: Dict = {
   'composer.autoResume.sendNow': { ko: '지금 보내기', en: 'Send now' },
   'composer.autoResume.edit': { ko: '시간과 메시지 변경', en: 'Change time · text' },
   'composer.autoResume.restartCut': { ko: '서버 재시작으로 작업이 끊겼어요', en: 'The server restarted and this task was cut off' },
-  'composer.autoResume.continue': { ko: '이어 가기', en: 'Continue' },
+  'composer.autoResume.continue': { ko: '이어서 진행', en: 'Continue' },
   'composer.autoResume.cancel': { ko: '취소', en: 'Cancel' },
   'composer.autoResume.save': { ko: '저장', en: 'Save' },
   'composer.autoResume.close': { ko: '닫기', en: 'Close' },
@@ -53,7 +53,7 @@ export const composer: Dict = {
   'composer.attach.expand': { ko: '입력칸에 펼치기', en: 'Expand into input' },
   'composer.attach.pastedName': { ko: '붙여넣은 텍스트.txt', en: 'Pasted text.txt' },
   'composer.attach.dropHere': { ko: '여기에 놓아 첨부', en: 'Drop to attach' },
-  'composer.attach.pasteTooLarge': { ko: '붙여넣은 글이 너무 길어요(256KB 이하만 첨부돼요)', en: 'The pasted text is too long (256KB max)' },
+  'composer.attach.pasteTooLarge': { ko: '붙여넣은 텍스트가 너무 길어요 (최대 256KB)', en: 'The pasted text is too long (256KB max)' },
 
   // 중단(Stop) 버튼
   'composer.interrupt.aria': { ko: '중단', en: 'Stop' },
@@ -69,16 +69,16 @@ export const composer: Dict = {
   'composer.plus.browseHint': { ko: '작업 폴더의 파일을 읽기 전용으로 열어요', en: 'Open files in the working folder, read-only' },
 
   // 전송 버튼
-  'composer.queue.add': { ko: '대기열에 넣기', en: 'Add to Queue' },
-  'composer.queue.textOnly': { ko: '대기열에는 글만 넣을 수 있어요', en: 'Only text can be queued' },
-  'composer.queue.added': { ko: '대기열 {n}번째에 넣었어요', en: 'Added as #{n} in the queue' },
-  'composer.queue.note': { ko: '이 세션은 작업 대기열에 들어 있어요', en: 'This session is in the task queue' },
+  'composer.queue.add': { ko: '대기열에 추가', en: 'Add to Queue' },
+  'composer.queue.textOnly': { ko: '대기열에는 텍스트만 추가할 수 있어요', en: 'Only text can be queued' },
+  'composer.queue.added': { ko: '대기열 {n}번째에 추가했어요', en: 'Added as #{n} in the queue' },
+  'composer.queue.note': { ko: '이 세션은 작업 대기열에 등록돼 있어요', en: 'This session is in the task queue' },
   'composer.queue.view': { ko: '대기열 보기', en: 'View Queue' },
   'composer.send.aria': { ko: '전송', en: 'Send' },
-  'composer.send.branch': { ko: '보내는 방법', en: 'How to send' },
+  'composer.send.branch': { ko: '전송 방식', en: 'How to send' },
   'composer.send.plain': { ko: '보내기', en: 'Send' },
   'composer.send.brief': { ko: '브리프로 보내기', en: 'Send as a brief' },
-  'composer.send.briefSub': { ko: '확인할 내용을 정리해 묻고 진행해요', en: 'Lists what to confirm, asks, then proceeds' },
+  'composer.send.briefSub': { ko: '확인할 사항을 먼저 정리해 묻고 진행해요', en: 'Lists what to confirm, asks, then proceeds' },
   'composer.send.more': { ko: '길게 누르거나 우클릭하면 브리프로 보낼 수 있어요', en: 'Press and hold, or right-click, to send as a brief' },
   'composer.slash.brief': { ko: '브리프 만들기', en: 'Make a brief' },
 

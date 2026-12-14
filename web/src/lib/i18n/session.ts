@@ -40,10 +40,10 @@ export const session: Dict = {
   'session.newSession.modelLabel': { ko: '모델', en: 'Model' },
   'session.newSession.modelDefault': { ko: '기본 모델', en: 'Default model' },
   'session.newSession.modelEmpty': {
-    ko: '이 서비스로 세션을 한 번 시작하면 고를 수 있는 모델이 여기에 나타나요.',
+    ko: '이 서비스로 세션을 한 번 시작하면 선택 가능한 모델이 여기에 표시돼요.',
     en: 'Models you can choose appear here after you start a session with this service once.',
   },
-  'session.newSession.creating': { ko: '만드는 중', en: 'Creating' },
+  'session.newSession.creating': { ko: '생성 중', en: 'Creating' },
   'session.newSession.start': { ko: '세션 시작', en: 'Start work' },
   'session.newSession.safety': { ko: '안전', en: 'Safety' },
 
@@ -51,19 +51,19 @@ export const session: Dict = {
   'session.folderPicker.root': { ko: '위치', en: 'Places' },
   'session.folderPicker.home': { ko: '홈', en: 'Home' },
   'session.folderPicker.wide': {
-    ko: '이 위치 전체가 작업 폴더가 돼요. 범위가 넓으니 필요한 하위 폴더를 고르는 것을 권해요.',
+    ko: '이 위치 전체가 작업 폴더가 돼요. 범위가 넓으니 필요한 하위 폴더를 선택하는 것을 권장해요.',
     en: 'The whole place becomes the work folder. That is a wide scope, so choosing a subfolder is safer.',
   },
   'session.folderPicker.tree': { ko: '작업 폴더', en: 'Work folder' },
   'session.folderPicker.error': { ko: '폴더를 불러오지 못했어요.', en: 'Could not load this folder.' },
   'session.folderPicker.retry': { ko: '다시 시도', en: 'Try again' },
-  'session.folderPicker.other': { ko: '다른 폴더 고르기', en: 'Choose another folder' },
-  'session.folderPicker.browseTitle': { ko: '폴더 고르기', en: 'Choose folder' },
+  'session.folderPicker.other': { ko: '다른 폴더 선택', en: 'Choose another folder' },
+  'session.folderPicker.browseTitle': { ko: '폴더 선택', en: 'Choose folder' },
   'session.folderPicker.back': { ko: '새 세션으로 돌아가기', en: 'Back to new work' },
   'session.folderPicker.choose': { ko: '이 폴더 선택', en: 'Choose this folder' },
-  'session.folderPicker.empty': { ko: '안에 폴더가 없어요. 이 폴더를 그대로 고를 수 있어요.', en: 'No folders inside. You can choose this folder as it is.' },
-  'session.folderPicker.path': { ko: '지금 위치', en: 'Current location' },
-  'session.folderPicker.inside': { ko: '{name} 안의 폴더', en: 'Folders in {name}' },
+  'session.folderPicker.empty': { ko: '하위 폴더가 없어요. 이 폴더를 그대로 선택할 수 있어요.', en: 'No folders inside. You can choose this folder as it is.' },
+  'session.folderPicker.path': { ko: '현재 위치', en: 'Current location' },
+  'session.folderPicker.inside': { ko: '{name} 내부 폴더', en: 'Folders in {name}' },
   'session.folderPicker.recent': { ko: '최근 사용', en: 'Recent' },
   'session.folderPicker.favorites': { ko: '즐겨찾기', en: 'Favorites' },
   'session.folderPicker.devices': { ko: '장치', en: 'Devices' },
@@ -100,7 +100,7 @@ export const session: Dict = {
   'session.status.accountFailed': { ko: '지금 확인하지 못했어요. 새로고침해 보세요.', en: 'Could not check right now. Try refreshing.' },
   'session.status.noServices': { ko: '한도를 알려 주는 AI 서비스가 없어요.', en: 'No AI service reports limits.' },
   'session.status.liveOnly': {
-    ko: '이 세션은 잠들어 있어요. 세션별 정보는 세션이 깨어나면 보여요.',
+    ko: '이 세션은 절전 상태예요. 세션별 상세 정보는 깨어나면 표시돼요.',
     en: 'This work is asleep. Its details show when it wakes.',
   },
   'session.status.notSupported': {
@@ -128,16 +128,16 @@ export const session: Dict = {
   // 단계 목록은 모델 목록 응답에 실려 오므로, 그 응답을 못 받으면 지금 값만 알고 고를 수는 없다.
   'session.effort.lockedTitle': { ko: '지금은 바꿀 수 없어요', en: 'Cannot change right now' },
   'session.effort.asleepMsg': {
-    ko: '세션이 실행 중이 아니라 고를 수 있는 단계를 가져올 수 없어요.\n메시지를 보내면 세션이 다시 실행되고, 그때 고를 수 있어요.',
+    ko: '세션이 실행 중이 아니라 선택 가능한 단계를 불러올 수 없어요.\n메시지를 보내면 세션이 깨어나고, 그때 선택할 수 있어요.',
     en: 'The session is asleep, so the available levels cannot be fetched.\nSend one message to wake it up and you will be able to choose.',
   },
   'session.effort.failedMsg': {
-    ko: '고를 수 있는 단계를 가져오지 못했어요. 지금 설정은 그대로 동작해요.\n바꾸려면 대화창에 /effort 뒤에 단계 이름을 적어 보내세요.',
+    ko: '선택 가능한 단계를 불러오지 못했어요. 현재 설정은 그대로 동작해요.\n변경하려면 대화창에 /effort 뒤에 단계 이름을 입력해 보내세요.',
     en: 'Could not fetch the available levels. The current setting still works.\nTo change it, send /effort followed by a level name in the message box.',
   },
   // 단계 목록은 모델 목록의 각 줄에 딸려 온다 — 지금 쓰는 모델이 그 목록의 어느 줄인지 못 찾으면 단계도 모른다.
   'session.effort.unmatchedMsg': {
-    ko: '지금 쓰는 모델을 모델 목록에서 찾지 못해 고를 수 있는 단계를 알 수 없어요. 지금 설정은 그대로 동작해요.\n바꾸려면 대화창에 /effort 뒤에 단계 이름을 적어 보내세요.',
+    ko: '현재 모델을 목록에서 찾지 못해 지원 단계를 확인할 수 없어요. 현재 설정은 그대로 동작해요.\n변경하려면 대화창에 /effort 뒤에 단계 이름을 입력해 보내세요.',
     en: 'The current model was not found in the model list, so the available levels are unknown. The current setting still works.\nTo change it, send /effort followed by a level name in the message box.',
   },
 
@@ -146,7 +146,7 @@ export const session: Dict = {
   'session.model.checking': { ko: '모델 확인 중', en: 'Checking model' },
   'session.model.asleepTitle': { ko: '세션이 실행 중이 아니에요', en: 'This session is asleep' },
   'session.model.asleepMsg': {
-    ko: '세션이 실행 중이 아니라 고를 수 있는 모델 목록을 가져올 수 없어요.\n메시지를 보내면 세션이 다시 실행되고, 그때 고를 수 있어요.',
+    ko: '세션이 실행 중이 아니라 모델 목록을 불러올 수 없어요.\n메시지를 보내면 세션이 깨어나고, 그때 선택할 수 있어요.',
     en: 'The session is asleep, so the list of available models cannot be fetched.\nSend one message to wake it up and the list will fill in.',
   },
   'session.model.failedTitle': { ko: '모델 목록을 가져오지 못했어요', en: 'Could not fetch the model list' },
@@ -246,7 +246,7 @@ export const session: Dict = {
   'session.question.otherPlaceholder': { ko: '기타: 직접 입력…', en: 'Other: type your own…' },
   'session.question.fallbackHeader': { ko: '질문', en: 'Question' },
   'session.question.multiTag': { ko: '복수 선택', en: 'Multiple choice · Select multiple' },
-  'session.question.singleTag': { ko: '하나 선택', en: 'Multiple choice · Select one' },
+  'session.question.singleTag': { ko: '단일 선택', en: 'Multiple choice · Select one' },
   'session.question.multiHint': { ko: '복수 선택 가능', en: 'Multiple selections allowed' },
   'session.question.singleHint': { ko: '하나를 선택하세요', en: 'Choose one' },
   'session.question.submit': { ko: '답변 보내기', en: 'Send answer' },
@@ -277,7 +277,7 @@ export const session: Dict = {
   'session.questionnaire.sendFailed': { ko: '보내지 못했어요. 다시 보내 주세요.', en: 'Could not send. Please send again.' },
 
   // 보기 모드
-  'session.view.normal': { ko: '보통', en: 'Normal' },
+  'session.view.normal': { ko: '기본', en: 'Normal' },
   'session.view.verbose': { ko: '자세히', en: 'Verbose' },
   'session.view.summary': { ko: '요약', en: 'Summary' },
 
@@ -295,9 +295,9 @@ export const session: Dict = {
   'session.permission.checking': { ko: '권한 확인 중', en: 'Checking permissions' },
   'session.shortcuts.view': { ko: '대화 보기 방식 전환', en: 'Cycle transcript view' },
   'session.shortcuts.panes': { ko: '1~4번 패널로 이동', en: 'Focus pane 1 to 4' },
-  'session.shortcuts.zoom': { ko: '지금 패널 확대, 원래대로', en: 'Zoom the focused pane or restore' },
-  'session.shortcuts.movePane': { ko: '지금 패널을 왼쪽·오른쪽으로 옮기기', en: 'Move the focused pane left or right' },
-  'session.shortcuts.openBeside': { ko: '목록에서 고른 세션을 옆에 열기', en: 'Open the selected session beside' },
+  'session.shortcuts.zoom': { ko: '현재 패널 확대 · 원래대로', en: 'Zoom the focused pane or restore' },
+  'session.shortcuts.movePane': { ko: '현재 패널을 좌우로 이동', en: 'Move the focused pane left or right' },
+  'session.shortcuts.openBeside': { ko: '목록에서 선택한 세션을 옆에 열기', en: 'Open the selected session beside' },
   'session.shortcuts.sidebar': { ko: '세션 목록 접기, 펼치기', en: 'Collapse or expand the session list' },
 
   // PermissionCard
@@ -331,7 +331,7 @@ export const session: Dict = {
     ko: '모든 세션에 같은 메시지를 보내요',
     en: 'Every item starts with the same text',
   },
-  'session.newSession.fanout.needProvider': { ko: 'AI 서비스를 하나 이상 고르세요.', en: 'Pick at least one service.' },
+  'session.newSession.fanout.needProvider': { ko: 'AI 서비스를 하나 이상 선택해 주세요.', en: 'Pick at least one service.' },
   'session.newSession.fanout.allFailed': { ko: '세션을 만들지 못했어요.', en: 'Could not create any work items.' },
   'session.newSession.fanout.sendFailed': { ko: '메시지를 보내지 못했어요.', en: 'Could not send the message.' },
   'session.newSession.fanout.partial': {
@@ -358,15 +358,15 @@ export const session: Dict = {
   'fileViewer.empty': { ko: '맞는 파일이 없어요', en: 'No matching files' },
   'fileViewer.listTruncated': { ko: '파일이 많아 일부만 찾아요', en: 'Too many files. Only some are searched.' },
   'fileViewer.truncated': { ko: '앞부분 256KB만 보여요', en: 'Showing the first 256 KB only' },
-  'fileViewer.binary': { ko: '글자 파일이 아니라서 보여 줄 수 없어요', en: "This isn't a text file, so it can't be shown" },
-  'fileViewer.redacted': { ko: '비밀이 든 파일이라 내용을 가렸어요', en: 'This file holds secrets, so its contents are hidden' },
-  'fileViewer.notFound': { ko: '파일이 없어요', en: 'File not found' },
-  'fileViewer.failed': { ko: '읽지 못했어요', en: "Couldn't read the file" },
+  'fileViewer.binary': { ko: '텍스트 파일이 아니라 미리 볼 수 없어요', en: "This isn't a text file, so it can't be shown" },
+  'fileViewer.redacted': { ko: '민감한 정보가 포함된 파일이라 내용을 가렸어요', en: 'This file holds secrets, so its contents are hidden' },
+  'fileViewer.notFound': { ko: '파일을 찾을 수 없어요', en: 'File not found' },
+  'fileViewer.failed': { ko: '파일을 읽지 못했어요', en: "Couldn't read the file" },
   'fileViewer.retry': { ko: '다시 시도', en: 'Try Again' },
   'fileViewer.back': { ko: '파일 목록으로', en: 'Back to files' },
-  'fileViewer.trace': { ko: '이 파일을 고친 세션', en: 'Sessions that edited this file' },
-  'fileViewer.traceScanning': { ko: '기록을 훑는 중이에요', en: 'Scanning the record' },
-  'fileViewer.traceEmpty': { ko: '이 파일을 고친 기록이 없어요. 셸 명령으로 고친 것은 찾지 못해요', en: "No recorded edits. Edits made by shell commands aren't found" },
+  'fileViewer.trace': { ko: '이 파일을 수정한 세션', en: 'Sessions that edited this file' },
+  'fileViewer.traceScanning': { ko: '기록을 검색하는 중이에요', en: 'Scanning the record' },
+  'fileViewer.traceEmpty': { ko: '이 파일을 수정한 기록이 없어요. 셸 명령으로 수정한 내역은 찾지 않아요', en: "No recorded edits. Edits made by shell commands aren't found" },
   'fileViewer.tracePartial': { ko: '기록이 많아 일부만 보여요', en: 'Showing part of the record' },
   'fileViewer.backToFile': { ko: '파일로 돌아가기', en: 'Back to the file' },
   // 터미널 뷰 — 대화 | 터미널 스위치, 터미널 창, 전환 진행 화면. provider·명령 이름은 넣지 않는다.
@@ -375,7 +375,7 @@ export const session: Dict = {
   'session.terminal.switch.terminal': { ko: '터미널', en: 'Terminal' },
   'session.terminal.region': { ko: '터미널', en: 'Terminal' },
   'session.terminal.leaveHint': { ko: 'F6을 누르면 터미널 밖으로 나가요.', en: 'Press F6 to move focus out of the terminal.' },
-  'session.terminal.progress.title': { ko: '기록 가져오는 중', en: 'Bringing over history' },
+  'session.terminal.progress.title': { ko: '대화 기록 동기화 중', en: 'Bringing over history' },
   'session.terminal.progress.starting': { ko: '터미널을 여는 중이에요. 몇 초 걸려요.', en: 'Opening the terminal. This takes a few seconds.' },
   'session.terminal.progress.stopping': { ko: '대화 화면으로 돌아가는 중이에요. 몇 초 걸려요.', en: 'Returning to the chat view. This takes a few seconds.' },
   'session.terminal.approvalNote': { ko: '터미널에서는 승인 방식이 대화 화면과 다를 수 있어요.', en: 'Approvals in the terminal may work differently from the chat view.' },
@@ -411,9 +411,9 @@ export const session: Dict = {
   'session.terminal.row.stopping': { ko: '대화로 돌아가는 중', en: 'Returning to chat' },
   'session.terminal.ownerOther': { ko: '다른 기기의 화면 크기로 보고 있어요.', en: "Showing another device's screen size." },
   'session.terminal.ownerFit': { ko: '이 기기 크기로 맞추기', en: "Fit to this device" },
-  'session.terminal.blocked.busy': { ko: '답하는 중에는 터미널로 바꿀 수 없어요. 답이 끝난 뒤 눌러 주세요.', en: "Can't switch while a reply is in progress. Try again when it finishes." },
-  'session.terminal.blocked.waiting': { ko: '승인이나 답을 기다리는 카드가 있어요. 먼저 처리해 주세요.', en: 'A card is waiting for your approval or answer. Handle it first.' },
-  'session.terminal.blocked.background': { ko: '백그라운드 작업이 도는 중이에요. 끝나거나 멈춘 뒤 바꿀 수 있어요.', en: 'A background task is running. Switch after it finishes or stops.' },
+  'session.terminal.blocked.busy': { ko: '응답 중에는 터미널로 전환할 수 없어요. 응답이 끝난 뒤 다시 눌러 주세요.', en: "Can't switch while a reply is in progress. Try again when it finishes." },
+  'session.terminal.blocked.waiting': { ko: '승인이나 응답을 기다리는 카드가 있어요. 먼저 처리해 주세요.', en: 'A card is waiting for your approval or answer. Handle it first.' },
+  'session.terminal.blocked.background': { ko: '백그라운드 작업이 실행 중이에요. 끝나거나 중지한 뒤 전환할 수 있어요.', en: 'A background task is running. Switch after it finishes or stops.' },
   'session.terminal.blocked.no_resume_key': { ko: '대화를 한 번 주고받은 뒤에 터미널로 열 수 있어요.', en: 'Exchange at least one message before opening the terminal.' },
   'session.terminal.blocked.archived': { ko: '보관한 세션은 터미널로 열 수 없어요. 보관을 풀면 열 수 있어요.', en: "Archived sessions can't open in the terminal. Unarchive it first." },
   'session.terminal.blocked.isolated': {

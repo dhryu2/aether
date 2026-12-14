@@ -66,15 +66,27 @@ export function pullDistance(dy: number): number {
 /** 당겨서 새로고침을 실행할 거리인지 판정한다. */
 export const shouldTriggerPull = (dist: number) => dist >= PULL_THRESHOLD
 
-/** 입력칸이나 가로 스크롤 영역 안에서 시작한 터치인지 판정해 본래 조작을 빼앗지 않는다. */
-export function hasHorizontalScrollAncestor(target: EventTarget | null, stopAt: Element | null): boolean {
+/** 입력칸 안에서 시작한 터치인지 판정한다. */
+export function isEditableTarget(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest('input, textarea, select, [contenteditable="true"]')
+}
+
+/**
+ * 터치 대상 조상 중에 지금 미는 방향(dx)으로 실제로 더 가로 스크롤할 여지가 있는 요소가 있는지 판정한다.
+ * overflow-y: auto만 걸린 세로 목록은 CSS 규칙상 overflow-x가 auto로 계산되므로,
+ * 단순 overflow-x 값만 보지 않고 실제 스크롤 가능 거리와 방향을 함께 확인한다.
+ */
+export function canScrollHorizontally(target: EventTarget | null, stopAt: Element | null, dx: number): boolean {
   if (!(target instanceof Element)) return false
-  if (target.closest('input, textarea, select, [contenteditable="true"]')) return true
   let cur: Element | null = target
   while (cur && cur !== stopAt) {
-    if (cur.scrollWidth > cur.clientWidth + 4) {
+    const maxLeft = cur.scrollWidth - cur.clientWidth
+    if (maxLeft > 4) {
       const ox = window.getComputedStyle(cur).overflowX
-      if (ox === 'auto' || ox === 'scroll') return true
+      if (ox === 'auto' || ox === 'scroll') {
+        if (dx > 0 && cur.scrollLeft > 1) return true
+        if (dx < 0 && cur.scrollLeft < maxLeft - 1) return true
+      }
     }
     cur = cur.parentElement
   }

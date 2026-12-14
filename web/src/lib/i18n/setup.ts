@@ -5,7 +5,7 @@ import type { Dict } from './types'
 export const setup: Dict = {
   'setup.step': { ko: '{n}/{total}', en: '{n}/{total}' },
   'setup.step.label': { ko: '설정 단계', en: 'Setup step' },
-  'setup.step.1.title': { ko: '비밀번호 정하기', en: 'Choose a password' },
+  'setup.step.1.title': { ko: '비밀번호 설정', en: 'Choose a password' },
   'setup.step.1.desc': { ko: 'Aether에 로그인할 때 씁니다.', en: 'You will use it to log in to Aether.' },
   'setup.step.2.title': { ko: '작업 환경 확인', en: 'Check your work environment' },
   'setup.step.2.desc': { ko: '대부분 기본값으로 충분합니다.', en: 'The defaults are fine for most people.' },
@@ -26,7 +26,7 @@ export const setup: Dict = {
   'setup.errorSummaryOne': { ko: '입력을 한 가지 확인해 주세요.', en: 'Please check one entry.' },
 
   'setup.password.label': { ko: '비밀번호', en: 'Password' },
-  'setup.password.hint': { ko: '8자 이상으로 정해 주세요.', en: 'Use at least 8 characters.' },
+  'setup.password.hint': { ko: '8자 이상으로 설정해 주세요.', en: 'Use at least 8 characters.' },
   'setup.password.confirm': { ko: '비밀번호 확인', en: 'Confirm password' },
   'setup.password.show': { ko: '비밀번호 보기', en: 'Show password' },
   'setup.password.hide': { ko: '비밀번호 숨기기', en: 'Hide password' },
@@ -36,7 +36,7 @@ export const setup: Dict = {
     ko: '쓰려는 AI 프로그램을 따로 설치하고 로그인하세요. 지금 준비하지 않아도 시작할 수 있습니다.',
     en: 'Install and log in to the AI program you want to use. You can start without one.',
   },
-  'setup.ai.checking': { ko: '확인하는 중', en: 'Checking' },
+  'setup.ai.checking': { ko: '확인 중', en: 'Checking' },
   'setup.ai.ready': { ko: '사용 가능', en: 'Ready' },
   'setup.ai.failed': { ko: '확인하지 못했습니다.', en: 'Could not check.' },
   'setup.ai.none': { ko: '확인할 AI가 없습니다.', en: 'No AI to check.' },
@@ -86,7 +86,7 @@ export const setup: Dict = {
 
   'setup.terms.needCheck': { ko: '동의 체크박스를 먼저 선택해 주세요.', en: 'Select the agreement checkbox first.' },
   'setup.submit': { ko: '시작하기', en: 'Get started' },
-  'setup.submitBusy': { ko: '저장하는 중', en: 'Saving' },
+  'setup.submitBusy': { ko: '저장 중', en: 'Saving' },
 
   'setup.error.tooShort': { ko: '비밀번호는 8자 이상이어야 합니다.', en: 'The password must be at least 8 characters.' },
   'setup.error.tooLong': { ko: '비밀번호가 너무 깁니다. 더 짧게 정해 주세요.', en: 'The password is too long. Please use a shorter one.' },
@@ -109,7 +109,7 @@ export const setup: Dict = {
   'setup.error.setup_token_required': { ko: '이 창에서는 설정을 이어 갈 수 없습니다.', en: 'You can\'t continue setup in this window.' },
   'setup.error.save_failed': { ko: '저장하지 못했습니다. 다시 시도해 주세요.', en: 'Could not save. Please try again.' },
 
-  'setup.wait.title': { ko: 'Aether를 켜는 중입니다', en: 'Starting Aether' },
+  'setup.wait.title': { ko: 'Aether를 시작하는 중입니다', en: 'Starting Aether' },
   'setup.wait.body': { ko: '설정을 저장했습니다. 잠시 기다려 주세요.', en: 'Your settings are saved. Please wait a moment.' },
   'setup.wait.moved': {
     ko: '새 주소에서 Aether가 켜집니다. 잠시 뒤 아래 주소를 여세요.',

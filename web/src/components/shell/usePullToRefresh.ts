@@ -1,6 +1,5 @@
 // 모바일 목록 화면의 당겨서 새로고침(Pull-to-Refresh) 제스처 훅.
-//   스크롤이 맨 위(scrollTop <= 0)일 때 아래로 당기면 고무줄 저항 거리를 갱신하고,
-//   임계 거리(PULL_THRESHOLD)를 넘어 놓으면 새로고침을 실행한다. 가로 스와이프와는 방향 잠금으로 충돌을 막는다.
+//   로딩·빈 화면·목록 전환으로 ref 대상 DOM이 바뀌어도 놓치지 않도록 window에 리스너를 걸고 터치 시점에 ref를 확인한다.
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { LOCK_PX, PULL_THRESHOLD, pullDistance, shouldTriggerPull } from '../../lib/edgeSwipe'
 
@@ -24,17 +23,17 @@ export function usePullToRefresh(
 
   useEffect(() => {
     if (!enabled) return
-    const el = scrollRef.current
-    if (!el) return
 
-    let g: null | { x0: number; y0: number; active: boolean; dist: number } = null
+    let g: null | { el: HTMLElement; x0: number; y0: number; active: boolean; dist: number } = null
 
     const onStart = (e: TouchEvent) => {
       g = null
+      const el = scrollRef.current
+      if (!el || !(e.target instanceof Node) || !el.contains(e.target)) return
       if (busyRef.current || e.touches.length !== 1 || el.scrollTop > 1) return
       if (document.querySelector('[aria-modal="true"]')) return
       const t = e.touches[0]
-      g = { x0: t.clientX, y0: t.clientY, active: false, dist: 0 }
+      g = { el, x0: t.clientX, y0: t.clientY, active: false, dist: 0 }
     }
 
     const onMove = (e: TouchEvent) => {
@@ -45,7 +44,7 @@ export function usePullToRefresh(
       if (!g.active) {
         if (Math.hypot(dx, dy) < LOCK_PX) return
         // 가로로 움직이거나 위로 스크롤하면 곧바로 포기해 홈 탭 스와이프·일반 스크롤을 방해하지 않는다.
-        if (dy <= 0 || Math.abs(dx) >= Math.abs(dy) || el.scrollTop > 1) { g = null; return }
+        if (dy <= 0 || Math.abs(dx) >= Math.abs(dy) || g.el.scrollTop > 1) { g = null; return }
         g.active = true
       }
       if (dy <= 0) {
@@ -82,15 +81,15 @@ export function usePullToRefresh(
         })
     }
 
-    el.addEventListener('touchstart', onStart, { passive: true })
-    el.addEventListener('touchmove', onMove, { passive: false })
-    el.addEventListener('touchend', onEnd)
-    el.addEventListener('touchcancel', onEnd)
+    window.addEventListener('touchstart', onStart, { passive: true })
+    window.addEventListener('touchmove', onMove, { passive: false })
+    window.addEventListener('touchend', onEnd)
+    window.addEventListener('touchcancel', onEnd)
     return () => {
-      el.removeEventListener('touchstart', onStart)
-      el.removeEventListener('touchmove', onMove)
-      el.removeEventListener('touchend', onEnd)
-      el.removeEventListener('touchcancel', onEnd)
+      window.removeEventListener('touchstart', onStart)
+      window.removeEventListener('touchmove', onMove)
+      window.removeEventListener('touchend', onEnd)
+      window.removeEventListener('touchcancel', onEnd)
     }
   }, [enabled, scrollRef])
 

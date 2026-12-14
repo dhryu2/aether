@@ -4,7 +4,8 @@ import { useEffect, useRef, type RefObject } from 'react'
 import {
   EDGE_PX,
   LOCK_PX,
-  hasHorizontalScrollAncestor,
+  canScrollHorizontally,
+  isEditableTarget,
   releaseVelocity,
   shouldComplete,
   standalone,
@@ -24,10 +25,19 @@ export function useReviewDetailBack(
 
   useEffect(() => {
     if (!enabled) return
-    const detail = detailRef.current
-    if (!detail) return
 
-    let g: null | { x0: number; y0: number; w: number; dragging: boolean; dx: number; lastX: number; lastT: number; v: number } = null
+    let g: null | {
+      detail: HTMLElement
+      target: EventTarget | null
+      x0: number
+      y0: number
+      w: number
+      dragging: boolean
+      dx: number
+      lastX: number
+      lastT: number
+      v: number
+    } = null
 
     const paint = (dx: number) => {
       const p = swipeProgress(dx, g!.w)
@@ -39,13 +49,15 @@ export function useReviewDetailBack(
 
     const onStart = (e: TouchEvent) => {
       g = null
+      const detail = detailRef.current
+      if (!detail || !(e.target instanceof Node) || !detail.contains(e.target)) return
       if (e.touches.length !== 1 || document.querySelector('[aria-modal="true"]')) return
       const t = e.touches[0]
       if (!standalone() && t.clientX <= EDGE_PX) return
-      if (hasHorizontalScrollAncestor(e.target, detail)) return
+      if (isEditableTarget(e.target)) return
       const w = detail.getBoundingClientRect().width
       if (w <= 0) return
-      g = { x0: t.clientX, y0: t.clientY, w, dragging: false, dx: 0, lastX: t.clientX, lastT: e.timeStamp, v: 0 }
+      g = { detail, target: e.target, x0: t.clientX, y0: t.clientY, w, dragging: false, dx: 0, lastX: t.clientX, lastT: e.timeStamp, v: 0 }
     }
 
     const onMove = (e: TouchEvent) => {
@@ -56,6 +68,7 @@ export function useReviewDetailBack(
       if (!g.dragging) {
         if (Math.hypot(dx, dy) < LOCK_PX) return
         if (Math.abs(dy) >= Math.abs(dx) || dx < 0) { g = null; return }
+        if (canScrollHorizontally(g.target, g.detail, dx)) { g = null; return }
         g.dragging = true
       }
       e.preventDefault()
@@ -78,15 +91,15 @@ export function useReviewDetailBack(
       if (back) onBackRef.current()
     }
 
-    detail.addEventListener('touchstart', onStart, { passive: true })
-    detail.addEventListener('touchmove', onMove, { passive: false })
-    detail.addEventListener('touchend', onEnd)
-    detail.addEventListener('touchcancel', onEnd)
+    window.addEventListener('touchstart', onStart, { passive: true })
+    window.addEventListener('touchmove', onMove, { passive: false })
+    window.addEventListener('touchend', onEnd)
+    window.addEventListener('touchcancel', onEnd)
     return () => {
-      detail.removeEventListener('touchstart', onStart)
-      detail.removeEventListener('touchmove', onMove)
-      detail.removeEventListener('touchend', onEnd)
-      detail.removeEventListener('touchcancel', onEnd)
+      window.removeEventListener('touchstart', onStart)
+      window.removeEventListener('touchmove', onMove)
+      window.removeEventListener('touchend', onEnd)
+      window.removeEventListener('touchcancel', onEnd)
     }
   }, [enabled, detailRef, listRef, dimRef])
 }

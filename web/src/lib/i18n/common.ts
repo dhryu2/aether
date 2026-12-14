@@ -9,6 +9,6 @@ export const common: Dict = {
   'common.start': { ko: '시작', en: 'Start' },
   'common.restart': { ko: '재시작', en: 'Restart' },
   'common.refresh': { ko: '새로고침', en: 'Refresh' },
-  'common.loadFailed': { ko: '화면을 불러오지 못했습니다. 연결을 확인하고 다시 열어 주세요.', en: 'Could not load this screen. Check your connection and open it again.' },
+  'common.loadFailed': { ko: '화면을 불러오지 못했어요. 연결을 확인하고 다시 열어 주세요.', en: 'Could not load this screen. Check your connection and open it again.' },
   'common.delete': { ko: '삭제', en: 'Delete' },
 }

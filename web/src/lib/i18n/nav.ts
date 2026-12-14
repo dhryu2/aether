@@ -6,13 +6,13 @@ export const nav: Dict = {
   'nav.session.status.unreachable': { ko: '열 수 없음', en: 'Unreadable' },
   'nav.session.status.waiting': { ko: '답변 필요', en: 'Awaiting response' },
   'nav.session.status.running': { ko: '작업 중', en: 'Working' },
-  'nav.session.status.background': { ko: '백그라운드 작업 중 · {n}개', en: 'Working in background · {n}' },
+  'nav.session.status.background': { ko: '백그라운드 작업 · {n}개', en: 'Working in background · {n}' },
   'nav.session.status.active': { ko: '활성', en: 'Active' },
-  'nav.session.status.interrupted': { ko: '미재개', en: 'Not resumed' },
+  'nav.session.status.interrupted': { ko: '중단됨', en: 'Not resumed' },
   'nav.session.status.crashed': { ko: '비정상 종료', en: 'Crashed' },
   'nav.session.status.ended': { ko: '종료됨', en: 'Ended' },
-  'nav.session.status.idle': { ko: '쉬는 중', en: 'Idle' },
-  'nav.session.status.broken': { ko: '끊김', en: 'Disconnected' },
+  'nav.session.status.idle': { ko: '유휴', en: 'Idle' },
+  'nav.session.status.broken': { ko: '연결 끊김', en: 'Disconnected' },
 
   // 기다린 시간(WaitAge) — 상대 시간만
   'nav.wait.now': { ko: '방금', en: 'just now' },
@@ -82,11 +82,11 @@ export const nav: Dict = {
   'nav.topbar.workspaceApply': { ko: '원본 폴더에 반영', en: 'Apply to original' },
   'nav.topbar.workspaceDiscard': { ko: '복사본 버리기', en: 'Discard copy' },
   'nav.topbar.workspaceApplyTitle': {
-    ko: '복사본의 변경을 원래 고른 폴더에 적용해요. 원본 폴더에 다른 변경이 있으면 실패해요.',
+    ko: '복사본의 변경 사항을 원본 폴더에 적용해요. 원본 폴더에 다른 변경이 있으면 실패해요.',
     en: 'Apply the copy’s changes to the original folder. Fails if the original folder has other changes.',
   },
   'nav.topbar.workspaceDiscardTitle': {
-    ko: '확인하면 복사본 폴더를 버려요. 반영하지 않은 변경도 사라지고, 원본 폴더는 바뀌지 않아요.',
+    ko: '확인하면 복사본 폴더를 삭제해요. 반영하지 않은 변경도 사라지며 원본 폴더는 바뀌지 않아요.',
     en: 'After confirmation, the copy folder is removed. Unapplied changes are discarded. The original folder is not changed.',
   },
 
@@ -97,14 +97,14 @@ export const nav: Dict = {
   'nav.sidebar.waitingRail': { ko: '대기 중인 세션', en: 'Sessions waiting' },
   'nav.sidebar.railItem': { ko: '{title}, {status} {age}', en: '{title}, {status} {age}' },
   'nav.sidebar.railMore': { ko: '대기 세션 {n}개 더 보기', en: '{n} more waiting' },
-  'nav.sidebar.activeStrip': { ko: '기다림 · 작업 중', en: 'Waiting & working' },
-  'nav.mobile.tab.waiting': { ko: '기다림', en: 'Waiting' },
+  'nav.sidebar.activeStrip': { ko: '대기 · 작업 중', en: 'Waiting & working' },
+  'nav.mobile.tab.waiting': { ko: '대기', en: 'Waiting' },
   'nav.mobile.tab.sessions': { ko: '세션', en: 'Sessions' },
   'nav.mobile.tab.review': { ko: '검토', en: 'Review' },
   'nav.mobile.back': { ko: '목록', en: 'Back' },
   'nav.mobile.waitingOthers': { ko: '{n}개 대기', en: '{n} waiting' },
-  'nav.mobile.waitingEmptyTitle': { ko: '기다리는 요청이 없어요', en: 'Nothing waiting' },
-  'nav.mobile.waitingEmptyDesc': { ko: '승인, 질문, 확인이 필요한 세션이 생기면 여기에 모여요.', en: 'Sessions waiting for approval, answers, or review show up here.' },
+  'nav.mobile.waitingEmptyTitle': { ko: '대기 중인 요청이 없어요', en: 'Nothing waiting' },
+  'nav.mobile.waitingEmptyDesc': { ko: '승인, 질문, 확인이 필요한 세션이 생기면 여기에 표시돼요.', en: 'Sessions waiting for approval, answers, or review show up here.' },
   'nav.outline.label': { ko: '턴 목차', en: 'Turn outline' },
   'nav.outline.button': { ko: '목차 {n}', en: '{n} turns' },
   'nav.outline.edits': { ko: '파일 {n}', en: '{n} files' },
@@ -143,7 +143,7 @@ export const nav: Dict = {
     en: 'Collapse {name}, {n} work items. Current project',
   },
   'nav.sidebar.attention.waiting': { ko: '대기 {n}', en: 'Waiting {n}' },
-  'nav.sidebar.attention.running': { ko: '일함 {n}', en: 'Working {n}' },
+  'nav.sidebar.attention.running': { ko: '작업 중 {n}', en: 'Working {n}' },
   'nav.sidebar.attention.done': { ko: '완료 {n}', en: 'Done {n}' },
   'nav.sidebar.attention.failed': { ko: '실패 {n}', en: 'Failed {n}' },
 
@@ -175,12 +175,12 @@ export const nav: Dict = {
   'nav.topbar.policyScope.local': { ko: '이 폴더 개인 설정', en: 'this folder (personal)' },
   'nav.topbar.attentionChip': { ko: '확인 필요 {n}건', en: 'Needs you {n}' },
   'nav.topbar.attentionChipTitle': {
-    ko: '답변을 기다리는 세션 — 누르면 그 대화로 가요',
+    ko: '확인이 필요한 세션 — 누르면 해당 대화로 이동해요',
     en: 'Work waiting for you — tap to open that conversation',
   },
   'nav.topbar.brain': { ko: '워크스페이스', en: 'Workspace' },
   'nav.topbar.brainTitle': {
-    ko: '워크스페이스 — 끝난 작업의 변경과 실패를 모아 보기',
+    ko: '워크스페이스 — 끝난 작업의 변경 사항과 실패 내역을 모아 봐요',
     en: 'Workspace — review changes and failures from finished work',
   },
   'nav.sidebar.searchPast': { ko: '지난 대화 검색', en: 'Search past conversations' },
@@ -233,7 +233,7 @@ export const nav: Dict = {
   'nav.app.loadMask.loadingText': { ko: '불러오는 중…', en: 'Loading…' },
 
   // App.tsx — 비활성 상태
-  'nav.app.noActive.desc': { ko: '세션을 고르거나 새로 시작하세요.', en: 'Select a work item or start a new one.' },
+  'nav.app.noActive.desc': { ko: '세션을 선택하거나 새로 시작하세요.', en: 'Select a work item or start a new one.' },
 
   // AuthGate. 앱에 들어가기 전의 전체 화면
   'nav.auth.loginBody': {
@@ -245,15 +245,15 @@ export const nav: Dict = {
   'nav.auth.hidePassword': { ko: '비밀번호 숨기기', en: 'Hide password' },
   'nav.auth.forgot': { ko: '비밀번호를 잊었어요', en: 'Forgot your password?' },
   'nav.auth.forgotHelp': {
-    ko: 'Aether를 설치한 컴퓨터에서 아래 방법으로 새 비밀번호를 정하세요.\n맥: 터미널에서 /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\n윈도우: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
+    ko: 'Aether를 설치한 컴퓨터에서 아래 명령으로 새 비밀번호를 설정하세요.\n맥: 터미널에서 /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\n윈도우: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
     en: 'On the computer where Aether is installed, use the steps below to set a new password.\nMac: in Terminal, run /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\nWindows: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
   },
   'nav.auth.loginSubmit': { ko: '로그인', en: 'Continue' },
-  'nav.auth.loginBusy': { ko: '확인하는 중', en: 'Checking' },
+  'nav.auth.loginBusy': { ko: '확인 중', en: 'Checking' },
   'nav.auth.loginFailed': { ko: '비밀번호가 맞지 않아요.', en: 'That password is not right.' },
   'nav.auth.capsLock': { ko: 'Caps Lock이 켜져 있어요.', en: 'Caps Lock is on.' },
   'nav.auth.tooManyAttempts': {
-    ko: '너무 많이 틀렸어요. 잠시 뒤에 다시 해 주세요.',
+    ko: '시도 횟수를 초과했어요. 잠시 후 다시 시도해 주세요.',
     en: 'Too many tries. Please wait a while and try again.',
   },
   'nav.auth.needTailnetTitle': { ko: 'Tailscale에 연결한 뒤 열어 주세요', en: 'Open on your Tailscale network' },
@@ -278,11 +278,11 @@ export const nav: Dict = {
   'nav.inbox.failed': { ko: '실패', en: 'Failed' },
   'nav.inbox.allowSelected': { ko: '선택한 {n}개 승인', en: 'Allow {n} selected' },
   'nav.inbox.confirmTitle': { ko: '요청 {n}개를 승인할까요?', en: 'Allow {n} requests?' },
-  'nav.inbox.confirmMessage': { ko: '승인하면 되돌릴 수 없어요. 고른 요청만 승인하고, 그 뒤에 온 요청은 넣지 않아요.', en: "This can't be undone. Only the requests you picked are allowed. Requests that arrive later aren't included." },
+  'nav.inbox.confirmMessage': { ko: '승인하면 되돌릴 수 없어요. 선택한 요청만 승인하며, 이후에 도착한 요청은 포함되지 않아요.', en: "This can't be undone. Only the requests you picked are allowed. Requests that arrive later aren't included." },
   'nav.inbox.confirmLabel': { ko: '{n}개 승인', en: 'Allow {n}' },
   'nav.inbox.openSession': { ko: '세션에서 보기', en: 'View in session' },
-  'nav.inbox.needsSession': { ko: '전체 내용은 세션에서 확인해요', en: 'Review the full request in the session' },
-  'nav.inbox.select': { ko: '이 요청 고르기', en: 'Select this request' },
+  'nav.inbox.needsSession': { ko: '전체 내용은 세션에서 확인하세요', en: 'Review the full request in the session' },
+  'nav.inbox.select': { ko: '이 요청 선택', en: 'Select this request' },
   // nav.inbox.failed는 상태 라벨('실패')이 이미 쓰고 있어 키를 달리한다.
   'nav.inbox.failedCount': { ko: '{n}개를 처리하지 못했어요. 다시 시도해 주세요.', en: "Couldn't handle {n}. Please try again." },
 }

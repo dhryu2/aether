@@ -91,8 +91,8 @@ export const stream: Dict = {
 
   // 대기 큐 버블
   'stream.queued.cancel': { ko: '대기 취소', en: 'Cancel queued message' },
-  'stream.queued.images': { ko: '사진 {count}장', en: 'Images: {count}' },
-  'stream.queued.texts': { ko: '글자 파일 {count}개', en: 'Text files: {count}' },
+  'stream.queued.images': { ko: '이미지 {count}개', en: 'Images: {count}' },
+  'stream.queued.texts': { ko: '텍스트 파일 {count}개', en: 'Text files: {count}' },
   'stream.queued.title': { ko: '대기 중: 현재 응답이 끝나면 자동으로 전송돼요', en: 'Queued — will send automatically once the current turn finishes' },
   'stream.queued.edit': { ko: '대기 메시지 수정', en: 'Edit queued message' },
   'stream.queued.sendNow': { ko: '지금 보내기', en: 'Send queued messages now' },
@@ -128,9 +128,9 @@ export const stream: Dict = {
 
   // running 오브
   'stream.runningOrb.text': { ko: '생각하는 중…', en: 'running · thinking…' },
-  'stream.runningOrb.workingText': { ko: '작업하는 중…', en: 'running · working…' },
-  'stream.runningOrb.waitingText': { ko: '답을 기다리는 중…', en: 'waiting for your answer…' },
-  'stream.runningOrb.goAnswer': { ko: '답하러 가기', en: 'Go to answer' },
+  'stream.runningOrb.workingText': { ko: '작업 중…', en: 'running · working…' },
+  'stream.runningOrb.waitingText': { ko: '응답 대기 중…', en: 'waiting for your answer…' },
+  'stream.runningOrb.goAnswer': { ko: '응답하러 가기', en: 'Go to answer' },
 
   // 스켈레톤 · 이전 대화 로딩
   'stream.skeleton.loading': { ko: '대화 불러오는 중', en: 'Loading conversation' },
@@ -157,6 +157,6 @@ export const stream: Dict = {
   'stream.diff.truncated': { ko: '파일이 커서 변경 내용을 생략했어요', en: 'File too large, diff omitted (truncated)' },
   'stream.diff.noPreview': { ko: '변경 미리보기 없음', en: 'No change preview' },
   'stream.diff.replaceAll': { ko: '일치하는 곳을 모두 바꿔요', en: 'Replaces every match' },
-  'stream.diff.beforeUnknown': { ko: '수정 전 내용이 기록에 없어 전체를 표시합니다', en: 'The content before the edit is not in the record, so the whole content is shown' },
+  'stream.diff.beforeUnknown': { ko: '수정 전 내용이 기록에 없어 전체 내용을 표시해요', en: 'The content before the edit is not in the record, so the whole content is shown' },
   'stream.diff.inexact': { ko: '미리보기가 실제 결과와 다를 수 있어요', en: 'Preview may differ from the actual result (inexact)' },
 }

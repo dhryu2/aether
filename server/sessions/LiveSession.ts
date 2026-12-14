@@ -543,18 +543,22 @@ export class LiveSession {
     this.turnOpen = true;
     this.lastTurnOutcome = null;
     this.attentionHold = undefined; // 새 턴이 열리면 막힘 표시를 푼다(아래 저장이 함께 반영)
-    this.maybeAdoptGeneratedName(text);
+    this.maybeAdoptGeneratedName(text, texts);
     this.persistMeta("turn 시작");
   }
 
-  /** 사람이 이름을 안 붙였고 자동 제목도 없으면 첫 말에서 뽑는다. 이후 말은 덮지 않는다. */
-  private maybeAdoptGeneratedName(text: string) {
+  /**
+   * 사람이 이름을 안 붙였고 자동 제목도 없으면 첫 말에서 뽑는다. 이후 말은 덮지 않는다.
+   * 큰 글을 붙여넣으면 본문 칸이 비고 글자 파일 첨부로만 들어오므로, 본문이 비면 첫 첨부 내용을 대신 쓴다.
+   */
+  private maybeAdoptGeneratedName(text: string, texts?: TextAttachment[]) {
     if (this.name?.trim() || this.generatedName?.trim()) return;
-    const gen = deriveWorkTitle(text);
+    const source = text.trim() ? text : (texts?.[0]?.data ?? "");
+    const gen = deriveWorkTitle(source);
     if (!gen) return;
     this.generatedName = gen;
     this.upsertSearchSession(gen);
-    if (readTitleSummarize()) void this.adoptSummarizedName(stripLeadingCommand(text), gen);
+    if (readTitleSummarize()) void this.adoptSummarizedName(stripLeadingCommand(source), gen);
   }
 
   /** 임시 제목을 요약 제목으로 바꾼다. 턴을 기다리게 하지 않고, 실패하면 임시 제목이 남는다. */

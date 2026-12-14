@@ -69,6 +69,19 @@ console.log("\n=== 첫 프롬프트 ===");
   sessionManager.delete(live.id);
 }
 
+console.log("\n=== 큰 글 첨부만 온 첫 말 ===");
+{
+  const d = holdDistill();
+  const live = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
+  await live.push("", undefined, undefined, undefined, { texts: [{ name: "paste.txt", data: firstPrompt }] });
+  check(displayNameOf(live.id) === draft, "본문이 비어도 첨부 내용에서 임시 제목을 뽑는다", displayNameOf(live.id));
+  check(d.calls.length === 1 && d.calls[0].includes(firstPrompt), "요약도 첨부 내용으로 부른다");
+  d.release("세션 제목 개선");
+  await sleep(10);
+  check(displayNameOf(live.id) === "세션 제목 개선", "요약 제목으로 바뀐다", displayNameOf(live.id));
+  sessionManager.delete(live.id);
+}
+
 console.log("\n=== 직접 지은 이름 ===");
 {
   const d = holdDistill();

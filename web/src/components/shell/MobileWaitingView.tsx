@@ -1,5 +1,5 @@
 // 모바일 상위 화면 '기다림' 탭 — 승인·질문·완료·실패 세션을 한곳에 모아 바로 확인·결정한다.
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ShieldCheck } from 'lucide-react'
 import { actions, useStore } from '../../lib/store'
 import { inboxLabel, inboxRows, inlinePermissionOk, liveSelection, plainPreview, resolveInOrder } from '../../lib/activityInbox'
@@ -12,6 +12,8 @@ import { WaitAge } from '../WaitAge'
 import { InboxPermissions } from '../InboxPermissions'
 import { ConnectionIndicator } from '../ConnectionIndicator'
 import { ChamdingMascot } from '../ChamdingMascot'
+import { PullRefreshIndicator } from './PullRefreshIndicator'
+import { usePullToRefresh } from './usePullToRefresh'
 import type { PermissionRequest, WorkspaceRoom } from '../../lib/types'
 
 export function MobileWaitingView() {
@@ -79,6 +81,12 @@ export function MobileWaitingView() {
     })
   }
 
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const onPullRefresh = useCallback(async () => {
+    await Promise.all([actions.refreshSessions(), permIds.length > 0 ? refresh(permIds) : Promise.resolve()])
+  }, [permKey]) // eslint-disable-line react-hooks/exhaustive-deps
+  const pull = usePullToRefresh(scrollRef, onPullRefresh, s.isNarrow)
+
   const openRoom = (row: WorkspaceRoom) => {
     if (row.status === 'corrupted') return
     actions.selectSession(row.id)
@@ -102,7 +110,9 @@ export function MobileWaitingView() {
         <ConnectionIndicator state={s.conn} compact />
       </header>
 
-      <div className="scroll-area flex-1 overflow-y-auto" style={{ padding: '14px 14px calc(14px + var(--mobile-tabbar-h))' }}>
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <PullRefreshIndicator state={pull} />
+        <div ref={scrollRef} className="scroll-area flex-1 overflow-y-auto" style={{ padding: '14px 14px calc(14px + var(--mobile-tabbar-h))' }}>
         {items.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 20px' }}>
             <ChamdingMascot state="success" size={68} interactive playOnMount priority={1} />
@@ -144,7 +154,7 @@ export function MobileWaitingView() {
                   <button
                     type="button"
                     onClick={() => openRoom(row)}
-                    className="flex w-full items-start text-left"
+                    className="press flex w-full items-start text-left"
                     style={{ gap: 10, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
                   >
                     <span style={{ marginTop: 6 }}>
@@ -201,6 +211,7 @@ export function MobileWaitingView() {
             })}
           </div>
         )}
+        </div>
       </div>
     </div>
   )

@@ -1,6 +1,6 @@
 // 작업 대기열 탭. 맡겨 둔 작업의 줄을 보고, 시작·멈추기·빼기·세션 열기를 한다.
 //   QueueView는 저장소와 5초 다시 읽기만 맡고, 화면은 props만 받는 QueueBody가 그린다(서버 렌더 시험용).
-import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import type { TaskQueueResponse } from '@shared/http'
 import { C, R } from '../../design/tokens'
 import { nextOccurrence, timeInputValue } from '../../lib/autoResume'
@@ -13,6 +13,8 @@ import { sessionWorkTitle } from '../../lib/workTitle'
 import { roomIdForExecution } from '../../lib/workspaceRooms'
 import { Button, SegmentedControl, Skeleton } from '../ui'
 import { ChamdingMascot } from '../ChamdingMascot'
+import { PullRefreshIndicator } from '../shell/PullRefreshIndicator'
+import { usePullToRefresh } from '../shell/usePullToRefresh'
 
 const POLL_MS = 30_000 // 주 갱신은 presence SSE(store.ts refreshTaskQueueSoon)가 맡고, 30초 안전 동기화만 둔다.
 const HOUR_MS = 3_600_000
@@ -108,21 +110,26 @@ export function QueueBody({ q, failed, narrow, padBottom = false, sessions, onRe
 }) {
   const t = useT()
   const h = narrow ? 44 : 40
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const pull = usePullToRefresh(scrollRef, onRetry, padBottom)
   if (!q) {
     return (
-      <div className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
-        {failed ? (
-          <div className="flex flex-col items-start" style={{ gap: 12 }}>
-            <div style={{ fontSize: 14, color: C.label2 }}>{t('brain.queue.loadFailed')}</div>
-            <Button tone="gray" height={h} onClick={onRetry}>{t('brain.queue.retry')}</Button>
-          </div>
-        ) : (
-          <div role="status" aria-label={t('brain.loading')} className="flex flex-col" style={{ gap: 10 }}>
-            <Skeleton width="60%" height={20} />
-            <Skeleton width="100%" height={72} radius={R.field} />
-            <Skeleton width="100%" height={72} radius={R.field} />
-          </div>
-        )}
+      <div className="relative h-full overflow-hidden">
+        {padBottom && <PullRefreshIndicator state={pull} />}
+        <div ref={scrollRef} className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
+          {failed ? (
+            <div className="flex flex-col items-start" style={{ gap: 12 }}>
+              <div style={{ fontSize: 14, color: C.label2 }}>{t('brain.queue.loadFailed')}</div>
+              <Button tone="gray" height={h} onClick={onRetry}>{t('brain.queue.retry')}</Button>
+            </div>
+          ) : (
+            <div role="status" aria-label={t('brain.loading')} className="flex flex-col" style={{ gap: 10 }}>
+              <Skeleton width="60%" height={20} />
+              <Skeleton width="100%" height={72} radius={R.field} />
+              <Skeleton width="100%" height={72} radius={R.field} />
+            </div>
+          )}
+        </div>
       </div>
     )
   }
@@ -138,7 +145,9 @@ export function QueueBody({ q, failed, narrow, padBottom = false, sessions, onRe
   const reason = idle && q.stopReason && q.stopReason !== 'manual' ? t(`brain.queue.stopReason.${q.stopReason}`) : null
 
   return (
-    <div className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
+    <div className="relative h-full overflow-hidden">
+      {padBottom && <PullRefreshIndicator state={pull} />}
+      <div ref={scrollRef} className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
       <div className="flex flex-col" style={{ gap: 16, maxWidth: 720 }}>
         <div role="status">
           <div style={{ fontSize: 16, fontWeight: 600, color: C.label }}>{statusText}</div>
@@ -204,6 +213,7 @@ export function QueueBody({ q, failed, narrow, padBottom = false, sessions, onRe
             })}
           </ol>
         )}
+        </div>
       </div>
     </div>
   )

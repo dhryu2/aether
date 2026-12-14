@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useEdgeBack, BACK_PARALLAX_PCT } from './components/shell/useEdgeBack'
+import { MOBILE_TOP_TABS, useHomeTabSwipe } from './components/shell/useHomeTabSwipe'
 import { actions, useStore, showLoadMask } from './lib/store'
 import { paneLayout, visibleCapacity, visibleSessionIds } from './lib/splitPane'
 import { useBodyScrollLock, useExitAnim } from './lib/hooks'
@@ -42,8 +43,6 @@ function PaneNoteAnnouncer() {
     </div>
   )
 }
-
-const TOP_TABS = ['waiting', 'sessions', 'review'] as const
 
 /** 대화방 층의 마운트와 열림. 들어올 때는 화면 밖에 그린 뒤 두 프레임 지나 밀어 넣고, 나갈 때는 이동이 끝난 뒤 내린다. */
 function useChatLayer(inChat: boolean) {
@@ -100,22 +99,17 @@ export default function App() {
   const inChat = narrow && s.mobileInChat
   const layer = useChatLayer(inChat)
   const topRef = useRef<HTMLDivElement>(null)
+  const trackRef = useRef<HTMLDivElement>(null)
   const chatRef = useRef<HTMLDivElement>(null)
   const dimRef = useRef<HTMLDivElement>(null)
   useEdgeBack(narrow, chatRef, topRef, dimRef)
+  useHomeTabSwipe(narrow, topRef, trackRef)
   // 대화방에서 나오면 입력창 포커스를 풀어 키보드가 전환과 함께 내려가게 한다.
   useEffect(() => {
     const el = document.activeElement
     if (!inChat && (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) el.blur()
   }, [inChat])
-  // 상위 탭이 바뀌면 이동 방향(좌/우)대로 본문이 살짝 미끄러져 들어온다. 처음 그릴 때는 움직이지 않는다.
-  const tabIdx = TOP_TABS.indexOf(s.mobileTopTab)
-  const [prevTab, setPrevTab] = useState(tabIdx)
-  const [tabDir, setTabDir] = useState<'tab-in-r' | 'tab-in-l' | undefined>(undefined)
-  if (prevTab !== tabIdx) {
-    setPrevTab(tabIdx)
-    setTabDir(tabIdx > prevTab ? 'tab-in-r' : 'tab-in-l')
-  }
+  const tabIdx = Math.max(0, MOBILE_TOP_TABS.indexOf(s.mobileTopTab))
 
   const chatBody = (
       <div className="flex min-h-0 flex-1">
@@ -174,18 +168,34 @@ export default function App() {
                 aria-hidden={inChat ? true : undefined}
                 style={{ background: 'var(--c-bg)', transform: inChat ? `translateX(-${BACK_PARALLAX_PCT}%)` : 'none' }}
               >
-                <div key={s.mobileTopTab} className={`flex h-full flex-col ${tabDir ?? ''}`}>
-                  <div className="relative flex min-h-0 flex-1 flex-col">
-                    {s.mobileTopTab === 'waiting' ? (
-                      <MobileWaitingView />
-                    ) : s.mobileTopTab === 'review' ? (
-                      <BrainMobileView />
-                    ) : (
-                      <Sidebar fullScreen />
-                    )}
-                    {mask.mounted && <LoadMask reconnecting={!s.booting} closing={mask.closing} />}
+                <div
+                  ref={trackRef}
+                  className="home-pager-track flex h-full w-full"
+                  style={{ transform: `translate3d(${-tabIdx * 100}%, 0, 0)` }}
+                >
+                  <div
+                    className="relative flex h-full w-full shrink-0 flex-col overflow-hidden"
+                    inert={tabIdx !== 0 ? true : undefined}
+                    aria-hidden={tabIdx !== 0 ? true : undefined}
+                  >
+                    <MobileWaitingView />
+                  </div>
+                  <div
+                    className="relative flex h-full w-full shrink-0 flex-col overflow-hidden"
+                    inert={tabIdx !== 1 ? true : undefined}
+                    aria-hidden={tabIdx !== 1 ? true : undefined}
+                  >
+                    <Sidebar fullScreen />
+                  </div>
+                  <div
+                    className="relative flex h-full w-full shrink-0 flex-col overflow-hidden"
+                    inert={tabIdx !== 2 ? true : undefined}
+                    aria-hidden={tabIdx !== 2 ? true : undefined}
+                  >
+                    <BrainMobileView />
                   </div>
                 </div>
+                {mask.mounted && <LoadMask reconnecting={!s.booting} closing={mask.closing} />}
                 <MobileTabBar />
                 <div ref={dimRef} className="nav-dim" aria-hidden style={{ position: 'absolute', inset: 0, zIndex: 6, pointerEvents: 'none', background: alpha.ink(0.18), opacity: inChat ? 1 : 0 }} />
               </div>

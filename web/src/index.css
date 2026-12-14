@@ -1225,9 +1225,18 @@ a,
 .nav-dim { transition: opacity var(--dur-nav) var(--ease-spring); }
 @media (prefers-reduced-motion: reduce) { .nav-layer, .nav-dim { transition: none; } }
 
-/* 폰 하단 탭 막대의 선택 알약(MobileTabBar.tsx). 선택이 바뀌면 가로로 미끄러진다. 첫 그림에서는 바뀐 적이 없어 제자리다. */
+/* 폰 하단 탭 막대의 선택 알약(MobileTabBar.tsx)과 3탭 가로 페이저(App.tsx). 드래그 중에는 전환을 꺼 손가락을 1:1로 따른다. */
 .mtab-pill { transition: transform var(--dur-tab) var(--ease-spring); }
-@media (prefers-reduced-motion: reduce) { .mtab-pill { transition: none; } }
+.home-pager-track { transition: transform var(--dur-tab) var(--ease-spring); will-change: transform; }
+[data-pager-dragging='1'] .home-pager-track,
+[data-pager-dragging='1'] .mtab-pill { transition: none; }
+.pull-pill { transition: transform var(--dur-tab) var(--ease-spring), opacity var(--dur-in) var(--ease-state); }
+.pull-pill[data-pulling='1'] { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .mtab-pill,
+  .home-pager-track,
+  .pull-pill { transition: none; }
+}
 
 /* Agent Brain 세로 탭의 선택 상자(brain/BrainTabs.tsx). 칸 높이가 고정이라 세로로만 미끄러진다. */
 .tab-pill { transition: transform var(--dur-panel) var(--ease-enter); }

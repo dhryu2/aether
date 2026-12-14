@@ -48,7 +48,7 @@ export function MobileTabBar() {
           top: 4,
           bottom: 4,
           width: `calc((100% - 8px - ${2 * GAP}px) / 3)`,
-          transform: `translateX(calc(${Math.max(0, TABS.findIndex((x) => x.id === tab))} * (100% + ${GAP}px)))`,
+          transform: `translateX(calc(var(--home-tab-pos, ${Math.max(0, TABS.findIndex((x) => x.id === tab))}) * (100% + ${GAP}px)))`,
           borderRadius: R.full,
           background: C.tintSoft,
           pointerEvents: 'none',

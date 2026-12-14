@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKey } from 'react'
 import { CircleAlert, Columns2 } from 'lucide-react'
 import type { ReviewRow } from '@shared/brain'
-import { C, R } from '../../design/tokens'
+import { C, MS, R, alpha } from '../../design/tokens'
 import { api } from '../../lib/api'
 import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -13,14 +13,34 @@ import { openBlockReason } from '../../lib/searchPalette'
 import { findRoom } from '../../lib/workspaceRooms'
 import { Button, EmptyState, Skeleton } from '../ui'
 import { ChamdingMascot } from '../ChamdingMascot'
+import { PullRefreshIndicator } from '../shell/PullRefreshIndicator'
+import { usePullToRefresh } from '../shell/usePullToRefresh'
+import { BACK_PARALLAX_PCT } from '../shell/useEdgeBack'
 import { ReviewDetail } from './ReviewDetail'
 import { CompareSheet } from './CompareSheet'
 import { loadFanoutGroups } from '../../lib/fanoutStart'
 import { useBrainChrome } from './useBrainChrome'
+import { useReviewDetailBack } from './useReviewDetailBack'
 
 const optionId = (id: string) => `review-opt-${id}`
 // previous는 처리 전 위치, saved는 이번 완료가 저장한 위치(되돌릴 때 서버가 아직 그대로인지 확인한다).
 type Done = { id: string; previous: number | null; saved: number | null }
+
+/** 모바일 검토 상세 층의 마운트와 열림(2층 슬라이드). 나갈 때는 이동이 끝난 뒤 내린다. */
+function useDetailLayer(open: boolean) {
+  const [mounted, setMounted] = useState(open)
+  const [entered, setEntered] = useState(open)
+  if (open && !mounted) setMounted(true)
+  useEffect(() => {
+    if (open) {
+      const id = requestAnimationFrame(() => requestAnimationFrame(() => setEntered(true)))
+      return () => cancelAnimationFrame(id)
+    }
+    const id = window.setTimeout(() => { setMounted(false); setEntered(false) }, MS.nav + 60)
+    return () => clearTimeout(id)
+  }, [open])
+  return { mounted, shown: open && entered }
+}
 
 export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
   const s = useStore()
@@ -89,6 +109,21 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
   const flat = useMemo(() => flatReview(groups), [groups])
   const selected = flat.find((r) => r.id === selectedId) ?? (narrow ? null : flat[0] ?? null)
   const showDetail = !!selected && (!narrow || detailOpen)
+  const mobileStack = !docked && s.isNarrow
+  const detailLayer = useDetailLayer(mobileStack && showDetail)
+  const [closingRow, setClosingRow] = useState<ReviewRow | null>(null)
+  if (selected && closingRow?.id !== selected.id) setClosingRow(selected)
+  const activeDetailRow = selected ?? closingRow
+  const listScrollRef = useRef<HTMLDivElement>(null)
+  const listLayerRef = useRef<HTMLDivElement>(null)
+  const detailLayerRef = useRef<HTMLDivElement>(null)
+  const dimLayerRef = useRef<HTMLDivElement>(null)
+  const onPullRefresh = useCallback(async () => {
+    await Promise.all([load(), actions.refreshFileConflicts()])
+  }, [load])
+  const pull = usePullToRefresh(listScrollRef, onPullRefresh, mobileStack && !showDetail)
+  const closeDetail = useCallback(() => setDetailOpen(false), [])
+  useReviewDetailBack(mobileStack && detailLayer.mounted && showDetail, detailLayerRef, listLayerRef, dimLayerRef, closeDetail)
   // 폰에서 상세를 보던 행이 목록에서 사라지면(다른 곳에서 처리됨) 목록 화면으로 돌아간다.
   // 같은 id가 되살아나도 상세가 저절로 다시 열리지 않게 상태도 끈다.
   useEffect(() => {
@@ -181,28 +216,34 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
 
   if (rows === null && loadError) {
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12, padding: '48px 0' }}>
-        <EmptyState icon={<CircleAlert size={28} aria-hidden style={{ color: C.label4 }} />} title={t('brain.review.loadFailed')} padding="0" />
-        <Button tone="gray" height={narrow ? 44 : 36} onClick={() => { setLoadError(false); void load() }}>{t('brain.review.retry')}</Button>
+      <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+        {mobileStack && <PullRefreshIndicator state={pull} />}
+        <div ref={listScrollRef} className="scroll-area flex flex-1 flex-col items-center justify-center" style={{ gap: 12, padding: '48px 0', overflowY: 'auto', paddingBottom: mobileStack ? 'var(--mobile-tabbar-h)' : 48 }}>
+          <EmptyState icon={<CircleAlert size={28} aria-hidden style={{ color: C.label4 }} />} title={t('brain.review.loadFailed')} padding="0" />
+          <Button tone="gray" height={narrow ? 44 : 36} onClick={() => { setLoadError(false); void load() }}>{t('brain.review.retry')}</Button>
+        </div>
       </div>
     )
   }
   if (rows !== null && rows.length === 0) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 16px' }}>
-        <ChamdingMascot state="success" size={64} interactive playOnMount priority={1} />
-        <div style={{ fontSize: 16, fontWeight: 600, color: C.label }}>{t('brain.review.emptyTitle')}</div>
-        <div style={{ fontSize: 13.5, color: C.label3, maxWidth: 280, lineHeight: 1.5 }}>{t('brain.review.emptyDesc')}</div>
+      <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
+        {mobileStack && <PullRefreshIndicator state={pull} />}
+        <div ref={listScrollRef} className="scroll-area flex flex-1 flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 16px', overflowY: 'auto', paddingBottom: mobileStack ? 'var(--mobile-tabbar-h)' : 40 }}>
+          <ChamdingMascot state="success" size={64} interactive playOnMount priority={1} />
+          <div style={{ fontSize: 16, fontWeight: 600, color: C.label }}>{t('brain.review.emptyTitle')}</div>
+          <div style={{ fontSize: 13.5, color: C.label3, maxWidth: 280, lineHeight: 1.5 }}>{t('brain.review.emptyDesc')}</div>
+        </div>
       </div>
     )
   }
 
   const canCompare = (rows?.length ?? 0) >= 2 || loadFanoutGroups().length > 0
 
-  const mobileTabPad = !docked && s.isNarrow ? 'var(--mobile-tabbar-h)' : undefined
+  const mobileTabPad = mobileStack ? 'var(--mobile-tabbar-h)' : undefined
 
   const listPane = (
-    <div className="scroll-area" style={narrow ? { flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', margin: '0 -12px', paddingBottom: mobileTabPad } : { width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', paddingRight: 8 }}>
+    <div ref={listScrollRef} className="scroll-area" style={narrow ? { flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', margin: '0 -12px', paddingBottom: mobileTabPad } : { width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', paddingRight: 8 }}>
       {canCompare && (
         <div style={{ padding: '0 12px 8px', display: 'flex', justifyContent: 'flex-end' }}>
           <Button tone="gray" height={32} paddingX={10} fontSize={12.5} onClick={() => setCompareOpen(true)}>
@@ -247,6 +288,58 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
       )}
     </div>
   )
+
+  if (mobileStack) {
+    return (
+      <div
+        data-review=""
+        data-review-detail-open={showDetail ? '1' : '0'}
+        className="relative flex flex-1 min-h-0 overflow-hidden"
+        style={{ height: '100%' }}
+      >
+        <div className="brain-sr" role="status" aria-live="polite">{live}</div>
+        <div
+          ref={listLayerRef}
+          className="nav-layer absolute inset-0 flex flex-col overflow-hidden"
+          inert={showDetail ? true : undefined}
+          aria-hidden={showDetail ? true : undefined}
+          style={{ background: C.bg, transform: detailLayer.shown ? `translateX(-${BACK_PARALLAX_PCT}%)` : 'none' }}
+        >
+          <PullRefreshIndicator state={pull} />
+          {listPane}
+          <div
+            ref={dimLayerRef}
+            className="nav-dim"
+            aria-hidden
+            style={{ position: 'absolute', inset: 0, zIndex: 3, pointerEvents: 'none', background: alpha.ink(0.14), opacity: detailLayer.shown ? 1 : 0 }}
+          />
+        </div>
+        {detailLayer.mounted && activeDetailRow && (
+          <div
+            ref={detailLayerRef}
+            className="nav-layer absolute inset-0 flex flex-col overflow-hidden"
+            inert={detailLayer.shown ? undefined : true}
+            aria-hidden={detailLayer.shown ? undefined : true}
+            style={{
+              background: C.bg,
+              paddingBottom: mobileTabPad,
+              transform: detailLayer.shown ? 'none' : 'translateX(100%)',
+              boxShadow: `-8px 0 24px ${alpha.ink(0.12)}`,
+            }}
+          >
+            <ReviewDetail
+              row={activeDetailRow}
+              narrow
+              busy={busyId === activeDetailRow.id}
+              onOpen={(seq) => openSession(activeDetailRow, seq)}
+              onDone={() => void markDone(activeDetailRow)}
+            />
+          </div>
+        )}
+        {compareOpen && <CompareSheet rows={rows ?? []} onClose={() => setCompareOpen(false)} />}
+      </div>
+    )
+  }
 
   return (
     <div data-review="" style={{ display: 'flex', flex: 1, minHeight: 0, height: '100%', gap: narrow ? 0 : 20 }}>

@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react'
 import { actions, getState } from '../../lib/store'
 import { useEscape, useScrimClose } from '../../lib/hooks'
 import { Sidebar } from '../Sidebar'
-import { EDGE_PX, LOCK_PX, FLING_PX_PER_MS, standalone } from '../../lib/edgeSwipe'
+import { LOCK_PX, FLING_PX_PER_MS } from '../../lib/edgeSwipe'
 import { Z, alpha } from '../../design/tokens'
 
 // 닫히면 판 폭에 왼쪽 여백까지 더 밀어 그림자 끝도 화면 밖으로 나가게 한다.
@@ -35,8 +35,8 @@ export function MobileDrawer({ open }: { open: boolean }) {
       if (e.touches.length !== 1 || document.querySelector('[aria-modal="true"]')) return
       const t = e.touches[0]
       const startOpen = getState().drawerOpen
-      // 대화방에서는 왼쪽 끝 스와이프가 뒤로가기(useEdgeBack)라 서랍을 열지 않는다. 열린 서랍을 닫는 것만 남긴다.
-      if (!startOpen && (t.clientX > EDGE_PX || !standalone() || getState().mobileInChat)) return
+      // 홈 3개 탭은 좌우 탭 스와이프, 대화방은 뒤로가기 스와이프를 쓰므로 왼쪽 끝에서 서랍을 열지 않는다. 열린 서랍을 닫는 제스처만 남긴다.
+      if (!startOpen) return
       const travel = panelRef.current!.getBoundingClientRect().width + 32
       g = { x0: t.clientX, y0: t.clientY, startOpen, travel, dragging: false, x: 0, lastX: t.clientX, lastT: e.timeStamp, v: 0 }
     }

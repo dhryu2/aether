@@ -38,7 +38,7 @@ Aether is an app you install on your own computer. Instead of watching a termina
 - **See how long work has waited** — The list shows which work is waiting for you and for how long.
 - **Several AIs, one window** — Choose the AI for each piece of work and keep several open side by side.
 
-## <img src="web/src/assets/chamding-inspect.webp" alt="" height="30" align="top"> Screenshots
+## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> Screenshots
 
 <table>
 <tr>

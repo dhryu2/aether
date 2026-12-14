@@ -38,7 +38,7 @@ Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 터미널을 지켜보
 - **얼마나 기다렸는지 목록에서** — 어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다.
 - **여러 AI를 한 화면에서** — 작업마다 AI를 고르고 여러 작업을 나란히 열어 둘 수 있습니다.
 
-## <img src="web/src/assets/chamding-inspect.webp" alt="" height="30" align="top"> 스크린샷
+## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> 스크린샷
 
 <table>
 <tr>

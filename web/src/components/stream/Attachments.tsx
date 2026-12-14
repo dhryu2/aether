@@ -1,8 +1,10 @@
 // 유저 메시지에 딸린 첨부 — 이미지 썸네일과 문서(PDF) 칩.
 //   두 칩은 모양이 사실상 같았다(같은 여백·모서리·배경, 테두리 색과 글자 크기만 다름) → AttachChip 하나로 모았다.
-import { useMemo, useState, createElement } from 'react'
-import type { ImageAttachment, DocAttachment, TextAttachment } from '../../lib/types'
+import { useEffect, useMemo, useRef, useState, createElement } from 'react'
+import type { UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { byteLength, formatBytes, kindLabel, lineCount, textIconKind } from '../../lib/attachments'
+import { api } from '../../lib/api'
+import { authHeaders } from '../../lib/clientAuth'
 import { useT } from '../../lib/i18n'
 import { onCopyMenu } from '../contextMenuFor'
 import { C, R } from '../../design/tokens'
@@ -58,13 +60,44 @@ function AttachChip({ dashed, borderColor, fontSize, color, title, fill, onConte
   )
 }
 
-// 첨부 이미지 썸네일 묶음 — 라이브는 base64 렌더, 디스크 replay(stub)는 비영속 플레이스홀더.
-export function Attachments({ images }: { images: ImageAttachment[] }) {
+const IMG_STYLE = { maxHeight: 240, maxWidth: '100%', borderRadius: R.field, border: `1px solid ${C.sep}`, objectFit: 'contain', display: 'block' } as const
+
+// 서버에 저장된 첨부 이미지. 쿠키 인증이면 주소만으로 뜬다. 쿠키 없이 토큰(Authorization 헤더)만 있는 경우는
+//   <img>가 헤더를 못 붙여 실패하므로, 그때만 헤더를 붙여 받아 blob 주소로 그린다.
+function StoredImage({ sessionId, refName }: { sessionId: string; refName: string }) {
+  const t = useT()
+  const url = api.attachmentUrl(sessionId, refName)
+  const [blobUrl, setBlobUrl] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  const alive = useRef(true) // 받아 오는 사이 사라지면 blob 주소를 만들지 않는다(해제할 effect가 다시 돌지 않아 남는다)
+  useEffect(() => () => { alive.current = false }, [])
+  useEffect(() => () => { if (blobUrl) URL.revokeObjectURL(blobUrl) }, [blobUrl])
+  const onError = () => {
+    if (blobUrl || !authHeaders().Authorization) { setFailed(true); return }
+    fetch(url, { credentials: 'same-origin', headers: authHeaders() })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => { if (alive.current) setBlobUrl(URL.createObjectURL(b)) })
+      .catch(() => setFailed(true))
+  }
+  if (failed) {
+    return (
+      <AttachChip dashed borderColor={C.label4} fontSize={11.5} color={C.label3} title={t('stream.attachment.imageEphemeral')}>
+        <ImageOff size={13} /> {t('stream.attachment.imageLabel')}
+      </AttachChip>
+    )
+  }
+  return <img src={blobUrl ?? url} loading="lazy" onError={onError} alt={t('stream.attachment.imageAlt')} style={IMG_STYLE} />
+}
+
+// 첨부 이미지 썸네일 묶음 — 새 기록은 서버에 저장된 이미지를 주소로, 옛 기록은 base64 렌더(디스크 replay stub은 비영속 플레이스홀더).
+export function Attachments({ sessionId, images }: { sessionId: string; images: UserImage[] }) {
   const t = useT()
   return (
     <AttachRow>
       {images.map((im, i) =>
-        isStubImage(im.data) ? (
+        'ref' in im ? (
+          <StoredImage key={i} sessionId={sessionId} refName={im.ref} />
+        ) : isStubImage(im.data) ? (
           <AttachChip key={i} dashed borderColor={C.label4} fontSize={11.5} color={C.label3} title={t('stream.attachment.imageEphemeral')}>
             <ImageOff size={13} /> {t('stream.attachment.imageLabel')}
           </AttachChip>
@@ -73,7 +106,7 @@ export function Attachments({ images }: { images: ImageAttachment[] }) {
             key={i}
             src={`data:${im.media_type};base64,${im.data}`}
             alt={t('stream.attachment.imageAlt')}
-            style={{ maxHeight: 240, maxWidth: '100%', borderRadius: R.field, border: `1px solid ${C.sep}`, objectFit: 'contain', display: 'block' }}
+            style={IMG_STYLE}
           />
         ),
       )}
@@ -82,12 +115,12 @@ export function Attachments({ images }: { images: ImageAttachment[] }) {
 }
 
 // 첨부 문서(PDF) 칩 — 라이브는 파일명, 디스크 replay(stub)는 비영속 표시.
-export function DocChips({ documents }: { documents: DocAttachment[] }) {
+export function DocChips({ documents }: { documents: UserDoc[] }) {
   const t = useT()
   return (
     <AttachRow>
       {documents.map((d, i) => {
-        const stub = isStubImage(d.data)
+        const stub = 'data' in d && isStubImage(d.data)
         return (
           <AttachChip
             key={i}

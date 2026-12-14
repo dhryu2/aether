@@ -49,7 +49,7 @@ import { UPDATE_DONE_KEY } from './updateFlow'
 import { agentEventsOf, commandsAvailableOf, modelInfoOf, turnCompletedOf } from './agentEvents'
 import { createSearchCoordinator } from './searchCoordinator'
 import { Archive, type LucideIcon } from 'lucide-react'
-import type { AetherEvent, ConnState, HandoffRequestBody, ImageAttachment, DocAttachment, TextAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
+import type { AetherEvent, ConnState, HandoffRequestBody, UserImage, UserDoc, TextAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
 import { hitTerm, type CompactedSession, type SearchHit, type BrainTab } from './brain'
 import { openBlockReason } from './searchPalette'
 import type { Locale } from './i18n/types'
@@ -163,8 +163,8 @@ export type Notice = {
 type QueuedItem = {
   qid: string
   text: string
-  images?: ImageAttachment[]
-  documents?: DocAttachment[]
+  images?: UserImage[]
+  documents?: UserDoc[]
   texts?: TextAttachment[]
   /** 이번 대기 글만 브리프다. 없으면 일반 전송이다. */
   brief?: boolean
@@ -247,8 +247,8 @@ export type LocalEvent =
       ts: number
       kind: 'local_user'
       text: string
-      images?: ImageAttachment[]
-      documents?: DocAttachment[]
+      images?: UserImage[]
+      documents?: UserDoc[]
       texts?: TextAttachment[]
       clientMessageId?: string
       /** 넘기기로 이어 받은 첫 말을 보내는 순간. 접힌 카드가 펼친 글로 잠깐 보이지 않게 미리 싣는다. */
@@ -376,7 +376,7 @@ export type State = {
   mobileTopTab: MobileTopTab
   /** 폰에서 탭 목록을 떠나 대화 화면에 들어가 있는가. 컴퓨터 화면은 쓰지 않는다. */
   mobileInChat: boolean
-  composerFill: { id: string; text: string; nonce: number; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
+  composerFill: { id: string; text: string; nonce: number; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
   // 활성 세션이 실제로 고를 수 있는 모델 목록(GET /api/sessions/:id/models). 예비 목록은 없다 — 못 받으면 빈 손이다.
   availableModels: ModelInfo[] | null
   // 그 목록을 받아오는 중에 무슨 일이 있었는지. 화면이 세 가지 다른 안내를 해야 해서 실패를 한 덩어리로 뭉치지 않는다.
@@ -2098,8 +2098,8 @@ export const actions = {
 
   async send(
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: UserImage[],
+    documents?: UserDoc[],
     sessionId?: string,
     brief?: boolean,
     texts?: TextAttachment[],
@@ -2183,8 +2183,8 @@ export const actions = {
   async sendTo(
     id: string,
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: UserImage[],
+    documents?: UserDoc[],
     brief?: boolean,
     texts?: TextAttachment[],
   ): Promise<boolean> {
@@ -2268,8 +2268,8 @@ export const actions = {
   // 턴 진행 중 입력한 후속 메시지를 큐에 추가(idle 전환 시 자동 전송). Composer가 busy일 때 호출.
   enqueue(
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: UserImage[],
+    documents?: UserDoc[],
     sessionId?: string,
     brief?: boolean,
     texts?: TextAttachment[],
@@ -3193,7 +3193,7 @@ export const actions = {
     }
   },
 
-  async requestRewind(execId: string, seq: number, message: { text: string; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[] }) {
+  async requestRewind(execId: string, seq: number, message: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }) {
     if (!execId || seq <= 0) return
     const items = state.convos[execId]
     const turn = sessionTurn(state, execId)
@@ -3232,7 +3232,7 @@ export const actions = {
     })
   },
 
-  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[] }) {
+  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }) {
     try {
       const result = await api.rewind(execId, seq, restoreFiles)
       const ranges = result.hiddenRanges ?? [...(state.rewound[execId] ?? []), { after: result.after, until: result.until, messages: 0 }]

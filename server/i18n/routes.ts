@@ -92,6 +92,7 @@ export const routes: Dict = {
   "routes.sessions.maxDocuments": { ko: "문서는 최대 {max}개까지", en: "Up to {max} documents allowed" },
   "routes.sessions.unsupportedDocFormat": { ko: "지원하지 않는 문서 형식(PDF만)", en: "Unsupported document format (PDF only)" },
   "routes.sessions.docDataEmpty": { ko: "문서 데이터가 비어 있습니다", en: "Document data is empty" },
+  "routes.sessions.attachmentMissing": { ko: "첨부 파일을 찾을 수 없습니다. 다시 첨부해 주세요", en: "Attachment not found. Please attach it again" },
   "routes.sessions.pdfTooLarge": { ko: "PDF가 너무 커요(개당 ~10MB 이하)", en: "PDF is too large (max ~10MB each)" },
   "routes.sessions.textsMustBeArray": { ko: "texts는 배열이어야 합니다", en: "texts must be an array" },
   "routes.sessions.maxTexts": { ko: "글자 파일은 최대 {max}개까지", en: "Up to {max} text files allowed" },

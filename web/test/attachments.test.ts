@@ -2,7 +2,7 @@
  * 글 파일 첨부 규칙 — 형식 정보 없는 .log 분류, UTF-8 해독, NUL·비UTF-8 거절.
  *   실행: npx tsx web/test/attachments.test.ts
  */
-import { ACCEPT_ALL, MAX_HEIC_BYTES, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, PASTE_TO_ATTACH_CHARS, byteLength, classify, extOf, formatBytes, highlightLanguage, kindLabel, lineCount, parseFiles, pastedName, pasteDecision, textIconKind } from '../src/lib/attachments'
+import { ACCEPT_ALL, MAX_HEIC_BYTES, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, PASTE_TO_ATTACH_CHARS, byteLength, classify, extOf, fitWithin, formatBytes, highlightLanguage, kindLabel, lineCount, parseFiles, pastedName, pasteDecision, textIconKind } from '../src/lib/attachments'
 
 let pass = 0
 let fail = 0
@@ -54,6 +54,12 @@ check(pasteDecision('x'.repeat(PASTE_TO_ATTACH_CHARS - 1), false) === 'inline', 
 check(pasteDecision('x'.repeat(PASTE_TO_ATTACH_CHARS), false) === 'attach', '5000자 이상은 첨부')
 check(pasteDecision('x', true) === 'files', '파일이 있으면 파일 첨부')
 check(pasteDecision('가'.repeat(MAX_TEXT_BYTES / 3 + 1), false) === 'tooLarge', '256KB 넘으면 첨부하지 않고 안내')
+
+const wide = fitWithin(4000, 3000, 2576)
+check(wide?.width === 2576 && wide.height === 1932, '가로로 긴 이미지는 긴 변을 2576으로 줄인다')
+check(fitWithin(2576, 100, 2576) === null, '긴 변이 한도 이하면 줄이지 않는다')
+const tall = fitWithin(100, 5000, 2576)
+check(tall?.height === 2576 && tall.width === 52, '세로로 긴 이미지는 세로를 2576으로 줄인다')
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} attachments: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

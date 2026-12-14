@@ -2,8 +2,8 @@ import { isExpectedClientError, reportClientError, markErrorReported } from './e
 // REST 호출. 응답 모양은 shared/http.ts · shared/brain.ts. 모든 경로 /api.
 import type {
   AetherEvent,
-  ImageAttachment,
-  DocAttachment,
+  UserImage,
+  UserDoc,
   TextAttachment,
   ModelInfo,
   PermissionPolicy,
@@ -265,11 +265,14 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
+  // 서버가 저장한 첨부 이미지의 주소. 같은 출처 요청이라 쿠키가 실린다.
+  attachmentUrl: (sessionId: string, ref: string) => `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(ref)}`,
+
   sendMessage: (
     id: string,
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: UserImage[],
+    documents?: UserDoc[],
     clientMessageId?: string,
     brief?: boolean,
     // 브리프 질문지 카드의 답. 있으면 서버가 열린 질문지를 닫고, 글은 서버가 답에서 만든다.

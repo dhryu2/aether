@@ -29,7 +29,7 @@ export type Provider = string;
  * 올리는 예: 기존 이벤트의 필수 필드를 없애거나 뜻을 바꿔 이전 화면이 올바르게 해석할 수 없게 할 때.
  * 안 올리는 예: 기존 이벤트에 선택 필드 `durationMs?`를 더할 때.
  */
-export const AGENT_EVENT_CONTRACT_VERSION = 6;
+export const AGENT_EVENT_CONTRACT_VERSION = 7;
 
 /** 턴 종료 미리보기는 라이브 통로에도 실리므로 푸시 본문에 필요한 길이까지만 둔다. */
 export const TURN_RESPONSE_PREVIEW_LIMIT = 200;

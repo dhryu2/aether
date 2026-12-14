@@ -203,6 +203,7 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
   let attachFailed = false;
   let closed = false;
   let backpressured = false;
+  let drainExempt = 0; // 마지막 drain 이후 쓴 사건 중 가장 큰 한 건의 바이트 수
   let viewing = false;
   let lastSeq = since; // 마지막으로 흘려보낸 seq — 디스크→라이브 승격 시 gap replay 기준
   let unsub: (() => void) | null = null;
@@ -212,6 +213,7 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
 
   // 역압(backpressure) 가드: 느린 클라에서 res.write가 false면 비필수 토큰 미리보기(partial)만 드롭하고
   // 필수 이벤트는 항상 전송. half-open 소켓으로 버퍼가 상한(4MiB)을 넘으면 연결을 정리해 서버 메모리 고갈을 막는다.
+  // 큰 사건 한 건은 drain까지 셈에서 빼고, 그 밖에 밀린 양이 4MiB를 넘으면 끊는다(큰 사건 하나가 재접속 고리를 만들지 않게).
   // write 실패(EPIPE 등)는 try/catch로 격리해 프로세스를 죽이지 않는다.
   const write = (ev: AetherEvent) => {
     if (closed) return;
@@ -219,10 +221,12 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
     if (backpressured && codec.isLiveOnly(ev)) return;
     let ok = false;
     let encoding = true;
+    let bytes = 0;
     try {
       // 클라이언트 봉투: 원본 msg 없이 정규화 events(+ 제어 사건). SSE id는 raw seq 유지(cursor 불변).
       const chunk = `id: ${ev.seq}\ndata: ${JSON.stringify(toWireEvent(ev, codec))}\n\n`;
       encoding = false;
+      bytes = Buffer.byteLength(chunk);
       ok = res.write(chunk);
     } catch (error) {
       if (encoding) void reportError(error, { component: "routes", operation: "session.stream.encode", session_id: id });
@@ -231,15 +235,19 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
       return;
     }
     if (ev.seq > lastSeq) lastSeq = ev.seq;
+    if (bytes > drainExempt) drainExempt = bytes;
     if (!ok) {
-      if ((res.writableLength ?? 0) > MAX_STREAM_BACKLOG_BYTES) {
+      if ((res.writableLength ?? 0) - drainExempt > MAX_STREAM_BACKLOG_BYTES) {
         cleanup();
         try { res.destroy?.(); } catch { /* 이미 닫힌 소켓 */ }
         return;
       }
       if (!backpressured) {
         backpressured = true;
-        res.once("drain", () => (backpressured = false));
+        res.once("drain", () => {
+          backpressured = false;
+          drainExempt = 0;
+        });
       }
     }
   };

@@ -31,6 +31,7 @@ import { reportError } from "../observability/report";
  *   GET    /api/sessions/:id/events       이전 이벤트 페이지(무한스크롤) ?before=&limit=|from=
  *   DELETE /api/sessions/:id              세션 영구 삭제
  */
+import fs from "node:fs";
 import { Router, type Request, type Response } from "express";
 import { briefModelText, isBriefRequest, stripBriefAlias } from "../agent-brief/rules";
 import { config } from "../config";
@@ -43,7 +44,8 @@ import { dataDirBytes, diaryAcceptsInput, readEventsPage, readHiddenEvents } fro
 import { toWireEvent } from "../sessions/wireEvent";
 import { availableProviders, listProviders, providerAvailability } from "../providers/registry";
 import type { QuestionAnswer } from "../providers/types";
-import type { SessionEffort, ImageAttachment, DocAttachment, TextAttachment, AetherQuestion } from "../types";
+import type { SessionEffort, ImageRef, DocRef, UserImage, UserDoc, TextAttachment, AetherQuestion } from "../types";
+import { isMediaRef, mediaPath, saveMedia } from "../sessions/sessionMedia";
 import { st } from "../i18n";
 import { parseIsolation } from "../sessions/isolation";
 import { PERMISSION_MODES } from "../../shared/http";
@@ -338,16 +340,22 @@ const ALLOWED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/gif", "im
 const MAX_IMAGES = 20;
 const MAX_IMAGE_B64 = 7 * 1024 * 1024; // 개당 base64 ~7MB(원본 파일 ~5MB → base64 약 4/3배)
 
-/** req.body.images 검증 → 정상 ImageAttachment[] 또는 에러 문자열. 미첨부(undefined)면 []. */
-function parseImages(raw: unknown): ImageAttachment[] | { error: string } {
+/** req.body.images 검증 → 정상 UserImage[](base64 또는 저장된 ref) 또는 에러 문자열. 미첨부(undefined)면 []. */
+function parseImages(raw: unknown): UserImage[] | { error: string } {
   if (raw == null) return [];
   if (!Array.isArray(raw)) return { error: st("routes.sessions.imagesMustBeArray") };
   if (raw.length > MAX_IMAGES) return { error: st("routes.sessions.maxImages", { max: MAX_IMAGES }) };
-  const out: ImageAttachment[] = [];
+  const out: UserImage[] = [];
   for (const it of raw) {
     const mt = (it as { media_type?: unknown })?.media_type;
     const data = (it as { data?: unknown })?.data;
+    const ref = (it as { ref?: unknown })?.ref;
     if (typeof mt !== "string" || !ALLOWED_IMAGE_TYPES.has(mt)) return { error: st("routes.sessions.unsupportedImageFormat") };
+    if (ref !== undefined) {
+      if (!isMediaRef(ref, mt)) return { error: st("routes.sessions.attachmentMissing") };
+      out.push({ media_type: mt, ref });
+      continue;
+    }
     if (typeof data !== "string" || !data) return { error: st("routes.sessions.imageDataEmpty") };
     if (data.length > MAX_IMAGE_B64) return { error: st("routes.sessions.imageTooLarge") };
     out.push({ media_type: mt, data });
@@ -356,17 +364,23 @@ function parseImages(raw: unknown): ImageAttachment[] | { error: string } {
 }
 
 const MAX_DOC_B64 = 14 * 1024 * 1024; // PDF base64 개당 ~14MB(원본 ~10MB)
-/** req.body.documents 검증(PDF만) → DocAttachment[] 또는 에러. */
-function parseDocs(raw: unknown): DocAttachment[] | { error: string } {
+/** req.body.documents 검증(PDF만) → UserDoc[] 또는 에러. */
+function parseDocs(raw: unknown): UserDoc[] | { error: string } {
   if (raw == null) return [];
   if (!Array.isArray(raw)) return { error: st("routes.sessions.documentsMustBeArray") };
   if (raw.length > MAX_IMAGES) return { error: st("routes.sessions.maxDocuments", { max: MAX_IMAGES }) };
-  const out: DocAttachment[] = [];
+  const out: UserDoc[] = [];
   for (const it of raw) {
     const mt = (it as { media_type?: unknown })?.media_type;
     const data = (it as { data?: unknown })?.data;
     const name = (it as { name?: unknown })?.name;
+    const ref = (it as { ref?: unknown })?.ref;
     if (mt !== "application/pdf") return { error: st("routes.sessions.unsupportedDocFormat") };
+    if (ref !== undefined) {
+      if (!isMediaRef(ref, mt)) return { error: st("routes.sessions.attachmentMissing") };
+      out.push({ name: typeof name === "string" && name ? name.slice(0, 200) : "document.pdf", media_type: mt, ref });
+      continue;
+    }
     if (typeof data !== "string" || !data) return { error: st("routes.sessions.docDataEmpty") };
     if (data.length > MAX_DOC_B64) return { error: st("routes.sessions.pdfTooLarge") };
     out.push({ name: typeof name === "string" && name ? name.slice(0, 200) : "document.pdf", media_type: mt, data });
@@ -390,6 +404,33 @@ export function parseTexts(raw: unknown): TextAttachment[] | { error: string } {
   }
   return out;
 }
+
+class MissingAttachmentError extends Error {}
+/** 보낸 ref가 이 세션 폴더에 실제로 있는지 확인한다(다른 세션의 ref 차단). */
+function requireRef<T extends { ref: string }>(id: string, item: T): T {
+  if (!mediaPath(id, item.ref)) throw new MissingAttachmentError();
+  return item;
+}
+
+// 첨부 이미지 읽기. 인증은 /api/sessions 아래라 이미 걸려 있다. 이미지만 열고 PDF는 열지 않는다.
+const MEDIA_MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
+sessionsRouter.get("/:id/attachments/:ref", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  const ref = String(req.params.ref);
+  if (!(sessionManager.get(id) || sessionManager.hasDiskSession(id))) return res.status(404).end();
+  const mime = MEDIA_MIME[ref.slice(ref.lastIndexOf(".") + 1)];
+  const file = mime ? mediaPath(id, ref) : null;
+  if (!file) return res.status(404).end();
+  try {
+    const buf = await fs.promises.readFile(file);
+    res.type(mime);
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    res.send(buf);
+  } catch {
+    res.status(404).end();
+  }
+});
 
 sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
   // 입력 검증 먼저 — getOrResume(디스크 세션 lazy resume = claude spawn 부수효과) 전에 차단(불필요 spawn 방지).
@@ -458,20 +499,30 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
       if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
       return res.json("duplicate" in outcome ? { ok: true, duplicate: true } : { ok: true });
     }
+    // 첨부는 받자마자 세션 폴더에 저장하고 사건에는 참조만 싣는다. 보낸 ref는 이 세션 폴더에 있어야 한다.
+    let imageRefs: ImageRef[] | undefined;
+    let docRefs: DocRef[] | undefined;
+    try {
+      imageRefs = images.length ? images.map((im) => ("ref" in im ? requireRef(id, im) : { media_type: im.media_type, ref: saveMedia(id, im.media_type, im.data) })) : undefined;
+      docRefs = documents.length ? documents.map((d) => ("ref" in d ? requireRef(id, d) : { name: d.name, media_type: d.media_type, ref: saveMedia(id, d.media_type, d.data) })) : undefined;
+    } catch (err) {
+      if (err instanceof MissingAttachmentError) return res.status(400).json({ error: st("routes.sessions.attachmentMissing") });
+      throw err;
+    }
     let pushed;
     if (brief) {
       pushed = await s.push(
         text,
-        images.length ? images : undefined,
-        documents.length ? documents : undefined,
+        imageRefs,
+        docRefs,
         clientMessageId || undefined,
         { modelText, brief: true, texts: texts.length ? texts : undefined },
       );
     } else {
       pushed = await s.push(
         text,
-        images.length ? images : undefined,
-        documents.length ? documents : undefined,
+        imageRefs,
+        docRefs,
         clientMessageId || undefined,
         { texts: texts.length ? texts : undefined },
       );

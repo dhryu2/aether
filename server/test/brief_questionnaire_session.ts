@@ -55,6 +55,7 @@ async function main(): Promise<void> {
   const diary = await import("../db/sessionDiary");
   const { __resetEventLogsForTest, eventLogFor: openEventLog } = await import("../sessions/eventLog");
   const { sessionManager } = await import("../sessions/SessionManager");
+  const { saveMedia } = await import("../sessions/sessionMedia");
   const { LiveSession } = await import("../sessions/LiveSession");
   const { sessionsRouter } = await import("../routes/sessions");
   const { streamRouter } = await import("../routes/stream");
@@ -579,7 +580,7 @@ async function main(): Promise<void> {
     {
       const closers: Array<[string, (r: Rig) => Promise<unknown>]> = [
         ["일반 글", (r) => Promise.resolve(r.s.push("그냥 말한다", undefined, undefined, "close-text"))],
-        ["첨부만 있는 글", (r) => Promise.resolve(r.s.push("", [{ media_type: "image/png", data: "AAAA" }], undefined, "close-img"))],
+        ["첨부만 있는 글", (r) => Promise.resolve(r.s.push("", [{ media_type: "image/png", ref: saveMedia(r.s.id, "image/png", "AAAA") }], undefined, "close-img"))],
         ["턴 시작 명령", (r) => r.s.executeCommand({ name: "mock-turn", arguments: "" })],
         ["새 브리프", (r) => Promise.resolve(brief(r, "새 브리프 요청", "close-brief"))],
       ];

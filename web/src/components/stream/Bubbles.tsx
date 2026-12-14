@@ -1,7 +1,7 @@
 // 대화 말풍선 — 유저(보낸 것·대기 중)와 어시스턴트.
 import { memo, useMemo, type CSSProperties } from 'react'
 import { Copy, Pencil, Send, Undo2, X } from 'lucide-react'
-import type { ImageAttachment, DocAttachment, TextAttachment } from '../../lib/types'
+import type { UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { actions, sessionTurn, useSessionArchived, useStore } from '../../lib/store'
 import { bubbleBlocks } from '../../lib/composerBlocks'
 import { useCopy } from '../../lib/hooks'
@@ -44,8 +44,8 @@ export const UserBubble = memo(function UserBubble({
   sessionId: string
   seq?: number
   text: string
-  images?: ImageAttachment[]
-  documents?: DocAttachment[]
+  images?: UserImage[]
+  documents?: UserDoc[]
   texts?: TextAttachment[]
   /** Aether가 자동 재개로 대신 보낸 글. */
   autoSent?: boolean
@@ -60,7 +60,7 @@ export const UserBubble = memo(function UserBubble({
   return (
     // bubble-row = 이 틀 위에 마우스를 올리면 아래 복사·되돌리기 버튼이 나타난다(index.css).
     <div className="bubble-row bubble-max self-end flex flex-col" style={{ gap: 6, alignItems: 'flex-end' }}>
-      {images && images.length > 0 && <Attachments images={images} />}
+      {images && images.length > 0 && <Attachments sessionId={sessionId} images={images} />}
       {documents && documents.length > 0 && <DocChips documents={documents} />}
       {texts && texts.length > 0 && <TextChips texts={texts} />}
       {autoSent && <AutoSentNote sessionId={sessionId} seq={seq} />}

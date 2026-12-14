@@ -25,6 +25,15 @@ export type DerivedStatus = "active" | "ended" | "crashed" | "interrupted" | "co
 
 export type ImageAttachment = { media_type: string; data: string };
 export type DocAttachment = { name: string; media_type: string; data: string };
+/**
+ * 서버가 세션 폴더에 저장한 첨부의 참조. ref는 `<내용 SHA-256 소문자 16진수 64자>.<png|jpg|gif|webp|pdf>`다.
+ * 이미지는 같은 세션의 `GET /api/sessions/:id/attachments/:ref`로 읽는다.
+ * 새 기록은 ref를, 옛 기록은 data(base64 또는 저장 때 바꾼 표식 글)를 싣는다.
+ */
+export type ImageRef = { media_type: string; ref: string };
+export type DocRef = { name: string; media_type: string; ref: string };
+export type UserImage = ImageAttachment | ImageRef;
+export type UserDoc = DocAttachment | DocRef;
 /** 글자 파일 첨부. data는 UTF-8 원문이다. 대화창에는 칩으로 보이고 모델에는 서버가 본문 뒤에 붙여 보낸다. */
 export type TextAttachment = { name: string; data: string };
 
@@ -530,8 +539,8 @@ export type AetherEvent =
       ts: number;
       kind: "user_msg";
       text: string;
-      images?: ImageAttachment[];
-      documents?: DocAttachment[];
+      images?: UserImage[];
+      documents?: UserDoc[];
       texts?: TextAttachment[];
       clientMessageId?: string;
       /** Aether가 대신 보낸 글(자동 재개). 없으면 사람이 쓴 글이다. */

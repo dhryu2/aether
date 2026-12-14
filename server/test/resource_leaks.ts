@@ -131,6 +131,75 @@ function captureTimers() {
   }
 }
 
+// 3b. 큰 사건 한 건(6MiB)은 drain까지 셈에서 빼고, 그 밖에 밀린 양이 4MiB를 넘으면 끊는다
+// 3c. drain 뒤에는 다시 큰 사건 한 건을 빼 준다
+{
+  const timers = captureTimers();
+  const s = sessionManager.create({ provider: mock.MOCK_PROVIDER, cwd: tmp });
+  let destroyed = false;
+  const MiB = 1024 * 1024;
+  mock.mockState.manualReply = true;
+  try {
+    const req = Object.assign(new EventEmitter(), { params: { id: s.id }, query: {}, destroyed: false });
+    const res = Object.assign(new EventEmitter(), {
+      writeHead: () => {},
+      flushHeaders: () => {},
+      writableLength: 0,
+      write(chunk: string) {
+        this.writableLength += Buffer.byteLength(chunk);
+        return false;
+      },
+      destroy() {
+        destroyed = true;
+      },
+    });
+    streamHandler(req, res, () => {});
+    await s.push("x".repeat(6 * MiB));
+    assert.equal(destroyed, false, "큰 사건 한 건(6MiB)은 셈에서 빠져 끊기지 않는다");
+    await s.push("y".repeat(2.5 * MiB));
+    assert.equal(destroyed, false, "큰 사건 밖 밀린 양 2.5MiB는 아직 끊지 않는다");
+    await s.push("z".repeat(2.5 * MiB));
+    assert.equal(destroyed, true, "큰 사건 밖 밀린 양이 4MiB를 넘으면 끊는다");
+    assert.equal(timers.active.size, 0, "정리 뒤 타이머 0개");
+  } finally {
+    timers.restore();
+    mock.mockState.manualReply = false;
+    sessionManager.delete(s.id);
+  }
+}
+{
+  const timers = captureTimers();
+  const s = sessionManager.create({ provider: mock.MOCK_PROVIDER, cwd: tmp });
+  let destroyed = false;
+  const MiB = 1024 * 1024;
+  mock.mockState.manualReply = true;
+  try {
+    const req = Object.assign(new EventEmitter(), { params: { id: s.id }, query: {}, destroyed: false });
+    const res = Object.assign(new EventEmitter(), {
+      writeHead: () => {},
+      flushHeaders: () => {},
+      writableLength: 0,
+      write(chunk: string) {
+        this.writableLength += Buffer.byteLength(chunk);
+        return false;
+      },
+      destroy() {
+        destroyed = true;
+      },
+    });
+    streamHandler(req, res, () => {});
+    await s.push("x".repeat(6 * MiB));
+    res.writableLength = 0;
+    res.emit("drain");
+    await s.push("x".repeat(6 * MiB));
+    assert.equal(destroyed, false, "drain 뒤 다시 큰 사건 한 건을 써도 끊기지 않는다");
+  } finally {
+    timers.restore();
+    mock.mockState.manualReply = false;
+    sessionManager.delete(s.id);
+  }
+}
+
 // 4. presenceRouter 초기 snapshot 쓰기 실패 시 예외/타이머 누수 없음
 {
   const timers = captureTimers();

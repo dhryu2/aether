@@ -25,7 +25,7 @@ import { waitingFromPending } from "../notify/worthNotifying";
 import { isBlankAssistantText } from "../../shared/blankAssistantText";
 import { st } from "../i18n";
 import { isAuthError } from "../auth/loginParse";
-import { isControlEvent, stripMutationForPersist, type AetherEvent, type AetherEventBody, type ImageAttachment, type DocAttachment, type TextAttachment, type PermissionRequest, type PlanRequest, type QuestionRequest, type SessionMeta, type SessionEffort } from "../types";
+import { isControlEvent, stripMutationForPersist, type AetherEvent, type AetherEventBody, type ImageRef, type DocRef, type TextAttachment, type PermissionRequest, type PlanRequest, type QuestionRequest, type SessionMeta, type SessionEffort } from "../types";
 import {
   appendCheckpoint,
   applyRestore,
@@ -66,6 +66,7 @@ import type { Isolation } from "./isolation";
 import { mergeModelList, rememberModelList } from "../providers/modelCatalogMemory";
 import { buildCommonSystemAppend } from "./injections";
 import { filterUserMsgForPersist } from "./persistFilter";
+import { readMediaBase64 } from "./sessionMedia";
 import { deriveWorkTitle, resolveWorkTitle, stripLeadingCommand } from "../../shared/workTitle";
 import { summarizeSessionTitle } from "./sessionTitle";
 import { readTitleSummarize } from "./titleSummarySetting";
@@ -482,8 +483,8 @@ export class LiveSession {
   /** 사건에는 사람이 쓴 글을 담는다. 새 글에는 briefId를 붙이지 않는다. */
   private userTurnBody(
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: ImageRef[],
+    documents?: DocRef[],
     texts?: TextAttachment[],
     clientMessageId?: string,
     questionnaireAnswer?: QuestionnaireAnswerRecord,
@@ -506,8 +507,8 @@ export class LiveSession {
   /** 사용자가 새 턴을 시작했다는 공통 기록. 일반 메시지와 턴 시작 슬래시 명령이 같은 영속·SSE 경로를 쓴다. */
   private commitUserTurn(
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: ImageRef[],
+    documents?: DocRef[],
     texts?: TextAttachment[],
     clientMessageId?: string,
     questionnaireAnswer?: QuestionnaireAnswerRecord,
@@ -519,8 +520,8 @@ export class LiveSession {
   /** 데이터베이스 기록이 끝나고 공개된 뒤에만 턴을 연다. 실패하면 그 순번은 빈 번호로 남고 예외를 던진다. */
   private async commitUserTurnDurable(
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: ImageRef[],
+    documents?: DocRef[],
     texts?: TextAttachment[],
     clientMessageId?: string,
     questionnaireAnswer?: QuestionnaireAnswerRecord,
@@ -569,8 +570,8 @@ export class LiveSession {
 
   push(
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: ImageRef[],
+    documents?: DocRef[],
     clientMessageId?: string,
     opts?: { modelText?: string; brief?: boolean; sentBy?: "aether"; texts?: TextAttachment[] },
   ): void | "duplicate" | Promise<void | "duplicate"> {
@@ -665,8 +666,8 @@ export class LiveSession {
   /** 입력 문 안에서 도는 push 본체. */
   private pushInGate(
     text: string,
-    images?: ImageAttachment[],
-    documents?: DocAttachment[],
+    images?: ImageRef[],
+    documents?: DocRef[],
     clientMessageId?: string,
     opts?: { modelText?: string; brief?: boolean; sentBy?: "aether"; texts?: TextAttachment[] },
   ): void | "duplicate" | Promise<void> {
@@ -681,16 +682,18 @@ export class LiveSession {
       this.briefOpen = true;
       this.persistMeta("브리프 세션");
     }
-    const runtimeInput = {
-      text: modelText,
-      images,
-      documents,
-    };
     const id = clientMessageId?.trim();
     if (id && this.hasUserMsgClientId(id)) {
       // 이미 기록된 식별자다. 넘기지 못한 입력이 남아 있을 때만 그 값을 다시 넘기고, 아니면 중복이라 아무것도 하지 않는다.
       return this.redeliver(id) ? undefined : "duplicate";
     }
+    // provider 직전 공통 지점: 사건에는 참조만 남기고 모델 입력에서만 base64로 되돌린다.
+    //   파일을 못 읽으면 여기서 던져 사건이 기록되지 않는다.
+    const runtimeInput = {
+      text: modelText,
+      images: images?.map((im) => ({ media_type: im.media_type, data: readMediaBase64(this.id, im.ref) })),
+      documents: documents?.map((d) => ({ name: d.name, media_type: d.media_type, data: readMediaBase64(this.id, d.ref) })),
+    };
     const committed = this.commitUserTurn(text, images, documents, texts, id || undefined, undefined, opts?.sentBy);
     if (committed) {
       return committed.then(() => {

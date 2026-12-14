@@ -8,7 +8,9 @@ import type {
   AetherQuestion,
   DerivedStatus,
   DocAttachment,
+  DocRef,
   ImageAttachment,
+  ImageRef,
   PermissionRequest,
   PlanRequest,
   QuestionRequest,
@@ -17,13 +19,17 @@ import type {
   SessionAttentionKind,
   TextAttachment,
   SessionEffort,
+  UserDoc,
+  UserImage,
 } from "../shared/http";
 
 export type {
   AetherQuestion,
   DerivedStatus,
   DocAttachment,
+  DocRef,
   ImageAttachment,
+  ImageRef,
   MutationPreview,
   PermissionRequest,
   PlanRequest,
@@ -33,6 +39,8 @@ export type {
   SessionEffort,
   SessionListItem,
   TextAttachment,
+  UserDoc,
+  UserImage,
 } from "../shared/http";
 
 export type ProviderId = Provider;
@@ -53,7 +61,7 @@ export type RawProviderEventBody = { kind: string; msg: unknown };
 /** seq/ts가 아직 안 매겨진 이벤트 본문 (ingest 시점에 부여) */
 export type AetherEventBody =
   | RawProviderEventBody
-  | { kind: "user_msg"; text: string; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[]; clientMessageId?: string; sentBy?: "aether"; handoffFrom?: string; briefId?: string; questionnaireAnswer?: { id: string; answers: Record<string, QuestionnaireAnswerValue> } } // 사용자 입력(영속+replay). text는 사람이 쓴 글. briefId는 옛 브리프 진행 글에만 있다. 새 글에는 붙지 않는다. questionnaireAnswer는 카드로 답한 질문지다. images·documents: base64(디스크엔 stub·라이브만 full). texts는 원문 그대로 디스크에 남는다
+  | { kind: "user_msg"; text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string; sentBy?: "aether"; handoffFrom?: string; briefId?: string; questionnaireAnswer?: { id: string; answers: Record<string, QuestionnaireAnswerValue> } } // 사용자 입력(영속+replay). text는 사람이 쓴 글. briefId는 옛 브리프 진행 글에만 있다. 새 글에는 붙지 않는다. questionnaireAnswer는 카드로 답한 질문지다. images·documents: 새 기록은 ref, 옛 기록은 data. texts는 원문 그대로 디스크에 남는다
   | { kind: "permission_request"; req: PermissionRequest }
   | { kind: "permission_resolved"; id: string; decision: "allow" | "deny" }
   | { kind: "question_request"; req: QuestionRequest }

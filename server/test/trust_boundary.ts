@@ -85,6 +85,7 @@ const INPUT_TABLE: Record<string, Record<string, InputClass>> = {
     images: "A", // 첨부(MIME·개수·용량 화이트리스트)
     documents: "A", // 첨부(PDF만)
     texts: "A", // 글자 파일 첨부(개수·개당 길이 상한, 이름 길이 자름)
+    ref: "B", // 첨부 참조. 내용 해시와 확장자 정규식에 맞고, 이 세션 폴더에 실제 파일이 있어야 한다
     command: "B", // runtime adapter가 자기 카탈로그·별칭으로 판정(모르는 이름은 일반 메시지로 폴백 금지)
     arguments: "A", // 사용자가 명령에 직접 적은 인자 원문(provider가 구조화 의미를 판정)
     permissionId: "id",

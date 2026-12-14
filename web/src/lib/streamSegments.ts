@@ -13,7 +13,7 @@
  * 있다. 컴포넌트가 나중에 번역하면 조각은 반쪽짜리 서술이 된다.
  */
 import { isBlankAssistantText } from '../../../shared/blankAssistantText'
-import type { AetherEvent, ChamdingPhase, DocAttachment, ImageAttachment, TextAttachment, PermissionRequest, PlanRequest, QuestionnaireQuestion, QuestionRequest, TurnCompleted, TurnState } from './types'
+import type { AetherEvent, ChamdingPhase, UserDoc, UserImage, TextAttachment, PermissionRequest, PlanRequest, QuestionnaireQuestion, QuestionRequest, TurnCompleted, TurnState } from './types'
 import type { TranscriptView } from './transcriptView'
 import type { ConvoItem } from './store'
 import { agentEventsOf, collectToolResults, renderableContentParts, turnCompletedOf } from './agentEvents'
@@ -53,7 +53,7 @@ export type StreamSeg = { key: string; seq: number; convo: boolean } & (
   | { kind: 'tools'; tools: ToolEntry[] }
   /** 자식 작업(ToolKind task). 사건이 있는 세션만 나온다. */
   | { kind: 'team'; tasks: ToolEntry[] }
-  | { kind: 'user'; text: string; images?: ImageAttachment[]; documents?: DocAttachment[]; texts?: TextAttachment[]; autoSent?: true; handoffFrom?: string }
+  | { kind: 'user'; text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; autoSent?: true; handoffFrom?: string }
   | { kind: 'banner'; variant: BannerVariant; text: string }
   | { kind: 'authExpired'; text: string }
   | { kind: 'permission'; req: PermissionRequest; resolved?: 'allow' | 'deny' }

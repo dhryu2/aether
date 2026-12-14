@@ -41,6 +41,7 @@ export function clampString(s: string, max: number): string {
 
 /**
  * user_msg 첨부 이미지를 디스크 영속본에서 stub 치환(base64 → 크기/타입 마커). 라이브/SSE는 full.
+ * 새 user_msg는 참조만 실으며, 이 축소는 옛 기록과 터미널에서 가져온 기록용이다.
  * 도구 결과 이미지 축소와 동일한 '디스크만 축소' 비대칭 — events.jsonl 비대화 방지.
  */
 export function filterUserMsgForPersist(ev: AetherEvent): AetherEvent {
@@ -51,10 +52,10 @@ export function filterUserMsgForPersist(ev: AetherEvent): AetherEvent {
   return {
     ...ev,
     ...(hasImg && {
-      images: ev.images!.map((im) => (typeof im.data === "string" && im.data.length > 256 ? { ...im, data: imageStub(im.data.length, im.media_type) } : im)),
+      images: ev.images!.map((im) => ("data" in im && typeof im.data === "string" && im.data.length > 256 ? { ...im, data: imageStub(im.data.length, im.media_type) } : im)),
     }),
     ...(hasDoc && {
-      documents: ev.documents!.map((d) => (typeof d.data === "string" && d.data.length > 256 ? { ...d, data: imageStub(d.data.length, d.media_type) } : d)),
+      documents: ev.documents!.map((d) => ("data" in d && typeof d.data === "string" && d.data.length > 256 ? { ...d, data: imageStub(d.data.length, d.media_type) } : d)),
     }),
   };
 }

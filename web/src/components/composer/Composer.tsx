@@ -57,7 +57,7 @@ import { AutoResumeBar } from './AutoResumeBar'
 import { HandoffNote } from './HandoffNote'
 import { QueueAddButton } from './QueueAddButton'
 import { QueueNote } from './QueueNote'
-import type { BackgroundTask, HandoffSource, ImageAttachment, DocAttachment, TextAttachment } from '../../lib/types'
+import type { BackgroundTask, HandoffSource, UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
 
 const NO_TASKS: BackgroundTask[] = [] // 빈 목록을 렌더마다 새로 만들지 않는다(효과 의존성 안정)
@@ -314,19 +314,16 @@ export function Composer({ sessionId }: { sessionId: string }) {
     const last = [...next].reverse().find((block) => block.kind === 'text')
     if (last) armFocus(last.id, last.value.length)
     const restored: Attachment[] = [
-      ...(fill.images ?? []).map((img) => ({
-        kind: 'image' as const,
-        name: 'image',
-        media_type: img.media_type,
-        data: img.data,
-        url: `data:${img.media_type};base64,${img.data}`,
-      })),
-      ...(fill.documents ?? []).map((doc) => ({
-        kind: 'pdf' as const,
-        name: doc.name,
-        media_type: doc.media_type,
-        data: doc.data,
-      })),
+      ...(fill.images ?? []).map((img) =>
+        'ref' in img
+          ? { kind: 'image' as const, name: 'image', media_type: img.media_type, data: '', ref: img.ref, url: api.attachmentUrl(execId, img.ref) }
+          : { kind: 'image' as const, name: 'image', media_type: img.media_type, data: img.data, url: `data:${img.media_type};base64,${img.data}` },
+      ),
+      ...(fill.documents ?? []).map((doc) =>
+        'ref' in doc
+          ? { kind: 'pdf' as const, name: doc.name, media_type: doc.media_type, data: '', ref: doc.ref }
+          : { kind: 'pdf' as const, name: doc.name, media_type: doc.media_type, data: doc.data },
+      ),
       ...(fill.texts ?? []).map((tf) => ({
         kind: 'text' as const,
         name: tf.name,
@@ -442,12 +439,12 @@ export function Composer({ sessionId }: { sessionId: string }) {
     const imgs = attach.filter((a) => a.kind === 'image')
     const pdfs = attach.filter((a) => a.kind === 'pdf')
     const textFiles = attach.filter((a) => a.kind === 'text')
-    const images: ImageAttachment[] | undefined = imgs.length ? imgs.map(({ media_type, data }) => ({ media_type, data })) : undefined
-    const documents: DocAttachment[] | undefined = pdfs.length ? pdfs.map(({ name, media_type, data }) => ({ name, media_type, data })) : undefined
+    const images: UserImage[] | undefined = imgs.length ? imgs.map(({ media_type, data, ref }) => (ref ? { media_type, ref } : { media_type, data })) : undefined
+    const documents: UserDoc[] | undefined = pdfs.length ? pdfs.map(({ name, media_type, data, ref }) => (ref ? { name, media_type, ref } : { name, media_type, data })) : undefined
     const texts: TextAttachment[] | undefined = textFiles.length ? textFiles.map(({ name, data }) => ({ name, data })) : undefined
     return { finalText: trimmed, images, documents, texts }
   }
-  const deliver = (finalText: string, images?: ImageAttachment[], documents?: DocAttachment[], asBrief = false, texts?: TextAttachment[]) => {
+  const deliver = (finalText: string, images?: UserImage[], documents?: UserDoc[], asBrief = false, texts?: TextAttachment[]) => {
     // idle이면 즉시 전송, 진행 중(running·카드 대기·압축 같은 명령 작업)이면 큐에 쌓아 다음 턴에 순차 자동 전송.
     if (finalText.trim()) rememberPrompt(sessionId, finalText)
     if (turn === 'idle') void actions.send(finalText, images, documents, sessionId, asBrief, texts)

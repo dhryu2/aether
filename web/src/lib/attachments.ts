@@ -14,8 +14,8 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024 // 이미지 개당 5MB
 export const MAX_PDF_BYTES = 10 * 1024 * 1024 // PDF 개당 10MB
 export const MAX_TEXT_BYTES = 256 * 1024 // 텍스트/코드는 프롬프트에 붙으므로 작게(256KB)
 export const MAX_HEIC_BYTES = 30 * 1024 * 1024 // 변환 전 원본 한도. 변환 후에는 긴 변을 줄여 이미지 한도 안에 든다.
-/** HEIC를 JPEG로 바꿀 때 긴 변의 최대 픽셀. */
-export const HEIC_MAX_EDGE = 2048
+/** 이미지를 보내기 전 줄이는 긴 변의 최대 픽셀. 모든 provider에 같은 값이다. */
+export const IMAGE_MAX_EDGE = 2576
 /** 이 글자 수 이상 붙여넣으면 입력칸에 넣지 않고 글자 파일 첨부로 바꾼다. */
 export const PASTE_TO_ATTACH_CHARS = 5000
 
@@ -26,7 +26,8 @@ export type Rejected = { name: string; reason: RejectReason }
 /** 읽거나 변환하는 중인 파일의 자리. image=썸네일 자리로 그린다, heic=JPEG로 바꾸는 중. */
 export type PendingAttach = { id: number; name: string; image: boolean; heic: boolean }
 // 통합 첨부: image/pdf는 data=base64, text는 data=원문 텍스트. url=이미지 미리보기용.
-export type Attachment = { kind: AttachKind; name: string; media_type: string; data: string; url?: string; pasted?: true }
+//   ref가 있으면 서버에 이미 저장된 첨부(되돌리기로 되살린 것)라 data는 ''이고 보낼 때 ref만 싣는다.
+export type Attachment = { kind: AttachKind; name: string; media_type: string; data: string; url?: string; pasted?: true; ref?: string }
 
 export function isHeic(file: File): boolean {
   return HEIC_TYPES.includes(file.type) || HEIC_EXT.test(file.name)
@@ -62,6 +63,8 @@ export async function fileToAttachment(file: File): Promise<Attachment | null> {
   let src: Blob = file
   if (isHeic(file)) {
     try { src = await heicToJpeg(file) } catch { return null }
+  } else if (kind === 'image') {
+    src = await shrinkImage(file)
   }
   const dataUrl: string = await new Promise((res) => {
     const r = new FileReader()
@@ -80,15 +83,44 @@ export async function fileToAttachment(file: File): Promise<Attachment | null> {
 async function heicToJpeg(file: File): Promise<Blob> {
   const { heicTo } = await import('heic-to/csp')
   const bitmap = await heicTo({ blob: file, type: 'bitmap' })
-  const scale = Math.min(1, HEIC_MAX_EDGE / Math.max(bitmap.width, bitmap.height))
-  const canvas = document.createElement('canvas')
-  canvas.width = Math.round(bitmap.width * scale)
-  canvas.height = Math.round(bitmap.height * scale)
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-  bitmap.close()
-  const jpeg = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/jpeg', 0.9))
+  const jpeg = await drawScaled(bitmap, fitWithin(bitmap.width, bitmap.height, IMAGE_MAX_EDGE) ?? { width: bitmap.width, height: bitmap.height }, 'image/jpeg')
   if (!jpeg) throw new Error('JPEG 변환 실패')
   return jpeg
+}
+
+/** 긴 변이 max 이하면 null(줄일 필요 없음), 아니면 비율을 지킨 줄인 크기. */
+export function fitWithin(w: number, h: number, max: number): { width: number; height: number } | null {
+  const long = Math.max(w, h)
+  if (long <= max) return null
+  const scale = max / long
+  return { width: Math.round(w * scale), height: Math.round(h * scale) }
+}
+
+// 비트맵을 size로 그려 type으로 인코딩한다. 그린 뒤 비트맵은 닫는다.
+async function drawScaled(bitmap: ImageBitmap, size: { width: number; height: number }, type: string): Promise<Blob | null> {
+  const canvas = document.createElement('canvas')
+  canvas.width = size.width
+  canvas.height = size.height
+  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, size.width, size.height)
+  bitmap.close()
+  return new Promise<Blob | null>((res) => canvas.toBlob(res, type, 0.9))
+}
+
+// 큰 이미지는 긴 변을 줄여 보낸다. GIF(애니메이션)·작은 이미지·줄이지 못한 경우·줄여도 안 작아진 경우는 원본이다.
+async function shrinkImage(file: File): Promise<Blob> {
+  if (file.type === 'image/gif' || typeof createImageBitmap !== 'function') return file
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' })
+    const size = fitWithin(bitmap.width, bitmap.height, IMAGE_MAX_EDGE)
+    if (!size) {
+      bitmap.close()
+      return file
+    }
+    const blob = await drawScaled(bitmap, size, file.type)
+    return blob && blob.size < file.size ? blob : file
+  } catch {
+    return file
+  }
 }
 
 // 고른 파일들을 종류·크기로 거른 뒤 Attachment로 변환. 붙여넣기·드롭·파일선택 공용.

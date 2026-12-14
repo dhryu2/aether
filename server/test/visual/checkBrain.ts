@@ -109,7 +109,7 @@ const infinite = await evaluate<string[]>(`(() => {
   const bad = [];
   for (const el of root.querySelectorAll('*')) {
     if (!(el instanceof Element)) continue;
-    if (el.closest('.chamding-key, .chamding-quiet, .chamding-key-stage, .chamding-down, .chamding-up')) continue;
+    if (el.closest('.chamding-key, .chamding-quiet, .chamding-key-stage')) continue;
     if (el.classList.contains('skeleton')) continue; // 불러오는 동안의 회색 뼈대는 움직임 줄이기에서 꺼진다
     const className = el.getAttribute('class') || '';
     if (/(^|\\s)chamding-/.test(className)) continue;

@@ -1613,38 +1613,20 @@ a,
   animation: chamding-settle 12s ease-in-out infinite;
   will-change: transform;
 }
-/* 렌즈를 내리고 올리는 동작.
-   두 자세 그림은 렌즈 위치만 다른 게 아니라 몸 자세가 통째로 다르다. 그래서 그냥 겹쳐서 녹이면
-   돋보기와 부리가 잠깐 두 개로 보인다(겹침 잔상). 고개를 한 번 숙였다 펴는 이 동작이 그 순간을 덮고,
-   그림 교체는 숙임이 가장 깊은 지점에서 일어난다. 만화영화에서 움직임의 정점에 컷을 넣는 것과 같다.
-   전체 길이는 브랜드 규칙이 정한 값(내림 320~420ms, 올림 300~380ms)을 지킨다. */
-@keyframes chamding-lens-down {
-  0% { transform: rotate(0deg) translateY(0); }
-  28% { transform: rotate(calc(-0.6deg * var(--chamding-motion, 1))) translateY(calc(0.5px * var(--chamding-motion, 1))); }
-  100% { transform: rotate(0deg) translateY(0); }
-}
-@keyframes chamding-lens-up {
-  0% { transform: rotate(0deg) translateY(0); }
-  26% { transform: rotate(calc(0.5deg * var(--chamding-motion, 1))) translateY(calc(-0.5px * var(--chamding-motion, 1))); }
-  100% { transform: rotate(0deg) translateY(0); }
-}
-.chamding-down { animation: chamding-lens-down 380ms cubic-bezier(.2,.7,.2,1) both; }
-.chamding-up { animation: chamding-lens-up 340ms cubic-bezier(.2,.7,.2,1) both; }
-
 /* 등에 달린 태엽 손잡이가 도는 동작.
    진짜 태엽처럼 8자 판이 원뿔 축 줄기를 중심으로 문짝처럼 돈다(3D). 그림 평면 위에서 바람개비처럼
    돌리면 축과 상관없이 도는 것으로 보인다 — 조립 계약이 "실제 축을 중심으로" 돌리라고 정했다.
-   축은 세로에서 오른쪽으로 15° 기운 선이고, 판 위의 한 점(78.46%, 23.44%)을 지난다. 둘 다 원본 그림에서
-   잰 값이며 브랜드 원본(저장소 밖 비공개)의 split_key.py의 AXIS·AXIS_TILT와 같아야 한다. 축 방향으로 도는 법:
-   축을 세로로 눕히고(rotate -15°) → 세로축으로 돌리고(rotateY) → 다시 세운다(rotate 15°).
+   축은 세로에서 오른쪽으로 18° 기운 선이고, 그림 위의 한 점(71.8%, 33.4%)을 지난다. 둘 다 정지 그림의
+   원뿔 윗면에 태엽 줄기를 맞춰 붙인 위치에서 잰 값이다(ChamdingMascot.tsx의 KEY_AXIS_TILT_DEG와 같아야 한다).
+   축 방향으로 도는 법: 축을 세로로 눕히고(rotate -18°) → 세로축으로 돌리고(rotateY) → 다시 세운다(rotate 18°).
    판은 앞면·뒷면 두 장이다(ChamdingMascot.tsx). 뒷면은 미리 뒤집어 둔 같은 그림이라
    반 바퀴 돌면 처음과 똑같아 보인다 — 그래서 반 바퀴(180°)가 한 주기다.
    반 바퀴 1.7초 = 초당 약 106도. 브랜드 규칙이 정한 범위(작업 중 90~110도/초) 안이다.
    멈출 때는 돌던 반 바퀴를 마저 돌고 정면에서 선다(ChamdingMascot.tsx). 아무 데서나 세우면 판이
    모로 선 채 거의 안 보이게 멈출 수 있다. */
 .chamding-key {
-  transform: rotate(15deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-15deg);
-  transform-origin: 78.46% 23.44%;
+  transform: rotate(18deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-18deg);
+  transform-origin: 71.8% 33.4%;
   transform-style: preserve-3d;
   will-change: transform;
 }
@@ -1652,33 +1634,34 @@ a,
 /* 로딩(M12)은 살펴보는 일이 아니다. 같은 반 바퀴를 1.6초에 돌려 초당 약 112도. */
 .chamding-key.is-loading { animation: chamding-key-spin 1.6s linear infinite; }
 @keyframes chamding-key-spin {
-  from { transform: rotate(15deg) rotateY(0deg) rotate(-15deg); }
-  to { transform: rotate(15deg) rotateY(180deg) rotate(-15deg); }
+  from { transform: rotate(18deg) rotateY(0deg) rotate(-18deg); }
+  to { transform: rotate(18deg) rotateY(180deg) rotate(-18deg); }
 }
 /* 일을 시작할 때 현재 각도에서 120°씩 세 번 감는다(약 1초). 끝 각도에서 연속 회전을 잇는다.
    각 박자 사이에 짧게 멈추는 이유는 세 번이 한 번의 스르륵으로 뭉개지지 않게 하려는 것이다. */
 .chamding-key.is-windup { animation: chamding-key-windup 1s linear both; }
 @keyframes chamding-key-windup {
-  0% { transform: rotate(15deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-15deg); }
-  28%, 34% { transform: rotate(15deg) rotateY(calc(var(--chamding-key-from, 0deg) + 120deg)) rotate(-15deg); }
-  62%, 68% { transform: rotate(15deg) rotateY(calc(var(--chamding-key-from, 0deg) + 240deg)) rotate(-15deg); }
-  100% { transform: rotate(15deg) rotateY(calc(var(--chamding-key-from, 0deg) + 360deg)) rotate(-15deg); }
+  0% { transform: rotate(18deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-18deg); }
+  28%, 34% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) + 120deg)) rotate(-18deg); }
+  62%, 68% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) + 240deg)) rotate(-18deg); }
+  100% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) + 360deg)) rotate(-18deg); }
 }
 /* 실패하면 현재 각도에서 급정지하고 뒤로 60° 미끄러진다. 끝 각도는 클래스가 없어져도 유지한다. */
 .chamding-key.is-slip { animation: chamding-key-slip 0.5s ease-out both; }
 @keyframes chamding-key-slip {
-  0% { transform: rotate(15deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-15deg); }
-  40%, 100% { transform: rotate(15deg) rotateY(calc(var(--chamding-key-from, 0deg) - 60deg)) rotate(-15deg); }
+  0% { transform: rotate(18deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-18deg); }
+  40%, 100% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) - 60deg)) rotate(-18deg); }
 }
+.chamding-key { transition: opacity 120ms linear; }
 .chamding-key > img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .chamding-key-front { backface-visibility: hidden; }
 .chamding-key-back {
-  transform-origin: 78.46% 23.44%;
-  transform: rotate(15deg) rotateY(180deg) rotate(-15deg);
+  transform-origin: 71.8% 33.4%;
+  transform: rotate(18deg) rotateY(180deg) rotate(-18deg);
   backface-visibility: hidden;
 }
 /* 원근의 기준점도 축 위에 둔다. 다른 곳에 두면 판이 돌 때 한쪽으로 쏠려 보인다. */
-.chamding-key-stage { perspective-origin: 78.46% 23.44%; }
+.chamding-key-stage { perspective-origin: 71.8% 33.4%; }
 
 /* 등장 — 로딩 화면은 0.7초를 넘긴 뒤에야 참딩을 띄운다. 그때 툭 나타나면 화면이 튄다. */
 @keyframes chamding-in {
@@ -1702,43 +1685,23 @@ a,
 .is-paused,
 .is-paused * { animation-play-state: paused !important; }
 
-/* 작업 단계별 1회성 몸짓 — 전부 ChamdingMascot.tsx의 ONE_SHOT_CLASS가 건다.
-   새 그림 없이 지금 있는 몸통 두 장만으로 CHAMDING_MOTION.md의 대체 동작(M04/M05/M07/M08)을 흉내 낸다. */
-
-/* 턴이 막 시작됐다 — 몸이 살짝 기울었다가 선다(M04 Curious 대체안, 1.1~1.4s). */
-@keyframes chamding-thinking-kf {
-  0% { transform: rotate(0deg) translateX(0); }
-  45% { transform: rotate(calc(2.5deg * var(--chamding-motion, 1))) translateX(calc(2px * var(--chamding-motion, 1))); }
-  100% { transform: rotate(0deg) translateX(0); }
+/* 상태별 몸짓은 4프레임 가로 시트를 한 칸씩 넘겨 보이는 방식이다(ChamdingMascot.tsx의 SHEETS).
+   상자 안에 4배 너비 그림을 두고, 칸마다 값을 따로 정해 다음 칸까지 그대로 둔다. 마지막 칸은 끝까지 머문다.
+   background-position과 steps를 함께 쓰면 네 번째 칸이 어긋나서 이동 방식으로 했다. */
+@keyframes chamding-frames {
+  0% { transform: translateX(0); }
+  25% { transform: translateX(-25%); }
+  50% { transform: translateX(-50%); }
+  75%, 100% { transform: translateX(-75%); }
 }
-.chamding-thinking { animation: chamding-thinking-kf 1150ms cubic-bezier(.2,.7,.2,1) both; }
-
-/* 턴이 성공으로 끝났다 — 몸을 살짝 들어올렸다 내린다(M07 Success 대체안, 0.7~1.0s). 웃는 표정 없음(규칙). */
-@keyframes chamding-success-kf {
-  0% { transform: translateY(0) rotate(0deg); }
-  45% { transform: translateY(calc(-2px * var(--chamding-motion, 1))) rotate(calc(-1.5deg * var(--chamding-motion, 1))); }
-  100% { transform: translateY(0) rotate(0deg); }
+.chamding-sprite { position: absolute; inset: 0; overflow: hidden; }
+.chamding-sprite > img {
+  position: absolute; top: 0; left: 0; width: 400%; max-width: none; height: 100%;
+  animation: chamding-frames var(--chamding-frames-ms, 1200ms) steps(1, end) 1 both;
 }
-.chamding-success { animation: chamding-success-kf 850ms cubic-bezier(.2,.7,.2,1) both; }
+.chamding-sprite.is-loop > img { animation-iteration-count: infinite; }
 
-/* 도구가 실패했거나 턴이 실패로 끝났다 — 멈추고 살짝 숙인다(M08 Error 대체안, 0.9~1.2s). 폭발·X눈 없음(규칙). */
-@keyframes chamding-error-kf {
-  0% { transform: translateY(0) rotate(0deg); }
-  40% { transform: translateY(calc(1px * var(--chamding-motion, 1))) rotate(calc(1.8deg * var(--chamding-motion, 1))); }
-  65% { transform: translateY(calc(1px * var(--chamding-motion, 1))) rotate(calc(1.2deg * var(--chamding-motion, 1))); }
-  100% { transform: translateY(0) rotate(0deg); }
-}
-.chamding-error { animation: chamding-error-kf 1050ms cubic-bezier(.3,0,.2,1) both; }
-
-/* 예상 밖 알림(과금 한도 등)을 받았다 — 몸이 좌우로 살짝 흔들린다(M05 Confused 대체안, 1.2~1.5s). */
-@keyframes chamding-confused-kf {
-  0%, 100% { transform: rotate(0deg); }
-  20% { transform: rotate(calc(-1.3deg * var(--chamding-motion, 1))); }
-  40% { transform: rotate(calc(1.3deg * var(--chamding-motion, 1))); }
-  60% { transform: rotate(calc(-0.9deg * var(--chamding-motion, 1))); }
-  80% { transform: rotate(calc(0.6deg * var(--chamding-motion, 1))); }
-}
-.chamding-confused { animation: chamding-confused-kf 1350ms ease-in-out both; }
+/* 아래는 시트가 없는 상태(startwork·surprise)가 정지 그림을 움직이는 1회성 몸짓이다. */
 
 /* provider가 모델을 강제로 바꿨다 — 몸이 살짝 움찔했다 바로 선다(M10 Surprise 대체안, 0.65~0.85s). */
 @keyframes chamding-surprise-kf {
@@ -1758,39 +1721,14 @@ a,
 }
 .chamding-startwork { animation: chamding-startwork-kf 1000ms cubic-bezier(.2,.7,.2,1) both; }
 
-/* 대화가 하나도 없는 세션에 막 들어왔다 — 작게 2~3번 콕콕 숙였다가 멈추고 정면을 본다(M13 Empty 대체안). */
-@keyframes chamding-empty-kf {
-  0%, 100% { transform: translateY(0) rotate(0deg); }
-  15% { transform: translateY(calc(2px * var(--chamding-motion, 1))) rotate(calc(-1deg * var(--chamding-motion, 1))); }
-  30% { transform: translateY(0) rotate(0deg); }
-  45% { transform: translateY(calc(2px * var(--chamding-motion, 1))) rotate(calc(1deg * var(--chamding-motion, 1))); }
-  60% { transform: translateY(0) rotate(0deg); }
-}
-.chamding-empty { animation: chamding-empty-kf 1400ms cubic-bezier(.3,0,.2,1) both; }
-
-/* 일하는 중이 아주 오래 이어졌다 — 몸이 천천히 숙여졌다 다시 선다(M09 Tired 대체안, 1.8~2.4s). */
-@keyframes chamding-tired-kf {
-  0% { transform: rotate(0deg) translateY(0); }
-  50% { transform: rotate(calc(2.5deg * var(--chamding-motion, 1))) translateY(calc(2px * var(--chamding-motion, 1))); }
-  100% { transform: rotate(0deg) translateY(0); }
-}
-.chamding-tired { animation: chamding-tired-kf 2100ms ease-in-out both; }
-
 @media (prefers-reduced-motion: reduce) {
   .chamding-quiet,
   .chamding-quiet-slow,
-  .chamding-down,
-  .chamding-up,
   .chamding-key,
   .chamding-enter,
-  .chamding-thinking,
-  .chamding-success,
-  .chamding-error,
-  .chamding-confused,
   .chamding-surprise,
   .chamding-startwork,
-  .chamding-empty,
-  .chamding-tired {
+  .chamding-sprite > img {
     animation: none !important;
   }
   /* 떠나기는 이동만 끄고 투명도는 남긴다. 보이기 관리자가 240ms 뒤에 치우므로 그 시간에 맞춘다. */

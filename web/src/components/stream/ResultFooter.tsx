@@ -8,7 +8,7 @@ import type { TurnCompleted } from '../../lib/types'
 import { fmtDateTime, tokensShort } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { C } from '../../design/tokens'
-import chamdingUrl from '../../assets/chamding-idle.webp'
+import chamdingUrl from '../../assets/chamding-mark-sm.webp'
 
 export const ResultFooter = memo(function ResultFooter({ turn, ts }: { turn: TurnCompleted; ts: number }) {
   const t = useT()

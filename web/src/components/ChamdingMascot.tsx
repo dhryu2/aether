@@ -11,24 +11,26 @@
 //   3. 어떤 움직임도 도중에 끊을 수 있어야 한다. 그래서 전부 CSS 전환으로 처리한다 — 상태가 바뀌면 그 자리에서 목표만 바뀐다.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
 import idleUrl from '../assets/chamding-idle.webp'
-import inspectUrl from '../assets/chamding-inspect.webp'
 import keyUrl from '../assets/chamding-key.webp'
+import emptySheet from '../assets/chamding-sheet-empty.webp'
+import errorSheet from '../assets/chamding-sheet-error.webp'
+import successSheet from '../assets/chamding-sheet-success.webp'
+import thinkingSheet from '../assets/chamding-sheet-thinking.webp'
+import tiredSheet from '../assets/chamding-sheet-tired.webp'
+import workingSheet from '../assets/chamding-sheet-working.webp'
 import { useMediaQuery } from '../lib/hooks'
 import { useChamdingSlot } from './chamdingSlot'
 import { chamdingWidth } from './chamdingWidth'
 
-/** 렌즈를 내리기 전 뜸 — 규칙이 "먼저 바라보고, 잠깐 생각하고, 움직인다"고 정한 그 뜸이다. */
-const LOOK_BEFORE_LENS_MS = 200
-/** 눌렀을 때 살펴보는 시간. 규칙의 Inspect 동작(0.9~1.2초) 안쪽. */
+/** 눌렀을 때 일하는 모습을 보여 주는 시간. */
 const PEEK_MS = 1000
-/** 그림을 바꾸는 시점 = 고개 숙임/듦이 가장 깊은 지점. index.css의 키프레임 28%·26%와 같은 값이어야 한다. */
-const LENS_DOWN_CUT_MS = Math.round(380 * 0.28)
-const LENS_UP_CUT_MS = Math.round(340 * 0.26)
 /** 손을 따르는 몫을 따로 남긴다. interactive에서는 안쪽 몸짓을 절반으로 줄여 합쳐도 3°·3px 이하다. */
 const TILT_MAX_DEG = 1.5
 const TILT_MAX_PX = 1
 /** 태엽 판을 3D로 돌릴 때 쓰는 원근 거리(상자 높이의 배수). 작을수록 가까이서 본 것처럼 원근이 세다. */
 const KEY_PERSPECTIVE = 1.6
+/** 태엽 축이 세로에서 오른쪽으로 기운 각도. index.css의 .chamding-key가 쓰는 값과 같아야 한다. */
+const KEY_AXIS_TILT_DEG = 18
 /** 일하는 중이 이만큼 끊기지 않고 이어지면 지친 몸짓을 한 번 걸고 다시 잰다(M09 Tired). */
 const TIRED_MS = 100_000
 /** 1회성 몸짓이 끝나지 않아도 이 시간이 지나면 클래스를 뗀다. 가장 긴 몸짓(tired 2.1초)보다 길다. */
@@ -36,17 +38,46 @@ const GESTURE_SAFETY_MS = 2400
 
 type Shot = { cls: string; n: number }
 
-/** 1회성 상태가 들어오는 프레임에 걸 CSS 클래스. waiting·idle·working·loading은 몸짓이 따로 없다. */
+/** 4프레임 가로 시트. 길이(ms)는 한 바퀴를 도는 시간이고, loop는 상태가 이어지는 동안 반복한다. */
+const SHEETS = {
+  working: { url: workingSheet, ms: 1200, loop: true },
+  thinking: { url: thinkingSheet, ms: 2400, loop: true },
+  success: { url: successSheet, ms: 900, loop: false },
+  error: { url: errorSheet, ms: 1200, loop: false },
+  empty: { url: emptySheet, ms: 1400, loop: false },
+  tired: { url: tiredSheet, ms: 2100, loop: false },
+} as const
+type Sheet = keyof typeof SHEETS
+
+/** 1회성 몸짓 클래스 중 시트를 재생하는 것. 나머지(surprise·startwork)는 정지 그림을 CSS로 움직인다. */
+const ONE_SHOT_SHEET: Record<string, Sheet> = {
+  'chamding-success': 'success',
+  'chamding-error': 'error',
+  'chamding-confused': 'empty',
+  'chamding-empty': 'empty',
+  'chamding-tired': 'tired',
+}
+
+// 상태가 바뀔 때 시트를 처음 받아 오느라 깜빡이지 않도록 한 번만 미리 내려받아 해독해 둔다.
+const preloaded: HTMLImageElement[] = []
+function preloadSheets() {
+  if (preloaded.length) return
+  for (const { url } of Object.values(SHEETS)) {
+    const img = new Image()
+    img.src = url
+    img.decode().catch(() => {})
+    preloaded.push(img)
+  }
+}
+
+/** 1회성 상태가 들어오는 프레임에 걸 CSS 클래스. waiting·idle·thinking·working·loading은 몸짓이 따로 없다. */
 const ONE_SHOT_CLASS: Partial<Record<ChamdingState, string>> = {
-  thinking: 'chamding-thinking',
   success: 'chamding-success',
   error: 'chamding-error',
   confused: 'chamding-confused',
   surprise: 'chamding-surprise',
   empty: 'chamding-empty',
 }
-/** 렌즈를 내리는 상태. 로딩은 살펴보는 일이 아니라서 렌즈를 올인 채 둔다. */
-const LENS_DOWN_STATES: ReadonlySet<ChamdingState> = new Set(['working'])
 /** 태엽이 도는 상태. 로딩은 일하는 것과 다른 속도(is-loading)로 돈다. */
 const WINDING_STATES: ReadonlySet<ChamdingState> = new Set(['working', 'loading'])
 
@@ -110,7 +141,6 @@ export function ChamdingMascot({
   const held = slot ?? selfSlot
   const still = reduce || !held
 
-  const [lensDown, setLensDown] = useState(false)
   const [peek, setPeek] = useState(false)
   const [tilt, setTilt] = useState({ deg: 0, px: 0 })
   const [shot, setShot] = useState<Shot | null>(null)
@@ -123,14 +153,7 @@ export function ChamdingMascot({
   const keyRef = useRef<HTMLDivElement>(null)
   const prevState = useRef(state)
 
-  // 렌즈를 내리기까지의 뜸. 일하는 자세로 바뀐 그 프레임에 바로 내리면 "생각하는" 박자가 사라진다.
-  //   내리는 집합에 없을 때는 렌더 중에 바로 올린다 — effect에서 내리면 한 프레임 늦고, 린트에도 걸린다.
-  useEffect(() => {
-    if (!LENS_DOWN_STATES.has(state)) return
-    const id = window.setTimeout(() => setLensDown(true), LOOK_BEFORE_LENS_MS)
-    return () => window.clearTimeout(id)
-  }, [state])
-  if (!LENS_DOWN_STATES.has(state) && lensDown) setLensDown(false)
+  useEffect(preloadSheets, [])
 
   // 처음 그릴 때의 몸짓. 슬롯을 아직 못 받았으면 미루고, 움직임 줄이기는 그냥 넘어간다(되살리지 않음).
   const [introPlayed, setIntroPlayed] = useState(false)
@@ -142,16 +165,15 @@ export function ChamdingMascot({
   } else if (!introPlayed && !still) setIntroPlayed(true)
 
   // 상태 몸짓. 같은 클래스를 다시 걸려면 한 프레임은 비워야 브라우저가 애니메이션을 다시 시작한다.
-  //   working→thinking은 기울이지 않고 렌즈만 올린다. 일 시작은 아래 태엽 효과 쪽이다.
+  //   일 시작은 아래 태엽 효과 쪽이다.
   useEffect(() => {
     if (prevState.current === state) return
-    const from = prevState.current
     if (still || !introPlayed) {
       prevState.current = state
       return
     }
     let cls = ''
-    if (!(from === 'working' && state === 'thinking') && state !== 'working') cls = ONE_SHOT_CLASS[state] ?? ''
+    if (state !== 'working') cls = ONE_SHOT_CLASS[state] ?? ''
     if (!cls) {
       prevState.current = state
       return
@@ -289,14 +311,13 @@ export function ChamdingMascot({
     }
   }, [])
 
-  const lowered = lensDown || peek
-  const [seenLowered, setSeenLowered] = useState(lowered)
-  const [lensAnim, setLensAnim] = useState('')
-  // 처음 그릴 때는 숙임 동작을 걸지 않는다 — 아직 바뀐 게 없다.
-  if (seenLowered !== lowered) {
-    setSeenLowered(lowered)
-    if (!still) setLensAnim(lowered ? 'chamding-down' : 'chamding-up')
-  }
+  // 어느 시트를 보일지. 움직임이 멈춰야 하면(줄이기·슬롯 없음) 시트 없이 정지 그림만 둔다.
+  const oneShotSheet = shot ? ONE_SHOT_SHEET[shot.cls] : undefined
+  const sheet: Sheet | undefined = still
+    ? undefined
+    : oneShotSheet ?? (state === 'thinking' ? 'thinking' : state === 'working' || peek ? 'working' : undefined)
+  // 몸이 크게 움직이는 시트에서는 태엽이 원뿔 축에서 떠 보이므로 숨긴다.
+  const hideKey = sheet !== undefined && sheet !== 'working'
 
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!interactive || still) return
@@ -324,13 +345,13 @@ export function ChamdingMascot({
   ].filter(Boolean).join(' ')
 
   // 태엽 클래스는 여기서만 바꾼다. React가 먼저 바꾸면 이전 회전 행렬이 사라져 정면으로 튄다.
-  //   그리기 전 현재 행렬에서 축의 15° 기울임을 풀어 각도를 읽는다. 앞뒤 두 장이라 180°마다 같다.
+  //   그리기 전 현재 행렬에서 축의 기울임을 풀어 각도를 읽는다. 앞뒤 두 장이라 180°마다 같다.
   useLayoutEffect(() => {
     const el = keyRef.current
     if (!el || el.className === keyClass) return
     const transform = getComputedStyle(el).transform
     const matrix = new DOMMatrix(transform === 'none' ? undefined : transform)
-    const upright = new DOMMatrix().rotate(-15).multiply(matrix).rotate(15)
+    const upright = new DOMMatrix().rotate(-KEY_AXIS_TILT_DEG).multiply(matrix).rotate(KEY_AXIS_TILT_DEG)
     const angle = ((Math.atan2(upright.m31, upright.m11) * 180 / Math.PI) % 180 + 180) % 180
     const continuous = keyClass.includes('is-winding') || keyClass.includes('is-loading')
     // 연속 회전은 정면에서 끝나는 반 바퀴 주기를 유지하고, 음수 지연으로 지금 각도부터 잇는다.
@@ -344,8 +365,8 @@ export function ChamdingMascot({
   }, [keyClass, state])
 
   return (
-    // 상자를 셋으로 나눈 이유: 한 요소는 transform을 하나만 가질 수 있어서, 세 가지 움직임을
-    //   한 요소에 얹으면 서로를 덮어쓴다. 바깥부터 — 손을 따라가는 기울임 / 렌즈 여닫을 때 고개 숙임 / 조용한 대기.
+    // 상자를 나눈 이유: 한 요소는 transform을 하나만 가질 수 있어서, 여러 움직임을
+    //   한 요소에 얹으면 서로를 덮어쓴다. 바깥부터 — 손을 따라가는 기울임 / 1회성 몸짓 / 조용한 대기.
     <div
       ref={rootRef}
       className={[className, paused ? 'is-paused' : ''].filter(Boolean).join(' ') || undefined}
@@ -364,9 +385,9 @@ export function ChamdingMascot({
         touchAction: 'manipulation',
       } as CSSProperties}
     >
-      {/* 1회성 몸짓 전용 층 — 렌즈 숙임·기울임과 transform 채널이 겹치지 않게 따로 둔다. */}
+      {/* 1회성 몸짓 전용 층 — 기울임과 transform 채널이 겹치지 않게 따로 둔다. 시트를 재생하는 몸짓은 클래스를 걸지 않는다. */}
       <div
-        className={shot?.cls}
+        className={shot && !oneShotSheet ? shot.cls : undefined}
         onAnimationEnd={(e) => {
           if (e.target !== e.currentTarget || !shot) return
           const n = shot.n
@@ -374,8 +395,6 @@ export function ChamdingMascot({
         }}
         style={{ width: '100%', height: '100%' }}
       >
-        {/* 가운데 상자 = 렌즈를 내리고 올릴 때 고개를 한 번 숙였다 펴는 동작. */}
-        <div className={still ? undefined : lensAnim || undefined} style={{ width: '100%', height: '100%' }}>
           <div
             className={['chamding-key-stage', quiet].filter(Boolean).join(' ')}
             style={{ position: 'relative', width: '100%', height: '100%', perspective: size * KEY_PERSPECTIVE }}
@@ -399,36 +418,38 @@ export function ChamdingMascot({
                   if (state === 'working' && !still) setSpinning(true)
                 } else if (slip) setSlip(false)
               }}
-              style={{ position: 'absolute', inset: 0 }}
+              style={{ position: 'absolute', inset: 0, opacity: hideKey ? 0 : 1 }}
             >
               <img src={keyUrl} alt="" draggable={false} className="chamding-key-front" />
               <img src={keyUrl} alt="" draggable={false} className="chamding-key-back" />
             </div>
-            {/* 두 자세를 겹쳐 두고 한쪽만 보이게 한다.
-                녹여서 넘기지 않고 한 번에 바꾸는 이유: 두 그림은 렌즈 위치뿐 아니라 몸 자세가 다르다.
-                섞이는 동안에는 부리와 돋보기가 두 개로 보인다. 그래서 고개가 가장 깊이 숙여진 순간에
-                딱 잘라 바꾼다. 그 순간이 위 CSS 동작의 정점이라 교체 자체가 눈에 안 띈다.
-                움직임 줄이기를 켠 사람에게는 숙이는 동작이 없으므로, 대신 짧게 녹여서 덜 튀게 한다. */}
-            {[idleUrl, inspectUrl].map((url, i) => (
-              <img
-                key={url}
-                src={url}
-                alt=""
-                draggable={false}
-                style={{
-                  position: 'absolute',
-                  inset: 0,
-                  width: '100%',
-                  height: '100%',
-                  opacity: (i === 1) === lowered ? 1 : 0,
-                  transition: still
-                    ? 'opacity 120ms linear'
-                    : `opacity 0ms linear ${lowered ? LENS_DOWN_CUT_MS : LENS_UP_CUT_MS}ms`,
-                }}
-              />
-            ))}
+            {/* 정지 그림 위에 시트를 겹치지 않고 바꿔 끼운다. 시트의 자세가 정지 그림과 다르므로 겹치면 두 마리로 보인다.
+                시트는 4프레임을 가로로 이은 그림이다. 상자 안에 4배 너비 그림을 두고 한 칸씩 옮겨 보인다(index.css). */}
+            <img
+              src={idleUrl}
+              alt=""
+              draggable={false}
+              style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', visibility: sheet ? 'hidden' : 'visible' }}
+            />
+            {sheet && (
+              <div
+                className={['chamding-sprite', SHEETS[sheet].loop ? 'is-loop' : ''].filter(Boolean).join(' ')}
+                style={{ '--chamding-frames-ms': `${SHEETS[sheet].ms}ms` } as CSSProperties}
+              >
+                <img
+                  key={`${sheet}-${shot?.n ?? 0}`}
+                  src={SHEETS[sheet].url}
+                  alt=""
+                  draggable={false}
+                  onAnimationEnd={(e) => {
+                    if (e.target !== e.currentTarget || !shot || !oneShotSheet) return
+                    const n = shot.n
+                    setShot((cur) => (cur && cur.n === n ? null : cur))
+                  }}
+                />
+              </div>
+            )}
           </div>
-        </div>
       </div>
     </div>
   )

@@ -7,6 +7,7 @@ import { providerName, useStore } from '../../lib/store'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { buildStreamSegments, type StreamSeg } from '../../lib/streamSegments'
+import { advanceEntranceState, createEntranceState, entranceKindOf } from '../../lib/messageEntrance'
 import type { AetherEvent } from '../../lib/types'
 import { C, FONT, R } from '../../design/tokens'
 import { Markdown } from '../Markdown'
@@ -115,18 +116,18 @@ export function SegmentList({
   /** 되돌린 대화를 펼쳐 보일 때. 좌표·강조·등장 효과 없이 그리고, 복사 말고는 누를 곳이 없다. */
   readOnly?: boolean
 }) {
-  // 처음 그릴 때(세션이 바뀔 때 포함) 있던 조각의 이름과 가장 큰 seq. 이보다 뒤에 온 새 조각만 떠오른다.
-  //   이름도 함께 보는 이유: 쓰는 중인 답은 이름이 그대로인 채 seq만 커진다. seq만 보면 처음부터 있던 그 조각에
-  //   도중에 클래스가 붙어 애니메이션이 갑자기 돈다.
-  //   effect가 아니라 렌더 중에 고친다 — 한 번 움직인 뒤에 막으면 이미 늦다.
-  const [base, setBase] = useState(() => quietBase(sessionId, segs))
-  if (base.sessionId !== sessionId) setBase(quietBase(sessionId, segs))
+  // 지금 열린 세션에서 새로 추가된 조각만 방향에 맞춰(내 말=msg-in-user, 응답=msg-in-bot) 떠오른다.
+  //   effect가 아니라 렌더 중에 전진시킨다 — 한 번 그려진 뒤에 막으면 이미 늦다.
+  const [entrance, setEntrance] = useState(() => createEntranceState(sessionId, segs))
+  const nextEntrance = readOnly ? entrance : advanceEntranceState(entrance, sessionId, segs)
+  if (nextEntrance !== entrance) setEntrance(nextEntrance)
   return (
     <>
       {segs.map((seg, i) => {
         const sq = seg.seq
         const flash = !readOnly && flashSeq === sq ? ' seg-flash' : ''
-        const enter = !readOnly && sq > base.seq && !base.keys.has(seg.key) ? 'msg-in ' : ''
+        const kind = readOnly ? 'none' : entranceKindOf(nextEntrance, seg)
+        const enter = kind === 'user' ? 'msg-in-user ' : kind === 'bot' ? 'msg-in-bot ' : ''
         const at = readOnly ? {} : { 'data-seq': sq }
         if (seg.kind === 'rewound') {
           if (readOnly) return null
@@ -144,10 +145,11 @@ export function SegmentList({
           )
         if (seg.kind === 'text') {
           // 답이 흘러나오는 중(마지막 조각이 쓰이는 동안)에는 우클릭 메뉴를 만들지 않는다.
+          // display: contents 래퍼에는 transform/opacity 애니메이션이 적용되지 않으므로 실제 박스인 AssistantBubble에 붙인다.
           const menu = running && i === segs.length - 1 ? undefined : answerContextMenu(seg.text)
           return (
-            <div key={seg.key} {...at} data-seg="text" className={enter + 'self-start' + flash} style={{ display: 'contents' }}>
-              <AssistantBubble onContextMenu={menu}>
+            <div key={seg.key} {...at} data-seg="text" className={'self-start' + flash} style={{ display: 'contents' }}>
+              <AssistantBubble className={enter.trim() || undefined} onContextMenu={menu}>
                 <Markdown size={15.5}>{seg.text}</Markdown>
                 <ResponseCopy text={seg.text} menu={menu} />
               </AssistantBubble>
@@ -174,10 +176,6 @@ export function SegmentList({
       })}
     </>
   )
-}
-
-function quietBase(sessionId: string, segs: StreamSeg[]) {
-  return { sessionId, seq: segs.reduce((m, x) => Math.max(m, x.seq), -1), keys: new Set(segs.map((x) => x.key)) }
 }
 
 /**

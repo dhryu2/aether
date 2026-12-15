@@ -181,7 +181,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
             <SegmentList sessionId={id} segs={visibleSegs} flashSeq={jump.flashSeq} running={turn === 'running'} waiting={turn === 'requires_action'} />
             {!cardsOnly && <TodoLeftover sessionId={id} />}
             {retry && (
-              <div className="msg-in flex flex-col">
+              <div className="msg-in-bot flex flex-col">
                 <NoticeBanner
                   variant="warn"
                   text={t('stream.retry.progress', {
@@ -195,7 +195,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
             {/* 마운트는 보이기 관리자만 정한다. 도구가 돌 때마다 감췄다 그리면 0.7초와 등장 동작이 되풀이된다.
                 턴이 끝나면 성공·실패·당황만 1.8초 보여 주고 치운다. 마지막 240ms는 투명도로 내려간다. */}
             {presence.mounted && (
-              <div className={`msg-in flex flex-col${presence.leaving ? ' chamding-leave' : ''}`}>
+              <div className={`msg-in-bot flex flex-col${presence.leaving ? ' chamding-leave' : ''}`}>
                 <RunningOrb onGoAnswer={pendingSeq != null ? () => actions.jumpInSession(pendingSeq, id) : undefined} phase={presence.shown} revealed={presence.revealed} ending={presence.endAt != null} taskKey={presence.epoch} />
               </div>
             )}

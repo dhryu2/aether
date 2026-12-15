@@ -53,7 +53,7 @@ export type StreamSeg = { key: string; seq: number; convo: boolean } & (
   | { kind: 'tools'; tools: ToolEntry[] }
   /** 자식 작업(ToolKind task). 사건이 있는 세션만 나온다. */
   | { kind: 'team'; tasks: ToolEntry[] }
-  | { kind: 'user'; text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; autoSent?: true; handoffFrom?: string }
+  | { kind: 'user'; text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; autoSent?: true; handoffFrom?: string; clientMessageId?: string; optimistic?: true }
   | { kind: 'banner'; variant: BannerVariant; text: string }
   | { kind: 'authExpired'; text: string }
   | { kind: 'permission'; req: PermissionRequest; resolved?: 'allow' | 'deny' }
@@ -307,13 +307,13 @@ export function buildStreamSegments({ items, turn, providerName, answers, t, vie
 
     if (it.kind === 'local_user') {
       closeInterrupted(it.seq)
-      segs.push({ kind: 'user', key: `u-${it.seq}`, seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
+      segs.push({ kind: 'user', key: `u-${it.seq}`, seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, optimistic: true, ...(it.clientMessageId ? { clientMessageId: it.clientMessageId } : {}), ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
       continue
     }
     if (it.kind === 'user_msg') {
       // 다음 질문이 먼저 왔다 = 앞 턴이 답을 못 내고 끊긴 것. 앞 턴을 닫아 작업 줄을 고정하고 새 턴을 연다.
       closeInterrupted(it.seq)
-      segs.push({ kind: 'user', key: `u-${it.seq}`, seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, ...(it.sentBy === 'aether' ? { autoSent: true as const } : {}), ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
+      segs.push({ kind: 'user', key: `u-${it.seq}`, seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, ...(it.clientMessageId ? { clientMessageId: it.clientMessageId } : {}), ...(it.sentBy === 'aether' ? { autoSent: true as const } : {}), ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
       continue
     }
     if (it.kind === 'local_notice') {

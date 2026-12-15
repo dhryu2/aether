@@ -101,6 +101,9 @@ export function useSegmentWindow() {
 
 /* ─────────────── 맨 아래 고정 ─────────────── */
 
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
 export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce, setFrozenKey }: {
   ref: RefObject<HTMLDivElement | null>
   renderId: string | null
@@ -110,12 +113,14 @@ export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce
 }) {
   const atBottomRef = useRef(true) // 최신값(rAF/effect 클로저 stale 방지). state는 버튼 렌더용 미러.
   const lastScrollTopRef = useRef<number | null>(null) // 직전 scrollTop(위로 스크롤 중인지 판정용)
+  const smoothUntilRef = useRef(0) // 전송·맨 아래로 클릭 직후 짧은 구간은 RO도 부드럽게 따라간다(스트리밍 중엔 즉시 추적)
   const [atBottom, setAtBottom] = useState(true)
 
   // 진입 하단 점프 — 콘텐츠가 처음 보이는 순간(스켈레톤 해제 또는 라이트 전환), 페인트 전에 동기 설정(깜빡임 없음).
   //   deps=[renderId, showSkeleton]: 한 진입에서 showSkeleton는 true→false로 1회만 떨어지므로(세션 내 재상승 없음) 점프도 1회.
   useLayoutEffect(() => {
     if (showSkeleton) return // 콘텐츠 미표시 — 대기
+    smoothUntilRef.current = 0
     const el = ref.current
     if (el) {
       el.scrollTop = el.scrollHeight
@@ -139,33 +144,38 @@ export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce
     const ro = new ResizeObserver(() => {
       if (!atBottomRef.current) return // 추적 중일 때만(이탈 상태에선 뷰포트를 절대 건드리지 않는다 — sticky bottom 표준)
       const el = ref.current
-      if (el) el.scrollTop = el.scrollHeight // scrollTop만 변경 → 관측 대상 크기 불변 → RO 루프 없음
+      if (!el) return
+      if (Date.now() < smoothUntilRef.current && !prefersReducedMotion() && typeof el.scrollTo === 'function') {
+        el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+      } else {
+        el.scrollTop = el.scrollHeight // scrollTop만 변경 → 관측 대상 크기 불변 → RO 루프 없음
+      }
     })
     ro.observe(node)
     roRef.current = ro
   }, [ref])
 
-  // 사용자가 메시지를 전송하면(위로 스크롤해 읽던 중이어도) 즉시 최하단으로 복귀 — store의 scrollBottomNonce 증가를 추적.
-  //   바닥 추적(frozenKey=null)으로 윈도를 리셋하고 스크롤·atBottom 상태를 동기화(버튼 scrollToBottom과 동형). 증가분에만 반응.
-  useSignal(scrollBottomNonce, () => {
+  const jumpToBottom = (smooth: boolean) => {
     const el = ref.current
     if (!el) return
-    el.scrollTop = el.scrollHeight
+    if (smooth && !prefersReducedMotion() && typeof el.scrollTo === 'function') {
+      smoothUntilRef.current = Date.now() + 340
+      el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    } else {
+      smoothUntilRef.current = 0
+      el.scrollTop = el.scrollHeight
+    }
     atBottomRef.current = true
     setAtBottom(true)
     setFrozenKey(null)
     lastScrollTopRef.current = el.scrollTop
-  })
-
-  const scrollToBottom = () => {
-    const el = ref.current
-    if (!el) return
-    el.scrollTop = el.scrollHeight
-    atBottomRef.current = true
-    setAtBottom(true)
-    setFrozenKey(null) // 바닥 추적 재개 → 윈도 18로 축소(버튼 복귀 시 onScroll 토글이 안 도는 비대칭 보정)
-    lastScrollTopRef.current = el.scrollTop
   }
+
+  // 사용자가 메시지를 전송하면(위로 스크롤해 읽던 중이어도) 최하단으로 부드럽게 이동 — store의 scrollBottomNonce 증가를 추적.
+  //   바닥 추적(frozenKey=null)으로 윈도를 리셋하고 스크롤·atBottom 상태를 동기화(버튼 scrollToBottom과 동형). 증가분에만 반응.
+  useSignal(scrollBottomNonce, () => jumpToBottom(true))
+
+  const scrollToBottom = () => jumpToBottom(true)
 
   // 스크롤 추적 — 바닥 이탈 시 현재 윈도 시작을 고정(머리 보존), 바닥 복귀 시 자동 추적으로 해제.
   //   판정은 순수 기하학: 제스처 이벤트(휠·터치 타임스탬프)로 '사용자 스크롤'을 추측하지 않는다 — 표준 wheel 이벤트는

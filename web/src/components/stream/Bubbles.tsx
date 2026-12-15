@@ -171,9 +171,9 @@ export function QueuedBubble({
 }) {
   const t = useT()
   return (
-    // msg-in = 다른 말풍선과 같은 방식으로 떠오른다. 이 버블은 대화 목록(SegmentList) 바깥에서 그려져서
+    // msg-in-user = 입력창에서 올라오는 내 말풍선과 같은 스프링 상승. 이 버블은 대화 목록(SegmentList) 바깥에서 그려져서
     //   그 애니메이션을 물려받지 못한다 — 넣지 않으면 큐에 들어간 내 메시지만 툭 나타난다.
-    <div className="bubble-max msg-in self-end inline-flex items-start" style={{ gap: 4 }}>
+    <div className="bubble-max msg-in-user self-end inline-flex items-start" style={{ gap: 4 }}>
       {canSendNow && (
         <button
           type="button"
@@ -246,9 +246,9 @@ export const ChoiceBubble = memo(function ChoiceBubble({ labels }: { labels: str
 
 // W10 어시스턴트 답 (Markdown 본문은 부모가 children으로 주입). 재설계 4단계: 상자 없이 바탕 위의 글이다(시안 A).
 //   글 폭은 대화 열(760) 전체를 쓴다. 글자 15.5px, 줄 간격 1.65.
-export function AssistantBubble({ children, onContextMenu }: { children: React.ReactNode; onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void }) {
+export function AssistantBubble({ children, className, onContextMenu }: { children: React.ReactNode; className?: string; onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void }) {
   return (
-    <div className="self-stretch bubble-assistant" style={{ lineHeight: 1.65, color: C.label }} onContextMenu={onContextMenu}>
+    <div className={'self-stretch bubble-assistant' + (className ? ` ${className}` : '')} style={{ lineHeight: 1.65, color: C.label }} onContextMenu={onContextMenu}>
       {children}
     </div>
   )

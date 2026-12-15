@@ -4,7 +4,7 @@ import { createStorageErrorReporter } from '../lib/errors'
 //   맨 아래에 Agent Brain(참딩)과 설정을 둔다(예전엔 상단바에 있었다).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { Check, ChevronDown, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquareTerminal, TextSearch, X, type LucideIcon } from 'lucide-react'
+import { Check, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquareTerminal, TextSearch, X, type LucideIcon } from 'lucide-react'
 import { actions, chromeSessionId, getState, sessionTurn, useStore } from '../lib/store'
 import { inboxRows } from '../lib/activityInbox'
 import { ConnectionIndicator } from './ConnectionIndicator'
@@ -372,7 +372,9 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   // 모바일 전체 화면: 목록이 위로 올라가면 머리 유리 막이 서서히 나타난다(--scroll-p는 fadeRef에 쓴다).
   const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null)
   const fadeRef = useRef<HTMLDivElement>(null)
-  useScrollCollapse(fullScreen ? scrollEl : null, fadeRef)
+  // 컴퓨터(접지 않은 사이드바)도 같은 훅으로 목록 맨 위만 흐려지게 한다. --scroll-p는 목록 래퍼에 쓴다.
+  const listFade = !fullScreen && !narrow && !rail
+  useScrollCollapse(fullScreen || listFade ? scrollEl : null, fadeRef)
   const railMounted = useRef(false)
   useEffect(() => {
     if (railMounted.current) toggleRef.current?.focus()
@@ -737,8 +739,10 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
 
       {!fullScreen && filterBox}
 
+      <div ref={listFade ? fadeRef : undefined} className={listFade ? 'relative flex min-h-0 flex-1 flex-col' : 'contents'}>
+      {listFade && <div className="scroll-glass-fade" aria-hidden />}
       <div
-        ref={fullScreen ? setScrollEl : undefined}
+        ref={fullScreen || listFade ? setScrollEl : undefined}
         className="scroll-area min-h-0 flex-1 overflow-y-auto"
         style={{
           overflowX: 'hidden',
@@ -806,11 +810,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
                     cursor: 'pointer',
                   }}
                 >
-                  {open ? (
-                    <ChevronDown size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
-                  ) : (
-                    <ChevronRight size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
-                  )}
+                  <ChevronRight size={14} className="chev-rot" data-open={open ? '1' : undefined} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
                   <span className="truncate" style={{ fontSize: 13, fontWeight: 600, color: C.label2 }}>
                     {name}
                   </span>
@@ -818,13 +818,13 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
                     {t('nav.sidebar.sessionCount', { n: group.rooms.length })}
                   </span>
                 </button>
-                {open && (
-                  <div id={panelId} className="flex flex-col" style={{ gap: 2 }}>
+                <Collapse open={open} id={panelId}>
+                  <div className="flex flex-col" style={{ gap: 2 }}>
                     {group.rooms.map((room) => (
                       <RoomRow key={room.id} room={room} />
                     ))}
                   </div>
-                )}
+                </Collapse>
               </section>
             )
           })
@@ -842,11 +842,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
               className="flex w-full items-center text-left"
               style={{ gap: 6, height: narrow ? 44 : 32, padding: '0 8px', border: 'none', background: 'transparent', cursor: 'pointer' }}
             >
-              {archiveExpanded ? (
-                <ChevronDown size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
-              ) : (
-                <ChevronRight size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
-              )}
+              <ChevronRight size={14} className="chev-rot" data-open={archiveExpanded ? '1' : undefined} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
               <Archive size={14} style={{ color: C.label2, flexShrink: 0 }} aria-hidden />
               <span className="truncate" style={{ fontSize: 13, fontWeight: 600, color: C.label2 }}>{t('nav.sidebar.archived')}</span>
               <span style={{ flexShrink: 0, fontSize: 12.5, color: C.label3 }}>
@@ -869,11 +865,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
                       className="flex w-full items-center text-left"
                       style={{ gap: 6, height: narrow ? 44 : 32, padding: '0 8px', border: 'none', background: 'transparent', cursor: 'pointer' }}
                     >
-                      {compactedExpanded ? (
-                        <ChevronDown size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
-                      ) : (
-                        <ChevronRight size={14} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
-                      )}
+                      <ChevronRight size={14} className="chev-rot" data-open={compactedExpanded ? '1' : undefined} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
                       <span className="truncate" style={{ fontSize: 13, fontWeight: 600, color: C.label2 }}>
                         {t('nav.sidebar.compacted', { n: compactedShown.length })}
                       </span>
@@ -901,6 +893,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
             </Collapse>
           </section>
         )}
+      </div>
       </div>
 
       {/* 참딩이 앉는 자리. 확인하지 않은 검토 항목이 있으면 주황 숫자를 붙인다. 모바일 전체 화면은 하단 탭 막대에 검토가 있으므로 생략. */}

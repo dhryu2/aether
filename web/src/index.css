@@ -543,12 +543,13 @@ a,
 @media (forced-colors: active) {
   .session-pane[data-pane-multi='1'][data-split-focused='1'] { outline: 2px solid CanvasText; }
 }
+@keyframes pane-in { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
 .pane-in {
-  animation: fade-in var(--dur-in) var(--ease-state) both;
+  animation: pane-in var(--dur-tab) var(--ease-spring) both;
 }
 /* 세션 목록 접기 — 폭은 --dur-panel로 바뀌고, 안쪽은 --dur-in 동안 나타난다. 움직임을 줄이면 즉시. */
 @keyframes side-fade-in { from { opacity: 0; } to { opacity: 1; } }
-.side-anim { transition: width var(--dur-panel) var(--ease-enter); }
+.side-anim { transition: width var(--dur-nav) var(--ease-spring); }
 .side-fade { animation: side-fade-in var(--dur-in) var(--ease-state) both; }
 @media (prefers-reduced-motion: reduce) {
   .side-anim { transition: none; }
@@ -556,7 +557,7 @@ a,
 }
 /* 칸 임시 확대 — 확대된 칸이 --dur-panel 동안 살짝 커지며 나타난다. 움직임을 줄이면 즉시. */
 @keyframes pane-zoom-in { from { opacity: 0.6; transform: scale(0.985); } to { opacity: 1; transform: none; } }
-.session-pane[data-pane-zoomed='1'] { animation: pane-zoom-in var(--dur-panel) var(--ease-enter) both; }
+.session-pane[data-pane-zoomed='1'] { animation: pane-zoom-in var(--dur-tab) var(--ease-spring) both; }
 .session-pane[hidden] { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .session-pane[data-pane-zoomed='1'] { animation: none; }
@@ -1177,7 +1178,7 @@ a,
   to { transform: none; }
 }
 @keyframes window-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  from { opacity: 0; transform: translateY(10px) scale(0.97); }
   to { opacity: 1; transform: none; }
 }
 @keyframes window-out { to { transform: scale(0.98); } }
@@ -1199,7 +1200,10 @@ a,
   border-radius: calc(16px * var(--sheet-depth, 1));
 }
 .sheet-back[data-sheet-dragging] { transition: none; }
-.window-in { animation: window-in var(--dur-panel) var(--ease-enter) both; }
+.window-in { animation: window-in var(--dur-tab) var(--ease-spring) backwards; }
+/* 컴퓨터 창 위에 다른 모달이 겹치면 아래 창이 살짝 물러나 어두워진다. 전환은 data-depth가 없는 쪽에 걸어 둬야 위 모달이 닫혀 속성이 빠질 때도 부드럽게 돌아온다. */
+.window-frame:not(.window-phone) { transition: transform var(--dur-tab) var(--ease-spring), filter var(--dur-tab) var(--ease-spring); }
+.window-frame:not(.window-phone)[data-depth] { transform: scale(0.965) translateY(-6px); filter: brightness(0.93); }
 .modal-ghost { pointer-events: none; animation: fade-out var(--dur-out) var(--ease-exit) forwards; }
 .modal-ghost .window-in { animation: window-out var(--dur-out) var(--ease-exit) forwards; }
 .modal-ghost .sheet-up { animation: sheet-down var(--dur-out) var(--ease-exit) forwards; }
@@ -1228,12 +1232,12 @@ a,
 @keyframes pane-fade { from { opacity: 0; } to { opacity: 1; } }
 .pane-fade { animation: pane-fade var(--dur-in) var(--ease-enter) both; }
 /* 설정 목록의 선택 상자. 칸을 바꾸면 한 상자가 세로로 미끄러진다. */
-.pane-pill { transition: transform var(--dur-panel) var(--ease-enter), height var(--dur-panel) var(--ease-enter); }
+.pane-pill { transition: transform var(--dur-tab) var(--ease-spring), height var(--dur-tab) var(--ease-spring); }
 @media (prefers-reduced-motion: reduce) { .pane-pill { transition: none; } }
 
 /* 세그먼트 선택 알약(ui/Control.tsx SegmentedControl). 선택 칸으로 가로로 미끄러진다.
    첫 그림에서는 .seg-pill-anim이 없어 제자리에 놓이고, 한 프레임 뒤부터 transition이 붙는다. */
-.seg-pill-anim { transition: transform var(--dur-panel) var(--ease-enter), width var(--dur-panel) var(--ease-enter), height var(--dur-panel) var(--ease-enter); }
+.seg-pill-anim { transition: transform var(--dur-tab) var(--ease-spring), width var(--dur-tab) var(--ease-spring), height var(--dur-tab) var(--ease-spring); }
 @media (prefers-reduced-motion: reduce) { .seg-pill-anim { transition: none; } }
 
 /* 폰 목록↔대화방 2층 스택(App.tsx). 대화방이 오른쪽에서 밀려 들어오고 뒤 화면은 살짝 밀린다. */
@@ -1255,7 +1259,7 @@ a,
 }
 
 /* Agent Brain 세로 탭의 선택 상자(brain/BrainTabs.tsx). 칸 높이가 고정이라 세로로만 미끄러진다. */
-.tab-pill { transition: transform var(--dur-panel) var(--ease-enter); }
+.tab-pill { transition: transform var(--dur-tab) var(--ease-spring); }
 @media (prefers-reduced-motion: reduce) { .tab-pill { transition: none; } }
 
 /* 펼침·접힘(ui/Collapse.tsx). 높이는 grid 행 0fr↔1fr로 움직인다. 나갈 때는 더 짧고 빠르게.
@@ -1269,7 +1273,7 @@ a,
 .fold-open {
   grid-template-rows: 1fr;
   opacity: 1;
-  transition: grid-template-rows var(--dur-panel) var(--ease-enter), opacity var(--dur-in) var(--ease-enter);
+  transition: grid-template-rows var(--dur-tab) var(--ease-spring), opacity var(--dur-in) var(--ease-state);
 }
 .fold-inner { min-height: 0; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .fold, .fold-open { transition: none; } }
@@ -1281,8 +1285,8 @@ a,
 /* 팝오버·메뉴가 열릴 때: 기준 단추 쪽 모서리에서 투명도 0→1, 크기 0.96→1로 자란다.
    transform-origin은 PopoverSurface가 방향·정렬에 맞춰 적는다. 보내기 메뉴(.send-menu)는 자기 움직임이 있다.
    닫힘은 아래 .popover-ghost. */
-@keyframes popover-in { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
-.popover-surface:not(.send-menu, .toast-in, .toast-out, .popover-ghost) { animation: popover-in var(--dur-in) var(--ease-enter) backwards; }
+@keyframes popover-in { from { opacity: 0; transform: scale(0.95) translateY(-2px); } to { opacity: 1; transform: none; } }
+.popover-surface:not(.send-menu, .toast-in, .toast-out, .popover-ghost) { animation: popover-in var(--dur-in) var(--ease-spring) backwards; }
 /* 닫힐 때는 Popover.tsx가 빠지기 직전 모습을 복사해 붙인다. 들어온 길로 살짝 줄며 흐려진다. */
 @keyframes popover-out { to { opacity: 0; transform: scale(0.96); } }
 .popover-ghost { pointer-events: none; animation: popover-out var(--dur-out) var(--ease-exit) forwards; }
@@ -1292,11 +1296,11 @@ a,
 ::view-transition-old(root),
 ::view-transition-new(root) { animation: none; }
 ::view-transition-group(new-session-window) {
-  animation-duration: var(--dur-panel);
-  animation-timing-function: var(--ease-enter);
+  animation-duration: var(--dur-tab);
+  animation-timing-function: var(--ease-spring);
 }
 ::view-transition-old(new-session-window),
-::view-transition-new(new-session-window) { animation-duration: var(--dur-panel); }
+::view-transition-new(new-session-window) { animation-duration: var(--dur-tab); }
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-group(new-session-window),
   ::view-transition-old(new-session-window),
@@ -1324,6 +1328,43 @@ a,
   ::view-transition-group(zoom-morph),
   ::view-transition-old(zoom-morph),
   ::view-transition-new(zoom-morph) { animation: none; }
+}
+
+/* 펼침 화살표 — 아이콘을 바꾸지 않고 한 아이콘을 돌린다. chev-rot은 오른쪽 꺾쇠가 아래로(90도), chev-flip은 아래 꺾쇠가 위로(180도). */
+.chev-rot, .chev-flip { transition: transform var(--dur-tab) var(--ease-spring); }
+.chev-rot[data-open='1'] { transform: rotate(90deg); }
+.chev-flip[data-open='1'] { transform: rotate(180deg); }
+
+/* 오른쪽 도킹 패널의 겉 껍질. 폭·여백·투명도만 움직이고 안쪽 aside는 고정 폭이라 글자가 다시 줄바꿈되지 않는다. */
+.brain-dock-shell {
+  display: flex;
+  flex-shrink: 0;
+  overflow: hidden;
+  width: 0;
+  margin: 10px 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: width var(--dur-out) var(--ease-exit), margin var(--dur-out) var(--ease-exit), opacity var(--dur-out) var(--ease-exit);
+}
+.brain-dock-shell[data-open='1'] {
+  width: clamp(360px, 34vw, 520px);
+  margin: 10px max(10px, env(safe-area-inset-right)) 10px 0;
+  opacity: 1;
+  pointer-events: auto;
+  transition: width var(--dur-nav) var(--ease-spring), margin var(--dur-nav) var(--ease-spring), opacity var(--dur-in) var(--ease-state);
+}
+
+/* 찾기 막대와 '맨 아래로' 버튼의 나감·들어옴. 나갈 때는 --dur-out으로 더 빨리 빠진다. */
+@keyframes find-bar-out { to { opacity: 0; transform: translateY(-6px) scale(0.98); } }
+.find-bar-out { animation: find-bar-out var(--dur-out) var(--ease-exit) forwards; }
+@keyframes fab-in { from { opacity: 0; transform: scale(0.86) translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes fab-out { to { opacity: 0; transform: scale(0.86) translateY(8px); } }
+.fab-in { animation: fab-in var(--dur-in) var(--ease-spring) backwards; }
+.fab-out { animation: fab-out var(--dur-out) var(--ease-exit) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .chev-rot, .chev-flip, .brain-dock-shell, .brain-dock-shell[data-open='1'], .window-frame:not(.window-phone) { transition: none; }
+  .window-frame:not(.window-phone)[data-depth] { transform: none; filter: none; }
+  .find-bar-out, .fab-in, .fab-out { animation: none; }
 }
 
 /* 스크롤하면 나타나는 유리 머리글. --scroll-p(0~1)는 useScrollCollapse가 부모에 쓴다. */

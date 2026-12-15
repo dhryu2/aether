@@ -2,9 +2,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronLeft, X } from 'lucide-react'
 import markUrl from '../../assets/aether-chamding-mark.png'
-import { C, R } from '../../design/tokens'
+import { C, MS, R } from '../../design/tokens'
 import { useT } from '../../lib/i18n'
 import { actions, useStore } from '../../lib/store'
+import { useExitAnim } from '../../lib/hooks'
 import { IconButton, SegmentedControl } from '../ui'
 import { BRAIN_TABS } from './brainTabList'
 import { BrainChrome } from './BrainChrome'
@@ -17,11 +18,21 @@ import { projectLabel } from './helpers'
 /** 데스크톱 우측에 토글로 도킹되는 3번째 패널("목록 | 대화 | 검토"). */
 export function BrainDockedPanel() {
   const s = useStore()
-  if (s.isNarrow || !s.brainOpen) return null
+  const { mounted, closing } = useExitAnim(!s.isNarrow && s.brainOpen, MS.out)
+  // 열 때는 한 프레임 접힌 모습을 그린 뒤 펼쳐야 transition이 걸린다(Collapse와 같은 방식).
+  const [ready, setReady] = useState(false)
+  useEffect(() => {
+    if (!mounted) return
+    const f = requestAnimationFrame(() => setReady(true))
+    return () => { cancelAnimationFrame(f); setReady(false) }
+  }, [mounted])
+  if (!mounted) return null
   return (
-    <BrainChrome>
-      <BrainPanelContent mode="docked" />
-    </BrainChrome>
+    <div className="brain-dock-shell" data-open={ready && !closing ? '1' : '0'} inert={closing}>
+      <BrainChrome trackScroll>
+        <BrainPanelContent mode="docked" />
+      </BrainChrome>
+    </div>
   )
 }
 
@@ -49,7 +60,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
   const scrollerRef = useRef<HTMLDivElement>(null)
   const asideRef = useRef<HTMLElement>(null)
   // 모바일 머리 유리 전환: 2층 상세(back)로 들어가면 목록 스크롤과 무관하게 0으로 둔다.
-  useScrollCollapse(docked || back ? null : scroller, asideRef)
+  useScrollCollapse(back ? null : scroller, asideRef)
   const tabIndex = Math.max(0, BRAIN_TABS.findIndex((tb) => tb.id === tab))
   const [dir, setDir] = useState<'tab-in-r' | 'tab-in-l'>('tab-in-r')
   const [prevTab, setPrevTab] = useState(tabIndex)
@@ -75,8 +86,9 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
         docked
           ? {
               width: 'clamp(360px, 34vw, 520px)',
+              height: '100%',
+              margin: 0,
               flexShrink: 0,
-              margin: '10px max(10px, env(safe-area-inset-right)) 10px 0',
               borderRadius: R.modal,
               background: C.cell,
               border: `0.5px solid ${C.sep}`,
@@ -159,10 +171,10 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
           padding: docked ? '12px 14px 14px' : '12px 14px 0',
           display: 'flex',
           flexDirection: 'column',
-          position: docked ? undefined : 'relative',
+          position: 'relative',
         }}
       >
-        {!docked && <div className="scroll-glass-fade" aria-hidden />}
+        <div className="scroll-glass-fade" aria-hidden />
         <div key={tab} className={dir} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {tab === 'queue' ? <QueueView docked={docked} /> : <ReviewView docked={docked} />}
         </div>

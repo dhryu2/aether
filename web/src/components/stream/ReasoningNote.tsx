@@ -7,7 +7,7 @@
 // 한 턴에 하나만 만든다(조각별로 줄을 만들지 않는다 — `streamSegments.ts`가 이어 붙여서 넘긴다).
 // 접힌 줄은 말풍선이 아니라 한 줄짜리 버튼이라, 안 펼치면 대화 흐름에서 거의 눈에 띄지 않는다.
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, Lightbulb } from 'lucide-react'
+import { ChevronRight, Lightbulb } from 'lucide-react'
 import { useT } from '../../lib/i18n'
 import { Markdown } from '../Markdown'
 import { Collapse } from '../ui'
@@ -36,7 +36,7 @@ export function ReasoningNote({ text }: { text: string }) {
       >
         <Lightbulb size={14} />
         {t('stream.reasoning.label')}
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <ChevronRight size={14} className="chev-rot" data-open={open ? '1' : undefined} />
       </button>
       <Collapse open={open}>
         {/* 말풍선과 같은 여백·모서리를 쓰되 글자를 한 단계 작고 옅게 — 읽을 수는 있지만 답보다 뒤에 놓인다. */}

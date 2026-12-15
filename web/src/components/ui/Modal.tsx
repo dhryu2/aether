@@ -131,7 +131,7 @@ export function ModalCard({ variant, maxWidth = 420, split, children, style, ...
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={alert ? descId : undefined}
-      data-depth={phoneSheet && covered > 0 ? '' : undefined}
+      data-depth={(phoneSheet || (variant === 'sheet' && !narrow)) && covered > 0 ? '' : undefined}
       className={phoneSheet ? 'window-frame window-phone sheet-up' : palette ? (narrow ? 'window-frame window-palette window-palette-full window-in' : 'window-frame window-palette window-in') : 'window-frame window-in'}
       style={{
         ...style,

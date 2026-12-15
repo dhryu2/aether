@@ -4,14 +4,15 @@ import { ArrowDown } from 'lucide-react'
 import { useT } from '../../lib/i18n'
 import { C, R, Z } from '../../design/tokens'
 
-export function ScrollToBottomButton({ narrow, onClick }: { narrow: boolean; onClick: () => void }) {
+export function ScrollToBottomButton({ narrow, closing, onClick }: { narrow: boolean; closing: boolean; onClick: () => void }) {
   const t = useT()
   return (
     <button
       onClick={onClick}
       aria-label={t('stream.scrollBottom')}
       title={t('stream.scrollBottom')}
-      className="glass press hit-44 inline-flex items-center justify-center"
+      className={closing ? 'glass press hit-44 inline-flex items-center justify-center fab-out' : 'glass press hit-44 inline-flex items-center justify-center fab-in'}
+      tabIndex={closing ? -1 : undefined}
       style={{
         position: 'absolute',
         right: narrow ? 16 : 24,
@@ -21,6 +22,7 @@ export function ScrollToBottomButton({ narrow, onClick }: { narrow: boolean; onC
         borderRadius: R.full,
         color: C.label,
         zIndex: Z.inApp.scrollFab,
+        pointerEvents: closing ? 'none' : undefined,
       }}
     >
       <ArrowDown size={18} />

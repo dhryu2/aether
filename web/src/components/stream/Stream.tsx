@@ -11,6 +11,8 @@ import { useMemo, useRef } from 'react'
 import { actions, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, shallowEqual, useStoreSelector, type ConvoItem } from '../../lib/store'
 import { sessionWorkTitle } from '../../lib/workTitle'
 import { useT } from '../../lib/i18n'
+import { useExitAnim } from '../../lib/hooks'
+import { MS } from '../../design/tokens'
 import { buildStreamSegments, withRewoundMarkers, type StreamSeg } from '../../lib/streamSegments'
 import {
   ChatLoadingMask,
@@ -109,6 +111,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
   )
   // 첫 말까지 되돌려도 표시줄이 있으면 빈 세션 안내가 가리지 않는다.
   const hasConvo = (built?.hasConvo ?? false) || segs.some((x) => x.kind === 'rewound')
+  const fab = useExitAnim(!showSkeleton && hasConvo && !atBottom, MS.out)
   const retry = built?.retry ?? null
   const chamdingPhase = built?.chamdingPhase ?? 'idle'
   const turnKey = built?.turnKey ?? null
@@ -220,7 +223,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
           />
         )}
       </div>
-      {!showSkeleton && hasConvo && !atBottom && <ScrollToBottomButton narrow={s.isNarrow} onClick={scrollToBottom} />}
+      {fab.mounted && <ScrollToBottomButton narrow={s.isNarrow} closing={fab.closing} onClick={scrollToBottom} />}
     </div>
   )
 }

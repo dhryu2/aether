@@ -2,7 +2,7 @@
 //   순수 함수가, 스크롤 위치 계산은 `useStreamScroll.ts`가 맡는다. 여기는 그리기만 한다.
 //   모르는 종류는 조용히 무시한다(크래시 금지).
 import { useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronRight } from 'lucide-react'
 import { providerName, useStore } from '../../lib/store'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
@@ -223,7 +223,7 @@ function RewoundNote({ sessionId, after, until, messages }: { sessionId: string;
       >
         <span style={line} />
         <span className="inline-flex items-center" style={{ gap: 4 }}>
-          {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          <ChevronRight size={14} className="chev-rot" data-open={open ? '1' : undefined} />
           {messages > 0 ? t('stream.rewound.label', { n: messages }) : t('stream.rewound.labelPlain')} · {t(open ? 'stream.rewound.hide' : 'stream.rewound.show')}
         </span>
         <span style={line} />

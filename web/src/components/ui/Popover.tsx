@@ -212,7 +212,7 @@ export function ChipPicker<T extends string>({
         ) : (
           <span className={labelMaxWidth ? 'truncate' : undefined} style={{ fontSize: 13, fontWeight: 500, color: C.label, whiteSpace: 'nowrap', maxWidth: labelMaxWidth }}>{label}</span>
         )}
-        <ChevronDown size={14} style={{ color: C.label3 }} aria-hidden />
+        <ChevronDown size={14} className="chev-flip" data-open={open ? '1' : undefined} style={{ color: C.label3 }} aria-hidden />
       </button>
 
       {open && (

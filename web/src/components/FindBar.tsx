@@ -8,10 +8,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronUp, ChevronDown, X, TextSearch } from 'lucide-react'
 import { actions, chromeSessionId, focusedTurn, useStore, type ConvoItem } from '../lib/store'
 import { clearJumpTerm, paintJumpTerm, termRanges } from './stream/scrollAnchor'
-import { useAutoFocus, useDismiss } from '../lib/hooks'
+import { useAutoFocus, useDismiss, useExitAnim } from '../lib/hooks'
 import { useT } from '../lib/i18n'
 import { buildStreamSegments } from '../lib/streamSegments'
-import { C, R, Z } from '../design/tokens'
+import { C, MS, R, Z } from '../design/tokens'
 import { IconButton } from './ui'
 
 /**
@@ -37,6 +37,7 @@ export function FindBar({ pane }: { pane?: boolean }) {
   useDismiss(barRef, actions.closeFind, s.findOpen, '[data-find-toggle]')
 
   const chromeId = chromeSessionId(s)
+  const bar = useExitAnim(s.findOpen && !!chromeId && !!pane, MS.out)
   const items = (chromeId && s.convos[chromeId]) || NO_ITEMS
   const turn = focusedTurn(s)
   const answers = s.answers
@@ -76,7 +77,7 @@ export function FindBar({ pane }: { pane?: boolean }) {
     }
   }, [s.findOpen, q]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!s.findOpen || !chromeId || !pane) return null
+  if (!bar.mounted) return null
 
   const total = matches.length
   const go = (dir: 1 | -1) => {
@@ -92,7 +93,7 @@ export function FindBar({ pane }: { pane?: boolean }) {
       role="search"
       // card-in은 transform으로 떠오른다. 위치를 transform으로 잡으면 그 값이 덮여 막대가 밀리므로,
       // 컴퓨터는 오른쪽 도구 섬 아래에 붙이고 폰은 좌우 여백으로만 잡는다.
-      className="glass card-in find-bar"
+      className={bar.closing ? 'glass find-bar-out find-bar' : 'glass card-in find-bar'}
       style={{
         position: 'absolute',
         top: 48,
@@ -103,6 +104,7 @@ export function FindBar({ pane }: { pane?: boolean }) {
         padding: '0 4px 0 14px',
         borderRadius: R.full,
         zIndex: Z.root.findBar,
+        pointerEvents: bar.closing ? 'none' : undefined,
         boxSizing: 'border-box',
         ...(s.isNarrow
           ? { left: 10, right: 10 }

@@ -1,6 +1,6 @@
 // 계획문 스트리밍 — 생각 과정과 같은 접힌 줄이되, 계획 검토 카드와 구분이 되게 연다.
 import { useState } from 'react'
-import { ListTodo, ChevronDown, ChevronRight } from 'lucide-react'
+import { ListTodo, ChevronRight } from 'lucide-react'
 import { useT } from '../../lib/i18n'
 import { Markdown } from '../Markdown'
 import { Collapse } from '../ui'
@@ -29,7 +29,7 @@ export function PlanNote({ text }: { text: string }) {
       >
         <ListTodo size={14} />
         {t('stream.plan.label')}
-        {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <ChevronRight size={14} className="chev-rot" data-open={open ? '1' : undefined} />
       </button>
       <Collapse open={open}>
         <div

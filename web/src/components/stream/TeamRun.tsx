@@ -62,7 +62,7 @@ function TaskCard({ task, t }: { task: TeamTaskView; t: (k: string) => string })
           <StatusIcon status={task.status} />
           {t(`stream.team.status.${task.status}`)}
         </span>
-        <ChevronDown size={14} style={{ transform: open ? 'rotate(180deg)' : undefined, color: C.label3, flexShrink: 0 }} />
+        <ChevronDown size={14} className="chev-flip" data-open={open ? '1' : undefined} style={{ color: C.label3, flexShrink: 0 }} />
       </button>
       {!open && task.status === 'failed' && task.reason ? (
         <div style={{ marginTop: 8, fontSize: 12, color: C.del, lineHeight: 1.4 }}>{task.reason}</div>

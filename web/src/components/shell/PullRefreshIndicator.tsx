@@ -4,7 +4,8 @@ import { C, R, SH } from '../../design/tokens'
 import { PULL_THRESHOLD } from '../../lib/edgeSwipe'
 import type { PullState } from './usePullToRefresh'
 
-export function PullRefreshIndicator({ state }: { state: PullState }) {
+/** topOffset: 위쪽을 가리는 머리 막이 있으면 그 높이. 표시기가 막 아래에서 내려온다. */
+export function PullRefreshIndicator({ state, topOffset = '0px' }: { state: PullState; topOffset?: string }) {
   const visible = state.distance > 4 || state.refreshing
   const ready = state.distance >= PULL_THRESHOLD || state.refreshing
   const ratio = Math.min(1, state.distance / PULL_THRESHOLD)
@@ -17,7 +18,7 @@ export function PullRefreshIndicator({ state }: { state: PullState }) {
       data-pulling={state.pulling ? '1' : '0'}
       style={{
         position: 'absolute',
-        top: 0,
+        top: topOffset,
         left: '50%',
         zIndex: 4,
         width: 34,

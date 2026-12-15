@@ -13,6 +13,7 @@ import { actions, useStore } from '../../lib/store'
 import type { WorkspaceRoom } from '../../lib/types'
 import { IconButton, ModalCard, ModalShell, SegmentedControl, Skeleton } from '../ui'
 import { useModalFrame } from '../ui/useModalFrame'
+import { closeWithZoom } from '../../lib/zoomTransition'
 import { DeletedSessionView } from './DeletedSessionView'
 import { SearchHits } from './SearchHits'
 import { projName } from './helpers'
@@ -74,7 +75,7 @@ function PaletteWindow() {
 function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null> }) {
   const s = useStore()
   const t = useT()
-  const { titleId } = useModalFrame()
+  const { titleId, boxRef, skipGhost } = useModalFrame()
   const narrow = s.isNarrow
   const { query, sort, results, status } = s.kSearch
   const [period, setPeriod] = useState<Period>(chosenPeriod)
@@ -223,7 +224,7 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
                 )}
               </div>
               {narrow && (
-                <IconButton type="button" label={t('common.close')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => actions.closeSearch()}>
+                <IconButton type="button" label={t('common.close')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => closeWithZoom(boxRef.current, '[data-zoom-trigger="search"]', actions.closeSearch, skipGhost)}>
                   <X size={20} />
                 </IconButton>
               )}

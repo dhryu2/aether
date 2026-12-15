@@ -1303,6 +1303,70 @@ a,
   ::view-transition-new(new-session-window) { animation: none; }
 }
 
+/* 버튼 ↔ 창 줌 모핑(lib/zoomTransition.ts). 눌린 버튼 또는 닫히는 창 하나만 움직이고, 나머지 화면은 그대로 둔다.
+   root의 두 장이 겹쳐 밝게 번지지 않도록 섞는 방식을 보통으로 둔다. */
+::view-transition-old(root),
+::view-transition-new(root) { mix-blend-mode: normal; }
+::view-transition-group(zoom-morph) {
+  animation-duration: var(--dur-nav);
+  animation-timing-function: var(--ease-spring);
+  overflow: clip;
+}
+::view-transition-old(zoom-morph),
+::view-transition-new(zoom-morph) { animation-duration: var(--dur-nav); height: 100%; object-fit: cover; }
+/* 줌으로 열린 창은 자기 올라오는 움직임을 건너뛴다. 닫힐 때 남는 잔상 복사본은 이 속성도 같이 복사되므로 아래에서 닫힘 움직임을 되살린다. */
+.window-in[data-zoom-opening],
+.sheet-up[data-zoom-opening] { animation: none; }
+.modal-ghost .window-in[data-zoom-opening] { animation: window-out var(--dur-out) var(--ease-exit) forwards; }
+.modal-ghost .sheet-up[data-zoom-opening] { animation: sheet-down var(--dur-out) var(--ease-exit) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(zoom-morph),
+  ::view-transition-old(zoom-morph),
+  ::view-transition-new(zoom-morph) { animation: none; }
+}
+
+/* 스크롤하면 나타나는 유리 머리글. --scroll-p(0~1)는 useScrollCollapse가 부모에 쓴다. */
+.scroll-glass-bar {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  pointer-events: none;
+  background: var(--c-glass);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  backdrop-filter: blur(20px) saturate(180%);
+  border-bottom: 0.5px solid var(--c-sep);
+  opacity: var(--scroll-p, 0);
+}
+/* 목록 위쪽이 흐려지며 사라진다. .main-edge::before와 같은 방식 */
+.scroll-glass-fade {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 28px;
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+  -webkit-mask-image: linear-gradient(#000 45%, transparent);
+  mask-image: linear-gradient(#000 45%, transparent);
+  opacity: var(--scroll-p, 0);
+}
+/* 검토 화면 머리: 처음엔 바탕색, 스크롤하면 유리 톤과 아래 선이 겹쳐 나타난다. */
+.brain-head-glass { position: relative; isolation: isolate; }
+.brain-head-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--c-glass);
+  border-bottom: 0.5px solid var(--c-sep);
+  opacity: var(--scroll-p, 0);
+}
+
 /* 첫 설정 단계 이동 — 앞으로 가면 오른쪽에서, 뒤로 가면 왼쪽에서 들어온다. 글자가 겹쳐 읽히지 않게 이전 화면을 먼저 지운다. 버튼 줄은 새 자리로 미끄러진다. */
 @keyframes setup-slide-in { from { opacity: 0; transform: translateX(var(--setup-slide)); } }
 @keyframes setup-slide-out { to { opacity: 0; transform: translateX(calc(var(--setup-slide) * -1)); } }

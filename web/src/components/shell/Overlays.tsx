@@ -19,12 +19,13 @@ import { UpdateProgress } from '../UpdateProgress'
 import { RenameModal } from '../RenameModal'
 import { ContextMenu } from './ContextMenu'
 import { Toasts } from './Toasts'
+import { loadSettings, preloadSettings, settingsReady } from './preloadSettings'
 
 /**
  * 받기 실패를 렌더 오류로 올리지 않는다. React.lazy는 실패를 기억하므로 다음에 열 때 새로 만들어 다시 받는다.
  * 서버 빌드가 바뀌어 옛 파일이 없어진 탭도 여기로 온다. 입력을 날리지 않게 새로고침은 사람이 고른다.
  */
-function overlay(load: () => Promise<{ default: ComponentType }>, close: () => void): ComponentType {
+function overlay(load: () => Promise<{ default: ComponentType }>, close: () => void, readyOf?: () => ComponentType | null): ComponentType {
   const make = () => lazy(() => load().catch((error: unknown) => {
     reportClientError(error, { operation: 'ui.overlay.load' })
     return {
@@ -40,18 +41,31 @@ function overlay(load: () => Promise<{ default: ComponentType }>, close: () => v
   }))
   let current = make()
   return function Overlay() {
+    const Ready = readyOf?.()
+    if (Ready) return <Ready />
     const Current = current
     return <Suspense fallback={null}><Current /></Suspense>
   }
 }
 
-const SettingsModal = overlay(() => import('../SettingsModal').then((m) => ({ default: m.SettingsModal })), () => actions.closeSettings())
+const SettingsModal = overlay(loadSettings, () => actions.closeSettings(), settingsReady)
 const ShortcutsHelp = overlay(() => import('../ShortcutsHelp').then((m) => ({ default: m.ShortcutsHelp })), () => actions.closeShortcuts())
 const HandoffSheet = overlay(() => import('../HandoffSheet').then((m) => ({ default: m.HandoffSheet })), () => actions.closeHandoff())
 const FileViewer = overlay(() => import('../FileViewer').then((m) => ({ default: m.FileViewer })), () => actions.closeFileViewer())
 
 export function Overlays() {
   const s = useStore()
+  const narrow = s.isNarrow
+  // 폰은 설정 버튼에서 줌 모핑으로 열리므로 한가할 때 설정 창을 미리 받는다.
+  useEffect(() => {
+    if (!narrow) return
+    if (typeof requestIdleCallback === 'function') {
+      const id = requestIdleCallback(preloadSettings)
+      return () => cancelIdleCallback(id)
+    }
+    const id = window.setTimeout(preloadSettings, 1500)
+    return () => window.clearTimeout(id)
+  }, [narrow])
   return (
     <>
       <NewSessionModal />

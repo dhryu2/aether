@@ -1,6 +1,6 @@
 // 작업 대기열 탭. 맡겨 둔 작업의 줄을 보고, 시작·멈추기·빼기·세션 열기를 한다.
 //   QueueView는 저장소와 5초 다시 읽기만 맡고, 화면은 props만 받는 QueueBody가 그린다(서버 렌더 시험용).
-import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import type { TaskQueueResponse } from '@shared/http'
 import { C, R } from '../../design/tokens'
 import { nextOccurrence, timeInputValue } from '../../lib/autoResume'
@@ -15,6 +15,7 @@ import { Button, SegmentedControl, Skeleton } from '../ui'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { PullRefreshIndicator } from '../shell/PullRefreshIndicator'
 import { usePullToRefresh } from '../shell/usePullToRefresh'
+import { useBrainChrome } from './useBrainChrome'
 
 const POLL_MS = 30_000 // 주 갱신은 presence SSE(store.ts refreshTaskQueueSoon)가 맡고, 30초 안전 동기화만 둔다.
 const HOUR_MS = 3_600_000
@@ -57,6 +58,7 @@ const smallBtn: CSSProperties = {
 export function QueueView({ docked = false }: { docked?: boolean } = {}) {
   const s = useStore()
   const [failed, setFailed] = useState(false)
+  const { registerScroller } = useBrainChrome()
 
   // 탭이 보이는 동안만 5초마다 다시 읽는다. 이 부품은 탭이 켜져 있을 때만 그려지므로 사라지면 멈춘다.
   useEffect(() => {
@@ -78,6 +80,7 @@ export function QueueView({ docked = false }: { docked?: boolean } = {}) {
       narrow={s.isNarrow}
       padBottom={!docked && s.isNarrow}
       sessions={s.sessions}
+      onScroller={registerScroller}
       onRetry={() => void actions.refreshTaskQueue().then((ok) => setFailed(!ok))}
       onStart={(body) => void actions.startTaskQueue(body)}
       onStop={() => void actions.stopTaskQueue()}
@@ -93,11 +96,13 @@ export function QueueView({ docked = false }: { docked?: boolean } = {}) {
   )
 }
 
-export function QueueBody({ q, failed, narrow, padBottom = false, sessions, onRetry, onStart, onStop, onRemove, onMove, onRetryItem, onClearDone, onOpen }: {
+export function QueueBody({ q, failed, narrow, padBottom = false, onScroller, sessions, onRetry, onStart, onStop, onRemove, onMove, onRetryItem, onClearDone, onOpen }: {
   q: TaskQueueResponse | null
   failed: boolean
   narrow: boolean
   padBottom?: boolean
+  /** 스크롤 칸이 생기거나 사라질 때 알린다(머리 유리 전환용). */
+  onScroller?: (el: HTMLElement | null) => void
   sessions: readonly SessionListItem[]
   onRetry: () => void
   onStart: (body: { startAt?: number; limitHours: number }) => void
@@ -111,12 +116,14 @@ export function QueueBody({ q, failed, narrow, padBottom = false, sessions, onRe
   const t = useT()
   const h = narrow ? 44 : 40
   const scrollRef = useRef<HTMLDivElement>(null)
+  // 로딩·목록 분기로 칸이 바뀌어도 새 칸이 등록되도록 콜백 ref로 묶는다.
+  const setScroller = useCallback((el: HTMLDivElement | null) => { scrollRef.current = el; onScroller?.(el) }, [onScroller])
   const pull = usePullToRefresh(scrollRef, onRetry, padBottom)
   if (!q) {
     return (
       <div className="relative h-full overflow-hidden">
         {padBottom && <PullRefreshIndicator state={pull} />}
-        <div ref={scrollRef} className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
+        <div ref={setScroller} className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
           {failed ? (
             <div className="flex flex-col items-start" style={{ gap: 12 }}>
               <div style={{ fontSize: 14, color: C.label2 }}>{t('brain.queue.loadFailed')}</div>
@@ -147,7 +154,7 @@ export function QueueBody({ q, failed, narrow, padBottom = false, sessions, onRe
   return (
     <div className="relative h-full overflow-hidden">
       {padBottom && <PullRefreshIndicator state={pull} />}
-      <div ref={scrollRef} className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
+      <div ref={setScroller} className="scroll-area" style={{ height: '100%', overflow: 'auto', paddingBottom: padBottom ? 'var(--mobile-tabbar-h)' : undefined }}>
       <div className="flex flex-col" style={{ gap: 16, maxWidth: 720 }}>
         <div role="status">
           <div style={{ fontSize: 16, fontWeight: 600, color: C.label }}>{statusText}</div>

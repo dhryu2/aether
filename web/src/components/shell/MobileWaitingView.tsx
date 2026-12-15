@@ -14,7 +14,11 @@ import { ConnectionIndicator } from '../ConnectionIndicator'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { PullRefreshIndicator } from './PullRefreshIndicator'
 import { usePullToRefresh } from './usePullToRefresh'
+import { useScrollCollapse } from './useScrollCollapse'
 import type { PermissionRequest, WorkspaceRoom } from '../../lib/types'
+
+// 유리 머리 막 높이(안전 영역 + 44). 스크롤 영역 위 여백과 같아야 큰 제목이 막 바로 아래에서 시작한다.
+const BAR_H = 'calc(env(safe-area-inset-top) + 44px)'
 
 export function MobileWaitingView() {
   const s = useStore()
@@ -82,6 +86,10 @@ export function MobileWaitingView() {
   }
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null)
+  const setScroller = useCallback((el: HTMLDivElement | null) => { scrollRef.current = el; setScrollEl(el) }, [])
+  useScrollCollapse(scrollEl, wrapRef)
   const onPullRefresh = useCallback(async () => {
     await Promise.all([actions.refreshSessions(), permIds.length > 0 ? refresh(permIds) : Promise.resolve()])
   }, [permKey]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -93,34 +101,39 @@ export function MobileWaitingView() {
   }
 
   return (
-    <div data-mobile-waiting="" className="flex min-h-0 flex-1 flex-col" style={{ background: C.bg }}>
-      <header
-        className="flex items-center justify-between"
-        style={{
-          flexShrink: 0,
-          padding: 'calc(env(safe-area-inset-top) + 12px) 16px 12px',
-          background: C.cell,
-          borderBottom: `0.5px solid ${C.sep}`,
-        }}
+    <div ref={wrapRef} data-mobile-waiting="" className="relative flex min-h-0 flex-1 flex-col" style={{ background: C.bg }}>
+      {/* 스크롤하면 나타나는 유리 머리 막. 큰 제목이 위로 올라가면 같은 제목이 작게 이어서 보인다. */}
+      <div className="scroll-glass-bar" aria-hidden style={{ height: BAR_H }} />
+      <div
+        className="flex items-center justify-end"
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3, height: BAR_H, padding: 'env(safe-area-inset-top) 16px 0', pointerEvents: 'none' }}
       >
-        <h1 style={{ fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: C.label, margin: 0 }}>
+        <span
+          aria-hidden
+          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 44, lineHeight: '44px', textAlign: 'center', fontSize: 17, fontWeight: 600, color: C.label, opacity: 'var(--scroll-p, 0)' }}
+        >
           {t('nav.mobile.tab.waiting')}
-          {items.length > 0 && <span style={{ marginLeft: 8, fontSize: 15, fontWeight: 600, color: C.attn }}>{items.length}</span>}
-        </h1>
-        <ConnectionIndicator state={s.conn} compact />
-      </header>
+        </span>
+        <span style={{ position: 'relative', pointerEvents: 'auto' }}>
+          <ConnectionIndicator state={s.conn} compact />
+        </span>
+      </div>
 
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <PullRefreshIndicator state={pull} />
-        <div ref={scrollRef} className="scroll-area flex-1 overflow-y-auto" style={{ padding: '14px 14px calc(14px + var(--mobile-tabbar-h))' }}>
+        <PullRefreshIndicator state={pull} topOffset={BAR_H} />
+        <div ref={setScroller} className="scroll-area flex flex-1 flex-col overflow-y-auto" style={{ padding: `${BAR_H} 14px calc(14px + var(--mobile-tabbar-h))` }}>
+        <h1 style={{ flexShrink: 0, fontSize: 27, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2, color: C.label, margin: '4px 2px 14px' }}>
+          {t('nav.mobile.tab.waiting')}
+          {items.length > 0 && <span style={{ marginLeft: 8, fontSize: 19, fontWeight: 600, color: C.attn }}>{items.length}</span>}
+        </h1>
         {items.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 20px' }}>
+          <div className="flex flex-1 flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 20px' }}>
             <ChamdingMascot state="success" size={68} interactive playOnMount priority={1} />
             <div style={{ fontSize: 17, fontWeight: 600, color: C.label }}>{t('nav.mobile.waitingEmptyTitle')}</div>
             <div style={{ fontSize: 13.5, color: C.label3, maxWidth: 280, lineHeight: 1.5 }}>{t('nav.mobile.waitingEmptyDesc')}</div>
           </div>
         ) : (
-          <div className="flex flex-col" style={{ gap: 10 }}>
+          <div className="flex flex-col" style={{ gap: 10, flexShrink: 0 }}>
             {failed > 0 && (
               <div style={{ padding: '10px 12px', borderRadius: R.field, background: C.delSoft, color: C.del, fontSize: 13 }}>
                 {t('nav.inbox.failed', { n: failed })}

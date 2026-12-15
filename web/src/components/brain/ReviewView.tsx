@@ -46,7 +46,7 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
   const s = useStore()
   const t = useT()
   const narrow = s.isNarrow || docked
-  const { setBack } = useBrainChrome()
+  const { setBack, registerScroller } = useBrainChrome()
   const [rows, setRows] = useState<ReviewRow[] | null>(null)
   const [loadError, setLoadError] = useState(false)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -115,6 +115,8 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
   if (selected && closingRow?.id !== selected.id) setClosingRow(selected)
   const activeDetailRow = selected ?? closingRow
   const listScrollRef = useRef<HTMLDivElement>(null)
+  // 오류·빈 화면·목록 분기마다 스크롤 칸이 새로 그려지므로 콜백 ref로 껍데기에 알린다(머리 유리 전환용).
+  const setListScroller = useCallback((el: HTMLDivElement | null) => { listScrollRef.current = el; registerScroller(el) }, [registerScroller])
   const listLayerRef = useRef<HTMLDivElement>(null)
   const detailLayerRef = useRef<HTMLDivElement>(null)
   const dimLayerRef = useRef<HTMLDivElement>(null)
@@ -218,7 +220,7 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
     return (
       <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
         {mobileStack && <PullRefreshIndicator state={pull} />}
-        <div ref={listScrollRef} className="scroll-area flex flex-1 flex-col items-center justify-center" style={{ gap: 12, padding: '48px 0', overflowY: 'auto', paddingBottom: mobileStack ? 'var(--mobile-tabbar-h)' : 48 }}>
+        <div ref={setListScroller} className="scroll-area flex flex-1 flex-col items-center justify-center" style={{ gap: 12, padding: '48px 0', overflowY: 'auto', paddingBottom: mobileStack ? 'var(--mobile-tabbar-h)' : 48 }}>
           <EmptyState icon={<CircleAlert size={28} aria-hidden style={{ color: C.label4 }} />} title={t('brain.review.loadFailed')} padding="0" />
           <Button tone="gray" height={narrow ? 44 : 36} onClick={() => { setLoadError(false); void load() }}>{t('brain.review.retry')}</Button>
         </div>
@@ -229,7 +231,7 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
     return (
       <div className="relative flex flex-1 min-h-0 flex-col overflow-hidden">
         {mobileStack && <PullRefreshIndicator state={pull} />}
-        <div ref={listScrollRef} className="scroll-area flex flex-1 flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 16px', overflowY: 'auto', paddingBottom: mobileStack ? 'var(--mobile-tabbar-h)' : 40 }}>
+        <div ref={setListScroller} className="scroll-area flex flex-1 flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 16px', overflowY: 'auto', paddingBottom: mobileStack ? 'var(--mobile-tabbar-h)' : 40 }}>
           <ChamdingMascot state="success" size={64} interactive playOnMount priority={1} />
           <div style={{ fontSize: 16, fontWeight: 600, color: C.label }}>{t('brain.review.emptyTitle')}</div>
           <div style={{ fontSize: 13.5, color: C.label3, maxWidth: 280, lineHeight: 1.5 }}>{t('brain.review.emptyDesc')}</div>
@@ -243,7 +245,7 @@ export function ReviewView({ docked = false }: { docked?: boolean } = {}) {
   const mobileTabPad = mobileStack ? 'var(--mobile-tabbar-h)' : undefined
 
   const listPane = (
-    <div ref={listScrollRef} className="scroll-area" style={narrow ? { flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', margin: '0 -12px', paddingBottom: mobileTabPad } : { width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', paddingRight: 8 }}>
+    <div ref={setListScroller} className="scroll-area" style={narrow ? { flex: 1, minWidth: 0, minHeight: 0, overflowY: 'auto', margin: '0 -12px', paddingBottom: mobileTabPad } : { width: 300, flexShrink: 0, minHeight: 0, overflowY: 'auto', paddingRight: 8 }}>
       {canCompare && (
         <div style={{ padding: '0 12px 8px', display: 'flex', justifyContent: 'flex-end' }}>
           <Button tone="gray" height={32} paddingX={10} fontSize={12.5} onClick={() => setCompareOpen(true)}>

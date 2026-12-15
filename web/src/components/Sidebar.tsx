@@ -26,6 +26,9 @@ import { sessionContextMenu, sessionMenuProps } from './sessionMenu'
 import { onContextMenuFor, menuOf, copyItem } from './contextMenuFor'
 import { WaitAge } from './WaitAge'
 import { C, MS, R, alpha } from '../design/tokens'
+import { openWithZoom } from '../lib/zoomTransition'
+import { preloadSettings } from './shell/preloadSettings'
+import { useScrollCollapse } from './shell/useScrollCollapse'
 
 function statusPhrase(room: WorkspaceRoom, live: boolean, turn: TurnState): string {
   if (room.status === 'corrupted') return t('nav.session.status.unreachable')
@@ -366,6 +369,10 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   const rail = s.sidebarCollapsed && !narrow && !fullScreen
   // 접고 펼친 뒤 포커스는 토글 버튼에 둔다(처음 그릴 때는 건드리지 않는다).
   const toggleRef = useRef<HTMLButtonElement>(null)
+  // 모바일 전체 화면: 목록이 위로 올라가면 머리 유리 막이 서서히 나타난다(--scroll-p는 fadeRef에 쓴다).
+  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null)
+  const fadeRef = useRef<HTMLDivElement>(null)
+  useScrollCollapse(fullScreen ? scrollEl : null, fadeRef)
   const railMounted = useRef(false)
   useEffect(() => {
     if (railMounted.current) toggleRef.current?.focus()
@@ -474,6 +481,44 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   const leaveDrawer = () => {
     if (narrow) actions.toggleDrawer(false)
   }
+  // 모바일 전체 화면에서는 누른 버튼이 창으로 자라며 열린다. 서랍·데스크톱은 그대로 연다.
+  const zoomOr = (e: { currentTarget: HTMLElement }, windowName: string, open: () => void) => {
+    if (fullScreen) openWithZoom(e.currentTarget, windowName, open)
+    else open()
+  }
+  // 전체 화면 머리 높이 = 안전 영역 + 위 12 + 버튼 36 + 아래 10. 목록 위 여백과 막 높이가 같아야 한다.
+  const headH = 'calc(env(safe-area-inset-top) + 58px)'
+
+  // label인 이유: 검색칸 둘레를 눌러도 검색칸이 켜진다. 목록 필터 아이콘으로 전체 검색과 구분한다.
+  const filterBox = (
+      <label
+        className="side-search hit-44 hit-44-under flex items-center"
+        style={{ flexShrink: 0, gap: 8, height: 36, padding: '0 8px 0 12px', borderRadius: R.chip, background: C.fill, color: C.label3, marginBottom: fullScreen ? 10 : undefined }}
+      >
+        <ListFilter size={15} style={{ flexShrink: 0 }} aria-hidden />
+        <input
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder={t('nav.sidebar.search')}
+          aria-label={t('nav.sidebar.search')}
+          data-sidebar-search
+          style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: C.label, fontSize: 15 }}
+        />
+        {query && (
+          <IconButton
+            type="button"
+            label={t('brain.search.clear')}
+            onClick={(e) => { e.preventDefault(); setQuery('') }}
+            size={24}
+            color={C.label3}
+            lift={false}
+            className="hit-44"
+          >
+            <X size={14} />
+          </IconButton>
+        )}
+      </label>
+  )
 
   return (
     <aside
@@ -486,7 +531,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
         margin: fullScreen || narrow ? 0 : '10px 0 10px max(10px, env(safe-area-inset-left))',
         flexShrink: fullScreen ? 1 : 0,
         gap: 10,
-        padding: fullScreen ? 'calc(env(safe-area-inset-top) + 12px) 14px 10px' : '14px 10px 10px',
+        padding: fullScreen ? 0 : '14px 10px 10px',
         borderRadius: fullScreen ? 0 : R.modal,
         background: fullScreen ? C.bg : undefined,
       }}
@@ -583,9 +628,20 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           </div>
         </div>
       ) : (
-      <div className="side-fade flex min-h-0 flex-1 flex-col" style={{ gap: 10 }}>
+      <div ref={fullScreen ? fadeRef : undefined} className="side-fade flex min-h-0 flex-1 flex-col" style={{ gap: 10, position: fullScreen ? 'relative' : undefined }}>
+      {fullScreen && <div className="scroll-glass-bar" aria-hidden style={{ height: headH }} />}
       {/* 머리 버튼은 36, 사이 8 — 폰에서 누름 범위(index.css .hit-44)를 44로 넓혀도 이웃과 겹치지 않는다. */}
-      <div className="flex items-center" style={{ flexShrink: 0, gap: 6, paddingLeft: fullScreen ? 2 : 6, '--hit-w': '44px' } as CSSProperties}>
+      <div
+        className="flex items-center"
+        style={{
+          flexShrink: 0,
+          gap: 6,
+          paddingLeft: fullScreen ? 2 : 6,
+          '--hit-w': '44px',
+          // 전체 화면은 머리 줄을 유리 막 위에 고정한다. 목록이 이 줄 뒤로 지나간다.
+          ...(fullScreen ? { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3, height: headH, padding: 'calc(env(safe-area-inset-top) + 12px) 14px 10px 16px' } : null),
+        } as CSSProperties}
+      >
         <span className="inline-flex min-w-0 items-center" style={{ flex: 1, gap: 8, fontSize: 19, fontWeight: 700, letterSpacing: '-0.025em', color: C.label }}>
           <img src={chamdingUrl} width={24} height={24} alt="" aria-hidden style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />
           <span>Aether</span>
@@ -612,7 +668,8 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           label={t('nav.sidebar.searchPast')}
           title={`${t('nav.sidebar.searchPast')} (${MOD}+K)`}
           data-search-open
-          onClick={() => { leaveDrawer(); actions.openSearch() }}
+          data-zoom-trigger={fullScreen ? 'search' : undefined}
+          onClick={(e) => zoomOr(e, 'search', () => { leaveDrawer(); actions.openSearch() })}
           className="hit-44 press icon-ghost"
           size={36}
           color={C.label2}
@@ -624,7 +681,8 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           type="button"
           label={t('nav.session.new')}
           data-session-opt="new-work"
-          onClick={() => actions.openModal()}
+          data-zoom-trigger={fullScreen ? 'new-session' : undefined}
+          onClick={(e) => zoomOr(e, 'new-session', () => actions.openModal())}
           className="hit-44 press icon-ghost"
           size={36}
           color={C.label2}
@@ -664,7 +722,9 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
             type="button"
             label={t('nav.topbar.settings')}
             title={t('nav.topbar.settings')}
-            onClick={() => actions.openSettings()}
+            data-zoom-trigger="settings"
+            onPointerDown={preloadSettings}
+            onClick={(e) => openWithZoom(e.currentTarget, 'settings', () => actions.openSettings())}
             className="hit-44 press icon-ghost"
             size={36}
             color={C.label2}
@@ -675,36 +735,18 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
         )}
       </div>
 
-      {/* label인 이유: 검색칸 둘레를 눌러도 검색칸이 켜진다. 목록 필터 아이콘으로 전체 검색과 구분한다. */}
-      <label
-        className="side-search hit-44 hit-44-under flex items-center"
-        style={{ flexShrink: 0, gap: 8, height: 36, padding: '0 8px 0 12px', borderRadius: R.chip, background: C.fill, color: C.label3 }}
-      >
-        <ListFilter size={15} style={{ flexShrink: 0 }} aria-hidden />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('nav.sidebar.search')}
-          aria-label={t('nav.sidebar.search')}
-          data-sidebar-search
-          style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: C.label, fontSize: 15 }}
-        />
-        {query && (
-          <IconButton
-            type="button"
-            label={t('brain.search.clear')}
-            onClick={(e) => { e.preventDefault(); setQuery('') }}
-            size={24}
-            color={C.label3}
-            lift={false}
-            className="hit-44"
-          >
-            <X size={14} />
-          </IconButton>
-        )}
-      </label>
+      {!fullScreen && filterBox}
 
-      <div className="scroll-area min-h-0 flex-1 overflow-y-auto" style={{ overflowX: 'hidden', paddingBottom: fullScreen ? 'var(--mobile-tabbar-h)' : undefined }}>
+      <div
+        ref={fullScreen ? setScrollEl : undefined}
+        className="scroll-area min-h-0 flex-1 overflow-y-auto"
+        style={{
+          overflowX: 'hidden',
+          // 전체 화면은 머리 막 높이만큼 위를 비워 두고 목록 필터를 그 안에 둔다. 스크롤하면 막 뒤로 흐려지며 들어간다.
+          ...(fullScreen ? { padding: `${headH} 14px var(--mobile-tabbar-h)`, scrollPaddingTop: headH } : null),
+        }}
+      >
+        {fullScreen && filterBox}
         {/* 그룹이 닫혀 있어도 기다리는·작업 중인 세션을 바로 찾도록 맨 위에 모은다. */}
         {query.trim() === '' && waitingRooms.length > 0 && (
           <section data-active-strip="" style={{ marginBottom: 10 }}>

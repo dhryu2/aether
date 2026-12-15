@@ -9,6 +9,7 @@ import { IconButton, SegmentedControl } from '../ui'
 import { BRAIN_TABS } from './brainTabList'
 import { BrainChrome } from './BrainChrome'
 import { useBrainChrome } from './useBrainChrome'
+import { useScrollCollapse } from '../shell/useScrollCollapse'
 import { ReviewView } from './ReviewView'
 import { QueueView } from './QueueView'
 import { projectLabel } from './helpers'
@@ -27,7 +28,7 @@ export function BrainDockedPanel() {
 /** 모바일 상위 화면의 '검토' 탭 본문. */
 export function BrainMobileView() {
   return (
-    <BrainChrome>
+    <BrainChrome trackScroll>
       <BrainPanelContent mode="mobile" />
     </BrainChrome>
   )
@@ -41,11 +42,14 @@ export function BrainOverlay() {
 function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
   const s = useStore()
   const t = useT()
-  const { back } = useBrainChrome()
+  const { back, scroller } = useBrainChrome()
   const docked = mode === 'docked'
   const tab = s.brainTab
   const showTabs = BRAIN_TABS.length > 1
   const scrollerRef = useRef<HTMLDivElement>(null)
+  const asideRef = useRef<HTMLElement>(null)
+  // 모바일 머리 유리 전환: 2층 상세(back)로 들어가면 목록 스크롤과 무관하게 0으로 둔다.
+  useScrollCollapse(docked || back ? null : scroller, asideRef)
   const tabIndex = Math.max(0, BRAIN_TABS.findIndex((tb) => tb.id === tab))
   const [dir, setDir] = useState<'tab-in-r' | 'tab-in-l'>('tab-in-r')
   const [prevTab, setPrevTab] = useState(tabIndex)
@@ -62,6 +66,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
 
   return (
     <aside
+      ref={asideRef}
       data-brain=""
       data-brain-docked={docked ? '1' : '0'}
       aria-label={t('brain.header.title')}
@@ -85,13 +90,13 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
     >
       {/* 상단 헤더 — 닫기 버튼을 절대배치 대신 헤더 줄 우측에 두어 본문 데드 스페이스를 없앤다. */}
       <header
-        className="flex flex-col"
+        className={docked ? 'flex flex-col' : 'brain-head-glass flex flex-col'}
         style={{
           flexShrink: 0,
           gap: 10,
           padding: docked ? '12px 12px 10px 16px' : 'calc(env(safe-area-inset-top) + 12px) 16px 10px',
-          background: C.cell,
-          borderBottom: `0.5px solid ${C.sep}`,
+          background: docked ? C.cell : C.bg,
+          borderBottom: docked ? `0.5px solid ${C.sep}` : undefined,
         }}
       >
         <div className="flex items-center" style={{ gap: 8, minWidth: 0 }}>
@@ -154,8 +159,10 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
           padding: docked ? '12px 14px 14px' : '12px 14px 0',
           display: 'flex',
           flexDirection: 'column',
+          position: docked ? undefined : 'relative',
         }}
       >
+        {!docked && <div className="scroll-glass-fade" aria-hidden />}
         <div key={tab} className={dir} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {tab === 'queue' ? <QueueView docked={docked} /> : <ReviewView docked={docked} />}
         </div>

@@ -6,7 +6,7 @@
 // 지키는 규칙 세 가지:
 //   1. 몸통은 통짜 한 장이다. 쪼개거나 늘이거나 찌그러뜨리지 않는다. 허용은 작은 회전·이동·투명도뿐.
 //      딱 하나 예외가 등에 달린 태엽 손잡이다. 런타임 계약이 "보이는 8자 부분만 따로 떼어내 축을 중심으로
-//      돌려도 된다"고 명시적으로 허용한다. 그래서 그림이 몸통 두 장 + 손잡이 한 장으로 되어 있다.
+//      돌려도 된다"고 명시적으로 허용한다. 그래서 정지 그림·상태별 4프레임 시트와 별도로 손잡이 한 장을 둔다.
 //   2. 계속 들썩이는 숨쉬기 동작은 금지다. 대기 상태는 거의 멈춰 있고 아주 가끔 한 번 자세를 고친다.
 //   3. 어떤 움직임도 도중에 끊을 수 있어야 한다. 그래서 전부 CSS 전환으로 처리한다 — 상태가 바뀌면 그 자리에서 목표만 바뀐다.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react'
@@ -22,8 +22,8 @@ import { useMediaQuery } from '../lib/hooks'
 import { useChamdingSlot } from './chamdingSlot'
 import { chamdingWidth } from './chamdingWidth'
 
-/** 눌렀을 때 일하는 모습을 보여 주는 시간. */
-const PEEK_MS = 1000
+/** 눌렀을 때 일하는 시트를 한 바퀴(1200ms) 보여 주는 시간. SHEETS.working.ms와 맞춘다. */
+const PEEK_MS = 1200
 /** 손을 따르는 몫을 따로 남긴다. interactive에서는 안쪽 몸짓을 절반으로 줄여 합쳐도 3°·3px 이하다. */
 const TILT_MAX_DEG = 1.5
 const TILT_MAX_PX = 1
@@ -82,32 +82,32 @@ const ONE_SHOT_CLASS: Partial<Record<ChamdingState, string>> = {
 const WINDING_STATES: ReadonlySet<ChamdingState> = new Set(['working', 'loading'])
 
 export type ChamdingState =
-  /** 일 없음 — 렌즈를 올리고 거의 멈춰 있다. */
+  /** 일 없음 — 정지 그림으로 거의 멈춰 있다. */
   | 'idle'
-  /** 막 턴이 시작돼 아직 도구 호출도 글도 없음 — 렌즈를 올린 채 한 번 기울였다 선다(M04 Curious 대체안). */
+  /** 막 턴이 시작돼 아직 도구 호출도 글도 없음 — 생각하는 시트를 반복한다(M04 Curious). */
   | 'thinking'
-  /** 도구가 실제로 도는 중 — 렌즈를 내리고 태엽이 돈다. */
+  /** 도구가 실제로 도는 중 — 일하는 시트를 반복하고 태엽이 돈다. */
   | 'working'
-  /** 턴이 성공으로 끝난 순간 1회 — 몸을 살짝 들어올렸다 내린다(M07 Success 대체안). */
+  /** 턴이 성공으로 끝난 순간 1회 — 성공 시트를 재생한다(M07 Success). */
   | 'success'
-  /** 도구가 실패했거나 턴이 실패로 끝난 순간 1회 — 몸을 살짝 숙인다(M08 Error 대체안). */
+  /** 도구가 실패했거나 턴이 실패로 끝난 순간 1회 — 오류 시트를 재생한다(M08 Error). */
   | 'error'
-  /** 과금 한도 등 예상 밖 알림을 받은 순간 1회 — 몸이 좌우로 살짝 흔들린다(M05 Confused 대체안). */
+  /** 과금 한도 등 예상 밖 알림을 받은 순간 1회 — 당황(empty) 시트를 재생한다(M05 Confused). */
   | 'confused'
-  /** 채팅 턴과 무관한 앱 수준 대기 — 렌즈는 올리고 태엽만 천천히 돈다(M12 Loading). */
+  /** 채팅 턴과 무관한 앱 수준 대기 — 정지 그림에서 태엽만 천천히 돈다(M12 Loading). */
   | 'loading'
-  /** 대화가 하나도 없는 세션에 막 들어온 순간 1회 — 작게 콕콕 숙였다 정면을 본다(M13 Empty 대체안). */
+  /** 대화가 하나도 없는 세션에 막 들어온 순간 1회 — 두리번거리는 시트를 재생한다(M13 Empty). */
   | 'empty'
   /** provider가 모델을 강제로 바꾼 순간 1회 — 몸이 살짝 움찔한다(M10 Surprise 대체안). */
   | 'surprise'
-  /** 사용자 답을 기다리는 중 — 렌즈를 올리고 더 드물게 자세를 고친다(M14 Waiting). */
+  /** 사용자 답을 기다리는 중 — 정지 그림에서 더 드물게 자세를 고친다(M14 Waiting). */
   | 'waiting'
 
 type Props = {
   state: ChamdingState
   /** 상자 높이(px). 너비는 그림 비율대로 정해진다. */
   size: number
-  /** 참이면 손이 닿는 위치로 몸을 기울이고, 누르면 잠깐 렌즈를 내려 살펴본다. */
+  /** 참이면 손이 닿는 위치로 몸을 기울이고, 누르면 잠깐 일하는 시트와 태엽을 보여 준다. */
   interactive?: boolean
   ariaLabel?: string
   className?: string
@@ -316,8 +316,6 @@ export function ChamdingMascot({
   const sheet: Sheet | undefined = still
     ? undefined
     : oneShotSheet ?? (state === 'thinking' ? 'thinking' : state === 'working' || peek ? 'working' : undefined)
-  // 몸이 크게 움직이는 시트에서는 태엽이 원뿔 축에서 떠 보이므로 숨긴다.
-  const hideKey = sheet !== undefined && sheet !== 'working'
 
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     if (!interactive || still) return
@@ -418,7 +416,7 @@ export function ChamdingMascot({
                   if (state === 'working' && !still) setSpinning(true)
                 } else if (slip) setSlip(false)
               }}
-              style={{ position: 'absolute', inset: 0, opacity: hideKey ? 0 : 1 }}
+              style={{ position: 'absolute', inset: 0 }}
             >
               <img src={keyUrl} alt="" draggable={false} className="chamding-key-front" />
               <img src={keyUrl} alt="" draggable={false} className="chamding-key-back" />
@@ -437,7 +435,7 @@ export function ChamdingMascot({
                 style={{ '--chamding-frames-ms': `${SHEETS[sheet].ms}ms` } as CSSProperties}
               >
                 <img
-                  key={`${sheet}-${shot?.n ?? 0}`}
+                  key={oneShotSheet ? `${sheet}-${shot?.n ?? 0}` : sheet}
                   src={SHEETS[sheet].url}
                   alt=""
                   draggable={false}

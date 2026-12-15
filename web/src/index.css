@@ -1813,7 +1813,6 @@ a,
   0% { transform: rotate(18deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-18deg); }
   40%, 100% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) - 60deg)) rotate(-18deg); }
 }
-.chamding-key { transition: opacity 120ms linear; }
 .chamding-key > img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .chamding-key-front { backface-visibility: hidden; }
 .chamding-key-back {

@@ -100,9 +100,9 @@ export const sheetDismissThreshold = (height: number) => Math.min(height * 0.28,
 export const sheetDismissProgress = (dy: number, height: number) =>
   height > 0 ? Math.min(1, Math.max(0, dy / height)) : 0
 
-/** 놓았을 때 시트를 닫을지. 아래로 빠르게 튕기거나 임계를 넘으면 닫는다. 위로 끌었으면 닫지 않는다. */
+/** 놓았을 때 시트를 닫을지. 아래로 빠르게 튕기거나 임계를 넘으면 닫는다. 위로 끌었거나 위로 빠르게 튕기면 닫지 않는다. */
 export function shouldDismissSheet(dy: number, velocity: number, height: number): boolean {
-  if (dy <= 0) return false
+  if (dy <= 0 || velocity < -FLING_PX_PER_MS) return false
   return velocity > FLING_PX_PER_MS || dy > sheetDismissThreshold(height)
 }
 

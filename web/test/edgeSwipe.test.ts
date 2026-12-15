@@ -72,7 +72,7 @@ assert.equal(shouldDismissSheet(100, 0, 500), false)
 assert.equal(shouldDismissSheet(20, FLING_PX_PER_MS + 0.1, 400), true) // 아래로 빠른 튕김
 assert.equal(shouldDismissSheet(-50, FLING_PX_PER_MS + 0.1, 400), false) // 위쪽이면 닫지 않는다
 assert.equal(shouldDismissSheet(0, 5, 400), false)
-assert.equal(shouldDismissSheet(200, -(FLING_PX_PER_MS + 0.1), 400), true) // 임계를 넘으면 속도와 무관
+assert.equal(shouldDismissSheet(200, -(FLING_PX_PER_MS + 0.1), 400), false) // 임계를 넘었어도 위로 빠르게 튕기면 취소
 assert.equal(sheetDragOffset(80), 80)
 assert.equal(sheetDragOffset(0), 0)
 assert.ok(sheetDragOffset(-100) < 0 && sheetDragOffset(-100) > -24)

@@ -46,6 +46,8 @@ export function useSheetSwipe(
       box.style.transition = ''
       scrim.style.background = scrimBg
       scrim.style.transition = ''
+      scrim.style.pointerEvents = ''
+      box.style.pointerEvents = ''
       clearDepth(below)
     }
     // 아래에 시트가 있으면 그 시트만, 없으면 배경 앱의 깊이를 진행률 p만큼 복원한다(0 = 그대로, 1 = 다 복원).
@@ -100,7 +102,15 @@ export function useSheetSwipe(
       const { below, h, dy } = g
       const dismiss = shouldDismissSheet(dy, releaseVelocity(g.v, e.timeStamp - g.lastT), h)
       g = null
+      // 제자리로 놓으면 transform이 변하지 않아 transitionend가 오지 않는다. 기다리지 않고 바로 걷는다.
+      if (!dismiss && Math.abs(dy) < 0.5) { pending = null; reset(below); return }
       const animate = !reduce()
+      // 내려가는 동안 막 탭·Esc가 닫힘 잔상을 또 만들거나 하위 화면을 되돌리지 않게 바로 잠근다.
+      if (dismiss) {
+        skipGhost.current = true
+        scrim.style.pointerEvents = 'none'
+        box.style.pointerEvents = 'none'
+      }
       // 전환을 되살리고 도착값을 쓴다. 뒤 화면은 CSS 전환(--dur-nav)이 이어받게 드래그 표식만 걷는다.
       root?.removeAttribute('data-sheet-dragging')
       if (below) below.style.transition = ''

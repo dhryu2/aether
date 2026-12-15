@@ -18,6 +18,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { actions, getState } from '../../lib/store'
 import { useSignal } from '../../lib/hooks'
+import { computePushUpDeltas, prefersReducedMotion } from '../../lib/chatFlight'
 import type { StreamSeg } from '../../lib/streamSegments'
 import { t } from '../../lib/i18n'
 import { captureAnchor, centerOn, clearJumpTerm, createAnchorFixer, findJumpIdx, paintJumpTerm, spinnerRemovalShift, termRanges, type PrependAnchor } from './scrollAnchor'
@@ -101,8 +102,21 @@ export function useSegmentWindow() {
 
 /* ─────────────── 맨 아래 고정 ─────────────── */
 
-const prefersReducedMotion = () =>
-  typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+const PUSH_TAIL = 8 // 밀려 올라가는 움직임을 볼 끝쪽 상자 수 — 화면 밖으로 이미 나간 위쪽 말까지 움직일 필요는 없다
+const PUSH_OPTS: KeyframeAnimationOptions = { duration: 520, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none', composite: 'add' }
+
+/** 끝쪽 상자들의 '콘텐츠 바닥 기준 세로 위치'. 레이아웃 값(offsetTop)이라 스크롤·진행 중인 transform과 무관하다. */
+function measureTail(content: HTMLElement): Map<HTMLElement, number> {
+  const tops = new Map<HTMLElement, number>()
+  for (let el = content.lastElementChild; el && tops.size < PUSH_TAIL; el = el.previousElementSibling) {
+    // display: contents 줄(답 말풍선)은 자기 상자가 없다 — 안쪽 실제 상자를 잰다.
+    const box = el instanceof HTMLElement && el.style.display === 'contents' ? el.firstElementChild : el
+    if (!(box instanceof HTMLElement) || !box.offsetParent) continue
+    const base = box.offsetParent === content ? 0 : content.offsetTop
+    tops.set(box, box.offsetTop - base - content.offsetHeight)
+  }
+  return tops
+}
 
 export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce, setFrozenKey }: {
   ref: RefObject<HTMLDivElement | null>
@@ -137,9 +151,11 @@ export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce
   //   observe 시작 시 스펙상 초기 콜백이 1회 발화 → 마운트 직후 바닥 고정도 이 경로로 처리된다.
   //   콜백 ref로 콘텐츠 div 마운트/언마운트(세션 전환·스켈레톤)에 정확히 맞춰 attach/disconnect(deps 타이밍 이슈 없음).
   const roRef = useRef<ResizeObserver | null>(null)
+  const contentNodeRef = useRef<HTMLDivElement | null>(null)
   const contentRef = useCallback((node: HTMLDivElement | null) => {
     roRef.current?.disconnect()
     roRef.current = null
+    contentNodeRef.current = node
     if (!node) return
     const ro = new ResizeObserver(() => {
       if (!atBottomRef.current) return // 추적 중일 때만(이탈 상태에선 뷰포트를 절대 건드리지 않는다 — sticky bottom 표준)
@@ -154,6 +170,27 @@ export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce
     ro.observe(node)
     roRef.current = ro
   }, [ref])
+
+  // 밀려 올라감 — 바닥을 보던 중 끝에 새 상자(내 말·대기 말·응답 조각·참딩 줄)가 붙으면, 위에 있던 말들이 RO의 즉시
+  //   바닥 고정으로 뚝 올라가는 대신 그 거리만큼 아래에서 스프링으로 올라붙는다(transform만, 끝나면 아무것도 남지 않는다).
+  //   - 매 커밋 끝쪽 상자 위치를 기록만 하고, 새 상자가 붙은 커밋에서만 움직인다 → 토큰이 자라는 것은 새 상자가 아니라 조용하다.
+  //   - 세션 전환은 Stream이 새로 마운트되어 기록이 비어 있고, 스켈레톤 중엔 기록을 비운다 → 첫 화면은 움직이지 않는다.
+  //   - 과거 묶음은 위에 붙으므로 끝쪽 상자의 '바닥 기준 위치'가 그대로다 → 움직이지 않는다.
+  //   - 부드러운 스크롤 구간(위에서 읽다 보낸 직후)엔 스크롤이 이미 움직임을 맡으므로 겹치지 않게 건너뛴다.
+  //   composite 'add' — 아직 날아오는 중인 등장 애니메이션이나 앞선 밀림 위에 더해져 서로 덮어쓰지 않는다.
+  const tailTopsRef = useRef(new Map<HTMLElement, number>())
+  useLayoutEffect(() => {
+    const node = contentNodeRef.current
+    const prev = tailTopsRef.current
+    const next = node && !showSkeleton ? measureTail(node) : new Map<HTMLElement, number>()
+    tailTopsRef.current = next
+    if (!prev.size || !atBottomRef.current || Date.now() < smoothUntilRef.current || prefersReducedMotion()) return
+    const added = new Set([...next.keys()].filter((el) => !prev.has(el)))
+    if (!added.size) return
+    for (const [el, dy] of computePushUpDeltas(prev, next, added)) {
+      el.animate([{ transform: `translate3d(0, ${dy}px, 0)` }, { transform: 'translate3d(0, -3px, 0)', offset: 0.64 }, { transform: 'translate3d(0, 0, 0)' }], PUSH_OPTS)
+    }
+  })
 
   const jumpToBottom = (smooth: boolean) => {
     const el = ref.current
@@ -173,7 +210,8 @@ export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce
 
   // 사용자가 메시지를 전송하면(위로 스크롤해 읽던 중이어도) 최하단으로 부드럽게 이동 — store의 scrollBottomNonce 증가를 추적.
   //   바닥 추적(frozenKey=null)으로 윈도를 리셋하고 스크롤·atBottom 상태를 동기화(버튼 scrollToBottom과 동형). 증가분에만 반응.
-  useSignal(scrollBottomNonce, () => jumpToBottom(true))
+  //   이미 바닥이었으면 즉시 고정한다 — 그 움직임은 위의 '밀려 올라감'이 맡는다(부드러운 스크롤까지 겹치면 두 번 움직인다).
+  useSignal(scrollBottomNonce, () => jumpToBottom(!atBottomRef.current))
 
   const scrollToBottom = () => jumpToBottom(true)
 

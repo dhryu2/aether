@@ -1,13 +1,14 @@
 // 보이는 구간의 세그먼트를 실제 컴포넌트로 바꾸는 곳 — 조각을 만드는 일은 `lib/streamSegments.ts`의
 //   순수 함수가, 스크롤 위치 계산은 `useStreamScroll.ts`가 맡는다. 여기는 그리기만 한다.
 //   모르는 종류는 조용히 무시한다(크래시 금지).
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
 import { providerName, useStore } from '../../lib/store'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { buildStreamSegments, type StreamSeg } from '../../lib/streamSegments'
 import { advanceEntranceState, createEntranceState, entranceKindOf } from '../../lib/messageEntrance'
+import { launchFlight } from '../../lib/chatFlight'
 import type { AetherEvent } from '../../lib/types'
 import { C, FONT, R } from '../../design/tokens'
 import { Markdown } from '../Markdown'
@@ -121,6 +122,10 @@ export function SegmentList({
   const [entrance, setEntrance] = useState(() => createEntranceState(sessionId, segs))
   const nextEntrance = readOnly ? entrance : advanceEntranceState(entrance, sessionId, segs)
   if (nextEntrance !== entrance) setEntrance(nextEntrance)
+  // 새로 붙은 내 말풍선은 처음 그려지는 순간(첫 페인트 전) 이 칸 입력창 쪽 출발점을 받아 거기서 날아오른다.
+  const flight = useCallback((el: HTMLDivElement | null) => {
+    if (el) launchFlight(el, sessionId)
+  }, [sessionId])
   return (
     <>
       {segs.map((seg, i) => {
@@ -137,10 +142,27 @@ export function SegmentList({
             </div>
           )
         }
-        if (readOnly && seg.kind === 'user')
+        if (seg.kind === 'user')
           return (
-            <div key={seg.key} data-seg="user" className="flex flex-col" style={{ gap: 14 }}>
-              {renderSeg(seg, sessionId, true)}
+            <div key={seg.key} {...at} data-seg="user" className={'flex flex-col' + flash} style={{ gap: 14 }}>
+              <UserBubble
+                sessionId={sessionId}
+                seq={readOnly ? undefined : seg.seq}
+                text={seg.text}
+                images={seg.images}
+                documents={seg.documents}
+                texts={seg.texts}
+                autoSent={readOnly ? undefined : seg.autoSent}
+                handoffFrom={seg.handoffFrom}
+                enterClass={enter.trim() || undefined}
+                flightRef={kind === 'user' ? flight : undefined}
+              />
+            </div>
+          )
+        if (seg.kind === 'choice')
+          return (
+            <div key={seg.key} {...at} data-seg="choice" className={'flex flex-col' + flash} style={{ gap: 14 }} inert={readOnly || undefined}>
+              <ChoiceBubble labels={seg.labels} enterClass={enter.trim() || undefined} />
             </div>
           )
         if (seg.kind === 'text') {

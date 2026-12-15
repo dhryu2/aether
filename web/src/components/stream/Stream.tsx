@@ -202,6 +202,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
             {queued.map((q) => (
               <QueuedBubble
                 key={q.qid}
+                sessionId={id}
                 text={q.text}
                 imageCount={q.images?.length ?? 0}
                 textCount={q.texts?.length ?? 0}

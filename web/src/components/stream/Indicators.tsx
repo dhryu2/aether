@@ -51,7 +51,7 @@ export function RunningOrb({ phase, revealed, ending, taskKey, onGoAnswer }: { p
       {hasSlot ? (
         // 감싼 상자가 등장 동작을 맡는다 — 마스코트 자신은 기울임에 transform을 쓰므로 둘을 겹치면 서로 덮어쓴다.
         //   슬롯은 이 줄이 이미 다퉜다. 마스코트가 한 번 더 다투면 자기 자신과 겨루게 된다.
-        <span className={entering ? 'chamding-enter' : undefined} onAnimationEnd={(e) => e.target === e.currentTarget && setEntering(false)} style={{ display: 'inline-block' }}>
+        <span className={entering ? 'orb-pop' : undefined} onAnimationEnd={(e) => e.target === e.currentTarget && setEntering(false)} style={{ display: 'inline-block' }}>
           <ChamdingMascot state={MASCOT_STATE[phase]} size={CHAMDING_H} playOnMount taskKey={taskKey} slot />
         </span>
       ) : (

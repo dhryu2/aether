@@ -1,5 +1,5 @@
 // 대화 말풍선 — 유저(보낸 것·대기 중)와 어시스턴트.
-import { memo, useMemo, type CSSProperties } from 'react'
+import { memo, useCallback, useMemo, type CSSProperties } from 'react'
 import { Copy, Pencil, Send, Undo2, X } from 'lucide-react'
 import type { UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { actions, sessionTurn, useSessionArchived, useStore } from '../../lib/store'
@@ -12,6 +12,7 @@ import { Attachments, DocChips, TextChips } from './Attachments'
 import { HandoffCard } from './HandoffCard'
 import { MenuItem } from '../WorkMenu'
 import { copyItem, menuOf, onContextMenuFor } from '../contextMenuFor'
+import { launchFlight } from '../../lib/chatFlight'
 
 // 내 말 풍선의 글 — 시안 A: 15.5px, 여백 10/16, 모서리 20(index.css .bubble-user). 폭은 index.css .bubble-max가 정한다.
 const USER_TEXT = { maxWidth: '100%', padding: '10px 16px', fontSize: 15.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word' } as const
@@ -40,6 +41,8 @@ export const UserBubble = memo(function UserBubble({
   texts,
   autoSent,
   handoffFrom,
+  enterClass,
+  flightRef,
 }: {
   sessionId: string
   seq?: number
@@ -51,6 +54,10 @@ export const UserBubble = memo(function UserBubble({
   autoSent?: boolean
   /** 넘기기로 이어 받은 첫 말이면 이전 세션 id. 접힌 카드로 그린다. */
   handoffFrom?: string
+  /** 새로 보낸 말풍선의 등장 모션 클래스(바깥 전체 폭 줄이 아니라 실제 풍선 상자에 걸어야 깔때기 clip-path가 맞는다). */
+  enterClass?: string
+  /** 첫 페인트 전 입력창 출발 좌표를 심는 ref 콜백. */
+  flightRef?: (el: HTMLDivElement | null) => void
 }) {
   const t = useT()
   const { copied, copy } = useCopy()
@@ -59,7 +66,7 @@ export const UserBubble = memo(function UserBubble({
   const canRewind = seq != null && seq > 0 && !archived // 보관된 세션은 읽기 전용 — 서버도 409
   return (
     // bubble-row = 이 틀 위에 마우스를 올리면 아래 복사·되돌리기 버튼이 나타난다(index.css).
-    <div className="bubble-row bubble-max self-end flex flex-col" style={{ gap: 6, alignItems: 'flex-end' }}>
+    <div ref={flightRef} className={'bubble-row bubble-max self-end flex flex-col' + (enterClass ? ` ${enterClass}` : '')} style={{ gap: 6, alignItems: 'flex-end' }}>
       {images && images.length > 0 && <Attachments sessionId={sessionId} images={images} />}
       {documents && documents.length > 0 && <DocChips documents={documents} />}
       {texts && texts.length > 0 && <TextChips texts={texts} />}
@@ -160,6 +167,7 @@ export function QueuedBubble({
   onEdit,
   onSendNow,
   canSendNow = false,
+  sessionId,
 }: {
   text: string
   imageCount?: number
@@ -168,12 +176,17 @@ export function QueuedBubble({
   onEdit: () => void
   onSendNow: () => void
   canSendNow?: boolean
+  /** 이 칸 입력창에서 날아오르게 할 출발점의 주인(대화 칸의 실행 세션 id). */
+  sessionId: string
 }) {
   const t = useT()
+  const flight = useCallback((el: HTMLDivElement | null) => {
+    if (el) launchFlight(el, sessionId)
+  }, [sessionId])
   return (
     // msg-in-user = 입력창에서 올라오는 내 말풍선과 같은 스프링 상승. 이 버블은 대화 목록(SegmentList) 바깥에서 그려져서
     //   그 애니메이션을 물려받지 못한다 — 넣지 않으면 큐에 들어간 내 메시지만 툭 나타난다.
-    <div className="bubble-max msg-in-user self-end inline-flex items-start" style={{ gap: 4 }}>
+    <div ref={flight} className="bubble-max msg-in-user self-end inline-flex items-start" style={{ gap: 4 }}>
       {canSendNow && (
         <button
           type="button"
@@ -227,13 +240,13 @@ export function QueuedBubble({
 }
 
 /** 질문에 고른 답. 사용자 말풍선과 같은 톤이지만 재전송은 없다 — 이 줄은 사람이 친 입력이 아니다. */
-export const ChoiceBubble = memo(function ChoiceBubble({ labels }: { labels: string[] }) {
+export const ChoiceBubble = memo(function ChoiceBubble({ labels, enterClass }: { labels: string[]; enterClass?: string }) {
   const t = useT()
   const text = labels.filter(Boolean).join(' · ')
   if (!text) return null
   return (
     <div
-      className="bubble-max self-end flex flex-col"
+      className={'bubble-max self-end flex flex-col' + (enterClass ? ` ${enterClass}` : '')}
       style={{ alignItems: 'flex-end' }}
       aria-label={t('session.question.choiceEcho', { answer: text })}
     >

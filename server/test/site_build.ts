@@ -46,10 +46,10 @@ check(fm.arch === "arm64" && fm.name === MAC && fm.size === macBytes.length && f
 check(Object.keys(fm).sort().join() === "arch,name,os,sha256,size", "files 항목 키");
 check(vj.notes.startsWith("- 첫째"), "notes는 notes 파일 내용");
 check(sha(fs.readFileSync(path.join(out, MAC))) === fm.sha256, "복사된 설치 파일이 원본과 같다");
-check(fs.existsSync(path.join(out, "icon.png")), "마스코트 이미지 복사");
+check(fs.existsSync(path.join(out, "icon.png")) && fs.existsSync(path.join(out, "chamding.png")) && fs.existsSync(path.join(out, "og-image.png")), "마스코트와 공유 미리보기 이미지 복사");
 check(["ko", "en"].every((l) => ["light", "dark"].every((m) => fs.existsSync(path.join(out, `hero-${l}-${m}.png`)))), "첫 화면 그림 4장 복사");
 const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
-check(html.includes("Download for Windows") && html.includes("hero-en-dark.png"), "윈도우 다운로드 문구와 첫 화면 그림이 들어 있다");
+check(html.includes("Download for Windows") && html.includes("hero-en-dark.png") && html.includes("chamding.png") && html.includes("og-image.png"), "윈도우 다운로드 문구와 첫 화면·마스코트·공유 그림이 들어 있다");
 check(!html.includes("__VERSION_JSON__") && !html.includes("__NOSCRIPT_FILES__"), "템플릿 자리 치환됨");
 check((html.match(/<\/script>/g) ?? []).length === 2, "notes의 </script>가 스크립트를 끊지 못한다(이스케이프)");
 const inline = /<script id="data" type="application\/json">([\s\S]*?)<\/script>/.exec(html)![1];
@@ -58,7 +58,7 @@ check(html.includes(`href="${WIN}"`) && html.includes(`href="${MAC}"`), "스크�
 check(!/src="https?:|<link[^>]+href="https?:|@import|url\(\s*["']?https?:/.test(html), "외부 자원 참조 없음");
 check(/<title>Aether — /.test(html) && !/document\.title=[^;]*version/.test(html), "탭 제목에 버전을 넣지 않는다");
 check(html.includes('href="https://github.com/dhryu2/aether"') && html.includes('href="#features"'), "GitHub 링크와 페이지 안 링크");
-check(fs.readdirSync(out).sort().join() === [WIN, MAC, ...["ko", "en"].flatMap((l) => ["light", "dark"].map((m) => `hero-${l}-${m}.png`)), "PretendardVariable.woff2", "Pretendard-LICENSE.txt", "geist-mono-latin-400-normal.woff2", "GeistMono-LICENSE.txt", "icon.png", "index.html", "terms", "version.json"].sort().join(), "출력은 정해진 15개 항목뿐", fs.readdirSync(out));
+check(fs.readdirSync(out).sort().join() === [WIN, MAC, ...["ko", "en"].flatMap((l) => ["light", "dark"].map((m) => `hero-${l}-${m}.png`)), "PretendardVariable.woff2", "Pretendard-LICENSE.txt", "chamding.png", "geist-mono-latin-400-normal.woff2", "GeistMono-LICENSE.txt", "icon.png", "index.html", "og-image.png", "terms", "version.json"].sort().join(), "출력은 정해진 17개 항목뿐", fs.readdirSync(out));
 
 const termsPage = fs.readFileSync(path.join(out, "terms", `${TERMS_VERSION}.html`), "utf8");
 check(html.includes(`href="terms/${TERMS_VERSION}.html"`), "footer가 지금 판의 사용 조건을 가리킨다");

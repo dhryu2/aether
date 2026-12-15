@@ -40,12 +40,13 @@ const targets = [
   { os: "mac", arch: "arm64", name: `Aether-${version}-mac-arm64.dmg` },
 ];
 const heroes = ["ko", "en"].flatMap((l) => ["light", "dark"].map((m) => `hero-${l}-${m}.png`));
+const siteAssets = ["chamding.png", "og-image.png"];
 const notesFile = path.join(notesDir, `${version}.md`);
 if (!fs.existsSync(notesFile)) fail(`이번 버전 내용 파일이 없습니다: ${notesFile}`);
 for (const t of targets) {
   if (!fs.statSync(path.join(installers, t.name), { throwIfNoEntry: false })?.isFile()) fail(`설치 파일이 없습니다: ${path.join(installers, t.name)}`);
 }
-for (const f of [template, icon, font, mono, path.join(termsDir, `${TERMS_VERSION}.html`), ...heroes.map((h) => path.join(heroDir, h))]) if (!fs.existsSync(f)) fail(`재료 파일이 없습니다: ${f}`);
+for (const f of [template, icon, font, mono, path.join(termsDir, `${TERMS_VERSION}.html`), ...heroes.map((h) => path.join(heroDir, h)), ...siteAssets.map((a) => path.join(heroDir, a))]) if (!fs.existsSync(f)) fail(`재료 파일이 없습니다: ${f}`);
 
 function sha256(file) {
   const h = crypto.createHash("sha256");
@@ -76,6 +77,7 @@ for (const t of targets) fs.copyFileSync(path.join(installers, t.name), path.joi
 fs.cpSync(termsDir, path.join(out, "terms"), { recursive: true });
 fs.copyFileSync(icon, path.join(out, "icon.png"));
 for (const h of heroes) fs.copyFileSync(path.join(heroDir, h), path.join(out, h));
+for (const a of siteAssets) fs.copyFileSync(path.join(heroDir, a), path.join(out, a));
 fs.copyFileSync(font, path.join(out, path.basename(font))); // shortcut: 2MB 전체 글꼴을 그대로 쓴다, 페이지 첫 표시가 느리다는 보고가 있으면 쓰는 글자만 추리기
 fs.copyFileSync(mono, path.join(out, path.basename(mono)));
 // 두 글꼴은 SIL OFL 1.1이라 글꼴을 배포할 때 라이선스 원문을 함께 둔다.

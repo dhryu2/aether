@@ -5,7 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#ffffff">
-<meta name="description" content="An app you install on your own computer to run AI agents from a chat.">
+<meta name="description" content="An app you install on your own computer to run AI coding agents from a chat, review diffs, and switch to the terminal anytime.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Aether — Run your AI agents from a chat">
+<meta property="og:description" content="An app you install on your own computer to run AI coding agents from a chat, review diffs, and switch to the terminal anytime.">
+<meta property="og:image" content="https://aether.dhryu.dev/og-image.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Aether — Run your AI agents from a chat">
+<meta name="twitter:description" content="An app you install on your own computer to run AI coding agents from a chat, review diffs, and switch to the terminal anytime.">
+<meta name="twitter:image" content="https://aether.dhryu.dev/og-image.png">
 <title>Aether — Run your AI agents from a chat</title>
 <link rel="icon" href="icon.png">
 <link rel="preload" href="PretendardVariable.woff2" as="font" type="font/woff2" crossorigin>
@@ -41,7 +51,7 @@ h1{font-size:clamp(40px,5.6vw,72px);line-height:1.1;letter-spacing:-.035em;font-
 .meta{color:var(--ink2);font-size:15px;margin-top:14px}
 .note{color:var(--attn);font-size:15px;margin-top:6px}
 .shot img{display:block;width:100%;height:auto;border-radius:18px}
-.bird{display:block;width:100%;height:auto;margin-bottom:-98px;position:relative;z-index:2}
+.bird{display:block;width:100%;height:auto;margin-bottom:-76px;position:relative;z-index:2}
 
 .i{width:1em;height:1em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .row{padding:8px 8px 8px 10px;border-radius:12px;display:block}
@@ -56,8 +66,8 @@ section{padding-top:112px}
 h2{font-size:clamp(30px,3.6vw,44px);line-height:1.18;letter-spacing:-.028em;font-weight:700;max-width:20em;text-wrap:balance}
 .feats{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:20px;margin-top:44px}
 .feat{background:var(--paper);border-radius:20px;padding:30px;display:flex;flex-direction:column;gap:22px}
-.feat:nth-child(1),.feat:nth-child(4){grid-column:span 7}
-.feat:nth-child(2),.feat:nth-child(3){grid-column:span 5}
+.feat:nth-child(1),.feat:nth-child(4),.feat:nth-child(5){grid-column:span 7}
+.feat:nth-child(2),.feat:nth-child(3),.feat:nth-child(6){grid-column:span 5}
 .feat h3{font-size:23px;line-height:1.25;letter-spacing:-.018em;font-weight:680}
 .feat p{color:var(--ink2);margin-top:8px}
 .demo{margin-top:auto;background:#fff;border-radius:20px;box-shadow:var(--float);padding:16px;font-size:14px;line-height:1.5}
@@ -74,6 +84,17 @@ h2{font-size:clamp(30px,3.6vw,44px);line-height:1.18;letter-spacing:-.028em;font
 .panes div{background:#fff;border-radius:14px;box-shadow:var(--float);padding:11px 14px}
 .panes b{display:block;font-weight:600}
 .panes small{color:var(--ink2);font-size:13px}
+.seg{display:inline-flex;background:var(--paper);border-radius:999px;padding:3px;gap:2px;font-size:13px;font-weight:600;margin-bottom:10px}
+.seg span{padding:4px 12px;border-radius:999px;color:var(--ink2)}
+.seg span.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.term{background:#18181b;color:#f4f4f5;border-radius:12px;padding:12px 14px;font:13px/1.55 var(--mono)}
+.term .ok{color:#4ade80}
+.term .dim{color:#a1a1aa}
+.rev-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:var(--paper);font-family:var(--mono);font-size:13px}
+.rev-row+.rev-row{margin-top:8px}
+.diff-n{font-weight:600;white-space:nowrap}
+.diff-n .add{color:var(--ok)}
+.diff-n .del{color:var(--del);margin-left:5px}
 .fine{font-size:14px;color:var(--ink2)}
 .phone{margin-top:20px;border-radius:20px;background:var(--tint);padding:24px 30px}
 .phone b{font-weight:680;display:block;font-size:18px;margin-bottom:3px}
@@ -116,7 +137,7 @@ footer{background:var(--tint);padding:0 0 28px}
  .wrap{padding:0 20px}
  section{padding-top:80px}
  .hero{grid-template-columns:1fr;gap:12px;padding:28px 0 0}
- .bird{width:136px;margin:0 8px -20px auto}
+ .bird{width:142px;margin:0 8px -14px auto}
  .feat:nth-child(n){grid-column:1/-1}
  .feat{padding:24px 20px}
  .steps,.facts{grid-template-columns:1fr;gap:28px}
@@ -149,7 +170,7 @@ footer{background:var(--tint);padding:0 0 28px}
   <div class="hero">
     <div>
       <h1 data-t="h1">AI agents in a chat, not a terminal</h1>
-      <p class="lead" data-t="lead">Aether is an app you install on your own computer. Hand work to an AI in a chat window and answer its approval requests right there. No account needed.</p>
+      <p class="lead" data-t="lead">Aether is an app you install on your own computer. Hand work to AI agents in a chat window, answer approval requests in place, review diffs beside the chat, and jump into the terminal whenever you need it.</p>
       <div class="cta" id="download">
         <a class="btn dl primary" hidden></a>
         <p class="meta" id="primary-meta" hidden></p>
@@ -158,7 +179,7 @@ footer{background:var(--tint);padding:0 0 28px}
         <noscript><ul>__NOSCRIPT_FILES__</ul></noscript>
       </div>
     </div>
-    <img class="bird" src="icon.png" alt="" width="512" height="512">
+    <img class="bird" src="chamding.png" alt="" width="512" height="512">
   </div>
 
   <picture class="shot">
@@ -195,8 +216,22 @@ footer{background:var(--tint);padding:0 0 28px}
           <div><b data-t="f4b">AI tool B</b><small data-t="mS3">Tidy the docs</small></div>
         </div>
       </article>
+      <article class="feat">
+        <div><h3 data-t="f5h">Switch to the terminal anytime</h3><p data-t="f5p">When you need the raw AI CLI, switch the live session into the built-in terminal view and jump back to chat when you are done.</p></div>
+        <div class="demo" aria-hidden="true">
+          <div class="seg"><span data-t="f5t1">Chat</span><span class="on" data-t="f5t2">Terminal</span></div>
+          <div class="term"><span class="ok">✓</span> 37 passed <span class="dim">(3 files · 84ms)</span><br><span class="dim">❯</span> <span data-t="f5cmd">npm run build</span></div>
+        </div>
+      </article>
+      <article class="feat">
+        <div><h3 data-t="f6h">Review diffs &amp; queue tasks</h3><p data-t="f6p">Open the docked panel beside your chat to inspect changed files inline or line up follow-up work in the task queue.</p></div>
+        <div class="demo" aria-hidden="true">
+          <div class="rev-row"><span>server/auth/login.ts</span><span class="diff-n"><span class="add">+2</span><span class="del">-1</span></span></div>
+          <div class="rev-row"><span>server/auth/login.test.ts</span><span class="diff-n"><span class="add">+3</span><span class="del">-1</span></span></div>
+        </div>
+      </article>
     </div>
-    <div class="phone"><b data-t="phH">Want to use it from your phone?</b><span data-t="phP">By default, Aether opens only on the computer it is installed on. Install Tailscale on the computer and your phone, sign in to the same account, then turn on Use on your phone in Settings to get the same screen in your phone browser. It will not open while the computer is asleep.</span></div>
+    <div class="phone"><b data-t="phH">Want to use it from your phone?</b><span data-t="phP">By default, Aether opens only on the computer it is installed on. Install Tailscale on the computer and your phone, sign in to the same account, then turn on Use on your phone in Settings to get the same screen in your phone browser—complete with swipe navigation, a Waiting inbox, and a mobile terminal key bar. It will not open while the computer is asleep.</span></div>
   </section>
 
   <section id="install">
@@ -224,7 +259,7 @@ footer{background:var(--tint);padding:0 0 28px}
 
 <div class="end">
   <div class="wrap">
-    <img src="icon.png" alt="" width="128" height="128">
+    <img src="chamding.png" alt="" width="128" height="128">
     <div>
       <h2 data-t="endH">Install it and use it, no account needed</h2>
       <a class="btn dl primary" hidden></a>
@@ -258,7 +293,7 @@ var D=JSON.parse(document.getElementById('data').textContent);
 var ko=/^ko/i.test(navigator.language||'');
 // 영어 글은 HTML에 그대로 있다. 한국어 브라우저만 아래 한국어로 바꾼다.
 var KO={
- navFeatures:'기능',navInstall:'설치 방법',navDl:'다운로드',tagline:'채팅으로 다루는 AI 에이전트',fProduct:'제품',fRes:'자료',fChanges:'변경 사항',fIssues:'문제 신고',fTerms:'사용 조건',fProject:'프로젝트',fLicense:'라이선스',fOss:'오픈소스, Apache 2.0 라이선스',h1:'AI 에이전트를 터미널 대신 채팅으로',lead:'Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 채팅 화면에서 AI에게 작업을 맡기고, 승인 요청에도 바로 답할 수 있습니다. 계정은 필요 없습니다.',windowLabel:'Aether 화면 예시. 왼쪽에 작업 목록이 있고, 오른쪽 대화에 파일 수정 승인 요청이 떠 있습니다.',mModel:'모델 A',mS1:'로그인 테스트 고치기',mS1s:'승인 대기',mAge:'2분째',mS2:'결제 화면 다듬기',mS2s:'작업 중',mS3:'문서 정리',featH:'터미널을 지켜보지 않아도 AI가 뭘 하는지 보입니다',f1h:'터미널 대신 채팅 화면',f1p:'AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다. AI가 질문하거나 승인을 요청하면 그 자리에서 답하면 됩니다.',f1q:'테스트를 어디까지 실행할까요?',f1a:'변경된 파일 관련 테스트만',f1b:'전체 테스트',f2h:'계정 없이 내 컴퓨터에서',f2p:'회원가입이 필요 없고, 대화 기록은 내 컴퓨터에 저장됩니다. 설정 화면에서 백업과 복원도 할 수 있습니다.',f2k1:'계정',f2v1:'없음',f2k2:'대화 기록',f2v2:'내 컴퓨터',f2k3:'데이터 전송',f2v3:'내가 선택한 AI 서비스로만',f3h:'얼마나 기다렸는지 목록에서',f3p:'어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다.',f4h:'여러 AI를 한 화면에서',f4p:'작업마다 사용할 AI를 고르고, 여러 작업을 나란히 열어 둘 수 있습니다.',f4a:'AI 도구 A',f4b:'AI 도구 B',phH:'폰에서도 쓰고 싶다면',phP:'기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 컴퓨터가 잠들면 폰에서 열리지 않습니다.',insH:'설치는 세 단계면 끝납니다',s1h:'앱 설치',s1p:'다운로드한 파일을 열고, Aether를 응용 프로그램 폴더로 끌어 넣습니다.',s2h:'보안 경고 넘어가기',s1w:'다운로드한 파일을 실행합니다. 관리자 권한 없이 설치됩니다.',s2p:'Apple과 Microsoft의 인증을 받지 않은 앱이라 처음 실행할 때 보안 경고가 나타납니다.',s2m:'열리지 않으면 「시스템 설정」의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누릅니다.',s2w:'파란색 경고 창에서 「추가 정보」를 누른 뒤 「실행」을 누릅니다.',s3h:'초기 설정',s3p:'앱을 처음 열면 브라우저에 초기 설정 화면이 열립니다. 안내를 따라 마치면 바로 쓸 수 있습니다.',needH:'사전 준비',need:'Aether에는 AI 도구가 포함되어 있지 않습니다. 사용할 AI 도구를 먼저 설치하고 로그인해 두세요.',updH:'업데이트',upd:'새 버전이 나오면 설정의 서버 정보에서 업데이트 버튼을 누르세요. 앱이 새 버전을 받아 스스로 교체하고 다시 열립니다. 대화와 설정은 그대로 유지되고, 교체하는 동안 실행 중인 세션은 멈춥니다.',notesH:'이번 버전 변경 사항',shaSum:'SHA256 체크섬 보기',endH:'계정 없이 설치해서 바로 쓸 수 있습니다'
+ navFeatures:'기능',navInstall:'설치 방법',navDl:'다운로드',tagline:'채팅으로 다루는 AI 에이전트',fProduct:'제품',fRes:'자료',fChanges:'변경 사항',fIssues:'문제 신고',fTerms:'사용 조건',fProject:'프로젝트',fLicense:'라이선스',fOss:'오픈소스, Apache 2.0 라이선스',h1:'AI 에이전트를 터미널 대신 채팅으로',lead:'Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 채팅 화면에서 AI에게 작업을 맡기고, 승인 요청에 바로 답하고, 대화 옆에서 바뀐 파일을 검토하거나 필요할 때 터미널로 바로 전환할 수 있습니다.',windowLabel:'Aether 화면 예시. 왼쪽에 작업 목록이 있고, 오른쪽 대화에 파일 수정 승인 요청이 떠 있습니다.',mModel:'모델 A',mS1:'로그인 테스트 고치기',mS1s:'승인 대기',mAge:'2분째',mS2:'결제 화면 다듬기',mS2s:'작업 중',mS3:'문서 정리',featH:'터미널을 지켜보지 않아도 AI가 뭘 하는지 보입니다',f1h:'터미널 대신 채팅 화면',f1p:'AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다. AI가 질문하거나 승인을 요청하면 그 자리에서 답하면 됩니다.',f1q:'테스트를 어디까지 실행할까요?',f1a:'변경된 파일 관련 테스트만',f1b:'전체 테스트',f2h:'계정 없이 내 컴퓨터에서',f2p:'회원가입이 필요 없고, 대화 기록은 내 컴퓨터에 저장됩니다. 설정 화면에서 백업과 복원도 할 수 있습니다.',f2k1:'계정',f2v1:'없음',f2k2:'대화 기록',f2v2:'내 컴퓨터',f2k3:'데이터 전송',f2v3:'내가 선택한 AI 서비스로만',f3h:'얼마나 기다렸는지 목록에서',f3p:'어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다.',f4h:'여러 AI를 한 화면에서',f4p:'작업마다 사용할 AI를 고르고, 여러 작업을 나란히 열어 둘 수 있습니다.',f4a:'AI 도구 A',f4b:'AI 도구 B',f5h:'필요할 땐 바로 터미널로',f5p:'직접 CLI를 다뤄야 할 때는 실행 중인 세션을 내장 터미널 화면으로 전환했다가 끝나면 다시 채팅으로 돌아올 수 있습니다.',f5t1:'대화',f5t2:'터미널',f5cmd:'npm run build',f6h:'대화 옆에서 바로 검토하고 예약',f6p:'대화 오른쪽에 워크스페이스 패널을 붙여 바뀐 파일의 차이(diff)를 그 자리에서 펼치거나 다음 작업을 대기열에 쌓아 둘 수 있습니다.',phH:'폰에서도 쓰고 싶다면',phP:'기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 스와이프 전환, 「기다림」 받은편지함, 모바일 터미널 특수 키 줄도 지원합니다. 컴퓨터가 잠들면 폰에서 열리지 않습니다.',insH:'설치는 세 단계면 끝납니다',s1h:'앱 설치',s1p:'다운로드한 파일을 열고, Aether를 응용 프로그램 폴더로 끌어 넣습니다.',s2h:'보안 경고 넘어가기',s1w:'다운로드한 파일을 실행합니다. 관리자 권한 없이 설치됩니다.',s2p:'Apple과 Microsoft의 인증을 받지 않은 앱이라 처음 실행할 때 보안 경고가 나타납니다.',s2m:'열리지 않으면 「시스템 설정」의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누릅니다.',s2w:'파란색 경고 창에서 「추가 정보」를 누른 뒤 「실행」을 누릅니다.',s3h:'초기 설정',s3p:'앱을 처음 열면 브라우저에 초기 설정 화면이 열립니다. 안내를 따라 마치면 바로 쓸 수 있습니다.',needH:'사전 준비',need:'Aether에는 AI 도구가 포함되어 있지 않습니다. 사용할 AI 도구를 먼저 설치하고 로그인해 두세요.',updH:'업데이트',upd:'새 버전이 나오면 설정의 서버 정보에서 업데이트 버튼을 누르세요. 앱이 새 버전을 받아 스스로 교체하고 다시 열립니다. 대화와 설정은 그대로 유지되고, 교체하는 동안 실행 중인 세션은 멈춥니다.',notesH:'이번 버전 변경 사항',shaSum:'SHA256 체크섬 보기',endH:'계정 없이 설치해서 바로 쓸 수 있습니다'
 };
 var T=ko?{
  dl:{win:'Windows용 다운로드',mac:'Mac용 다운로드'},

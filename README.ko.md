@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/src/assets/chamding-idle.webp" alt="" width="110">
+  <img src="deploy/readme/chamding.png" alt="" width="116">
 </p>
 
 <h1 align="center">Aether</h1>
@@ -15,11 +15,12 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-0068d1" alt="Apache 2.0 라이선스"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-0068d1" alt="macOS Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows-64--bit-0068d1" alt="Windows 64비트">
   <img src="https://img.shields.io/badge/Node.js-24-0068d1" alt="Node.js 24">
 </p>
 
 <p align="center">
-  <a href="https://aether.dhryu.dev"><strong>웹사이트</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>macOS 다운로드</strong></a>
+  <a href="https://aether.dhryu.dev"><strong>웹사이트</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>macOS · Windows 다운로드</strong></a>
 </p>
 
 <p align="center">
@@ -29,16 +30,17 @@
   </picture>
 </p>
 
-Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 터미널을 지켜보는 대신 채팅 화면에서 AI 에이전트에게 작업을 맡기고, 질문과 승인 요청에 바로 답합니다.
+Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 터미널을 지켜보는 대신 채팅 화면에서 AI 에이전트에게 작업을 맡기고, 질문과 승인 요청에 바로 답합니다. 대화 옆에서 바뀐 파일을 검토하고, 필요할 때는 터미널 화면으로 바로 전환할 수도 있습니다.
 
 ## 특징
 
-- **터미널 대신 채팅 화면** — AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다.
-- **계정 없이 내 컴퓨터에서** — 회원가입이 필요 없고, 대화 기록은 내 컴퓨터에 저장되고, 설정 화면에서 백업과 복원도 할 수 있습니다.
-- **얼마나 기다렸는지 목록에서** — 어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다.
+- **터미널 대신 채팅 화면, 필요할 땐 바로 터미널로** — AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다. 직접 CLI를 다뤄야 할 때는 터미널 화면으로 전환했다가 언제든 채팅으로 돌아올 수 있습니다.
+- **대화 옆에서 바로 검토하고 예약** — 데스크톱 오른쪽 패널에 검토함을 붙여 바뀐 파일 차이(diff)를 그 자리에서 펼치거나, 작업 대기열에 다음 작업을 쌓아 둘 수 있습니다.
+- **계정 없이 내 컴퓨터에서** — 회원가입이 필요 없고, 대화 기록은 내 컴퓨터에 저장되며 설정 화면에서 백업과 복원도 할 수 있습니다.
+- **얼마나 기다렸는지 목록에서** — 어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있고, 모바일에서는 「기다림」 받은편지함으로 모아 볼 수 있습니다.
 - **여러 AI를 한 화면에서** — 작업마다 AI를 고르고 여러 작업을 나란히 열어 둘 수 있습니다.
 
-## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> 스크린샷
+## <img src="deploy/readme/chamding-happy.png" alt="" height="32" align="top"> 스크린샷
 
 <table>
 <tr>
@@ -63,12 +65,34 @@ AI가 질문하거나 승인을 요청하면 대화 안에 카드가 뜹니다. 
 </td>
 </tr>
 <tr>
+<td colspan="2">
+
+### 대화 옆에서 바뀐 파일 바로 검토
+
+데스크톱 오른쪽에 워크스페이스 패널을 열어 대화를 보면서 바뀐 파일의 차이(diff)를 그 자리에서 펼쳐 확인하거나, 작업 대기열을 관리할 수 있습니다.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/review-ko-dark.png"><img src="deploy/readme/review-ko-light.png" alt="데스크톱 3열 화면. 오른쪽 검토함 패널에서 수정된 파일의 차이를 펼쳐 보고 있다." width="100%"></picture>
+
+</td>
+</tr>
+<tr>
+<td colspan="2">
+
+### 필요할 땐 터미널 화면으로 바로 전환
+
+대화 중인 세션을 AI CLI 터미널 화면으로 전환해 직접 조작하고, 끝나면 다시 구조화된 채팅 화면으로 돌아올 수 있습니다. 폰 화면에서는 특수 키 줄과 터치 스크롤을 지원합니다.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/terminal-ko-dark.png"><img src="deploy/readme/terminal-ko-light.png" alt="Aether 세션에서 바로 전환한 AI CLI 터미널 화면" width="100%"></picture>
+
+</td>
+</tr>
+<tr>
 <td width="42%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/phone-ko-dark.png"><img src="deploy/readme/phone-ko-light.png" alt="폰 브라우저에서 본 승인 카드" width="280"></picture></td>
 <td width="58%" valign="middle">
 
 ### 폰에서도 같은 화면
 
-기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정 > 서버 정보의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 컴퓨터가 잠들면 폰에서 열리지 않으니 전원 설정에서 자동 잠자기를 꺼 두세요.
+기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정 > 서버 정보의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 스와이프 전환, 「기다림」 받은편지함, 모바일 터미널 특수 키 줄도 함께 지원합니다. 컴퓨터가 잠들면 폰에서 열리지 않으니 전원 설정에서 자동 잠자기를 꺼 두세요.
 
 </td>
 </tr>
@@ -86,15 +110,16 @@ Aether에는 AI 도구가 포함되어 있지 않습니다. 아래 중 쓸 도�
 - Antigravity
 - Ollama
 
-## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> 시작하기
+## <img src="deploy/readme/chamding.png" alt="" height="32" align="top"> 시작하기
 
 ### 앱 설치
 
-1. <https://aether.dhryu.dev>에서 Mac용 `.dmg` 파일을 다운로드해 엽니다.
-2. Aether를 응용 프로그램 폴더로 끌어 넣습니다.
-3. 처음 열 때 서명되지 않은 앱이라는 경고가 뜨면 시스템 설정 > 개인정보 보호 및 보안에서 「그래도 열기」를 누릅니다.
+<https://aether.dhryu.dev>에서 사용 중인 운영체제용 설치 파일을 다운로드하세요.
 
-지원: macOS(Apple Silicon)만 지원합니다. 윈도우는 준비 중입니다.
+- **macOS (Apple Silicon):** `.dmg` 파일을 열어 Aether를 응용 프로그램 폴더로 끌어 넣습니다. 처음 열 때 서명되지 않은 앱이라는 경고가 뜨면 시스템 설정 > 개인정보 보호 및 보안에서 「그래도 열기」를 누릅니다.
+- **Windows (64비트):** `.exe` 설치 파일을 실행합니다(관리자 권한 불필요). 파란색 보안 경고 창이 뜨면 「추가 정보」를 누른 뒤 「실행」을 누릅니다. 설치 후에는 작업 표시줄 트레이 아이콘에서 바로 열 수 있습니다.
+
+지원: macOS(Apple Silicon)와 Windows(64비트).
 
 ### 소스에서 실행
 
@@ -118,9 +143,10 @@ npm --prefix server test
 ## 접속 범위와 보안
 
 - **기본값:** 설치한 컴퓨터에서만 접속되고, 로그인 절차는 꺼져 있습니다.
-- **비밀번호를 잊었을 때:** 설치한 컴퓨터의 터미널에서 아래 명령을 실행하고 새 비밀번호를 두 번 입력하세요. 서버를 먼저 멈출 필요는 없습니다. 비밀번호를 바꾸면 모든 기기의 로그인이 풀리니 새 비밀번호로 다시 로그인하세요.
+- **비밀번호를 잊었을 때:** 설치한 컴퓨터에서 아래 명령을 실행하거나(macOS) 설치 폴더 안의 `bin\reset-password.cmd`를 실행해(Windows) 새 비밀번호를 두 번 입력하세요. 서버를 먼저 멈출 필요는 없습니다. 비밀번호를 바꾸면 모든 기기의 로그인이 풀리니 새 비밀번호로 다시 로그인하세요.
 
   ```bash
+  # macOS
   /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password
   ```
 - **다른 기기에서 쓸 때:** 인터넷에 직접 열지 말고 「폰에서 쓰기」처럼 Tailscale 안에서만 여세요. 소스에서 직접 실행한다면 `server/.env`의 `AETHER_AUTH_MODE`로 인증을 먼저 켜세요. 인증 설정은 [`server/.env.example`](server/.env.example)을 보세요.

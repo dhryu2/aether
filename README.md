@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="web/src/assets/chamding-idle.webp" alt="" width="110">
+  <img src="deploy/readme/chamding.png" alt="" width="116">
 </p>
 
 <h1 align="center">Aether</h1>
@@ -15,11 +15,12 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-0068d1" alt="Apache 2.0 license"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-0068d1" alt="macOS Apple Silicon">
+  <img src="https://img.shields.io/badge/Windows-64--bit-0068d1" alt="Windows 64-bit">
   <img src="https://img.shields.io/badge/Node.js-24-0068d1" alt="Node.js 24">
 </p>
 
 <p align="center">
-  <a href="https://aether.dhryu.dev"><strong>Website</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>Download for macOS</strong></a>
+  <a href="https://aether.dhryu.dev"><strong>Website</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>Download for macOS &amp; Windows</strong></a>
 </p>
 
 <p align="center">
@@ -29,16 +30,17 @@
   </picture>
 </p>
 
-Aether is an app you install on your own computer. Instead of watching a terminal, you hand work to AI agents in a chat window and answer their questions and approval requests right there.
+Aether is an app you install on your own computer. Instead of watching a terminal, you hand work to AI agents in a chat window, answer their questions and approval requests in place, review diffs beside the chat, and switch straight into the CLI terminal whenever you need it.
 
 ## Features
 
-- **A chat window, not a terminal** — Files the AI read and commands it ran appear as cards.
-- **No account, on your own computer** — There is nothing to sign up for. Conversations are stored on your computer, and you can back them up and restore them in Settings.
-- **See how long work has waited** — The list shows which work is waiting for you and for how long.
+- **A chat window, with a terminal one click away** — Files the AI read and commands it ran appear as cards. Need the raw CLI? Switch the live session into the built-in terminal view and return to chat anytime.
+- **Docked review & task queue** — Open the review panel right beside your conversation to inspect changed file diffs inline, or line up follow-up work in the task queue.
+- **No account, on your own computer** — There is nothing to sign up for. Conversations are stored locally, and you can back them up and restore them in Settings.
+- **See how long work has waited** — The list shows which work is waiting for you and for how long, with a dedicated Waiting inbox on mobile.
 - **Several AIs, one window** — Choose the AI for each piece of work and keep several open side by side.
 
-## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> Screenshots
+## <img src="deploy/readme/chamding-happy.png" alt="" height="32" align="top"> Screenshots
 
 <table>
 <tr>
@@ -63,12 +65,34 @@ Open work handed to different AIs side by side and follow it together.
 </td>
 </tr>
 <tr>
+<td colspan="2">
+
+### Review diffs right beside the chat
+
+Open the docked workspace panel on desktop to review changed files inline without leaving the conversation, or schedule follow-up tasks in the queue.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/review-en-dark.png"><img src="deploy/readme/review-en-light.png" alt="Three-column desktop layout with the docked review panel showing an inline file diff beside the chat" width="100%"></picture>
+
+</td>
+</tr>
+<tr>
+<td colspan="2">
+
+### Switch to the terminal whenever you need it
+
+Toggle any session into its live AI CLI terminal and return to the structured chat view when you are done. On phones, a special key bar and touch scrolling come built in.
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/terminal-en-dark.png"><img src="deploy/readme/terminal-en-light.png" alt="Live interactive CLI terminal view opened directly from an Aether session" width="100%"></picture>
+
+</td>
+</tr>
+<tr>
 <td width="42%" align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/phone-en-dark.png"><img src="deploy/readme/phone-en-light.png" alt="An approval card in a phone browser" width="280"></picture></td>
 <td width="58%" valign="middle">
 
 ### The same screen on your phone
 
-By default, Aether opens only on the computer it is installed on. Install Tailscale on the computer and your phone, sign in to the same account, then turn on Use on your phone in Settings > Server info to get the same screen in your phone browser. It will not open while the computer is asleep, so turn off automatic sleep in its power settings.
+By default, Aether opens only on the computer it is installed on. Install Tailscale on the computer and your phone, sign in to the same account, then turn on Use on your phone in Settings > Server info to get the same screen in your phone browser—complete with swipe navigation, a Waiting inbox, and a mobile terminal key bar. It will not open while the computer is asleep, so turn off automatic sleep in its power settings.
 
 </td>
 </tr>
@@ -86,15 +110,16 @@ Aether does not include any AI tool. Install the ones you want to use first and 
 - Antigravity
 - Ollama
 
-## <img src="web/src/assets/chamding-idle.webp" alt="" height="30" align="top"> Getting started
+## <img src="deploy/readme/chamding.png" alt="" height="32" align="top"> Getting started
 
 ### Install the app
 
-1. Download the Mac `.dmg` from <https://aether.dhryu.dev> and open it.
-2. Drag Aether into your Applications folder.
-3. The first time you open it, macOS may warn that the app is not signed. Open System Settings > Privacy & Security and click "Open Anyway".
+Download the installer for your system from <https://aether.dhryu.dev>.
 
-Supported: macOS (Apple Silicon) only. Windows is in progress.
+- **macOS (Apple Silicon):** Open the `.dmg` file and drag Aether into your Applications folder. On first launch, if macOS warns that the app is not signed, open System Settings > Privacy & Security and click "Open Anyway".
+- **Windows (64-bit):** Run the `.exe` installer (no administrator rights needed). If Windows SmartScreen warns you, click "More info" and then "Run anyway". Once installed, Aether runs from the system tray.
+
+Supported: macOS (Apple Silicon) and Windows (64-bit).
 
 ### Run from source
 
@@ -118,9 +143,10 @@ npm --prefix server test
 ## Access and security
 
 - **By default:** Aether is reachable only from the computer it is installed on, and sign-in is off.
-- **If you forget your password:** On the installed computer, run the command below in a terminal and enter the new password twice. You do not need to stop the server first. Changing the password signs out every device, so sign in again with the new one.
+- **If you forget your password:** On the installed computer, reset it from a terminal (macOS) or run `bin\reset-password.cmd` inside the install folder (Windows), then enter the new password twice. You do not need to stop the server first. Changing the password signs out every device, so sign in again with the new one.
 
   ```bash
+  # macOS
   /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password
   ```
 - **From other devices:** Do not expose it directly to the internet. Keep it inside Tailscale, as Use on your phone does. If you run from source, turn on authentication with `AETHER_AUTH_MODE` in `server/.env` first. See [`server/.env.example`](server/.env.example) for the options.

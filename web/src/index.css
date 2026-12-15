@@ -1311,9 +1311,10 @@ a,
   animation-duration: var(--dur-nav);
   animation-timing-function: var(--ease-spring);
   overflow: clip;
+  border-radius: 22px;
 }
-::view-transition-old(zoom-morph),
-::view-transition-new(zoom-morph) { animation-duration: var(--dur-nav); height: 100%; object-fit: cover; }
+::view-transition-old(zoom-morph) { animation: fade-out 90ms var(--ease-exit) both; height: 100%; object-fit: cover; }
+::view-transition-new(zoom-morph) { animation: fade-in 180ms var(--ease-enter) both; height: 100%; object-fit: cover; }
 /* 줌으로 열린 창은 자기 올라오는 움직임을 건너뛴다. 닫힐 때 남는 잔상 복사본은 이 속성도 같이 복사되므로 아래에서 닫힘 움직임을 되살린다. */
 .window-in[data-zoom-opening],
 .sheet-up[data-zoom-opening] { animation: none; }

@@ -110,9 +110,10 @@ export function MobileWaitingView() {
       >
         <span
           aria-hidden
-          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 44, lineHeight: '44px', textAlign: 'center', fontSize: 17, fontWeight: 600, color: C.label, opacity: 'var(--scroll-p, 0)' }}
+          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 44, lineHeight: '44px', textAlign: 'center', fontSize: 17, fontWeight: 600, color: C.label, opacity: 'clamp(0, calc((var(--scroll-p, 0) - 0.35) * 1.6), 1)' }}
         >
           {t('nav.mobile.tab.waiting')}
+          {items.length > 0 && <span style={{ marginLeft: 6, fontSize: 14, fontWeight: 600, color: C.attn }}>{items.length}</span>}
         </span>
         <span style={{ position: 'relative', pointerEvents: 'auto' }}>
           <ConnectionIndicator state={s.conn} compact />
@@ -122,7 +123,7 @@ export function MobileWaitingView() {
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         <PullRefreshIndicator state={pull} topOffset={BAR_H} />
         <div ref={setScroller} className="scroll-area flex flex-1 flex-col overflow-y-auto" style={{ padding: `${BAR_H} 14px calc(14px + var(--mobile-tabbar-h))` }}>
-        <h1 style={{ flexShrink: 0, fontSize: 27, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2, color: C.label, margin: '4px 2px 14px' }}>
+        <h1 style={{ flexShrink: 0, fontSize: 27, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2, color: C.label, margin: '4px 2px 14px', opacity: 'clamp(0, calc(1 - var(--scroll-p, 0) * 1.6), 1)' }}>
           {t('nav.mobile.tab.waiting')}
           {items.length > 0 && <span style={{ marginLeft: 8, fontSize: 19, fontWeight: 600, color: C.attn }}>{items.length}</span>}
         </h1>

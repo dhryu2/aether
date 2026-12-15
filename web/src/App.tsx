@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { useEdgeBack, BACK_PARALLAX_PCT } from './components/shell/useEdgeBack'
 import { MOBILE_TOP_TABS, useHomeTabSwipe } from './components/shell/useHomeTabSwipe'
 import { actions, useStore, showLoadMask } from './lib/store'
@@ -6,6 +6,7 @@ import { paneLayout, visibleCapacity, visibleSessionIds } from './lib/splitPane'
 import { useBodyScrollLock, useExitAnim } from './lib/hooks'
 import { useT } from './lib/i18n'
 import { MS, alpha } from './design/tokens'
+import * as modalStack from './lib/modalStack'
 import { tabTitle } from './lib/activityInbox'
 import { Sidebar } from './components/Sidebar'
 import { BrainDockedPanel, BrainMobileView } from './components/brain/BrainOverlay'
@@ -63,6 +64,7 @@ function useChatLayer(inChat: boolean) {
 export default function App() {
   const s = useStore()
   const narrow = s.isNarrow
+  const sheetCount = useSyncExternalStore(modalStack.subscribe, modalStack.phoneSheetCount)
   const paneObs = useRef<ResizeObserver | null>(null)
   useGlobalShortcuts(s)
   const title = tabTitle(s.rooms, s.presenceLive)
@@ -158,7 +160,11 @@ export default function App() {
   return (
     <AuthGate>
       <div className="app-root">
-        <div className="relative z-10 flex h-full flex-col" inert={narrow && s.drawerOpen ? true : undefined}>
+        <div
+          className="sheet-back relative z-10 flex h-full flex-col"
+          inert={narrow && s.drawerOpen ? true : undefined}
+          data-sheet-open={narrow && sheetCount >= 1 ? '' : undefined}
+        >
           {narrow ? (
             <div className="relative min-h-0 flex-1 overflow-hidden">
               <div

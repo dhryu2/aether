@@ -8,7 +8,11 @@ import {
   pullDistance,
   releaseVelocity,
   rubberBand,
+  sheetDismissProgress,
+  sheetDismissThreshold,
+  sheetDragOffset,
   shouldComplete,
+  shouldDismissSheet,
   shouldTriggerPull,
   swipeProgress,
 } from '../src/lib/edgeSwipe'
@@ -55,5 +59,22 @@ assert.equal(pullDistance(-40), 0)
 assert.ok(pullDistance(120) > 0 && pullDistance(120) < PULL_MAX)
 assert.equal(shouldTriggerPull(PULL_THRESHOLD - 1), false)
 assert.equal(shouldTriggerPull(PULL_THRESHOLD), true)
+
+// 폰 시트 끌어내려 닫기
+assert.equal(sheetDismissThreshold(500), 140)
+assert.equal(sheetDismissThreshold(900), 160) // 최대 160
+assert.equal(sheetDismissProgress(-10, 400), 0)
+assert.equal(sheetDismissProgress(200, 400), 0.5)
+assert.equal(sheetDismissProgress(900, 400), 1)
+assert.equal(sheetDismissProgress(10, 0), 0)
+assert.equal(shouldDismissSheet(141, 0, 500), true)
+assert.equal(shouldDismissSheet(100, 0, 500), false)
+assert.equal(shouldDismissSheet(20, FLING_PX_PER_MS + 0.1, 400), true) // 아래로 빠른 튕김
+assert.equal(shouldDismissSheet(-50, FLING_PX_PER_MS + 0.1, 400), false) // 위쪽이면 닫지 않는다
+assert.equal(shouldDismissSheet(0, 5, 400), false)
+assert.equal(shouldDismissSheet(200, -(FLING_PX_PER_MS + 0.1), 400), true) // 임계를 넘으면 속도와 무관
+assert.equal(sheetDragOffset(80), 80)
+assert.equal(sheetDragOffset(0), 0)
+assert.ok(sheetDragOffset(-100) < 0 && sheetDragOffset(-100) > -24)
 
 console.log('edgeSwipe ok')

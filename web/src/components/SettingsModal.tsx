@@ -117,7 +117,7 @@ function SettingsWindow() {
   const onPhoneBack = narrow && phonePane
 
   return (
-    <ModalShell onClose={onPhoneBack ? back : actions.closeSettings} zIndex={Z.root.settings}>
+    <ModalShell onClose={onPhoneBack ? back : actions.closeSettings} onDismiss={actions.closeSettings} zIndex={Z.root.settings}>
       <ModalCard variant="sheet" maxWidth={780} split data-window="settings">
         <ModalHeader
           title={pane ? t(PANE_TITLE[pane]) : t('settings.title')}

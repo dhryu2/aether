@@ -564,7 +564,7 @@ a,
 
 /* 폰 서랍(MobileDrawer.tsx) — 열 때는 --dur-panel로 미끄러져 들어오고, 닫을 때는 --dur-out으로 더 빨리 빠진다. */
 .drawer-scrim { transition: opacity var(--dur-panel) var(--ease-state); }
-.drawer-panel { transition: transform var(--dur-panel) var(--ease-enter); }
+.drawer-panel { transition: transform var(--dur-nav) var(--ease-spring); }
 .drawer-panel[data-drawer-open='0'] { transition: transform var(--dur-out) var(--ease-exit); }
 
 /* 말풍선(재설계 A 4단계) — 내 말만 회색 둥근 풍선이다. 모델의 답은 상자 없이 바탕 위의 글이다(시안 A).
@@ -1173,8 +1173,8 @@ a,
    살짝 되돌아간다. 창에는 투명도를 따로 걸지 않는다 — 막의 자식이라 투명도가 곱해져 너무 빨리 사라진다.
    예전엔 닫힘 움직임이 없어서 Agent Brain 창과 닫히는 방식이 달랐다(2026-10-02). */
 @keyframes sheet-up {
-  from { opacity: 0; transform: translateY(24px); }
-  to { opacity: 1; transform: none; }
+  from { transform: translateY(100%); }
+  to { transform: none; }
 }
 @keyframes window-in {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
@@ -1182,7 +1182,23 @@ a,
 }
 @keyframes window-out { to { transform: scale(0.98); } }
 @keyframes sheet-down { to { transform: translateY(16px); } }
-.sheet-up { animation: sheet-up var(--dur-panel) var(--ease-enter) both; }
+/* fill-mode가 both면 끝 상태(transform: none)가 남아 .window-phone[data-depth]의 transform을 덮는다. backwards만 쓴다. */
+.sheet-up { animation: sheet-up var(--dur-nav) var(--ease-spring) backwards; }
+/* 폰 시트가 겹치면 아래 시트는 한 칸 뒤로 물러난다. --depth-p는 드래그 중 useSheetSwipe가 0~1로 쓴다. */
+.window-phone[data-depth] {
+  transform: translateY(calc(-10px * var(--depth-p, 1))) scale(calc(1 - 0.06 * var(--depth-p, 1)));
+  filter: brightness(calc(1 - 0.08 * var(--depth-p, 1)));
+}
+/* 전환은 속성 없이 둔다. 위 모달이 닫혀 data-depth가 빠질 때도 부드럽게 돌아와야 한다. */
+.window-phone { transition: transform var(--dur-nav) var(--ease-spring), filter var(--dur-nav) var(--ease-spring); }
+/* 폰 시트가 열려 있으면 배경 앱이 살짝 작아지며 물러난다. --sheet-depth는 드래그 중에만 useSheetSwipe가 쓴다. */
+.sheet-back { transition: transform var(--dur-nav) var(--ease-spring), border-radius var(--dur-nav) var(--ease-spring); }
+.sheet-back[data-sheet-open] {
+  overflow: hidden;
+  transform: scale(calc(1 - 0.045 * var(--sheet-depth, 1)));
+  border-radius: calc(16px * var(--sheet-depth, 1));
+}
+.sheet-back[data-sheet-dragging] { transition: none; }
 .window-in { animation: window-in var(--dur-panel) var(--ease-enter) both; }
 .modal-ghost { pointer-events: none; animation: fade-out var(--dur-out) var(--ease-exit) forwards; }
 .modal-ghost .window-in { animation: window-out var(--dur-out) var(--ease-exit) forwards; }
@@ -1398,9 +1414,22 @@ a,
   .lift:active {
     transform: none;
   }
-  .sheet-up,
   .window-in {
     animation-duration: 0.01s;
+  }
+  /* 시트는 이동 대신 짧은 흐려짐만 남긴다. 배경·아래 시트의 물러남은 끈다. */
+  .sheet-up { animation: fade-in var(--dur-in) var(--ease-state) backwards; }
+  .sheet-back,
+  .sheet-back[data-sheet-open] {
+    transition: none;
+    transform: none;
+    border-radius: 0;
+  }
+  .window-phone,
+  .window-phone[data-depth] {
+    transform: none;
+    filter: none;
+    transition: none;
   }
   /* 떠 있는 알림은 끄지 않고 흐려짐만 남긴다(apple-design: 움직임 줄이기 = 이동 대신 흐려짐).
      끄면 나갈 때 0.2초 동안 그대로 서 있다가 뚝 사라진다. */

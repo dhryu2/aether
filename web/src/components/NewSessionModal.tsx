@@ -247,6 +247,7 @@ function NewSessionWindow() {
   return (
     <ModalShell
       onClose={browsing ? () => closeBrowser() : actions.closeModal}
+      onDismiss={actions.closeModal}
       zIndex={Z.root.newSession}
       initialFocusRef={narrow ? undefined : nameRef}
     >

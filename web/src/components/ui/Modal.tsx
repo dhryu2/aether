@@ -10,6 +10,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useSyncExternalStore,
   type CSSProperties,
   type HTMLAttributes,
   type ReactNode,
@@ -21,6 +22,8 @@ import { useBodyScrollLock, useEscape, useScrimClose } from '../../lib/hooks'
 import { useFocusTrap } from '../../lib/focusTrap'
 import { useStore } from '../../lib/store'
 import { leaveGhost } from '../../lib/leaveGhost'
+import * as modalStack from '../../lib/modalStack'
+import { SCRIM_ALPHA, useSheetSwipe } from './useSheetSwipe'
 import { ModalFrameCtx, useModalFrame } from './useModalFrame'
 
 type FocusRef = RefObject<HTMLButtonElement | null> | RefObject<HTMLInputElement | null>
@@ -33,8 +36,10 @@ function footerBlock(narrow: boolean): string {
   return narrow ? 'calc(64px + env(safe-area-inset-bottom))' : '64px'
 }
 
-export function ModalShell({ onClose, zIndex, children, initialFocusRef }: {
+export function ModalShell({ onClose, onDismiss, zIndex, children, initialFocusRef }: {
   onClose: () => void
+  /** 폰 시트를 끌어내려 닫을 때 부른다. 끌어내리는 움직임이 이미 닫힘 연출이라 잔상을 건너뛴다. 없으면 onClose. */
+  onDismiss?: () => void
   zIndex: number
   children: ReactNode
   /** 여는 순간 초점. 없으면 닫기 버튼. */
@@ -50,21 +55,27 @@ export function ModalShell({ onClose, zIndex, children, initialFocusRef }: {
   useFocusTrap(boxRef, () => initialFocusRef?.current ?? closeRef.current)
   const scrim = useScrimClose(onClose)
   const scrimRef = useRef<HTMLDivElement>(null)
+  const skipGhost = useRef(false)
+  useLayoutEffect(() => {
+    modalStack.push(titleId)
+    return () => modalStack.remove(titleId)
+  }, [titleId])
   // 정리 함수는 이 막이 문서에서 빠지기 직전에 돈다 — 그 순간의 모습으로 잔상을 만든다.
   useLayoutEffect(() => {
     const node = scrimRef.current
+    const skip = skipGhost // 닫는 순간의 값을 읽어야 하므로 정리 함수에서 current를 읽는다
     return () => {
-      if (node) leaveGhost(node, 'modal-ghost')
+      if (node && !skip.current) leaveGhost(node, 'modal-ghost')
     }
   }, [])
   return (
     <div
       ref={scrimRef}
       className="scrim-in modal-scrim"
-      style={{ position: 'fixed', inset: 0, zIndex, background: alpha.ink(0.34) }}
+      style={{ position: 'fixed', inset: 0, zIndex, background: alpha.ink(SCRIM_ALPHA) }}
       {...scrim}
     >
-      <ModalFrameCtx.Provider value={{ titleId, descId, closeRef, boxRef, narrow }}>
+      <ModalFrameCtx.Provider value={{ titleId, descId, closeRef, boxRef, narrow, id: titleId, scrimRef, skipGhost, onDismiss: onDismiss ?? onClose }}>
         {children}
       </ModalFrameCtx.Provider>
     </div>
@@ -92,7 +103,7 @@ export function ModalCard({ variant, maxWidth = 420, split, children, style, ...
   children: ReactNode
   style?: CSSProperties
 } & Omit<HTMLAttributes<HTMLDivElement>, 'style' | 'children'>) {
-  const { titleId, descId, boxRef, narrow } = useModalFrame()
+  const { titleId, descId, boxRef, narrow, id, scrimRef, skipGhost, onDismiss } = useModalFrame()
   const alert = variant === 'alert'
   const phoneSheet = variant === 'sheet' && narrow
   const palette = variant === 'palette'
@@ -104,6 +115,14 @@ export function ModalCard({ variant, maxWidth = 420, split, children, style, ...
   const fixed = !!split && !narrow
   // 폰 시트의 split(설정 창)은 높이를 최대로 고정해 목록↔칸 이동 때 내용 길이에 따라 높이가 튀지 않게 한다.
   const phoneSplit = !!split && phoneSheet
+  // 폰 시트: 스택에 시트임을 알리고, 끌어내려 닫는 제스처를 켠다. 위에 다른 모달이 있으면 깊이(data-depth)로 물러난다.
+  useLayoutEffect(() => {
+    if (!phoneSheet) return
+    modalStack.setPhoneSheet(id, true, boxRef.current)
+    return () => modalStack.setPhoneSheet(id, false, null)
+  }, [phoneSheet, id, boxRef])
+  const covered = useSyncExternalStore(modalStack.subscribe, () => modalStack.coveredBy(id))
+  useSheetSwipe(phoneSheet, id, boxRef, scrimRef, skipGhost, onDismiss)
   return (
     <div
       {...rest}
@@ -112,6 +131,7 @@ export function ModalCard({ variant, maxWidth = 420, split, children, style, ...
       aria-modal="true"
       aria-labelledby={titleId}
       aria-describedby={alert ? descId : undefined}
+      data-depth={phoneSheet && covered > 0 ? '' : undefined}
       className={phoneSheet ? 'window-frame window-phone sheet-up' : palette ? (narrow ? 'window-frame window-palette window-palette-full window-in' : 'window-frame window-palette window-in') : 'window-frame window-in'}
       style={{
         ...style,
@@ -155,6 +175,12 @@ export function ModalCard({ variant, maxWidth = 420, split, children, style, ...
       </div>
       {header}
       {footer}
+      {phoneSheet && (
+        <div
+          aria-hidden
+          style={{ position: 'absolute', top: 6, left: '50%', marginLeft: -18, width: 36, height: 4, borderRadius: R.full, background: C.label4, zIndex: 2, pointerEvents: 'none' }}
+        />
+      )}
     </div>
   )
 }
@@ -200,6 +226,7 @@ export function ModalHeader({ title, onClose, closeLabel, onBack, backLabel }: {
   return (
     <div
       className="window-bar"
+      data-sheet-handle=""
       style={{
         position: 'absolute',
         top: 0,

@@ -92,3 +92,37 @@ export function canScrollHorizontally(target: EventTarget | null, stopAt: Elemen
   }
   return false
 }
+
+/** 폰 바텀 시트를 아래로 끌어 닫는 제스처. 닫힘 임계는 시트 높이의 28%, 최대 160px. */
+export const sheetDismissThreshold = (height: number) => Math.min(height * 0.28, 160)
+
+/** 손가락이 아래로 dy만큼 움직였을 때 시트 닫힘 진행률(0~1). 스크림과 뒤 화면 복원에 쓴다. */
+export const sheetDismissProgress = (dy: number, height: number) =>
+  height > 0 ? Math.min(1, Math.max(0, dy / height)) : 0
+
+/** 놓았을 때 시트를 닫을지. 아래로 빠르게 튕기거나 임계를 넘으면 닫는다. 위로 끌었으면 닫지 않는다. */
+export function shouldDismissSheet(dy: number, velocity: number, height: number): boolean {
+  if (dy <= 0) return false
+  return velocity > FLING_PX_PER_MS || dy > sheetDismissThreshold(height)
+}
+
+/** 시트의 실제 이동량. 위로 끌면 고무줄 저항을 건다. */
+export const sheetDragOffset = (dy: number) => (dy < 0 ? rubberBand(dy, 24) : dy)
+
+/**
+ * 터치 대상부터 시트 카드까지 올라가며 세로로 스크롤된 칸이 하나도 없을 때만 true.
+ * 목록이 맨 위가 아닌데 시트가 끌려 내려오면 스크롤과 충돌한다.
+ */
+export function canSheetDragFrom(target: EventTarget | null, card: Element | null): boolean {
+  if (!(target instanceof Element)) return false
+  let cur: Element | null = target
+  while (cur) {
+    if (cur.scrollHeight - cur.clientHeight > 1 && cur.scrollTop > 1) {
+      const oy = window.getComputedStyle(cur).overflowY
+      if (oy === 'auto' || oy === 'scroll') return false
+    }
+    if (cur === card) break
+    cur = cur.parentElement
+  }
+  return true
+}

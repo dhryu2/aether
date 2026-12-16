@@ -1,0 +1,221 @@
+// 프로젝트 패널 「메모」 탭: 위는 체크리스트, 아래는 마크다운 메모장.
+//   저장은 Aether 데이터 폴더에 프로젝트별로 한 벌이라, 같은 폴더를 보는 세션이 같은 메모를 본다.
+//   체크리스트는 바뀔 때 바로, 메모 글은 입력이 600ms 멈추면 저장한다. 요청이 날아가는 중에 또 바뀌면 끝난 뒤 최신본을 한 번 더 보낸다.
+//   패널이 세션 id를 key로 다시 만들어지므로, 사라질 때 못 보낸 변경을 이전 세션 id로 보내고 새 세션 메모를 새로 읽는다.
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Circle, CheckCircle2, CornerDownLeft, Trash2 } from 'lucide-react'
+import type { ProjectTodoItem } from '@shared/project'
+import { C, R } from '../../design/tokens'
+import { api } from '../../lib/api'
+import { useT } from '../../lib/i18n'
+import { addTodo, clearDoneTodos, MAX_TODOS, removeTodo, toggleTodo } from '../../lib/projectNotes'
+import { actions } from '../../lib/store'
+import { Markdown } from '../Markdown'
+import { Button, IconButton, SegmentedControl, Skeleton } from '../ui'
+import { useBrainChrome } from './useBrainChrome'
+import type { ProjectChanges } from './useProjectChanges'
+
+const SAVE_DELAY_MS = 600
+const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const
+const sectionTitle = { fontSize: 13, fontWeight: 700, color: C.label2, letterSpacing: '0.01em' } as const
+const linkBtn = { minHeight: 44, padding: '0 4px', border: 'none', background: 'transparent', color: C.tint, fontSize: 13, cursor: 'pointer' } as const
+
+type Status = 'idle' | 'saving' | 'saved' | 'failed'
+
+export function ProjectNotesView({ pc, docked }: { pc: ProjectChanges; docked: boolean }) {
+  const t = useT()
+  const { registerScroller } = useBrainChrome()
+  return (
+    <div
+      ref={registerScroller}
+      className="flex flex-col"
+      style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 16, paddingBottom: docked ? 4 : 96 }}
+    >
+      {pc.execId
+        ? <Notes execId={pc.execId} roomId={pc.roomId} />
+        : <div style={{ ...note, padding: '24px 4px', textAlign: 'center' }}>{t('project.notes.empty.noSession')}</div>}
+    </div>
+  )
+}
+
+function Notes({ execId, roomId }: { execId: string; roomId: string | null }) {
+  const t = useT()
+  const [todos, setTodos] = useState<ProjectTodoItem[]>([])
+  const [markdown, setMarkdown] = useState('')
+  const [loaded, setLoaded] = useState<'loading' | 'ok' | 'failed'>('loading')
+  const [tries, setTries] = useState(0)
+  const [status, setStatus] = useState<Status>('idle')
+  const [preview, setPreview] = useState(false)
+  const [draft, setDraft] = useState('')
+
+  const latest = useRef({ todos, markdown })
+  const dirty = useRef(false)
+  const inflight = useRef(false)
+  const again = useRef(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+
+  useEffect(() => {
+    let live = true
+    api.projectNotes(execId)
+      .then((r) => {
+        if (!live) return
+        latest.current = { todos: r.todos, markdown: r.markdown }
+        setTodos(r.todos)
+        setMarkdown(r.markdown)
+        setLoaded('ok')
+      })
+      .catch(() => live && setLoaded('failed'))
+    return () => { live = false }
+  }, [execId, tries])
+
+  const persist = useCallback(async () => {
+    if (inflight.current) { again.current = true; return }
+    inflight.current = true
+    try {
+      do {
+        again.current = false
+        dirty.current = false
+        setStatus('saving')
+        await api.saveProjectNotes(execId, latest.current)
+      } while (again.current)
+      setStatus(dirty.current ? 'saving' : 'saved')
+    } catch {
+      dirty.current = true
+      setStatus('failed')
+    } finally {
+      inflight.current = false
+    }
+  }, [execId])
+
+  // 사라질 때: 타이머를 치우고, 못 보낸 변경이 있으면 이 세션 id로 마지막으로 보낸다.
+  useEffect(() => () => {
+    clearTimeout(timer.current)
+    if (dirty.current && !inflight.current) void api.saveProjectNotes(execId, latest.current).catch(() => {})
+  }, [execId])
+
+  const changeTodos = (next: ProjectTodoItem[]) => {
+    if (next === latest.current.todos) return
+    latest.current = { ...latest.current, todos: next }
+    dirty.current = true
+    setTodos(next)
+    clearTimeout(timer.current) // 메모 글도 같이 실려 가므로 대기 중인 저장은 합친다
+    void persist()
+  }
+  const changeMarkdown = (next: string) => {
+    latest.current = { ...latest.current, markdown: next }
+    dirty.current = true
+    setMarkdown(next)
+    setStatus('saving')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => void persist(), SAVE_DELAY_MS)
+  }
+
+  const submit = () => {
+    changeTodos(addTodo(todos, draft))
+    setDraft('')
+  }
+  const send = (text: string) => {
+    actions.editMessage(text, roomId ?? undefined, { append: true })
+    actions.showNotice({ title: t('project.notes.sent'), message: text })
+  }
+
+  if (loaded === 'loading') {
+    return (
+      <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 4px' }}>
+        <Skeleton width="100%" height={18} radius={6} />
+        <Skeleton width="80%" height={18} radius={6} />
+      </div>
+    )
+  }
+  if (loaded === 'failed') {
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
+        <div style={note}>{t('project.notes.loadFailed')}</div>
+        <Button tone="gray" height={44} onClick={() => { setLoaded('loading'); setTries((n) => n + 1) }}>{t('project.retry')}</Button>
+      </div>
+    )
+  }
+
+  const hasDone = todos.some((x) => x.done)
+  const full = todos.length >= MAX_TODOS
+  return (
+    <>
+      <section className="flex flex-col" style={{ gap: 8 }} aria-label={t('project.notes.todos')}>
+        <div className="flex items-center justify-between" style={{ minHeight: 28 }}>
+          <span style={sectionTitle}>{t('project.notes.todos')}</span>
+          {hasDone && <button type="button" className="press" style={linkBtn} onClick={() => changeTodos(clearDoneTodos(todos))}>{t('project.notes.clearDone')}</button>}
+        </div>
+        <form className="flex items-center" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); submit() }}>
+          <input
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            maxLength={500}
+            disabled={full}
+            placeholder={full ? t('project.notes.todoFull') : t('project.notes.todoPlaceholder')}
+            aria-label={t('project.notes.todoPlaceholder')}
+            style={{ flex: 1, minWidth: 0, height: 40, padding: '0 12px', border: 'none', borderRadius: R.field, background: C.fill, color: C.label, fontSize: 15, fontFamily: 'inherit' }}
+          />
+          <Button type="submit" tone="gray" height={40} disabled={full || !draft.trim()}>{t('project.notes.add')}</Button>
+        </form>
+        {todos.length === 0 ? (
+          <div style={{ ...note, color: C.label3, padding: '4px 4px' }}>{t('project.notes.todoEmpty')}</div>
+        ) : (
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>
+            {todos.map((x) => (
+              <li key={x.id} className="flex items-center" style={{ paddingRight: 6 }}>
+                <button
+                  type="button"
+                  className="press flex items-center"
+                  aria-pressed={x.done}
+                  aria-label={x.done ? t('project.notes.undone') : t('project.notes.done')}
+                  onClick={() => changeTodos(toggleTodo(todos, x.id))}
+                  style={{ flex: 1, minWidth: 0, minHeight: 44, gap: 8, padding: '6px 8px 6px 12px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', color: C.label }}
+                >
+                  {x.done
+                    ? <CheckCircle2 size={18} aria-hidden style={{ color: C.tint, flexShrink: 0 }} />
+                    : <Circle size={18} aria-hidden style={{ color: C.label3, flexShrink: 0 }} />}
+                  <span style={{ minWidth: 0, flex: 1, fontSize: 14, lineHeight: 1.4, overflowWrap: 'anywhere', color: x.done ? C.label3 : C.label, textDecoration: x.done ? 'line-through' : 'none' }}>{x.text}</span>
+                </button>
+                <IconButton type="button" label={t('project.notes.send')} title={t('project.notes.send')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" disabled={!roomId} onClick={() => send(x.text)}>
+                  <CornerDownLeft size={16} />
+                </IconButton>
+                <IconButton type="button" label={t('project.notes.delete')} title={t('project.notes.delete')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => changeTodos(removeTodo(todos, x.id))}>
+                  <Trash2 size={16} />
+                </IconButton>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="flex flex-col" style={{ gap: 8 }} aria-label={t('project.notes.memo')}>
+        <div className="flex items-center justify-between" style={{ minHeight: 28, gap: 8 }}>
+          <span style={sectionTitle}>{t('project.notes.memo')}</span>
+          {status === 'failed'
+            ? <button type="button" className="press" style={{ ...linkBtn, color: C.del}} onClick={() => void persist()}>{t('project.notes.saveFailed')}</button>
+            : <span role="status" style={{ fontSize: 12, color: C.label3 }}>{status === 'saving' ? t('project.notes.saving') : status === 'saved' ? t('project.notes.saved') : ''}</span>}
+        </div>
+        <SegmentedControl
+          items={[{ value: 'edit', label: t('project.notes.edit') }, { value: 'preview', label: t('project.notes.preview') }]}
+          value={preview ? 'preview' : 'edit'}
+          onChange={(v) => setPreview(v === 'preview')}
+          itemHeight={30}
+        />
+        {preview ? (
+          markdown.trim()
+            ? <div style={{ background: C.cell, borderRadius: R.field, padding: '10px 12px' }}><Markdown>{markdown}</Markdown></div>
+            : <div style={{ ...note, color: C.label3, padding: '8px 4px' }}>{t('project.notes.previewEmpty')}</div>
+        ) : (
+          <textarea
+            value={markdown}
+            onChange={(e) => changeMarkdown(e.target.value)}
+            maxLength={50000}
+            placeholder={t('project.notes.placeholder')}
+            aria-label={t('project.notes.memo')}
+            style={{ width: '100%', minHeight: 180, padding: '10px 12px', border: 'none', borderRadius: R.field, background: C.fill, color: C.label, fontSize: 14, lineHeight: 1.5, fontFamily: 'inherit', resize: 'vertical', boxSizing: 'border-box' }}
+          />
+        )}
+      </section>
+    </>
+  )
+}

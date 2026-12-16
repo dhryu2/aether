@@ -27,7 +27,7 @@ import type {
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectTreeResponse } from '@shared/project'
+import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
@@ -431,6 +431,9 @@ export const api = {
   projectChanges: (id: string) => req<ProjectChangesResponse>(`/api/project/${encodeURIComponent(id)}/changes`),
   projectDiff: (id: string, path: string, staged: boolean) =>
     req<ProjectFileDiffResponse>(`/api/project/${encodeURIComponent(id)}/diff?path=${encodeURIComponent(path)}&staged=${staged ? 1 : 0}`),
+  projectNotes: (id: string) => req<ProjectNotesResponse>(`/api/project/${encodeURIComponent(id)}/notes`),
+  saveProjectNotes: (id: string, body: ProjectNotesSaveBody) =>
+    req<ProjectNotesResponse>(`/api/project/${encodeURIComponent(id)}/notes`, { method: 'PUT', body: JSON.stringify(body) }),
   projectStage: (id: string, body: { paths?: string[]; all?: boolean }) =>
     req<ProjectGitActionResponse>(`/api/project/${encodeURIComponent(id)}/git/stage`, { method: 'POST', body: JSON.stringify(body) }),
   projectUnstage: (id: string, body: { paths?: string[]; all?: boolean }) =>

@@ -13,6 +13,8 @@ import { useBrainChrome } from './useBrainChrome'
 import { useScrollCollapse } from '../shell/useScrollCollapse'
 import { ProjectChangesView } from './ProjectChangesView'
 import { ProjectFilesView } from './ProjectFilesView'
+import { ProjectNotesView } from './ProjectNotesView'
+import { defaultProjectTab } from '../../lib/projectNotes'
 import { CompareSheet } from './CompareSheet'
 import { useProjectChanges } from './useProjectChanges'
 import { toBrainTab } from '../../lib/brain'
@@ -59,6 +61,19 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
   const docked = mode === 'docked'
   const tab = toBrainTab(s.brainTab)
   const pc = useProjectChanges()
+  // 사용자가 탭을 직접 고른 세션. 그런 세션에서는 자동으로 탭을 바꾸지 않는다.
+  const pickedFor = useRef<string | null>(null)
+  // 자동 기본 탭은 세션마다 응답이 처음 도착했을 때 한 번만 맞춘다.
+  const autoFor = useRef<string | null>(null)
+  const execId = pc.execId
+  const first = pc.data
+  useEffect(() => {
+    if (!execId || !first || autoFor.current === execId) return
+    autoFor.current = execId
+    if (pickedFor.current === execId) return
+    const want = defaultProjectTab(first)
+    actions.setBrainTab(want) // 이미 같은 탭이면 setBrainTab이 아무 일도 하지 않는다
+  }, [execId, first])
   const [compareOpen, setCompareOpen] = useState(false)
   const canCompare = s.sessions.filter((x) => !x.archivedAt).length >= 2
   const showTabs = BRAIN_TABS.length > 1
@@ -179,7 +194,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
           <SegmentedControl
             items={tabItems}
             value={tab}
-            onChange={(v) => actions.setBrainTab(v as typeof tab)}
+            onChange={(v) => { pickedFor.current = pc.execId; actions.setBrainTab(v as typeof tab) }}
             itemHeight={docked ? 30 : 34}
           />
         )}
@@ -202,6 +217,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
         <div key={tab} className={dir} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           {tab === 'changes' ? <ProjectChangesView key={pc.execId ?? ''} pc={pc} docked={docked} />
             : tab === 'files' ? <ProjectFilesView key={pc.execId ?? ''} pc={pc} docked={docked} />
+            : tab === 'notes' ? <ProjectNotesView key={pc.execId ?? ''} pc={pc} docked={docked} />
             : <ComingSoon />}
         </div>
       </div>
@@ -210,7 +226,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
   )
 }
 
-/** 파일·실행·메모 탭 자리. 각 탭이 생기면 이 안내를 그 탭 화면으로 바꾼다. */
+/** 실행 탭 자리. 각 탭이 생기면 이 안내를 그 탭 화면으로 바꾼다. */
 function ComingSoon() {
   const t = useT()
   return (

@@ -6,6 +6,7 @@
  *   POST /api/project/:id/git/unstage  { paths? | all? }
  *   POST /api/project/:id/git/discard  { path, untracked? }
  *   POST /api/project/:id/git/commit   { message }   → { ok, commitHash }
+ *   GET/PUT /api/project/:id/notes     { markdown, todos } 프로젝트 메모. 데이터 폴더에만 저장한다
  * 경로는 모두 세션 작업 폴더 기준이고, 폴더 밖이면 400이다. push는 없다.
  */
 import path from "node:path";
@@ -15,6 +16,7 @@ import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionR
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { commitProjectChanges, discardProjectPath, isHomeFolder, ProjectGitError, readProjectGitDiff, readProjectGitStatus, stageProjectPaths, unstageProjectPaths } from "../sessions/projectGit";
+import { parseNotesBody, readProjectNotes, writeProjectNotes } from "../sessions/projectNotes";
 import { sessionManager } from "../sessions/SessionManager";
 import { fileEditPreview } from "../sessions/fileEdits";
 import { canonPath, isSecretTarget } from "../sessions/workspaceFiles";
@@ -150,3 +152,18 @@ projectRouter.post("/:id/git/commit", mutation("commit", (cwd, b) => {
   if (typeof b.message !== "string" || b.message.length > MAX_MESSAGE_LEN) throw new ProjectGitError(400, "routes.project.bodyInvalid");
   return commitProjectChanges(cwd, b.message);
 }));
+
+/** 메모는 원본 폴더 기준이라 작업 복사본 세션도 원본과 같은 메모를 본다. */
+const notesPath = (item: Item) => item.workspaceSource || item.cwd;
+
+projectRouter.get("/:id/notes", (req, res) =>
+  withSession(req, res, "project.notes.read", async (item) => {
+    res.json(readProjectNotes(notesPath(item)));
+  }),
+);
+
+projectRouter.put("/:id/notes", (req, res) =>
+  withSession(req, res, "project.notes.write", async (item) => {
+    res.json(writeProjectNotes(notesPath(item), parseNotesBody(req.body)));
+  }),
+);

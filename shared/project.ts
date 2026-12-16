@@ -69,6 +69,25 @@ export type ProjectTreeEntry = {
   size?: number;
 };
 
+export type ProjectTodoItem = {
+  id: string;
+  text: string;
+  done: boolean;
+};
+
+export type ProjectNotesResponse = {
+  /** 정규화된 프로젝트 경로의 짧은 식별자(절대 경로는 노출하지 않는다). */
+  projectKey: string;
+  markdown: string;
+  todos: ProjectTodoItem[];
+  updatedAt: number;
+};
+
+export type ProjectNotesSaveBody = {
+  markdown: string;
+  todos: ProjectTodoItem[];
+};
+
 export type ProjectTreeResponse = {
   /** 조회한 기준 상대 폴더 경로. 루트면 빈 문자열. */
   dir: string;

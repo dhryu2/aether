@@ -16,6 +16,12 @@ import { executionId as roomExecutionId, executionIdFor, findRoom, roomIdForExec
 import { searchRequestUrl } from './searchFilters'
 import { AGENT_EVENT_CONTRACT_VERSION } from '../../../shared/agentEvent'
 import type { FileConflict } from '@shared/brain'
+import {
+  DISMISSED_CONFLICTS_KEY,
+  addDismissedConflicts,
+  parseDismissedConflicts,
+  serializeDismissedConflicts,
+} from './fileConflicts'
 import { startSameWorkFanout } from './fanoutStart'
 import { groupSessions, projectKey } from './sessionGroups'
 import {
@@ -127,6 +133,14 @@ function loadSidebarCollapsed(): boolean {
   } catch (error) {
     sidebarReadFailure.report(error)
     return false
+  }
+}
+
+function loadDismissedFileConflicts(): string[] {
+  try {
+    return parseDismissedConflicts(localStorage.getItem(DISMISSED_CONFLICTS_KEY))
+  } catch {
+    return []
   }
 }
 
@@ -350,6 +364,8 @@ export type State = {
   reviewCount: number
   /** 다중 세션이 같은 폴더의 같은 파일을 함께 고쳤을 때의 경고 목록. */
   fileConflicts: FileConflict[]
+  /** 사용자가 대화 상단 배너에서 닫은 파일 충돌 토큰 목록(기기별 localStorage 영속). */
+  dismissedFileConflicts: string[]
   searchOpen: boolean // 지난 대화 검색 팝업(세션 목록 머리의 검색 아이콘, Cmd/Ctrl+K)
   brainOpenNonce: number // 닫힘 애니메이션 중 재오픈해도 새 Draw를 구분하는 세대
   kSearchNonce: number // 실제 debounce를 통과한 검색 요청 세대 — Recall 180ms 지연 식별
@@ -452,6 +468,7 @@ let state: State = {
   brainTab: 'review',
   reviewCount: 0,
   fileConflicts: [],
+  dismissedFileConflicts: loadDismissedFileConflicts(),
   searchOpen: false,
   brainOpenNonce: 0,
   kSearchNonce: 0,
@@ -3078,6 +3095,15 @@ export const actions = {
       set({ fileConflicts: r.conflicts })
     } catch {
       /* 옛 서버 또는 일시 오류 무시 */
+    }
+  },
+  dismissFileConflicts(sessionId: string, conflicts: readonly FileConflict[]) {
+    const next = addDismissedConflicts(state.dismissedFileConflicts, sessionId, conflicts)
+    set({ dismissedFileConflicts: next })
+    try {
+      localStorage.setItem(DISMISSED_CONFLICTS_KEY, serializeDismissedConflicts(next))
+    } catch {
+      /* localStorage 불가 — 이 탭 한정 */
     }
   },
   closeBrain() {

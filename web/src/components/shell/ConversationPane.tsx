@@ -1,7 +1,8 @@
 // 대화 칸 하나. 채널 화면(원탁·루틴·게시판)은 걷어냈다. 항상 대화 스트림 하나다.
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
 import { Archive, ChevronLeft, FileWarning, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
 import { actions, providerName, showProviderTag, useStore } from '../../lib/store'
+import { visibleFileConflicts } from '../../lib/fileConflicts'
 import { focusedSessionId, hiddenPaneIds, otherWaitingPanes, visibleCapacity, visibleSessionIds, type PanePlace } from '../../lib/splitPane'
 import { inboxRows } from '../../lib/activityInbox'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
@@ -60,7 +61,7 @@ export function ConversationPane({
   const mobileWaitingCount = s.isNarrow && s.presenceLive ? inboxRows(s.rooms).filter((r) => r.id !== sessionId).length : 0
   const focused = focusedSessionId(s.focusedId, s.activeId, s.sideIds, cap) === sessionId
   const exec = roomExecutionId(room)
-  const sessionConflicts = exec ? s.fileConflicts.filter((c) => c.sessions.some((x) => x.id === exec)) : []
+  const sessionConflicts = visibleFileConflicts(exec, s.fileConflicts, s.dismissedFileConflicts)
   const firstConflict = sessionConflicts[0]
   const conflictOther = firstConflict?.sessions.find((x) => x.id !== exec)
   const sess = room?.sourceSessionId ? s.sessions.find((x) => x.id === room.sourceSessionId) : undefined
@@ -342,6 +343,20 @@ export function ConversationPane({
           >
             {t('nav.conflict.openOther')}
           </button>
+          <IconButton
+            type="button"
+            data-file-conflict-close=""
+            label={t('common.close')}
+            title={t('common.close')}
+            onClick={() => exec && actions.dismissFileConflicts(exec, sessionConflicts)}
+            size={24}
+            color={C.attn}
+            lift={false}
+            className="press icon-ghost hit-44"
+            style={{ '--hit-w': '32px' } as CSSProperties}
+          >
+            <X size={14} />
+          </IconButton>
         </div>
       )}
       {exec && !room?.terminal && <Stream key={exec} sessionId={exec} />}

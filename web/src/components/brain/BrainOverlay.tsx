@@ -12,6 +12,7 @@ import { BrainChrome } from './BrainChrome'
 import { useBrainChrome } from './useBrainChrome'
 import { useScrollCollapse } from '../shell/useScrollCollapse'
 import { ProjectChangesView } from './ProjectChangesView'
+import { ProjectFilesView } from './ProjectFilesView'
 import { CompareSheet } from './CompareSheet'
 import { useProjectChanges } from './useProjectChanges'
 import { toBrainTab } from '../../lib/brain'
@@ -199,7 +200,9 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
       >
         <div className="scroll-glass-fade" aria-hidden />
         <div key={tab} className={dir} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          {tab === 'changes' ? <ProjectChangesView key={pc.execId ?? ''} pc={pc} docked={docked} /> : <ComingSoon />}
+          {tab === 'changes' ? <ProjectChangesView key={pc.execId ?? ''} pc={pc} docked={docked} />
+            : tab === 'files' ? <ProjectFilesView key={pc.execId ?? ''} pc={pc} docked={docked} />
+            : <ComingSoon />}
         </div>
       </div>
       {compareOpen && <CompareSheet onClose={() => setCompareOpen(false)} />}

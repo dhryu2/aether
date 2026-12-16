@@ -262,6 +262,7 @@ export const routes: Dict = {
   "routes.review.undoConflict": { ko: "다른 기기에서 처리되어 되돌리지 못했어요", en: "Someone else changed this review, so it could not be undone" },
   "routes.files.pathInvalid": { ko: "이 폴더 안의 파일이 아니에요", en: "That file is not inside the working folder" },
   "routes.files.notFound": { ko: "파일이 없어요", en: "File not found" },
+  "routes.files.notDir": { ko: "폴더가 아니에요", en: "That is not a folder" },
   "routes.files.notFile": { ko: "파일이 아니에요", en: "That is not a file" },
   "routes.files.readFailed": { ko: "파일을 읽지 못했어요", en: "Could not read the file" },
   "routes.review.pathInvalid": { ko: "이 세션에서 바뀐 파일이 아니에요", en: "That file was not changed in this session" },

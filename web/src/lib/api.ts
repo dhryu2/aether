@@ -27,7 +27,7 @@ import type {
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse } from '@shared/project'
+import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectTreeResponse } from '@shared/project'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
@@ -423,6 +423,9 @@ export const api = {
   // ── 작업 폴더 파일(읽기 전용) ──
   workspaceFiles: (id: string) => req<WorkspaceFilesResponse>(`/api/files/${encodeURIComponent(id)}`),
   workspaceFile: (id: string, path: string) => req<WorkspaceFileResponse>(`/api/files/${encodeURIComponent(id)}/content?path=${encodeURIComponent(path)}`),
+
+  // ── 프로젝트 패널: 파일 트리(폴더 하나의 바로 아래 항목) ──
+  projectFileTree: (id: string, dir = '') => req<ProjectTreeResponse>(`/api/files/${encodeURIComponent(id)}/tree?dir=${encodeURIComponent(dir)}`),
 
   // ── 프로젝트 패널: 변경 사항 ──
   projectChanges: (id: string) => req<ProjectChangesResponse>(`/api/project/${encodeURIComponent(id)}/changes`),

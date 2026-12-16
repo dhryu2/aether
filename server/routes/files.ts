@@ -2,18 +2,21 @@
  * 작업 폴더 파일 라우트(인증 게이트 뒤, 읽기 전용).
  *   GET /api/files/:id                 작업 폴더의 파일 목록(상대 경로)
  *   GET /api/files/:id/content?path=   파일 하나의 내용(앞부분 상한까지)
+ *   GET /api/files/:id/tree?dir=       폴더 하나의 바로 아래 항목만(지연 로드 폴더 트리)
  * 기준 폴더는 세션 목록의 cwd다(격리 복사본을 쓰는 세션은 그 복사본). 경로는 폴더 밖·비밀 파일을 모두 거른다.
  */
 import fs from "node:fs";
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import type { WorkspaceFileResponse, WorkspaceFilesResponse } from "../../shared/http";
+import type { ProjectTreeEntry, ProjectTreeResponse } from "../../shared/project";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { folderFileListAsync } from "../sessions/isolatedWorkspace";
 import { readBefore } from "../sessions/mutationPreview";
 import { isSensitivePath, resolveFileUnderCwd } from "../sessions/safePath";
 import { isSecretPath } from "../sessions/secretPaths";
+import { isHomeFolder } from "../sessions/projectGit";
 import { sessionManager } from "../sessions/SessionManager";
 import { isSecretTarget } from "../sessions/workspaceFiles";
 import { isHiddenName } from "./fsPlaces";
@@ -23,6 +26,7 @@ export const filesRouter = Router();
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILES = 20000;
 const MAX_DIRS = 2000;
+export const MAX_TREE_ENTRIES = 500;
 const SKIP = new Set([".env", ".git", "node_modules"]); // routes/fs.ts의 DENY와 같은 집합
 
 /** git 저장소가 아닌 폴더를 너비 우선으로 훑는다. 숨은 이름·SKIP·링크는 건너뛰고, 폴더는 MAX_DIRS개까지만 연다. */
@@ -111,6 +115,56 @@ filesRouter.get("/:id/content", (req: Request, res: Response) => {
     res.json(body);
   } catch (error) {
     void reportResponseError(res, error, { component: "routes", operation: "files.content", session_id: String(req.params.id) });
+    res.status(500).json({ error: st("routes.files.readFailed") });
+  }
+});
+
+/**
+ * 폴더 하나의 바로 아래 항목만 돌려준다(폴더 먼저, 이름 오름차순). 하위 폴더는 화면이 열 때 다시 부른다.
+ * 숨김(점) 이름은 작업 폴더가 홈일 때만 가린다. 일반 저장소의 .gitignore 같은 설정 파일은 보여 준다.
+ * .git·node_modules·비밀 파일·보호 폴더·심볼릭 링크는 어느 경우에나 뺀다.
+ */
+filesRouter.get("/:id/tree", async (req: Request, res: Response) => {
+  const cwd = sessionCwd(req, res);
+  if (cwd === null) return;
+  const dirQ = req.query.dir;
+  if (dirQ !== undefined && typeof dirQ !== "string") return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+  const dir = (dirQ ?? "").replace(/^\/+|\/+$/g, "");
+  try {
+    const root = fs.realpathSync(cwd);
+    let target = root;
+    if (dir) {
+      if (isSecretTarget(cwd, dir) || dir.split("/").some((seg) => SKIP.has(seg.toLowerCase()))) return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+      try {
+        target = resolveFileUnderCwd(root, dir).real;
+      } catch {
+        return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") }); // 폴더 밖·끊긴 링크·접근 불가
+      }
+      let isDir = false;
+      try { isDir = fs.statSync(target).isDirectory(); } catch { return rejectRequest(res, 404, { error: st("routes.files.notFound") }); }
+      if (!isDir) return rejectRequest(res, 400, { error: st("routes.files.notDir") });
+    }
+    if (isSecretTarget(cwd, target) || isSensitivePath(target)) return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+    const hideDots = isHomeFolder(cwd);
+    const dirents = await fs.promises.readdir(target, { withFileTypes: true });
+    const kept: ProjectTreeEntry[] = [];
+    for (const e of dirents) {
+      if (e.isSymbolicLink() || SKIP.has(e.name.toLowerCase()) || (hideDots && isHiddenName(e.name))) continue;
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (isSecretPath(rel) || isSecretTarget(cwd, rel) || isSensitivePath(path.join(target, e.name))) continue;
+      if (e.isDirectory()) kept.push({ name: e.name, path: rel, kind: "dir" });
+      else if (e.isFile()) kept.push({ name: e.name, path: rel, kind: "file" });
+    }
+    kept.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === "dir" ? -1 : 1) || a.name.localeCompare(b.name, undefined, { sensitivity: "base" }) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const entries = kept.slice(0, MAX_TREE_ENTRIES);
+    await Promise.all(entries.map(async (e) => {
+      if (e.kind !== "file") return;
+      try { e.size = (await fs.promises.stat(path.join(target, e.name))).size; } catch { /* 크기는 없어도 된다 */ }
+    }));
+    const body: ProjectTreeResponse = { dir, entries, truncated: kept.length > MAX_TREE_ENTRIES };
+    res.json(body);
+  } catch (error) {
+    void reportResponseError(res, error, { component: "routes", operation: "files.tree", session_id: String(req.params.id) });
     res.status(500).json({ error: st("routes.files.readFailed") });
   }
 });

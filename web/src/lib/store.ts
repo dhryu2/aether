@@ -388,7 +388,7 @@ export type State = {
   mobileTopTab: MobileTopTab
   /** 폰에서 탭 목록을 떠나 대화 화면에 들어가 있는가. 컴퓨터 화면은 쓰지 않는다. */
   mobileInChat: boolean
-  composerFill: { id: string; text: string; nonce: number; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
+  composerFill: { id: string; text: string; nonce: number; append?: boolean; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
   // 활성 세션이 실제로 고를 수 있는 모델 목록(GET /api/sessions/:id/models). 예비 목록은 없다 — 못 받으면 빈 손이다.
   availableModels: ModelInfo[] | null
   // 그 목록을 받아오는 중에 무슨 일이 있었는지. 화면이 세 가지 다른 안내를 해야 해서 실패를 한 덩어리로 뭉치지 않는다.
@@ -3191,10 +3191,11 @@ export const actions = {
 
   // 유저 메시지 재전송·편집 — 컴포저에 텍스트를 채운다(Composer가 관측해 로드+포커스). 실제 전송은 사용자가.
   //   id를 동봉 → 채운 직후 세션 전환 시 다른 세션 컴포저·드래프트에 오염되는 것 방지(Composer에서 id 검증).
-  editMessage(text: string, sessionId?: string) {
+  //   append=true면 쓰던 글을 두고 그 뒤에 이어 붙인다(@경로 넣기).
+  editMessage(text: string, sessionId?: string, opts?: { append?: boolean }) {
     const id = paneTargetId(sessionId)
     if (!text || !id) return
-    set({ composerFill: { id, text, nonce: Date.now() } })
+    set({ composerFill: { id, text, nonce: Date.now(), ...(opts?.append ? { append: true } : {}) } })
   },
 
   focusPane(id: string) {

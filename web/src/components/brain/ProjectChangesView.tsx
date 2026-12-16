@@ -370,7 +370,7 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
               className="press"
               style={linkBtn}
               disabled={!roomId}
-              onClick={() => actions.editMessage(mentionText(file.path), roomId ?? undefined)}
+              onClick={() => actions.editMessage(mentionText(file.path), roomId ?? undefined, { append: true })}
             >
               {t('project.row.instruct')}
             </button>

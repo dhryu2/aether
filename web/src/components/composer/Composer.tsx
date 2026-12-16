@@ -27,6 +27,7 @@ import {
   type ComposerBlock,
 } from '../../lib/composerBlocks'
 import { useT } from '../../lib/i18n'
+import { appendMention } from '../../lib/projectFiles'
 import { reloadGuard } from '../../lib/contractReload'
 import { C, Z, alpha } from '../../design/tokens'
 import { MAX_ATTACH, classify, isHeic, parseFile, pasteDecision, pastedName, splitParsed, type Attachment, type PendingAttach, type Rejected } from '../../lib/attachments'
@@ -298,11 +299,12 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const fill = s.composerFill
   useSignal(fill && fill.id === sessionId ? fill.nonce : undefined, () => {
     if (!fill) return
-    const next = blocksFromMessage(fill.text)
+    const next = blocksFromMessage(fill.append ? appendMention(serializeBlocks(blocks), fill.text) : fill.text)
     setBlocks(next)
     drafts.set(sessionId, encodeDraft(next))
     const last = [...next].reverse().find((block) => block.kind === 'text')
     if (last) armFocus(last.id, last.value.length)
+    if (fill.append) return // 이어 붙이기는 첨부를 건드리지 않는다
     const restored: Attachment[] = [
       ...(fill.images ?? []).map((img) =>
         'ref' in img

@@ -58,3 +58,20 @@ export type ProjectFileDiffResponse = {
 };
 
 export type ProjectGitActionResponse = { ok: true; commitHash?: string };
+
+export type ProjectTreeEntry = {
+  /** 항목 이름(파일명 또는 폴더명). */
+  name: string;
+  /** 작업 폴더 기준 상대 경로이고 구분자는 `/`다. */
+  path: string;
+  kind: "dir" | "file";
+  /** 파일일 때만 바이트 크기. */
+  size?: number;
+};
+
+export type ProjectTreeResponse = {
+  /** 조회한 기준 상대 폴더 경로. 루트면 빈 문자열. */
+  dir: string;
+  entries: ProjectTreeEntry[];
+  truncated: boolean;
+};

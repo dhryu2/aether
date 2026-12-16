@@ -845,5 +845,15 @@ check('자식 작업이 없으면 팀 조각을 안 만든다', !noTask.segs.som
   eq('보내는 중인 임시 말은 표시줄 뒤다', order(withRewoundMarkers([seg(1), seg(-5)], [r(1, 9)])), ['1', 'R9', '-5'])
 }
 
+// 내 말 key — 임시 말풍선과 서버 확정본이 같은 key여야 React가 상자를 새로 만들지 않는다(등장 움직임이 끊기지 않는다).
+{
+  const keyOf = (list: ConvoItem[]) => buildStreamSegments({ items: list, turn: 'idle', providerName: 'MockProvider', answers: {}, t }).segs.filter((x) => x.kind === 'user').map((x) => x.key)
+  const local = { seq: -1, ts: 1, kind: 'local_user', text: '안녕', clientMessageId: 'c-1' } as unknown as ConvoItem
+  const echo = own({ kind: 'user_msg', text: '안녕', clientMessageId: 'c-1' })
+  eq('임시 말풍선과 확정본의 key가 같다', keyOf([local]), keyOf([echo]))
+  eq('clientMessageId가 겹치면 두 번째는 자리 번호로 짓는다', new Set(keyOf([echo, own({ kind: 'user_msg', text: '안녕', clientMessageId: 'c-1' })])).size, 2)
+  eq('clientMessageId가 없는 옛 말은 자리 번호로 짓는다', keyOf([own({ kind: 'user_msg', text: '옛 말' })])[0].startsWith('u-c-'), false)
+}
+
 console.log(`\n${fail === 0 ? '✅' : '❌'} streamSegments: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

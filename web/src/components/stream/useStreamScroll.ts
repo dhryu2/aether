@@ -103,7 +103,7 @@ export function useSegmentWindow() {
 /* ─────────────── 맨 아래 고정 ─────────────── */
 
 const PUSH_TAIL = 8 // 밀려 올라가는 움직임을 볼 끝쪽 상자 수 — 화면 밖으로 이미 나간 위쪽 말까지 움직일 필요는 없다
-const PUSH_OPTS: KeyframeAnimationOptions = { duration: 520, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none', composite: 'add' }
+const PUSH_OPTS: KeyframeAnimationOptions = { duration: 400, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none', composite: 'add' }
 
 /** 끝쪽 상자들의 '콘텐츠 바닥 기준 세로 위치'. 레이아웃 값(offsetTop)이라 스크롤·진행 중인 transform과 무관하다. */
 function measureTail(content: HTMLElement): Map<HTMLElement, number> {
@@ -172,7 +172,7 @@ export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce
   }, [ref])
 
   // 밀려 올라감 — 바닥을 보던 중 끝에 새 상자(내 말·대기 말·응답 조각·참딩 줄)가 붙으면, 위에 있던 말들이 RO의 즉시
-  //   바닥 고정으로 뚝 올라가는 대신 그 거리만큼 아래에서 스프링으로 올라붙는다(transform만, 끝나면 아무것도 남지 않는다).
+  //   바닥 고정으로 뚝 올라가는 대신 그 거리만큼 아래에서 매끄럽게 올라붙는다(보낸 말의 비행과 같은 400ms·같은 곡선, transform만, 끝나면 아무것도 남지 않는다).
   //   - 매 커밋 끝쪽 상자 위치를 기록만 하고, 새 상자가 붙은 커밋에서만 움직인다 → 토큰이 자라는 것은 새 상자가 아니라 조용하다.
   //   - 세션 전환은 Stream이 새로 마운트되어 기록이 비어 있고, 스켈레톤 중엔 기록을 비운다 → 첫 화면은 움직이지 않는다.
   //   - 과거 묶음은 위에 붙으므로 끝쪽 상자의 '바닥 기준 위치'가 그대로다 → 움직이지 않는다.
@@ -188,7 +188,7 @@ export function useStickyBottom({ ref, renderId, showSkeleton, scrollBottomNonce
     const added = new Set([...next.keys()].filter((el) => !prev.has(el)))
     if (!added.size) return
     for (const [el, dy] of computePushUpDeltas(prev, next, added)) {
-      el.animate([{ transform: `translate3d(0, ${dy}px, 0)` }, { transform: 'translate3d(0, -3px, 0)', offset: 0.64 }, { transform: 'translate3d(0, 0, 0)' }], PUSH_OPTS)
+      el.animate([{ transform: `translate3d(0, ${dy}px, 0)` }, { transform: 'translate3d(0, 0, 0)' }], PUSH_OPTS)
     }
   })
 

@@ -162,6 +162,16 @@ export function buildStreamSegments({ items, turn, providerName, answers, t, vie
   const planResolved = new Map<string, 'approve' | 'revise' | 'cancel'>()
   const operationFinal = new Map<string, { state: 'started' | 'completed' | 'failed'; text: string }>()
   const operationStarts = new Set<string>()
+  // 내 말의 key는 clientMessageId로 짓는다. 임시 말풍선이 서버 확정본으로 바뀌어도 같은 key라 React가 같은 상자를
+  //   그대로 둔다(로컬 서버는 수 ms 안에 확정본을 돌려줘, key가 바뀌면 등장 움직임이 첫 프레임 전에 지워진다).
+  //   같은 값이 두 번 오면(옛 기록) 두 번째부터 자리 번호로 짓는다 — key가 겹치면 React가 상자를 섞는다.
+  const userCmids = new Set<string>()
+  const userKey = (it: { seq: number; clientMessageId?: string }) => {
+    const cmid = it.clientMessageId
+    if (!cmid || userCmids.has(cmid)) return `u-${it.seq}`
+    userCmids.add(cmid)
+    return `u-c-${cmid}`
+  }
   for (const it of items) {
     if (it.kind === 'permission_resolved') permResolved.set(it.id, it.decision)
     else if (it.kind === 'question_resolved') {
@@ -307,13 +317,13 @@ export function buildStreamSegments({ items, turn, providerName, answers, t, vie
 
     if (it.kind === 'local_user') {
       closeInterrupted(it.seq)
-      segs.push({ kind: 'user', key: `u-${it.seq}`, seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, optimistic: true, ...(it.clientMessageId ? { clientMessageId: it.clientMessageId } : {}), ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
+      segs.push({ kind: 'user', key: userKey(it), seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, optimistic: true, ...(it.clientMessageId ? { clientMessageId: it.clientMessageId } : {}), ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
       continue
     }
     if (it.kind === 'user_msg') {
       // 다음 질문이 먼저 왔다 = 앞 턴이 답을 못 내고 끊긴 것. 앞 턴을 닫아 작업 줄을 고정하고 새 턴을 연다.
       closeInterrupted(it.seq)
-      segs.push({ kind: 'user', key: `u-${it.seq}`, seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, ...(it.clientMessageId ? { clientMessageId: it.clientMessageId } : {}), ...(it.sentBy === 'aether' ? { autoSent: true as const } : {}), ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
+      segs.push({ kind: 'user', key: userKey(it), seq: it.seq, convo: true, text: it.text, images: it.images, documents: it.documents, texts: it.texts, ...(it.clientMessageId ? { clientMessageId: it.clientMessageId } : {}), ...(it.sentBy === 'aether' ? { autoSent: true as const } : {}), ...(it.handoffFrom ? { handoffFrom: it.handoffFrom } : {}) })
       continue
     }
     if (it.kind === 'local_notice') {

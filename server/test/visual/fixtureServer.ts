@@ -751,9 +751,11 @@ app.post("/api/sessions", (q, r) => {
 app.post("/api/sessions/:id/message", (q, r) => {
   const s = SESSIONS.find((x) => x.id === q.params.id);
   if (!s) return r.status(404).json({ error: "없음" });
-  const text = String((q.body as { text?: unknown } | undefined)?.text ?? "");
+  const body = (q.body ?? {}) as { text?: unknown; clientMessageId?: unknown };
+  const text = String(body.text ?? "");
   s.lastMessage = text;
-  s.events = [...s.events, own({ kind: "user_msg", text })];
+  // 실제 서버처럼 받은 말을 같은 clientMessageId로 곧바로 SSE에 돌려준다 — 임시 말풍선이 확정본으로 바뀌는 순간을 브라우저에서 확인한다.
+  pushEvent(s.id, { kind: "user_msg", text, ...(typeof body.clientMessageId === "string" ? { clientMessageId: body.clientMessageId } : {}) });
   r.json({ ok: true });
 });
 

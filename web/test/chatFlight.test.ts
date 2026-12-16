@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
 import {
-  computeFlightDelta,
+  armFlight,
+  claimFlight,
   computePushUpDeltas,
-  consumeFlightOrigin,
+  finishFlight,
+  flightHides,
+  getFlights,
   prefersReducedMotion,
-  recordFlightOrigin,
+  subscribeFlights,
   type FlightRect,
 } from '../src/lib/chatFlight'
 
@@ -18,54 +21,55 @@ function test(name: string, fn: () => void) {
   }
 }
 
-const rect = (left: number, top: number, width: number, height: number): FlightRect => ({
-  left,
-  top,
-  width,
-  height,
-  right: left + width,
-  bottom: top + height,
+const pill: FlightRect = { left: 0, top: 600, width: 400, height: 40 }
+const clear = () => getFlights().forEach((f) => finishFlight(f.id))
+
+test('착지 전에는 같은 세션·같은 글의 새 말풍선만 숨긴다(지난 같은 글은 그대로)', () => {
+  clear()
+  armFlight(['room-a', 'exec-a'], '안녕', pill, 'gray', 1000)
+  const list = getFlights()
+  assert.equal(flightHides(list, 'exec-a', 'u-c-1', '안녕', true), true)
+  assert.equal(flightHides(list, 'room-a', 'u-c-1', '안녕', true), true)
+  assert.equal(flightHides(list, 'exec-a', 'u-5', '안녕', false), false) // 이미 확정된 지난 말
+  assert.equal(flightHides(list, 'exec-a', 'u-c-1', '다른 말', true), false)
+  assert.equal(flightHides(list, 'exec-b', 'u-c-1', '안녕', true), false) // 나눈 화면의 다른 칸
 })
 
-test('출발점이 없으면 아래에서 곧게 96px 올라온다', () => {
-  assert.deepEqual(computeFlightDelta(null, rect(100, 300, 200, 40)), { dx: 0, dy: 96 })
+test('착지하면 묶인 key만 숨기고, 끝나면 다시 보인다', () => {
+  clear()
+  const id = armFlight(['exec-a'], '안녕', pill, 'gray', 1000)
+  assert.equal(claimFlight('exec-a', '안녕', 'u-c-1', 1100)?.id, id)
+  const bound = getFlights()
+  assert.equal(flightHides(bound, 'exec-a', 'u-c-1', '안녕', false), true) // 서버 확정본으로 바뀌어도(같은 key) 숨김 유지
+  assert.equal(flightHides(bound, 'exec-a', 'u-c-2', '안녕', true), false)
+  assert.equal(claimFlight('exec-a', '안녕', 'u-c-2', 1100), null) // 한 비행표는 한 번만 착지한다
+  finishFlight(id)
+  assert.equal(flightHides(getFlights(), 'exec-a', 'u-c-1', '안녕', false), false)
 })
 
-test('입력창 글 칸의 68% 지점에서 말풍선 가운데로 날아온다', () => {
-  // 출발 x = 0 + min(400*0.68, 376) = 272, 목표 가운데 = 200 + 50 = 250 → dx 22
-  // dy = 600 - 480 + 18 = 138
-  assert.deepEqual(computeFlightDelta(rect(0, 600, 400, 40), rect(200, 480, 100, 40)), { dx: 22, dy: 138 })
+test('오래된 비행표(다른 기기·자동 전송)는 착지시키지 않는다', () => {
+  clear()
+  armFlight(['exec-a'], '안녕', pill, 'gray', 1000)
+  assert.equal(claimFlight('exec-a', '안녕', 'u-c-1', 2500), null)
 })
 
-test('좁은 글 칸은 오른쪽 끝에서 24px 안쪽을 넘지 않는다', () => {
-  // min(30*0.68=20.4, 6) = 6 → 출발 x 506, 목표 가운데 500 → dx 6
-  assert.equal(computeFlightDelta(rect(500, 600, 30, 40), rect(450, 500, 100, 40)).dx, 6)
+test('비행표가 바뀔 때마다 구독자에게 알린다', () => {
+  clear()
+  let n = 0
+  const off = subscribeFlights(() => n++)
+  const id = armFlight(['exec-a'], '안녕', pill, 'gray')
+  claimFlight('exec-a', '안녕', 'u-c-1')
+  finishFlight(id)
+  finishFlight(id) // 이미 끝난 비행은 다시 알리지 않는다
+  off()
+  assert.equal(n, 3)
 })
 
-test('가로 이동은 ±180px, 세로 이동은 76~260px로 자른다', () => {
-  assert.deepEqual(computeFlightDelta(rect(0, 2000, 1000, 40), rect(-500, 100, 40, 40)), { dx: 180, dy: 260 })
-  assert.deepEqual(computeFlightDelta(rect(0, 100, 100, 40), rect(800, 500, 40, 40)), { dx: -180, dy: 76 })
-})
-
-test('출발점은 세션별로 한 번만 꺼낸다(나눈 화면에서 다른 칸 좌표를 쓰지 않는다)', () => {
-  recordFlightOrigin('room-a', rect(0, 600, 300, 40), 1000)
-  recordFlightOrigin('room-b', rect(500, 600, 300, 40), 1000)
-  assert.equal(consumeFlightOrigin('room-c', 1500, 1100), null)
-  assert.deepEqual(consumeFlightOrigin('room-b', 1500, 1100), rect(500, 600, 300, 40))
-  assert.equal(consumeFlightOrigin('room-b', 1500, 1100), null)
-  assert.deepEqual(consumeFlightOrigin('room-a', 1500, 1100), rect(0, 600, 300, 40))
-})
-
-test('오래된 출발점은 버린다', () => {
-  recordFlightOrigin('room-a', rect(0, 600, 300, 40), 1000)
-  assert.equal(consumeFlightOrigin('room-a', 1500, 2600), null)
-  assert.equal(consumeFlightOrigin('room-a', 1500, 2600), null) // 버린 뒤에도 남지 않는다
-})
-
-test('null을 적으면 그 세션의 출발점을 지운다', () => {
-  recordFlightOrigin('room-a', rect(0, 600, 300, 40), 1000)
-  recordFlightOrigin('room-a', null, 1000)
-  assert.equal(consumeFlightOrigin('room-a', 1500, 1000), null)
+test('임시 말풍선이 확정본으로 바뀌어도(높이 그대로) 밀어 올림이 돌지 않는다', () => {
+  // 확정본은 새 상자로 잡히지만(제외 목록) 위의 말들은 제자리다 → 움직일 말이 없다.
+  const prev = new Map([['a', -200], ['local', -60]])
+  const next = new Map([['a', -200], ['echo', -60]])
+  assert.equal(computePushUpDeltas(prev, next, new Set(['echo'])).size, 0)
 })
 
 test('밀려 올라간 말만 고르고 새로 들어온 것·작은 흔들림은 뺀다', () => {

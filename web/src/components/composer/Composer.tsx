@@ -59,7 +59,7 @@ import { QueueAddButton } from './QueueAddButton'
 import { QueueNote } from './QueueNote'
 import type { BackgroundTask, HandoffSource, UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
-import { prefersReducedMotion, recordFlightOrigin } from '../../lib/chatFlight'
+import { armFlight, prefersReducedMotion } from '../../lib/chatFlight'
 
 const NO_TASKS: BackgroundTask[] = [] // 빈 목록을 렌더마다 새로 만들지 않는다(효과 의존성 안정)
 
@@ -445,28 +445,21 @@ export function Composer({ sessionId }: { sessionId: string }) {
     const texts: TextAttachment[] | undefined = textFiles.length ? textFiles.map(({ name, data }) => ({ name, data })) : undefined
     return { finalText: trimmed, images, documents, texts }
   }
-  // 보내는 순간 이 칸의 글 칸 위치를 적어 두고(새 말풍선이 여기서 날아오른다) 알약을 한 번 움찔하게 한다.
+  // 보내는 순간 이 칸 알약의 글 줄 위치와 색을 비행표로 적는다. 새 말풍선이 처음 그려질 때 이 자리에서 날아간다(chatFlight.ts).
   //   글 칸을 지우기(reset) 전에 불러야 위치가 맞다. 나눈 화면에서도 자기 칸 입력창만 본다.
-  const launchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const launch = () => {
+  //   글이 없거나(첨부만) 코드 상자가 섞였거나 인계서 카드로 그려지면 말풍선 모양이 달라 날리지 않는다 — 제자리에서 떠오른다.
+  const launch = (text: string) => {
     const box = outerRef.current?.querySelector<HTMLElement>('.composer-box')
-    if (!box) return
-    const focused = document.activeElement
-    const r = (focused instanceof HTMLTextAreaElement && box.contains(focused) ? focused : box).getBoundingClientRect()
-    const rect = { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }
-    recordFlightOrigin(execId, rect)
-    if (sessionId !== execId) recordFlightOrigin(sessionId, rect)
-    if (prefersReducedMotion()) return
-    // 연달아 보내도 처음부터 다시 돌게 클래스를 뗐다가 다음 스타일 계산 뒤에 붙인다.
-    box.classList.remove('composer-launch')
-    void box.offsetWidth
-    box.classList.add('composer-launch')
-    clearTimeout(launchTimer.current)
-    launchTimer.current = setTimeout(() => box.classList.remove('composer-launch'), 460)
+    if (!box || !text || text.includes('```') || handoffFrom || prefersReducedMotion()) return
+    const b = box.getBoundingClientRect()
+    const ta = box.querySelector('textarea')?.getBoundingClientRect()
+    // 알약 전체 폭에서, 글을 친 줄 높이만큼(최소 40px)이 말풍선이 되어 떨어져 나간다.
+    const top = ta ? Math.max(b.top, ta.top - 10) : b.top
+    const height = Math.max(40, Math.min(b.bottom, ta ? ta.bottom + 10 : b.bottom) - top)
+    armFlight([...new Set([execId, sessionId])], text, { left: b.left, top, width: b.width, height }, getComputedStyle(box).backgroundColor)
   }
-  useEffect(() => () => clearTimeout(launchTimer.current), [])
   const deliver = (finalText: string, images?: UserImage[], documents?: UserDoc[], asBrief = false, texts?: TextAttachment[]) => {
-    launch()
+    launch(finalText)
     // idle이면 즉시 전송, 진행 중(running·카드 대기·압축 같은 명령 작업)이면 큐에 쌓아 다음 턴에 순차 자동 전송.
     if (finalText.trim()) rememberPrompt(sessionId, finalText)
     if (turn === 'idle') void actions.send(finalText, images, documents, sessionId, asBrief, texts)
@@ -610,7 +603,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
       if (canSend) {
         const packed = pack()
         if (packed.finalText.trim()) rememberPrompt(sessionId, packed.finalText)
-        launch()
+        launch(packed.finalText)
         actions.enqueue(packed.finalText, packed.images, packed.documents, sessionId, false, packed.texts)
         reset()
       }

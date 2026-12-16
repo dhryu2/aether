@@ -26,8 +26,9 @@ import type {
   BackgroundModelChoicesResponse,
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
-import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewFileDiffResponse, ReviewListResponse, ReviewMarkResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TaskQueueResponse, TaskQueueItem, TerminalStopResponse } from '@shared/http'
+import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
+import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse } from '@shared/project'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 
@@ -423,22 +424,23 @@ export const api = {
   workspaceFiles: (id: string) => req<WorkspaceFilesResponse>(`/api/files/${encodeURIComponent(id)}`),
   workspaceFile: (id: string, path: string) => req<WorkspaceFileResponse>(`/api/files/${encodeURIComponent(id)}/content?path=${encodeURIComponent(path)}`),
 
-  // ── 작업 대기열(서버 전체에 줄 하나) ──
-  taskQueue: () => req<TaskQueueResponse>('/api/task-queue'),
-  taskQueueAdd: (sessionId: string, text: string) =>
-    req<{ item: TaskQueueItem }>('/api/task-queue/items', { method: 'POST', body: JSON.stringify({ sessionId, text }) }),
-  taskQueueRemove: (itemId: string) => req<{ ok: true }>(`/api/task-queue/items/${encodeURIComponent(itemId)}`, { method: 'DELETE' }),
-  taskQueueMove: (itemId: string, direction: 'up' | 'down') =>
-    req<TaskQueueResponse>(`/api/task-queue/items/${encodeURIComponent(itemId)}/move`, { method: 'POST', body: JSON.stringify({ direction }) }),
-  taskQueueRetry: (itemId: string) =>
-    req<TaskQueueResponse>(`/api/task-queue/items/${encodeURIComponent(itemId)}/retry`, { method: 'POST' }),
-  taskQueueClearDone: () => req<TaskQueueResponse>('/api/task-queue/clear-done', { method: 'POST' }),
-  taskQueueStart: (body: { startAt?: number; limitHours: number }) =>
-    req<TaskQueueResponse>('/api/task-queue/start', { method: 'POST', body: JSON.stringify(body) }),
-  taskQueueStop: () => req<TaskQueueResponse>('/api/task-queue/stop', { method: 'POST' }),
+  // ── 프로젝트 패널: 변경 사항 ──
+  projectChanges: (id: string) => req<ProjectChangesResponse>(`/api/project/${encodeURIComponent(id)}/changes`),
+  projectDiff: (id: string, path: string, staged: boolean) =>
+    req<ProjectFileDiffResponse>(`/api/project/${encodeURIComponent(id)}/diff?path=${encodeURIComponent(path)}&staged=${staged ? 1 : 0}`),
+  projectStage: (id: string, body: { paths?: string[]; all?: boolean }) =>
+    req<ProjectGitActionResponse>(`/api/project/${encodeURIComponent(id)}/git/stage`, { method: 'POST', body: JSON.stringify(body) }),
+  projectUnstage: (id: string, body: { paths?: string[]; all?: boolean }) =>
+    req<ProjectGitActionResponse>(`/api/project/${encodeURIComponent(id)}/git/unstage`, { method: 'POST', body: JSON.stringify(body) }),
+  projectDiscard: (id: string, body: { path: string; untracked?: boolean }) =>
+    req<ProjectGitActionResponse>(`/api/project/${encodeURIComponent(id)}/git/discard`, { method: 'POST', body: JSON.stringify(body) }),
+  projectCommit: (id: string, message: string) =>
+    req<ProjectGitActionResponse>(`/api/project/${encodeURIComponent(id)}/git/commit`, { method: 'POST', body: JSON.stringify({ message }) }),
 
-  // ── 작업 검토함 ──
-  reviewList: () => req<ReviewListResponse>('/api/review'),
+  // ── 작업 검토 ──
+  /** 다른 AI에게 검토 맡기기. 같은 폴더에 새 세션이 열리고 검토 요청 글이 그 입력창 초안으로 들어간다. */
+  requestReview: (id: string, provider: string) =>
+    req<ReviewRequestResponse>(`/api/review/${encodeURIComponent(id)}/request`, { method: 'POST', body: JSON.stringify({ provider } satisfies ReviewRequestBody) }),
   reviewConflicts: () => req<FileConflictsResponse>('/api/review/conflicts'),
   /** git=false면 서버가 git 상태를 건너뛴다(기록만 먼저 그릴 때). */
   reviewDetail: (id: string, git: boolean) => req<ReviewDetailResponse>(`/api/review/${encodeURIComponent(id)}${git ? '' : '?git=0'}`),
@@ -447,16 +449,6 @@ export const api = {
   /** 이 파일(세션 작업 폴더 기준 경로)을 고친 같은 프로젝트의 세션들. 첫 조회가 8초까지 걸릴 수 있다. */
   reviewTrace: (id: string, path: string) =>
     req<FileTraceResponse>(`/api/review/trace?session=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`),
-  reviewFileDiff: (id: string, path: string) =>
-    req<ReviewFileDiffResponse>(`/api/review/${encodeURIComponent(id)}/diff?path=${encodeURIComponent(path)}`),
-  reviewDone: (id: string, seq: number) =>
-    req<ReviewMarkResponse>(`/api/review/${encodeURIComponent(id)}/done`, { method: 'POST', body: JSON.stringify({ seq }) }),
-  /** seq를 생략하면 검토 위치를 지운다. expected는 그 완료가 저장한 값이고, 지금 값과 다르면 서버가 409로 거절한다. */
-  reviewUndo: (id: string, seq: number | undefined, expected: number | null) =>
-    req<ReviewMarkResponse>(`/api/review/${encodeURIComponent(id)}/undo`, { method: 'POST', body: JSON.stringify({ ...(seq === undefined ? {} : { seq }), expected }) }),
-  /** 다른 AI에게 검토 맡기기. 같은 폴더에 새 세션이 열리고 검토 요청 글이 그 입력창 초안으로 들어간다. */
-  requestReview: (id: string, provider: string) =>
-    req<ReviewRequestResponse>(`/api/review/${encodeURIComponent(id)}/request`, { method: 'POST', body: JSON.stringify({ provider } satisfies ReviewRequestBody) }),
 
   // ── Agent Brain(7e) ──
   /** 원본은 정리되고 검색 글자만 남은 세션 목록. 「보관됨」 안에서 읽기 전용으로 보인다. */

@@ -1,6 +1,6 @@
-// 모바일 상위 화면 하단 탭 막대(기다림 · 세션 · 검토).
+// 모바일 상위 화면 하단 탭 막대(기다림 · 세션 · 프로젝트).
 //   상위 층 안에서 콘텐츠 위에 떠 있는 유리 캡슐이다. 대화방은 별도 층이라 탭 막대와 겹치지 않는다.
-import { Bell, ClipboardCheck, MessageSquare } from 'lucide-react'
+import { Bell, FolderGit2, MessageSquare } from 'lucide-react'
 import { actions, useStoreSelector, type MobileTopTab } from '../../lib/store'
 import { inboxRows } from '../../lib/activityInbox'
 import { useT } from '../../lib/i18n'
@@ -11,14 +11,13 @@ const GAP = 4
 const TABS: { id: MobileTopTab; labelKey: string; Icon: typeof Bell }[] = [
   { id: 'waiting', labelKey: 'nav.mobile.tab.waiting', Icon: Bell },
   { id: 'sessions', labelKey: 'nav.mobile.tab.sessions', Icon: MessageSquare },
-  { id: 'review', labelKey: 'nav.mobile.tab.review', Icon: ClipboardCheck },
+  { id: 'review', labelKey: 'nav.mobile.tab.review', Icon: FolderGit2 },
 ]
 
 export function MobileTabBar() {
   const t = useT()
   const tab = useStoreSelector((s) => s.mobileTopTab)
   const waitingCount = useStoreSelector((s) => (s.presenceLive ? inboxRows(s.rooms).length : 0))
-  const reviewCount = useStoreSelector((s) => s.reviewCount)
 
   return (
     <nav
@@ -56,7 +55,7 @@ export function MobileTabBar() {
       />
       {TABS.map(({ id, labelKey, Icon }) => {
         const active = tab === id
-        const badge = id === 'waiting' ? waitingCount : id === 'review' ? reviewCount : 0
+        const badge = id === 'waiting' ? waitingCount : 0
         return (
           <button
             key={id}
@@ -87,7 +86,7 @@ export function MobileTabBar() {
                     position: 'absolute',
                     top: -5,
                     right: -11,
-                    background: id === 'waiting' ? C.attn : C.tintFill,
+                    background: C.attn,
                   }}
                 >
                   {badge > 99 ? '99+' : badge}

@@ -17,7 +17,6 @@ const store = await import("../sessions/persistence");
 const mock = await import("./support/mockProvider");
 const { __registerProviderForTest } = await import("../providers/registry");
 const { TerminalCursorLostError } = await import("../providers/types");
-const { observe } = await import("../sessions/taskQueue");
 const ar = await import("../sessions/autoResume");
 const { st } = await import("../i18n");
 const { TERMINAL_LIMITS } = await import("../sessions/terminal/terminalRun");
@@ -261,8 +260,6 @@ try {
   {
     reset();
     const id = await session(true);
-    check(observe({ id, terminal: "running", attention: "idle" } as never) === "busy", "작업 대기열은 터미널 세션을 busy로 본다");
-    check(observe({ id, terminal: undefined, attention: "idle" } as never) === "finished", "터미널이 없으면 finished(기존 동작)");
     await enter(id);
     ar.writeAutoResumeSettings({ enabled: true });
     sessionManager.updateDiskMeta(id, { autoResume: { action: { type: "send", text: "이어서" }, attempts: 0, at: Date.now() - 1000 } });

@@ -1,6 +1,6 @@
-// 워크스페이스(코드 이름 brain) — 데스크톱은 우측 고정 도킹 패널, 모바일은 상위 탭 화면으로 그린다.
+// 프로젝트 패널(코드 이름 brain) — 데스크톱은 우측 고정 도킹 패널, 모바일은 상위 탭 화면으로 그린다.
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, X } from 'lucide-react'
+import { ChevronLeft, Columns2, GitBranch, X } from 'lucide-react'
 import markUrl from '../../assets/aether-chamding-mark.png'
 import { C, MS, R } from '../../design/tokens'
 import { useT } from '../../lib/i18n'
@@ -11,11 +11,12 @@ import { BRAIN_TABS } from './brainTabList'
 import { BrainChrome } from './BrainChrome'
 import { useBrainChrome } from './useBrainChrome'
 import { useScrollCollapse } from '../shell/useScrollCollapse'
-import { ReviewView } from './ReviewView'
-import { QueueView } from './QueueView'
-import { projectLabel } from './helpers'
+import { ProjectChangesView } from './ProjectChangesView'
+import { CompareSheet } from './CompareSheet'
+import { useProjectChanges } from './useProjectChanges'
+import { toBrainTab } from '../../lib/brain'
 
-/** 데스크톱 우측에 토글로 도킹되는 3번째 패널("목록 | 대화 | 검토"). */
+/** 데스크톱 우측에 토글로 도킹되는 3번째 패널("목록 | 대화 | 프로젝트"). */
 export function BrainDockedPanel() {
   const s = useStore()
   const { mounted, closing } = useExitAnim(!s.isNarrow && s.brainOpen, MS.out)
@@ -36,7 +37,7 @@ export function BrainDockedPanel() {
   )
 }
 
-/** 모바일 상위 화면의 '검토' 탭 본문. */
+/** 모바일 상위 화면의 '프로젝트' 탭 본문. */
 export function BrainMobileView() {
   return (
     <BrainChrome trackScroll>
@@ -55,7 +56,10 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
   const t = useT()
   const { back, scroller } = useBrainChrome()
   const docked = mode === 'docked'
-  const tab = s.brainTab
+  const tab = toBrainTab(s.brainTab)
+  const pc = useProjectChanges()
+  const [compareOpen, setCompareOpen] = useState(false)
+  const canCompare = s.sessions.filter((x) => !x.archivedAt).length >= 2
   const showTabs = BRAIN_TABS.length > 1
   const scrollerRef = useRef<HTMLDivElement>(null)
   const asideRef = useRef<HTMLElement>(null)
@@ -127,15 +131,34 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
               <img src={markUrl} alt="" width={24} height={24} style={{ display: 'block', flexShrink: 0, borderRadius: 6 }} />
               <div className="min-w-0 flex-1">
                 <div className="truncate" style={{ fontWeight: 700, color: C.label, fontSize: docked ? 15 : 18, letterSpacing: '-0.015em', lineHeight: 1.25 }}>
-                  {t('brain.header.title')}
+                  {pc.data?.projectName || t('brain.header.title')}
                 </div>
-                {docked && (
-                  <div className="truncate" style={{ fontSize: 11.5, color: C.label3, marginTop: 1 }}>
-                    {projectLabel(s, t)}
-                  </div>
+                {pc.data?.isGit && pc.data.branch && (
+                  <span
+                    className="inline-flex items-center"
+                    aria-label={t('project.branchLabel', { name: pc.data.branch })}
+                    style={{ maxWidth: '100%', gap: 4, marginTop: 2, padding: '1px 8px', borderRadius: R.full, background: C.tintSoft, color: C.tint, fontSize: 11.5, fontWeight: 600 }}
+                  >
+                    <GitBranch size={12} aria-hidden style={{ flexShrink: 0 }} />
+                    <span className="truncate">{pc.data.branch}</span>
+                  </span>
                 )}
               </div>
             </div>
+          )}
+          {canCompare && (
+            <IconButton
+              type="button"
+              label={t('brain.compare.title')}
+              title={t('brain.compare.title')}
+              size={30}
+              color={C.label2}
+              lift={false}
+              className="press icon-ghost hit-44"
+              onClick={() => setCompareOpen(true)}
+            >
+              <Columns2 size={16} />
+            </IconButton>
           )}
           {docked && (
             <IconButton
@@ -176,9 +199,21 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
       >
         <div className="scroll-glass-fade" aria-hidden />
         <div key={tab} className={dir} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
-          {tab === 'queue' ? <QueueView docked={docked} /> : <ReviewView docked={docked} />}
+          {tab === 'changes' ? <ProjectChangesView key={pc.execId ?? ''} pc={pc} docked={docked} /> : <ComingSoon />}
         </div>
       </div>
+      {compareOpen && <CompareSheet onClose={() => setCompareOpen(false)} />}
     </aside>
+  )
+}
+
+/** 파일·실행·메모 탭 자리. 각 탭이 생기면 이 안내를 그 탭 화면으로 바꾼다. */
+function ComingSoon() {
+  const t = useT()
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center" style={{ gap: 4, padding: 24, textAlign: 'center' }}>
+      <div style={{ fontSize: 15, fontWeight: 600, color: C.label }}>{t('project.soon.title')}</div>
+      <div style={{ fontSize: 13, color: C.label2 }}>{t('project.soon.desc')}</div>
+    </div>
   )
 }

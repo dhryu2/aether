@@ -1,7 +1,7 @@
 // 여러 AI 동시 실행 결과 비교 창 — 팬아웃 묶음이나 임의 2~4개 세션의 검토 요약을 나란히 비교한다.
 import { useEffect, useMemo, useState } from 'react'
 import { Columns2, X } from 'lucide-react'
-import type { ReviewDetailResponse, ReviewRow } from '@shared/brain'
+import type { ReviewDetailResponse } from '@shared/brain'
 import { api } from '../../lib/api'
 import { loadFanoutGroups } from '../../lib/fanoutStart'
 import { actions, providerName, useStore } from '../../lib/store'
@@ -10,7 +10,7 @@ import { useT } from '../../lib/i18n'
 import { C, FONT, R, SH, Z, alpha } from '../../design/tokens'
 import { Button, IconButton, Skeleton } from '../ui'
 
-export function CompareSheet({ rows, onClose }: { rows: readonly ReviewRow[]; onClose: () => void }) {
+export function CompareSheet({ onClose }: { onClose: () => void }) {
   const s = useStore()
   const t = useT()
   useEscape(true, onClose)
@@ -26,12 +26,15 @@ export function CompareSheet({ rows, onClose }: { rows: readonly ReviewRow[]; on
     return null
   }, [fanoutGroups, s.sessions])
 
-  // 후보 목록: 검토함 행 + 최신 팬아웃 세션 합집합
+  // 후보 목록: 보관하지 않은 최근 세션 20개 + 최신 팬아웃 세션 합집합
   const candidates = useMemo(() => {
     const map = new Map<string, { id: string; title: string; provider: string }>()
-    for (const r of rows) {
-      const sess = s.sessions.find((x) => x.id === r.id)
-      map.set(r.id, { id: r.id, title: r.title || t('brain.review.untitled'), provider: sess?.provider ?? '' })
+    const recent = s.sessions
+      .filter((x) => !x.archivedAt)
+      .sort((a, b) => (b.lastActivityAt ?? b.createdAt) - (a.lastActivityAt ?? a.createdAt))
+      .slice(0, 20)
+    for (const sess of recent) {
+      map.set(sess.id, { id: sess.id, title: sess.displayName || t('brain.review.untitled'), provider: sess.provider })
     }
     if (latestFanout) {
       for (const id of latestFanout.sessionIds) {
@@ -41,7 +44,7 @@ export function CompareSheet({ rows, onClose }: { rows: readonly ReviewRow[]; on
       }
     }
     return [...map.values()]
-  }, [rows, latestFanout, s.sessions, t])
+  }, [latestFanout, s.sessions, t])
 
   const [picked, setPicked] = useState<string[]>(() => {
     if (latestFanout) return latestFanout.sessionIds

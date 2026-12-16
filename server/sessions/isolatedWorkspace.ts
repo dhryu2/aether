@@ -120,6 +120,16 @@ async function gitEnvAsync(cwd: string): Promise<NodeJS.ProcessEnv> {
   return guardedEnvFrom(stdout);
 }
 
+/**
+ * 보호 환경(훅·fsmonitor·필터 차단)에서 git을 돌리는 비동기 실행기. 필터 목록은 한 번만 읽어 재사용한다.
+ * 인자는 배열로만 받고, 경로가 옵션으로 읽히지 않게 --literal-pathspecs를 앞에 붙인다. 실패하면 던진다(error.code가 종료 코드).
+ */
+export async function guardedGitRunner(cwd: string) {
+  const env = await gitEnvAsync(cwd);
+  return async (args: string[], opts: { timeout?: number; maxBuffer?: number } = {}): Promise<string> =>
+    (await execFileP(gitBin(), ["--literal-pathspecs", ...args], { cwd, encoding: "utf8", timeout: opts.timeout ?? 8_000, env, maxBuffer: opts.maxBuffer ?? 16 * 1024 * 1024 })).stdout;
+}
+
 // configCwd: 조건부 include는 위치에 따라 달라지므로 필터가 실제로 도는 폴더 기준으로 목록을 읽는다.
 function git(args: string[], cwd: string, configCwd = cwd): string {
   return execFileSync(gitBin(), args, { cwd, encoding: "utf8", timeout: 60_000, env: gitEnv(configCwd) }).trim();

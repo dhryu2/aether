@@ -4,7 +4,14 @@ import type { SearchHit } from '@shared/brain'
 
 export type { CompactedSession, DeletedSessionRow, SearchHit } from '@shared/brain'
 
-export type BrainTab = 'review' | 'queue'
+export type BrainTab = 'changes' | 'files' | 'run' | 'notes'
+
+const BRAIN_TAB_IDS: readonly BrainTab[] = ['changes', 'files', 'run', 'notes']
+
+/** 모르는 값(옛 탭 이름 등)은 '변경'으로 떨어뜨린다. */
+export function toBrainTab(v: unknown): BrainTab {
+  return BRAIN_TAB_IDS.find((id) => id === v) ?? 'changes'
+}
 
 /** 오늘 0시(로컬 시각)의 밀리초. 검색 기간 "오늘"의 시작이다. */
 export function startOfLocalDay(now = Date.now()): number {

@@ -52,7 +52,7 @@ type Computed = { summary: ReviewSummary; lastSeq: number; partial: boolean };
 const cache = new Map<string, Computed>();
 
 /** 검토 위치 이후의 원본 사건을 읽는다(숨긴 구간 제외, 최대 MAX_EVENTS건). 요약과 파일 diff가 같은 범위를 본다. */
-function readRange(id: string, reviewedSeq: number, diskLast: number) {
+export function readRange(id: string, reviewedSeq: number, diskLast: number) {
   const page = readEventsPage(id, diskLast + 1, MAX_EVENTS);
   const ranges = sessionManager.hiddenRangesOf(id);
   const codec = sessionManager.codecOf(id);
@@ -61,7 +61,7 @@ function readRange(id: string, reviewedSeq: number, diskLast: number) {
   return { page, codec, raw, partial: page.hasOlder && first > reviewedSeq + 1 };
 }
 
-function compute(id: string, reviewedSeq: number): Computed {
+export function compute(id: string,reviewedSeq: number): Computed {
   const diskLast = lastSeqFromDisk(id);
   const key = `${id}:${reviewedSeq}:${diskLast}`;
   const hit = cache.get(key);

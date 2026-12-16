@@ -1,0 +1,60 @@
+/**
+ * 프로젝트 패널 REST 응답 모양.
+ *
+ * 세션 작업 폴더의 변경 사항(Git 저장소면 상태·스테이징·커밋, 아니면 세션이 고친 파일)을
+ * 서버가 JSON으로 주는 형태다. 화면과 서버가 이 파일만 본다.
+ */
+import type { MutationPreview } from "./http";
+
+export type ProjectTab = "changes" | "files" | "run" | "notes";
+
+/** M 수정, A 추가, D 삭제, R 이름 변경, U 충돌, ? 추적 안 함. */
+export type ProjectGitStatusCode = "M" | "A" | "D" | "R" | "U" | "?";
+
+export type ProjectGitFile = {
+  /** 작업 폴더 기준 상대 경로이고 구분자는 `/`다. */
+  path: string;
+  status: ProjectGitStatusCode;
+  staged: boolean;
+  additions?: number;
+  deletions?: number;
+  /** 이름이 바뀐 파일의 이전 경로. */
+  oldPath?: string;
+};
+
+export type ProjectGitCommit = {
+  hash: string;
+  shortHash: string;
+  subject: string;
+  /** 커밋 시각(ms). */
+  at: number;
+  author: string;
+};
+
+export type ProjectChangesResponse = {
+  sessionId: string;
+  cwd: string;
+  projectName: string;
+  isGit: boolean;
+  /** 작업 폴더가 홈 폴더 자체인 경우. */
+  isHome: boolean;
+  branch?: string;
+  ahead?: number;
+  behind?: number;
+  staged: ProjectGitFile[];
+  unstaged: ProjectGitFile[];
+  untracked: ProjectGitFile[];
+  recentCommits: ProjectGitCommit[];
+  /** 이 세션이 고친 파일(세션 기록 기준). */
+  sessionFiles: { path: string; seq: number }[];
+};
+
+/** git: 저장소 diff, record: 세션 기록의 수정 내용, none: 보여 줄 변경 없음. */
+export type ProjectFileDiffResponse = {
+  path: string;
+  source: "git" | "record" | "none";
+  staged?: boolean;
+  edits: MutationPreview[];
+};
+
+export type ProjectGitActionResponse = { ok: true; commitHash?: string };

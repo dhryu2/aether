@@ -4,7 +4,7 @@ import { createStorageErrorReporter } from '../lib/errors'
 //   맨 아래에 Agent Brain(참딩)과 설정을 둔다(예전엔 상단바에 있었다).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { Check, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquareTerminal, TextSearch, X, type LucideIcon } from 'lucide-react'
+import { Check, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, FolderGit2, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquareTerminal, TextSearch, X, type LucideIcon } from 'lucide-react'
 import { actions, chromeSessionId, getState, sessionTurn, useStore } from '../lib/store'
 import { inboxRows } from '../lib/activityInbox'
 import { ConnectionIndicator } from './ConnectionIndicator'
@@ -608,12 +608,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
               className="brain-orb press icon-ghost hit-44 relative inline-flex items-center justify-center"
               style={{ width: 38, height: 38, borderRadius: R.full, border: 'none', background: s.brainOpen ? C.tintSoft : 'transparent', cursor: 'pointer' }}
             >
-              <img src={chamdingUrl} width={26} height={26} alt="" aria-hidden style={{ display: 'block', objectFit: 'contain' }} />
-              {s.reviewCount > 0 && (
-                <span className="count-badge" style={{ position: 'absolute', top: 0, right: 0, background: C.attn }}>
-                  {s.reviewCount > 99 ? '99+' : s.reviewCount}
-                </span>
-              )}
+              <FolderGit2 size={20} aria-hidden style={{ color: s.brainOpen ? C.tint : C.label2 }} />
             </button>
             <IconButton
               type="button"
@@ -896,7 +891,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
       </div>
       </div>
 
-      {/* 참딩이 앉는 자리. 확인하지 않은 검토 항목이 있으면 주황 숫자를 붙인다. 모바일 전체 화면은 하단 탭 막대에 검토가 있으므로 생략. */}
+      {/* 프로젝트 패널을 여는 자리. 모바일 전체 화면은 하단 탭 막대에 프로젝트가 있으므로 생략. */}
       {!fullScreen && (
       <div className="flex items-center" style={{ flexShrink: 0, gap: 8, paddingTop: 10, borderTop: `0.5px solid ${C.sep}` }}>
         <button
@@ -920,13 +915,8 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
             background: !narrow && s.brainOpen ? C.tintSoft : undefined,
           }}
         >
-          <img src={chamdingUrl} width={28} height={28} alt="" aria-hidden style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />
+          <FolderGit2 size={20} aria-hidden style={{ flexShrink: 0, marginLeft: 6, color: !narrow && s.brainOpen ? C.tint : C.label2 }} />
           <span className="truncate">{t('nav.topbar.brain')}</span>
-          {s.reviewCount > 0 && (
-            <span className="count-badge" style={{ background: C.attn }}>
-              {s.reviewCount > 99 ? '99+' : s.reviewCount}
-            </span>
-          )}
         </button>
         <span style={{ flex: 1 }} />
         <IconButton

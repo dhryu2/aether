@@ -70,10 +70,7 @@ export default function App() {
   const title = tabTitle(s.rooms, s.presenceLive)
   useEffect(() => { if (document.title !== title) document.title = title }, [title])
   useEffect(() => {
-    if (!s.booting) {
-      void actions.refreshReviewCount()
-      void actions.refreshFileConflicts()
-    }
+    if (!s.booting) void actions.refreshFileConflicts()
   }, [s.booting])
 
   // 칸 수는 대화 영역(목록 기둥·도킹 패널을 뺀 폭·높이)으로 정한다.

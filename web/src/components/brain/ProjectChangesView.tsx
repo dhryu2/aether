@@ -1,0 +1,445 @@
+// 프로젝트 패널 「변경」 탭. Git 저장소면 스테이징·되돌리기·커밋까지, 아니면 이 세션이 고친 파일만 보여 준다.
+//   변경 데이터는 부모가 useProjectChanges로 읽어 내려 준다(헤더와 한 번만 읽고 나눠 쓴다).
+//   세션이 바뀌면 부모가 key를 바꿔 펼침·입력 상태가 함께 초기화된다.
+import { useEffect, useState, type ReactNode } from 'react'
+import { ChevronDown, ChevronRight, ChevronUp, Minus, Plus, RefreshCw } from 'lucide-react'
+import type { ProjectChangesResponse, ProjectGitFile } from '@shared/project'
+import { C, FONT, R } from '../../design/tokens'
+import { api } from '../../lib/api'
+import { errMsg } from '../../lib/errors'
+import { relTime } from '../../lib/format'
+import { useT } from '../../lib/i18n'
+import {
+  DISCARD_ARM_MS,
+  RECENT_COMMIT_LIMIT,
+  canCommit,
+  changeGroups,
+  changeKey,
+  changedFileCount,
+  discardStep,
+  isUntracked,
+  mentionText,
+  splitPath,
+  statusBadge,
+  suggestStageAll,
+  type BadgeTone,
+  type ChangeGroupId,
+} from '../../lib/projectChanges'
+import { actions } from '../../lib/store'
+import { Button, Collapse, IconButton, Skeleton } from '../ui'
+import { RowLine } from './Bits'
+import { ProjectDiff } from './ProjectDiff'
+import { useBrainChrome } from './useBrainChrome'
+import type { ProjectChanges } from './useProjectChanges'
+
+const TONE: Record<BadgeTone, { fg: string; bg: string }> = {
+  attn: { fg: C.attn, bg: C.attnSoft },
+  ok: { fg: C.ok, bg: C.okSoft },
+  del: { fg: C.del, bg: C.delSoft },
+  tint: { fg: C.tint, bg: C.tintSoft },
+}
+
+const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const
+const linkBtn = { minHeight: 44, padding: '0 4px', border: 'none', background: 'transparent', color: C.tint, fontSize: 14, cursor: 'pointer' } as const
+
+export function ProjectChangesView({ pc, docked }: { pc: ProjectChanges; docked: boolean }) {
+  const t = useT()
+  const { registerScroller } = useBrainChrome()
+  const { data } = pc
+  return (
+    <div
+      ref={registerScroller}
+      className="flex flex-col"
+      style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 12, paddingBottom: docked ? 4 : 96 }}
+    >
+      {!pc.execId ? (
+        <div style={{ ...note, padding: '24px 4px', textAlign: 'center' }}>{t('project.empty.noSession')}</div>
+      ) : !data ? (
+        pc.failed ? (
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, padding: '8px 4px' }}>
+            <div style={note}>{t('project.loadFailed')}</div>
+            <Button tone="gray" height={44} onClick={() => void pc.reload()}>{t('project.retry')}</Button>
+          </div>
+        ) : (
+          <div role="status" aria-label={t('brain.loading')} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '4px 4px' }}>
+            <Skeleton width="60%" height={18} radius={6} />
+            <Skeleton width="100%" height={44} radius={R.field} />
+            <Skeleton width="100%" height={44} radius={R.field} />
+          </div>
+        )
+      ) : (
+        <Loaded pc={pc} data={data} execId={pc.execId} />
+      )}
+    </div>
+  )
+}
+
+function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChangesResponse; execId: string }) {
+  const t = useT()
+  const [open, setOpen] = useState<string[]>([])
+  const [pending, setPending] = useState<string[]>([])
+  const [armed, setArmed] = useState<string | null>(null)
+  const [message, setMessage] = useState('')
+  const [recentOpen, setRecentOpen] = useState(false)
+
+  // 되돌리기 확인은 몇 초 뒤 저절로 취소된다.
+  useEffect(() => {
+    if (!armed) return
+    const timer = setTimeout(() => setArmed(null), DISCARD_ARM_MS)
+    return () => clearTimeout(timer)
+  }, [armed])
+
+  const toggle = (key: string) => {
+    setOpen((cur) => (cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]))
+    setArmed(null)
+  }
+  const notify = (title: string) => actions.showNotice({ title })
+
+  /** 같은 키의 동작이 끝나기 전에는 다시 못 누른다. 실패하면 서버 오류 문구를 알림으로 띄운다. */
+  async function run(key: string, fn: () => Promise<unknown>): Promise<boolean> {
+    if (pending.includes(key)) return false
+    setPending((p) => [...p, key])
+    try {
+      await fn()
+      await pc.reload()
+      return true
+    } catch (e) {
+      notify(errMsg(e))
+      return false
+    } finally {
+      setPending((p) => p.filter((k) => k !== key))
+    }
+  }
+
+  const committing = pending.includes('commit')
+  const bulkBusy = pending.some((k) => k.startsWith('bulk:'))
+
+  async function commit() {
+    if (!canCommit(message, data.staged.length, committing)) return
+    const text = message.trim()
+    const done: { hash?: string } = {}
+    const ok = await run('commit', async () => { done.hash = (await api.projectCommit(execId, text)).commitHash })
+    if (!ok) return
+    setMessage('')
+    actions.showNotice({ title: t('project.commit.done'), message: done.hash?.slice(0, 7) })
+  }
+
+  const groups = changeGroups(data)
+  const total = changedFileCount(data)
+  const rowProps = { execId, roomId: pc.roomId, rev: pc.rev, open, armed, pending, bulkBusy }
+
+  return (
+    <>
+      <div className="flex items-center" style={{ gap: 8, minHeight: 44 }}>
+        <div className="tabular-nums" style={{ ...note, flex: 1, minWidth: 0 }}>
+          {data.isGit
+            ? (data.ahead || data.behind)
+              ? t('project.aheadBehind', { ahead: data.ahead ?? 0, behind: data.behind ?? 0 })
+              : t('project.changeCount', { n: total })
+            : t('project.nonGit.note')}
+        </div>
+        <IconButton
+          type="button"
+          label={t('project.refresh')}
+          title={t('project.refresh')}
+          size={36}
+          color={C.label2}
+          lift={false}
+          className="press icon-ghost hit-44"
+          onClick={() => void pc.reload()}
+        >
+          <RefreshCw size={16} className={pc.loading ? 'spin' : undefined} />
+        </IconButton>
+      </div>
+      {pc.failed && <div style={{ ...note, color: C.attn }}>{t('project.staleFailed')}</div>}
+
+      {data.isGit ? (
+        <>
+          {total > 0 ? (
+            <>
+              <CommitBox
+                message={message}
+                onMessage={setMessage}
+                stagedCount={data.staged.length}
+                committing={committing}
+                onCommit={() => void commit()}
+                quickStage={suggestStageAll(data) && (
+                  <Button
+                    tone="gray"
+                    height={44}
+                    disabled={bulkBusy}
+                    onClick={() => void run('bulk:all', () => api.projectStage(execId, { all: true }))}
+                  >
+                    {t('project.commit.stageAllQuick')}
+                  </Button>
+                )}
+              />
+              {groups.map((g) => (
+                <section key={g.id} aria-label={t(`project.group.${g.id}`)}>
+                  <div className="flex items-center" style={{ gap: 8, minHeight: 44, padding: '0 4px' }}>
+                    <h3 style={{ margin: 0, flex: 1, minWidth: 0, fontSize: 13, fontWeight: 600, color: C.label2 }}>
+                      {t(`project.group.${g.id}`)}
+                      <span className="tabular-nums" style={{ marginLeft: 6, color: C.label3, fontWeight: 500 }}>{g.files.length}</span>
+                    </h3>
+                    <button
+                      type="button"
+                      className="press"
+                      disabled={bulkBusy}
+                      style={{ ...linkBtn, opacity: bulkBusy ? 0.5 : 1 }}
+                      onClick={() => void run(`bulk:${g.id}`, () => g.id === 'staged'
+                        ? api.projectUnstage(execId, { all: true })
+                        : api.projectStage(execId, { paths: g.files.map((f) => f.path) }))}
+                    >
+                      {g.id === 'staged' ? t('project.group.unstageAll') : t('project.group.stageAll')}
+                    </button>
+                  </div>
+                  <div style={{ background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>
+                    {g.files.map((f, i) => (
+                      <FileRow
+                        key={changeKey(g.id, f.path)}
+                        {...rowProps}
+                        index={i}
+                        group={g.id}
+                        file={f}
+                        onToggle={toggle}
+                        onArm={setArmed}
+                        run={run}
+                      />
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </>
+          ) : (
+            <div style={{ ...note, padding: '16px 4px', textAlign: 'center' }}>{t('project.empty.noChanges')}</div>
+          )}
+          <RecentCommits commits={data.recentCommits} open={recentOpen} onToggle={() => setRecentOpen((v) => !v)} />
+        </>
+      ) : data.sessionFiles.length === 0 ? (
+        <div style={{ ...note, padding: '16px 4px', textAlign: 'center' }}>{t('project.nonGit.empty')}</div>
+      ) : (
+        <div style={{ background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>
+          {data.sessionFiles.map((f, i) => (
+            <FileRow
+              key={f.path}
+              {...rowProps}
+              index={i}
+              group="unstaged"
+              file={{ path: f.path, status: 'M', staged: false }}
+              plain
+              onToggle={toggle}
+              onArm={setArmed}
+              run={run}
+            />
+          ))}
+        </div>
+      )}
+    </>
+  )
+}
+
+function CommitBox({ message, onMessage, stagedCount, committing, onCommit, quickStage }: {
+  message: string
+  onMessage: (v: string) => void
+  stagedCount: number
+  committing: boolean
+  onCommit: () => void
+  quickStage: ReactNode
+}) {
+  const t = useT()
+  const ready = canCommit(message, stagedCount, committing)
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <div className="flex items-center" style={{ gap: 8 }}>
+        <input
+          aria-label={t('project.commit.label')}
+          aria-describedby={stagedCount === 0 ? 'project-commit-hint' : undefined}
+          placeholder={t('project.commit.placeholder')}
+          value={message}
+          disabled={committing}
+          maxLength={200}
+          onChange={(e) => onMessage(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault()
+              onCommit()
+            }
+          }}
+          style={{ flex: 1, minWidth: 0, height: 44, padding: '0 12px', border: 'none', borderRadius: R.field, background: C.fill, color: C.label, fontSize: 15, fontFamily: 'inherit' }}
+        />
+        <Button tone="primary" height={44} disabled={!ready} onClick={onCommit}>
+          {committing ? t('project.commit.running') : t('project.commit.button')}
+        </Button>
+      </div>
+      {stagedCount === 0 && (
+        <div id="project-commit-hint" style={{ ...note, fontSize: 12.5, color: C.label3 }}>{t('project.commit.needStage')}</div>
+      )}
+      {quickStage && <div style={{ display: 'flex' }}>{quickStage}</div>}
+    </div>
+  )
+}
+
+function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, group, file, plain, onToggle, onArm, run }: {
+  execId: string
+  roomId: string | null
+  rev: number
+  open: string[]
+  armed: string | null
+  pending: string[]
+  bulkBusy: boolean
+  index: number
+  group: ChangeGroupId
+  file: ProjectGitFile
+  /** Git 밖 폴더의 세션 기록 행. 상태 배지와 스테이징, 되돌리기를 그리지 않는다. */
+  plain?: boolean
+  onToggle: (key: string) => void
+  onArm: (key: string | null) => void
+  run: (key: string, fn: () => Promise<unknown>) => Promise<boolean>
+}) {
+  const t = useT()
+  const key = changeKey(group, file.path)
+  const expanded = open.includes(key)
+  const busy = pending.includes(key) || bulkBusy
+  const { name, dir } = splitPath(file.path)
+  const badge = statusBadge(file.status)
+  const tone = TONE[badge.tone]
+  const staged = group === 'staged'
+  const stats = file.additions || file.deletions
+  const untracked = isUntracked(file)
+  const body = `project-row-${index}-${group}`
+
+  return (
+    <div>
+      <RowLine index={index} />
+      <div className="flex items-center" style={{ gap: 4, paddingRight: 6 }}>
+        <button
+          type="button"
+          className="press"
+          aria-expanded={expanded}
+          aria-controls={body}
+          onClick={() => onToggle(key)}
+          style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '8px 8px 8px 12px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', color: C.label }}
+        >
+          {expanded ? <ChevronDown size={16} aria-hidden style={{ flexShrink: 0, color: C.label3 }} /> : <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: C.label3 }} />}
+          {!plain && (
+            <span
+              role="img"
+              aria-label={t(badge.labelKey)}
+              style={{ flexShrink: 0, width: 22, height: 22, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', borderRadius: 6, background: tone.bg, color: tone.fg, fontSize: 12, fontWeight: 700, fontFamily: FONT.mono }}
+            >
+              {badge.letter}
+            </span>
+          )}
+          <span style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <span className="truncate" style={{ fontSize: 14, fontWeight: 500 }}>{name}</span>
+            {dir && <span className="truncate" style={{ fontSize: 12, color: C.label3, fontFamily: FONT.mono, fontVariantLigatures: 'none' }}>{dir}</span>}
+          </span>
+          {!!stats && (
+            <span className="tabular-nums" aria-label={t('project.row.stats', { a: file.additions ?? 0, d: file.deletions ?? 0 })} style={{ flexShrink: 0, fontSize: 12, display: 'flex', gap: 6 }}>
+              <span style={{ color: C.ok }}>+{file.additions ?? 0}</span>
+              <span style={{ color: C.del }}>-{file.deletions ?? 0}</span>
+            </span>
+          )}
+        </button>
+        {!plain && (
+          <IconButton
+            type="button"
+            label={t(staged ? 'project.row.unstage' : 'project.row.stage', { name })}
+            title={t(staged ? 'project.row.unstage' : 'project.row.stage', { name })}
+            size={36}
+            color={C.label2}
+            lift={false}
+            disabled={busy}
+            className="press icon-ghost hit-44"
+            onClick={() => void run(key, () => staged
+              ? api.projectUnstage(execId, { paths: [file.path] })
+              : api.projectStage(execId, { paths: [file.path] }))}
+          >
+            {staged ? <Minus size={16} /> : <Plus size={16} />}
+          </IconButton>
+        )}
+      </div>
+      <Collapse open={expanded} id={body}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 14px 8px' }}>
+          <div className="flex flex-wrap items-center" style={{ columnGap: 12, rowGap: 0 }}>
+            <button type="button" className="press" style={linkBtn} onClick={() => actions.openFileViewer(execId, file.path)}>
+              {t('project.row.openFile')}
+            </button>
+            <button
+              type="button"
+              className="press"
+              style={linkBtn}
+              disabled={!roomId}
+              onClick={() => actions.editMessage(mentionText(file.path), roomId ?? undefined)}
+            >
+              {t('project.row.instruct')}
+            </button>
+            {!plain && !staged && armed !== key && (
+              <button type="button" className="press" style={{ ...linkBtn, color: C.del }} disabled={busy} onClick={() => onArm(discardStep(armed, key).armed)}>
+                {t('project.row.discard')}
+              </button>
+            )}
+          </div>
+          {!plain && !staged && armed === key && (
+            <div role="alert" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: 10, borderRadius: R.field, background: C.delSoft }}>
+              <div style={{ ...note, color: C.del }}>{t(untracked ? 'project.row.discardWarnUntracked' : 'project.row.discardWarn')}</div>
+              <div className="flex" style={{ gap: 8 }}>
+                <Button
+                  tone="danger"
+                  height={44}
+                  disabled={busy}
+                  onClick={() => {
+                    if (!discardStep(armed, key).run) return
+                    onArm(null)
+                    void run(key, () => api.projectDiscard(execId, { path: file.path, untracked }))
+                  }}
+                >
+                  {t('project.row.discardConfirm')}
+                </Button>
+                <Button tone="gray" height={44} onClick={() => onArm(null)}>{t('project.row.discardCancel')}</Button>
+              </div>
+            </div>
+          )}
+        </div>
+        <ProjectDiff sessionId={execId} path={file.path} staged={staged} rev={rev} />
+      </Collapse>
+    </div>
+  )
+}
+
+function RecentCommits({ commits, open, onToggle }: { commits: ProjectChangesResponse['recentCommits']; open: boolean; onToggle: () => void }) {
+  const t = useT()
+  return (
+    <section>
+      <button
+        type="button"
+        className="press flex items-center"
+        aria-expanded={open}
+        aria-controls="project-recent"
+        onClick={onToggle}
+        style={{ gap: 6, width: '100%', minHeight: 44, padding: '0 4px', border: 'none', background: 'transparent', color: C.label2, fontSize: 13, fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
+      >
+        {open ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+        {t('project.recent.title')}
+      </button>
+      <Collapse open={open} id="project-recent">
+        {commits.length === 0 ? (
+          <div style={{ ...note, padding: '4px 4px 12px' }}>{t('project.recent.empty')}</div>
+        ) : (
+          <ul style={{ listStyle: 'none', margin: 0, padding: 0, background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>
+            {commits.slice(0, RECENT_COMMIT_LIMIT).map((c, i) => (
+              <li key={c.hash}>
+                <RowLine index={i} />
+                <div className="flex items-baseline" style={{ gap: 8, minHeight: 44, padding: '10px 12px' }}>
+                  <span style={{ flexShrink: 0, fontSize: 12, color: C.tint, fontFamily: FONT.mono }}>{c.shortHash}</span>
+                  <span className="truncate" style={{ flex: 1, minWidth: 0, fontSize: 14, color: C.label }}>{c.subject}</span>
+                  <span style={{ flexShrink: 0, fontSize: 12, color: C.label3 }}>{relTime(c.at)}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Collapse>
+    </section>
+  )
+}

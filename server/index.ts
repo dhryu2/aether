@@ -34,6 +34,7 @@ import { providersRouter } from "./routes/providers";
 import { searchRouter } from "./routes/search";
 import { reviewRouter } from "./routes/review";
 import { projectRouter } from "./routes/project";
+import { projectCommandRunner } from "./sessions/projectCommands";
 import { streamRouter } from "./routes/stream";
 import { terminalRouter } from "./routes/terminal";
 import { presenceRouter } from "./routes/presence";
@@ -88,6 +89,7 @@ async function shutdown(code = 0) {
   shuttingDown = true;
   // 정리 중 무엇이 실패해도 프로세스는 끝나야 한다. shuttingDown 때문에 다시 부를 수 없어, 여기서 못 끝내면 서버가 영구히 남는다.
   try {
+    projectCommandRunner.disposeAll(); // 「실행」 탭 명령 프로세스가 고아로 남지 않게
     const terminalsDone = sessionManager.stopAllTerminals(); // 세션 interrupt와 같은 대기 안에서 함께 끝낸다
     sessionManager.noteRestartCut();
     const sessions = sessionManager.all();

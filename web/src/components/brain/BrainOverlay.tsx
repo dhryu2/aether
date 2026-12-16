@@ -14,6 +14,7 @@ import { useScrollCollapse } from '../shell/useScrollCollapse'
 import { ProjectChangesView } from './ProjectChangesView'
 import { ProjectFilesView } from './ProjectFilesView'
 import { ProjectNotesView } from './ProjectNotesView'
+import { ProjectRunView } from './ProjectRunView'
 import { defaultProjectTab } from '../../lib/projectNotes'
 import { CompareSheet } from './CompareSheet'
 import { useProjectChanges } from './useProjectChanges'
@@ -218,21 +219,10 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
           {tab === 'changes' ? <ProjectChangesView key={pc.execId ?? ''} pc={pc} docked={docked} />
             : tab === 'files' ? <ProjectFilesView key={pc.execId ?? ''} pc={pc} docked={docked} />
             : tab === 'notes' ? <ProjectNotesView key={pc.execId ?? ''} pc={pc} docked={docked} />
-            : <ComingSoon />}
+            : <ProjectRunView key={pc.execId ?? ''} pc={pc} docked={docked} />}
         </div>
       </div>
       {compareOpen && <CompareSheet onClose={() => setCompareOpen(false)} />}
     </aside>
-  )
-}
-
-/** 실행 탭 자리. 각 탭이 생기면 이 안내를 그 탭 화면으로 바꾼다. */
-function ComingSoon() {
-  const t = useT()
-  return (
-    <div className="flex flex-1 flex-col items-center justify-center" style={{ gap: 4, padding: 24, textAlign: 'center' }}>
-      <div style={{ fontSize: 15, fontWeight: 600, color: C.label }}>{t('project.soon.title')}</div>
-      <div style={{ fontSize: 13, color: C.label2 }}>{t('project.soon.desc')}</div>
-    </div>
   )
 }

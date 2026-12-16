@@ -88,6 +88,43 @@ export type ProjectNotesSaveBody = {
   todos: ProjectTodoItem[];
 };
 
+export type ProjectCommandItem = {
+  id: string;
+  name: string;
+  command: string;
+};
+
+export type ProjectSuggestedCommand = {
+  name: string;
+  command: string;
+  source: "package.json" | "Makefile";
+};
+
+export type ProjectCommandsResponse = {
+  /** 정규화된 프로젝트 경로의 짧은 식별자(절대 경로는 노출하지 않는다). */
+  projectKey: string;
+  saved: ProjectCommandItem[];
+  suggested: ProjectSuggestedCommand[];
+  /** 이 세션에서 지금 실행 중인 명령. */
+  running?: { command: string; startedAt: number };
+};
+
+export type ProjectCommandsSaveBody = {
+  saved: ProjectCommandItem[];
+};
+
+export type ProjectCommandRunResult = {
+  command: string;
+  exitCode: number | null;
+  signal?: string;
+  timedOut: boolean;
+  cancelled: boolean;
+  /** stdout과 stderr를 합친 출력. 상한을 넘으면 앞부분만 남는다. */
+  output: string;
+  truncated: boolean;
+  durationMs: number;
+};
+
 export type ProjectTreeResponse = {
   /** 조회한 기준 상대 폴더 경로. 루트면 빈 문자열. */
   dir: string;

@@ -27,7 +27,7 @@ import type {
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
+import type { ProjectCommandRunResult, ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
@@ -432,6 +432,14 @@ export const api = {
   projectDiff: (id: string, path: string, staged: boolean) =>
     req<ProjectFileDiffResponse>(`/api/project/${encodeURIComponent(id)}/diff?path=${encodeURIComponent(path)}&staged=${staged ? 1 : 0}`),
   projectNotes: (id: string) => req<ProjectNotesResponse>(`/api/project/${encodeURIComponent(id)}/notes`),
+  projectCommands: (id: string) => req<ProjectCommandsResponse>(`/api/project/${encodeURIComponent(id)}/commands`),
+  saveProjectCommands: (id: string, body: ProjectCommandsSaveBody) =>
+    req<ProjectCommandsResponse>(`/api/project/${encodeURIComponent(id)}/commands`, { method: 'PUT', body: JSON.stringify(body) }),
+  // 서버가 최대 60초까지 기다리므로 요청 시간 제한을 그보다 길게 잡는다.
+  runProjectCommand: (id: string, command: string) =>
+    req<ProjectCommandRunResult>(`/api/project/${encodeURIComponent(id)}/commands/run`, { method: 'POST', body: JSON.stringify({ command }), timeoutMs: 65_000 }),
+  cancelProjectCommand: (id: string) =>
+    req<{ ok: true; cancelled: boolean }>(`/api/project/${encodeURIComponent(id)}/commands/run`, { method: 'DELETE' }),
   saveProjectNotes: (id: string, body: ProjectNotesSaveBody) =>
     req<ProjectNotesResponse>(`/api/project/${encodeURIComponent(id)}/notes`, { method: 'PUT', body: JSON.stringify(body) }),
   projectStage: (id: string, body: { paths?: string[]; all?: boolean }) =>

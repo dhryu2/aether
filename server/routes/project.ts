@@ -7,16 +7,19 @@
  *   POST /api/project/:id/git/discard  { path, untracked? }
  *   POST /api/project/:id/git/commit   { message }   → { ok, commitHash }
  *   GET/PUT /api/project/:id/notes     { markdown, todos } 프로젝트 메모. 데이터 폴더에만 저장한다
+ *   GET/PUT /api/project/:id/commands  저장한 명령 + package.json·Makefile에서 찾은 후보 + 실행 중인 명령
+ *   POST/DELETE /api/project/:id/commands/run  { command } 실행(최대 60초) / 실행 중인 명령 중단
  * 경로는 모두 세션 작업 폴더 기준이고, 폴더 밖이면 400이다. push는 없다.
  */
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import type { MutationPreview } from "../../shared/http";
-import type { ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse } from "../../shared/project";
+import type { ProjectCommandsResponse, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse } from "../../shared/project";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { commitProjectChanges, discardProjectPath, isHomeFolder, ProjectGitError, readProjectGitDiff, readProjectGitStatus, stageProjectPaths, unstageProjectPaths } from "../sessions/projectGit";
 import { parseNotesBody, readProjectNotes, writeProjectNotes } from "../sessions/projectNotes";
+import { detectSuggestedCommands, parseCommandsBody, projectCommandRunner, readSavedCommands, writeSavedCommands } from "../sessions/projectCommands";
 import { sessionManager } from "../sessions/SessionManager";
 import { fileEditPreview } from "../sessions/fileEdits";
 import { canonPath, isSecretTarget } from "../sessions/workspaceFiles";
@@ -165,5 +168,37 @@ projectRouter.get("/:id/notes", (req, res) =>
 projectRouter.put("/:id/notes", (req, res) =>
   withSession(req, res, "project.notes.write", async (item) => {
     res.json(writeProjectNotes(notesPath(item), parseNotesBody(req.body)));
+  }),
+);
+
+/** 저장 위치는 메모와 같이 원본 폴더 기준이고, 후보 감지와 실행은 세션의 작업 폴더에서 한다. */
+function commandsOf(item: Item): ProjectCommandsResponse {
+  const { key, saved } = readSavedCommands(notesPath(item));
+  const running = projectCommandRunner.runningOf(item.id);
+  return { projectKey: key, saved, suggested: detectSuggestedCommands(item.cwd), ...(running ? { running } : {}) };
+}
+
+projectRouter.get("/:id/commands", (req, res) =>
+  withSession(req, res, "project.commands.read", async (item) => {
+    res.json(commandsOf(item));
+  }),
+);
+
+projectRouter.put("/:id/commands", (req, res) =>
+  withSession(req, res, "project.commands.write", async (item) => {
+    writeSavedCommands(notesPath(item), parseCommandsBody(req.body));
+    res.json(commandsOf(item));
+  }),
+);
+
+projectRouter.post("/:id/commands/run", (req, res) =>
+  withSession(req, res, "project.commands.run", async (item) => {
+    res.json(await projectCommandRunner.run(item.id, item.cwd, (req.body as { command?: unknown } | undefined)?.command));
+  }),
+);
+
+projectRouter.delete("/:id/commands/run", (req, res) =>
+  withSession(req, res, "project.commands.cancel", async (item) => {
+    res.json({ ok: true, cancelled: projectCommandRunner.cancel(item.id) });
   }),
 );

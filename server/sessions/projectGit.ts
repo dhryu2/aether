@@ -16,7 +16,7 @@ import { canonPath, isSecretTarget } from "./workspaceFiles";
 
 /** 라우트가 문구 키와 상태 코드로 바꿔 답하는 오류. */
 export class ProjectGitError extends Error {
-  constructor(readonly status: 400 | 409, readonly key: "routes.files.pathInvalid" | "routes.project.messageEmpty" | "routes.project.nothingStaged" | "routes.project.protectedPath" | "routes.project.discardFailed" | "routes.project.gitFailed" | "routes.project.bodyInvalid") {
+  constructor(readonly status: 400 | 409, readonly key: "routes.files.pathInvalid" | "routes.project.messageEmpty" | "routes.project.nothingStaged" | "routes.project.protectedPath" | "routes.project.discardFailed" | "routes.project.gitFailed" | "routes.project.bodyInvalid" | "routes.project.commandBusy") {
     super(key);
   }
 }

@@ -482,6 +482,7 @@ export class CodexRuntime implements AgentRuntime {
     const bridge = await openKnowledgeBridge({
       sessionId: this.opts.sessionId,
       cwd: this.opts.cwd,
+      projectPath: this.opts.workspaceSource || this.opts.cwd,
       // 보조 모델은 이 세션 provider의 것이다 — 검색결과 요약이 Claude로 새면 안 된다(D6).
       services: this.backend.services,
       engine: this.provider,

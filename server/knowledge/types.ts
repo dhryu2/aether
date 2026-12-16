@@ -20,7 +20,7 @@ import type { ProviderServices } from "../providers/types";
  * 이 이름을 여기 적어 두는 이유는 부착 방식이 지식툴과 완전히 같기 때문이다 — 정의는 Codex adapter에만 있고
  * `buildKnowledgeTools()`는 이 이름을 만들지 않는다(Claude에는 native 우회가 이미 있다).
  */
-export type KnowledgeToolName = "session_search" | "ask_user" | "todo_update";
+export type KnowledgeToolName = "session_search" | "ask_user" | "todo_update" | "project_notes";
 
 /**
  * 3툴이 실제로 쓰는 인자 모양만 담은 최소 어휘(JSON Schema의 부분집합).
@@ -40,6 +40,8 @@ export type KnowledgeToolResult = { content: { type: "text"; text: string }[] };
 export type KnowledgeToolContext = {
   /** 이 세션의 작업 폴더. target="project" 계열 연산과 보조 모델 실행 컨텍스트. */
   cwd: string;
+  /** 프로젝트 기준 경로(작업 복사본 세션이면 원본 폴더). 생략하면 cwd를 쓴다. */
+  projectPath?: string;
   /** 이 세션 provider의 보조 모델(D6) — 검색결과 요약이 세션 provider를 따르게 하는 통로. */
   services: ProviderServices;
   /** 관측 카운터 내부 라벨. 모델 인자 아님. 화면 계약에 안 실음. */

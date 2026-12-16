@@ -273,6 +273,7 @@ export class ClaudeRuntime implements AgentRuntime {
     const { query, createSdkMcpServer, tool } = await loadClaudeSdk();
     const aetherMcp = opts.isolation ? undefined : await buildAetherMcpServer({ createSdkMcpServer, tool }, knowledgeTools, {
       cwd: opts.cwd,
+      projectPath: opts.workspaceSource || opts.cwd,
       services: claudeServices,
       sessionId: opts.sessionId,
       engine: this.provider,

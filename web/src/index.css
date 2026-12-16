@@ -380,6 +380,11 @@ a,
   outline: 2px solid var(--c-tint-fill);
   outline-offset: 2px;
 }
+/* 프로젝트 패널 입력칸 초점 — 바깥 outline은 스크롤 칸 왼쪽에 잘리고 기본 검은색이 뜨므로, 안쪽(inset) 진한 회색 테두리로 그린다. */
+[data-brain] :is(input, textarea):focus {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--c-label3);
+}
 /* 창 안 입력칸. 안내 글은 본문 글꼴이고, 모델 이름만 칸의 글자가 고정폭이다. */
 .sheet-field::placeholder {
   font-family: var(--font-sans);

@@ -32,13 +32,13 @@ export function ProjectNotesView({ pc, docked }: { pc: ProjectChanges; docked: b
       style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 16, paddingBottom: docked ? 4 : 96 }}
     >
       {pc.execId
-        ? <Notes execId={pc.execId} roomId={pc.roomId} />
+        ? <Notes key={pc.execId} execId={pc.execId} roomId={pc.roomId} rev={pc.rev} />
         : <div style={{ ...note, padding: '24px 4px', textAlign: 'center' }}>{t('project.notes.empty.noSession')}</div>}
     </div>
   )
 }
 
-function Notes({ execId, roomId }: { execId: string; roomId: string | null }) {
+function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null; rev: number }) {
   const t = useT()
   const [todos, setTodos] = useState<ProjectTodoItem[]>([])
   const [markdown, setMarkdown] = useState('')
@@ -53,6 +53,7 @@ function Notes({ execId, roomId }: { execId: string; roomId: string | null }) {
   const inflight = useRef(false)
   const again = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const seenRev = useRef(rev)
 
   useEffect(() => {
     let live = true
@@ -67,6 +68,24 @@ function Notes({ execId, roomId }: { execId: string; roomId: string | null }) {
       .catch(() => live && setLoaded('failed'))
     return () => { live = false }
   }, [execId, tries])
+
+  // AI가 대화 중 project_notes 도구로 메모·할 일을 갱신하면 세션 활동(rev) 변화에 맞춰 조용히 다시 읽는다.
+  useEffect(() => {
+    if (rev === seenRev.current) return
+    seenRev.current = rev
+    if (loaded !== 'ok' || dirty.current || inflight.current) return
+    let live = true
+    api.projectNotes(execId)
+      .then((r) => {
+        if (!live || dirty.current || inflight.current) return
+        if (r.markdown === latest.current.markdown && JSON.stringify(r.todos) === JSON.stringify(latest.current.todos)) return
+        latest.current = { todos: r.todos, markdown: r.markdown }
+        setTodos(r.todos)
+        setMarkdown(r.markdown)
+      })
+      .catch(() => {})
+    return () => { live = false }
+  }, [execId, rev, loaded])
 
   const persist = useCallback(async () => {
     if (inflight.current) { again.current = true; return }

@@ -61,6 +61,8 @@ export type BridgeAskUser = (question: string, header: string | undefined, optio
 export type KnowledgeBridgeOptions = {
   sessionId: string;
   cwd: string;
+  /** 프로젝트 기준 경로(작업 복사본 세션이면 원본 폴더). */
+  projectPath?: string;
   /** 이 세션 provider의 보조 모델 — 검색결과 요약이 세션 provider를 따르게 하는 통로(D6). */
   services: ProviderServices;
   tools: KnowledgeToolDefinition[];
@@ -389,6 +391,7 @@ async function runTool(
     //   뚫린다(외부 검토 지적, 2026-08-18). 방어는 관례가 아니라 어댑터에 있어야 한다.
     return await def.handler(declaredArgsOnly(def, args), {
       cwd: reg.cwd,
+      projectPath: reg.projectPath,
       services: reg.services,
       sessionId: reg.sessionId,
       engine: reg.engine,

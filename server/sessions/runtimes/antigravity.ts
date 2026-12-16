@@ -340,6 +340,7 @@ export class AntigravityRuntime implements AgentRuntime {
     const bridge = await openKnowledgeBridge({
       sessionId: this.opts.sessionId,
       cwd: this.opts.cwd,
+      projectPath: this.opts.workspaceSource || this.opts.cwd,
       services: antigravityServices,
       engine: this.provider,
       tools,

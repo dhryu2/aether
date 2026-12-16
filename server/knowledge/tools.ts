@@ -9,12 +9,13 @@
  */
 import { config } from "../config";
 import { searchToolDef } from "../search/agentTool";
+import { projectNotesToolDef } from "./projectNotesTool";
 import { todoToolDef } from "./todoTool";
 import type { KnowledgeToolDefinition } from "./types";
 
-/** 항상 여는 할 일 도구 + search 플래그로 켜진 툴. */
+/** 항상 여는 할 일·프로젝트 메모 도구 + search 플래그로 켜진 툴. */
 export function buildKnowledgeTools(): KnowledgeToolDefinition[] {
-  const tools: KnowledgeToolDefinition[] = [todoToolDef()];
+  const tools: KnowledgeToolDefinition[] = [todoToolDef(), projectNotesToolDef()];
   if (config.search) tools.push(searchToolDef());
   return tools;
 }

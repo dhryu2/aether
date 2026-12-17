@@ -682,12 +682,71 @@ export type RestoreStatus = { pending: { id: string; requestedAt: string } | nul
 export type BackupListResponse = RestoreStatus & { items: BackupItem[]; running: boolean; keep: number };
 
 /**
- * 로그인·비밀번호 변경·다른 기기 로그아웃의 성공 응답. 웹은 HttpOnly 쿠키만 쓰므로 token이 없다.
- * 요청 머리글 `X-Aether-Token-Response: 1`을 보낸 비브라우저 클라이언트에만 Bearer용 token을 준다.
+ * 로그인·패스키 로그인·비밀번호 변경·다른 기기 로그아웃·토큰 갱신(POST /api/auth/refresh)의 성공 응답.
+ * 웹은 HttpOnly 쿠키만 쓰므로 token이 없다. 요청 머리글 `X-Aether-Token-Response: 1`을 보낸 비브라우저 클라이언트에만
+ * Bearer용 액세스 토큰(token, 15분)과 리프레시 토큰(refreshToken, 30일, 쓸 때마다 새것으로 바뀐다)을 준다.
  */
-export type ChangePasswordResponse = { ok: true; token?: string };
+export type ChangePasswordResponse = { ok: true; token?: string; refreshToken?: string };
 /** Bearer 토큰을 응답으로 받으려는 비브라우저 클라이언트가 보내는 머리글. */
 export const TOKEN_RESPONSE_HEADER = "X-Aether-Token-Response";
+/** 쿠키를 못 쓰는 비브라우저 클라이언트가 POST /api/auth/refresh·logout에 리프레시 토큰을 싣는 머리글. 쿠키가 있으면 쿠키만 본다. */
+export const REFRESH_TOKEN_HEADER = "X-Aether-Refresh-Token";
+
+/**
+ * 패스키(WebAuthn) API. 모두 password 모드 전용이고, 비밀번호 로그인·재확인은 항상 함께 남는다.
+ * 실패 code: passkey_unsupported_origin(400, IP 주소 등 패스키를 쓸 수 없는 주소), passkey_failed(401, 검증 실패·만료·재사용된 challenge),
+ * passkey_limit(409, 등록 상한 20개), passkey_not_found(404).
+ */
+export type PasskeyStatusResponse = { available: boolean; supportedOrigin: boolean };
+/** 등록된 패스키 한 줄. 시각은 ms. 공개키는 담지 않는다. */
+export type PasskeyItem = { id: string; name: string; rpId: string; createdAt: number; lastUsedAt?: number };
+export type PasskeyListResponse = { passkeys: PasskeyItem[] };
+/** WebAuthn 옵션·응답의 JSON 모양(바이너리는 base64url 문자열). 표준 PublicKeyCredential*OptionsJSON과 같다. */
+export type PasskeyDescriptorJSON = { id: string; type: "public-key"; transports?: string[] };
+export type PasskeyCreationOptionsJSON = {
+  challenge: string;
+  rp: { id?: string; name: string };
+  user: { id: string; name: string; displayName: string };
+  pubKeyCredParams: { type: "public-key"; alg: number }[];
+  timeout?: number;
+  excludeCredentials?: PasskeyDescriptorJSON[];
+  authenticatorSelection?: { authenticatorAttachment?: string; residentKey?: string; requireResidentKey?: boolean; userVerification?: string };
+  attestation?: string;
+  extensions?: Record<string, unknown>;
+};
+export type PasskeyRequestOptionsJSON = {
+  challenge: string;
+  rpId?: string;
+  allowCredentials?: PasskeyDescriptorJSON[];
+  userVerification?: string;
+  timeout?: number;
+  extensions?: Record<string, unknown>;
+};
+/** POST /api/auth/passkeys/register/options 요청 { name? } 의 응답. */
+export type PasskeyRegisterOptionsResponse = { challengeId: string; options: PasskeyCreationOptionsJSON };
+/** POST /api/auth/passkey/login/options, POST /api/auth/reauth/passkey/options 의 응답. */
+export type PasskeyAuthOptionsResponse = { challengeId: string; options: PasskeyRequestOptionsJSON };
+export type PasskeyRegistrationCredentialJSON = {
+  id: string;
+  rawId: string;
+  type: "public-key";
+  response: { clientDataJSON: string; attestationObject: string; transports?: string[] };
+  clientExtensionResults: Record<string, unknown>;
+  authenticatorAttachment?: string;
+};
+export type PasskeyAssertionCredentialJSON = {
+  id: string;
+  rawId: string;
+  type: "public-key";
+  response: { clientDataJSON: string; authenticatorData: string; signature: string; userHandle?: string };
+  clientExtensionResults: Record<string, unknown>;
+  authenticatorAttachment?: string;
+};
+/** POST /api/auth/passkeys/register/verify 요청. 응답은 PasskeyRegisterResponse. */
+export type PasskeyRegisterVerifyRequest = { challengeId: string; credential: PasskeyRegistrationCredentialJSON };
+export type PasskeyRegisterResponse = { ok: true; passkey: PasskeyItem };
+/** POST /api/auth/passkey/login/verify(응답 ChangePasswordResponse)와 POST /api/auth/reauth/passkey/verify(응답 ReauthResponse) 요청. */
+export type PasskeyAuthVerifyRequest = { challengeId: string; credential: PasskeyAssertionCredentialJSON };
 
 /** 고위험 작업 전 비밀번호 재확인 상태(GET /api/auth/reauth). required=false면 이 모드는 재확인이 없다. */
 export type ReauthStatusResponse = { required: boolean; verified: boolean; expiresAt?: number };

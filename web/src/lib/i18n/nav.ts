@@ -256,6 +256,8 @@ export const nav: Dict = {
     ko: '시도 횟수를 초과했어요. 잠시 후 다시 시도해 주세요.',
     en: 'Too many tries. Please wait a while and try again.',
   },
+  'nav.auth.passkeyLogin': { ko: '패스키로 로그인', en: 'Sign in with a passkey' },
+  'nav.auth.passkeyFailed': { ko: '패스키로 로그인하지 못했어요. 다시 시도하거나 비밀번호를 입력해 주세요.', en: 'Could not sign in with the passkey. Try again or enter your password.' },
   'nav.auth.needTailnetTitle': { ko: 'Tailscale에 연결한 뒤 열어 주세요', en: 'Open on your Tailscale network' },
   'nav.auth.needTailnetBody': {
     ko: '이 서버는 Tailscale로 연결한 기기에서만 열려요.',

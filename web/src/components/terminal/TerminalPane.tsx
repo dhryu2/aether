@@ -9,6 +9,7 @@ import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
 import { api } from '../../lib/api'
 import { createAckCounter, createInputQueue, createOutputFlow, createHangulInput, createTouchScroll, newClientId, parseStreamMessage } from '../../lib/terminal'
+import { reconnectAfterRefresh } from '../../lib/sessionRefresh'
 import { openSse, type SseHandle } from '../../lib/sseTransport'
 import { applyCtrl, specialKeyBytes, type SpecialKey } from '../../lib/terminalKeys'
 import { buildTerminalTheme } from '../../lib/terminalTheme'
@@ -221,7 +222,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     let closed = false
     let disposed = false // 해제된 뒤에도 xterm 쓰기 대기열은 콜백을 부르므로 그 안의 일은 건너뛴다
     let backoff = 600
-    let retryTimer: ReturnType<typeof setTimeout> | undefined
+    let cancelRetry: (() => void) | undefined
     let es: SseHandle | null = null
     const connect = () => {
       if (closed) return
@@ -260,7 +261,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
           es = null
           if (closed) return
           setReconnecting(true)
-          retryTimer = setTimeout(connect, backoff)
+          cancelRetry = reconnectAfterRefresh(backoff, connect) // 액세스 쿠키 만료 대비로 갱신을 기다린 뒤 다시 연다
           backoff = Math.min(Math.round(backoff * 1.8), 10000)
         },
       })
@@ -276,7 +277,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     return () => {
       closed = true
       disposed = true
-      clearTimeout(retryTimer)
+      cancelRetry?.()
       es?.close()
       ro.disconnect()
       cancelAnimationFrame(raf)

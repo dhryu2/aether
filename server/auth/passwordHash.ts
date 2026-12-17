@@ -2,9 +2,12 @@
  * 비밀번호 해시 저장소. 데이터 폴더의 auth-password.json이 먼저, 없으면 .env의 AETHER_PASSWORD_HASH.
  * 캐시하지 않고 매번 읽는다 — 파일을 지우면 재시작 없이 .env 값으로 돌아간다.
  * 파일이 있는데 읽지 못하면(깨짐·권한) 없는 것으로 보지 않고 해시 없음으로 거절한다.
- * 같은 폴더의 auth-state.json은 로그인 토큰 서명 키에 섞는 세대 값(무작위)과 로그아웃한 토큰 번호 목록, 로그인한 기기 기록이다.
- * 기기 기록은 서버가 발급한 토큰의 목록이기도 하다. 키는 토큰 번호의 해시뿐이라, 같은 계정의 다른 프로세스가
- * 이 파일과 서명 재료를 다 읽어도 아직 쓰지 않은 유효한 토큰 번호를 알 수 없다(목록에 없는 토큰은 거부된다).
+ * 같은 폴더의 auth-state.json은 로그인 토큰 서명 키에 섞는 세대 값(무작위)과 폐기한 기기 번호 목록, 로그인한 기기 기록이다.
+ * 기기 기록은 서버가 발급한 로그인의 목록이기도 하다. 기기 하나(로그인 1건)는 바뀌지 않는 번호(sid)로 구분하고,
+ * 액세스 토큰(15분)은 그 기기의 기록이 살아 있는 동안만 통과한다. 기록에는 현재 리프레시 토큰(30일, 쓸 때마다 새것으로 회전)의
+ * 해시와 직전 것의 해시(짧은 유예 시간)가 있어, 이미 쓴 리프레시 토큰이 유예 뒤에 다시 오면 재사용으로 보고 그 기기를 폐기한다.
+ * 키와 토큰 번호는 해시로만 적는다 — 같은 계정의 다른 프로세스가 이 파일과 서명 재료를 다 읽어도
+ * 유효한 기기 번호·토큰 번호를 알 수 없다(목록에 없는 토큰은 거부된다).
  * 세대 값은 비밀번호를 저장할 때마다 바뀌고, 파일이 없어지면 새로 만든다(옛 토큰은 되살아나지 않는다).
  * ⚠️ 해시를 로깅하지 않는다.
  */
@@ -58,8 +61,11 @@ export function currentPasswordHash(): string | undefined {
   return stored ?? (process.env.AETHER_PASSWORD_HASH || undefined);
 }
 
-/** 로그인한 기기 기록. 토큰을 발급할 때 만들고, 인증을 통과할 때 마지막 사용 시각을 갱신한다. 키는 tokenKey(jti). */
-type SessionRecord = { iat: number; exp: number; seen: number; ua?: string };
+/**
+ * 로그인한 기기 기록. 로그인할 때 만들고, 인증을 통과할 때 마지막 사용 시각을 갱신한다. 키는 tokenKey(sid).
+ * exp는 현재 리프레시 토큰의 만료(unix초)이고 회전마다 밀린다. refreshHash 등은 리프레시 jti의 tokenKey.
+ */
+type SessionRecord = { iat: number; exp: number; seen: number; ua?: string; gen: number; refreshHash: string; prevRefreshHash?: string; prevUntil?: number };
 type AuthState = { epoch: string; revoked: Record<string, number>; sessions: Record<string, SessionRecord> };
 
 function writeState(state: AuthState, dir?: string): void {
@@ -87,17 +93,17 @@ function readState(): AuthState {
     if (typeof v?.epoch === "string" && /^[0-9a-f]{64}$/.test(v.epoch) && revoked && typeof revoked === "object" && !Array.isArray(revoked)
       && Object.values(revoked).every((e) => typeof e === "number")) {
       // sessions 칸은 옛 파일에 없을 수 있다. 없거나 모양이 틀려도 세대 값을 새로 만들지 않고 빈 값으로 본다.
-      // 키가 해시 모양이 아닌 항목(토큰 번호를 그대로 적던 옛 형식)은 버린다.
+      // 키가 해시 모양이 아닌 항목과 refreshHash가 없는 옛 형식 기록은 버린다(옛 토큰은 무효, 한 번 다시 로그인한다).
       const raw = v.sessions;
       const sessions: Record<string, SessionRecord> = {};
-      if (raw && typeof raw === "object" && !Array.isArray(raw)) for (const [k, r] of Object.entries(raw)) if (KEY_SHAPE.test(k)) sessions[k] = r as SessionRecord;
+      if (raw && typeof raw === "object" && !Array.isArray(raw)) for (const [k, r] of Object.entries(raw)) if (KEY_SHAPE.test(k) && typeof (r as SessionRecord)?.refreshHash === "string") sessions[k] = r as SessionRecord;
       return { epoch: v.epoch, revoked, sessions };
     }
   } catch { /* 아래에서 새로 만든다 */ }
   return freshState();
 }
 
-/** 토큰 번호(jti)의 해시. 파일에는 이 값만 적는다. */
+/** 기기 번호(sid)·토큰 번호(jti)의 해시. 파일에는 이 값만 적는다. */
 export function tokenKey(jti: string): string {
   return crypto.createHash("sha256").update(jti).digest("hex");
 }
@@ -137,12 +143,12 @@ const UA_MAX = 300;
 // 만료된 토큰의 기록도 쿠키가 남는 기간만큼은 둔다 — 만료 토큰을 실은 로그인을 "알려진 기기"로 알아보려는 용도(isTokenKnown).
 const EXPIRED_KEEP_SEC = 400 * 24 * 60 * 60;
 
-/** 새로 발급한 토큰을 목록에 적는다. 쓰기가 실패하면 throw(발급 실패로 보인다). 오래 지난 만료 항목은 이때 정리한다. */
-export function noteTokenIssued(key: string, iat: number, exp: number): void {
+/** 새로 로그인한 기기를 목록에 적는다(리프레시 1세대). 쓰기가 실패하면 throw(발급 실패로 보인다). 오래 지난 만료 항목은 이때 정리한다. */
+export function noteTokenIssued(key: string, iat: number, exp: number, refreshHash: string): void {
   const state = readState();
   const nowSec = Math.floor(Date.now() / 1000);
   for (const [id, r] of Object.entries(state.sessions)) if (r.exp + EXPIRED_KEEP_SEC <= nowSec) delete state.sessions[id];
-  state.sessions[key] = { iat, exp, seen: nowSec };
+  state.sessions[key] = { iat, exp, seen: nowSec, gen: 1, refreshHash };
   writeState(state);
 }
 
@@ -165,8 +171,39 @@ export function noteSessionSeen(key: string, ua?: string): void {
   const nowSec = Math.floor(Date.now() / 1000);
   const userAgent = ua?.slice(0, UA_MAX) || undefined;
   if (nowSec - prev.seen < SEEN_WRITE_GAP_SEC && prev.ua === userAgent) return;
-  state.sessions[key] = { iat: prev.iat, exp: prev.exp, seen: nowSec, ...(userAgent ? { ua: userAgent } : {}) };
+  const { ua: _drop, ...rest } = prev;
+  state.sessions[key] = { ...rest, seen: nowSec, ...(userAgent ? { ua: userAgent } : {}) };
   writeState(state);
+}
+
+export const REFRESH_GRACE_SEC = 15; // 회전 직후 직전 리프레시 토큰을 받아 주는 시간(동시 요청·응답 유실 대비)
+
+export type RefreshRotation =
+  | { kind: "rotated"; gen: number }
+  | { kind: "grace"; gen: number; exp: number }
+  | { kind: "reuse" }
+  | { kind: "invalid" };
+
+/**
+ * 리프레시 토큰 하나(presentedHash)를 기기 기록과 맞춰 본다. 읽기·비교·쓰기를 await 없이 한 덩어리로 해서
+ * 같은 토큰이 동시에 오면 하나만 회전하고 나머지는 유예로 처리된다.
+ * 현재 토큰이면 회전(새 해시·새 만료를 적고 직전 것을 유예 시간 동안 남긴다), 유예 안의 직전 토큰이면 기록을 그대로 두고 grace(현재 세대와 만료를 실어 보낸다),
+ * 그 밖의 옛 토큰이면 재사용으로 보고 그 기기를 폐기한다.
+ */
+export function rotateRefreshRecord(key: string, presentedHash: string, nextHashOf: (gen: number) => string, nextExp: number): RefreshRotation {
+  const state = readState();
+  const rec = state.sessions[key];
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!rec || rec.exp <= nowSec || Object.hasOwn(state.revoked, key)) return { kind: "invalid" };
+  if (presentedHash === rec.refreshHash) {
+    const gen = rec.gen + 1;
+    state.sessions[key] = { ...rec, gen, refreshHash: nextHashOf(gen), prevRefreshHash: rec.refreshHash, prevUntil: nowSec + REFRESH_GRACE_SEC, exp: nextExp };
+    writeState(state);
+    return { kind: "rotated", gen };
+  }
+  if (presentedHash === rec.prevRefreshHash && nowSec <= (rec.prevUntil ?? 0)) return { kind: "grace", gen: rec.gen, exp: rec.exp };
+  revokeTokenId(key, rec.exp);
+  return { kind: "reuse" };
 }
 
 /** 지금 유효한 기기 기록(폐기·만료 제외). */

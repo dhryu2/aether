@@ -19,6 +19,11 @@ export const routes: Dict = {
   "routes.auth.currentWrong": { ko: "현재 비밀번호가 맞지 않아요", en: "The current password is incorrect" },
   "routes.auth.saveFailed": { ko: "비밀번호를 저장하지 못했어요", en: "Could not save the password" },
   "routes.auth.tooMany": { ko: "로그인 시도가 너무 많아요", en: "Too many login attempts" },
+  "routes.auth.passkeyUnsupportedOrigin": { ko: "이 주소에서는 패스키를 쓸 수 없어요. 도메인 주소로 접속해 주세요", en: "Passkeys cannot be used on this address. Open Aether through its domain name" },
+  "routes.auth.passkeyFailed": { ko: "패스키 확인에 실패했어요", en: "Passkey verification failed" },
+  "routes.auth.passkeyStoreFailed": { ko: "패스키 파일을 읽지 못해 변경하지 않았어요. 파일을 확인해 주세요", en: "The passkey file could not be read, so nothing was changed. Please check the file" },
+  "routes.auth.passkeyLimit": { ko: "패스키는 20개까지 등록할 수 있어요", en: "You can register up to 20 passkeys" },
+  "routes.auth.passkeyNotFound": { ko: "패스키를 찾을 수 없어요", en: "Passkey not found" },
 
   // 시스템
   "routes.system.backupBusy": { ko: "백업이 이미 진행 중이에요", en: "A backup is already running" },

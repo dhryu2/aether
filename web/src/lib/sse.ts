@@ -2,6 +2,7 @@
 // 백엔드는 since 이후 놓친 이벤트를 replay한 뒤 실시간 합류시킨다(끊김 없는 복원). 중복은 store가 seq로 제거.
 import { parsePresenceSession, parsePresenceSnapshot } from './attention'
 import { createClientErrorReporter } from './errors'
+import { reconnectAfterRefresh } from './sessionRefresh'
 import { openSse, type SseHandle } from './sseTransport'
 import type { AetherEvent, CaughtUpInfo, ConnState, PresenceSession, PresenceSnapshot } from './types'
 
@@ -29,7 +30,7 @@ export function openStream(
   let handle: SseHandle | null = null
   let closed = false
   let backoff = 600
-  let timer: ReturnType<typeof setTimeout> | null = null
+  let cancelTimer: (() => void) | null = null
   let everConnected = false
   let lastRecv = Date.now()
   const bump = () => (lastRecv = Date.now())
@@ -75,7 +76,8 @@ export function openStream(
         handle = null
         if (closed) return
         onConn(navigator.onLine ? 'reconnecting' : 'offline')
-        timer = setTimeout(connect, backoff)
+        // 15분 액세스 쿠키가 만료됐을 수 있어 재연결 전에 갱신을 기다린다(공유 요청이라 폭주하지 않는다).
+        cancelTimer = reconnectAfterRefresh(backoff, connect)
         backoff = Math.min(Math.round(backoff * 1.8), 10000)
       },
     })
@@ -85,7 +87,7 @@ export function openStream(
     if (closed) return
     handle?.close()
     handle = null
-    if (timer) clearTimeout(timer)
+    cancelTimer?.()
     backoff = 600
     connect()
   }
@@ -111,7 +113,7 @@ export function openStream(
     close() {
       closed = true
       clearInterval(watchdog)
-      if (timer) clearTimeout(timer)
+      cancelTimer?.()
       handle?.close()
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onOnline)
@@ -127,7 +129,7 @@ export function openPresenceStream(
   let handle: SseHandle | null = null
   let closed = false
   let backoff = 600
-  let timer: ReturnType<typeof setTimeout> | null = null
+  let cancelTimer: (() => void) | null = null
   let lastRecv = Date.now()
   const bump = () => (lastRecv = Date.now())
   // 손상 프레임을 버리고 계속하는 기능 축소다. 사건과 전체 상태를 따로 세어 연속 실패는 첫 건만 남긴다.
@@ -172,7 +174,8 @@ export function openPresenceStream(
         handle?.close()
         handle = null
         if (closed) return
-        timer = setTimeout(connect, backoff)
+        // 15분 액세스 쿠키가 만료됐을 수 있어 재연결 전에 갱신을 기다린다(공유 요청이라 폭주하지 않는다).
+        cancelTimer = reconnectAfterRefresh(backoff, connect)
         backoff = Math.min(Math.round(backoff * 1.8), 10000)
       },
     })
@@ -182,7 +185,7 @@ export function openPresenceStream(
     if (closed) return
     handle?.close()
     handle = null
-    if (timer) clearTimeout(timer)
+    cancelTimer?.()
     backoff = 600
     connect()
   }
@@ -206,7 +209,7 @@ export function openPresenceStream(
     close() {
       closed = true
       clearInterval(watchdog)
-      if (timer) clearTimeout(timer)
+      cancelTimer?.()
       handle?.close()
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onOnline)

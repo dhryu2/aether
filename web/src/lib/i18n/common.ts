@@ -11,6 +11,8 @@ export const common: Dict = {
   'reauth.wrong': { ko: '비밀번호가 맞지 않아요. 다시 입력해 주세요.', en: 'The password is not right. Please try again.' },
   'reauth.tooMany': { ko: '시도가 너무 많아요. {n}초 뒤에 다시 시도해 주세요.', en: 'Too many attempts. Try again in {n} seconds.' },
   'reauth.failed': { ko: '확인하지 못했어요. 연결을 확인하고 다시 시도해 주세요.', en: 'Could not verify. Check your connection and try again.' },
+  'reauth.passkeyConfirm': { ko: '패스키로 확인', en: 'Confirm with a passkey' },
+  'reauth.passkeyFailed': { ko: '패스키로 확인하지 못했어요. 다시 시도하거나 비밀번호를 입력해 주세요.', en: 'Could not confirm with the passkey. Try again or enter your password.' },
   'common.save': { ko: '저장', en: 'Save' },
   'common.start': { ko: '시작', en: 'Start' },
   'common.restart': { ko: '재시작', en: 'Restart' },

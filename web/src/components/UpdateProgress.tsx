@@ -6,6 +6,7 @@ import type { UpdateStatusResponse } from '@shared/http'
 import { C, Z } from '../design/tokens'
 import { api } from '../lib/api'
 import { authHeaders } from '../lib/clientAuth'
+import { refreshSessionOnce } from '../lib/sessionRefresh'
 import { errMsg } from '../lib/errors'
 import { useT } from '../lib/i18n'
 import { actions, useStore } from '../lib/store'
@@ -18,7 +19,10 @@ import { Button } from './ui'
 async function readProbe(): Promise<UpdateProbe> {
   let unauthorized = false
   try {
-    const res = await fetch('/api/system/update', { cache: 'no-store', credentials: 'same-origin', headers: authHeaders(), signal: AbortSignal.timeout(3000) })
+    const get = () => fetch('/api/system/update', { cache: 'no-store', credentials: 'same-origin', headers: authHeaders(), signal: AbortSignal.timeout(3000) })
+    let res = await get()
+    // 액세스 쿠키가 만료됐으면 갱신 뒤 한 번만 다시 본다. 갱신이 거절돼도 알림은 내지 않고(refreshSessionOnce) 아래 401 해석을 그대로 쓴다.
+    if (res.status === 401 && (await refreshSessionOnce()) === 'ok') res = await get()
     if (res.ok) return { kind: 'status', status: (await res.json()) as UpdateStatusResponse }
     unauthorized = res.status === 401
   } catch { /* 아래에서 health로 확인 */ }

@@ -4,6 +4,7 @@ import { createClientErrorReporter, createStorageErrorReporter } from './errors'
 // 단일사용자/이벤트구동이라 전역 1스토어로 단순화. 대화 SSE는 보이는 칸만(첫 칸 + 옆 칸, 최대 4). 주의 통로는 전역으로 하나다.
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { api, classifyTransportError, reportApiResponseError, RequestTimeoutError } from './api'
+import { refreshOrExpire } from './sessionRefresh'
 import { authHeaders } from './clientAuth'
 import { pickClientMessageId } from './clientMessageId'
 import { applyContractReload } from './contractReload'
@@ -1630,7 +1631,9 @@ async function executeBrainSearch(request: BrainSearchRequest, token: number) {
       fromTs: typeof fromTsN === 'number' && Number.isFinite(fromTsN) ? fromTsN : undefined,
       toTs: typeof toTsN === 'number' && Number.isFinite(toTsN) ? toTsN : undefined,
     })
-    const res = await fetch(url, { credentials: 'same-origin', headers: { ...authHeaders() } })
+    const send = () => fetch(url, { credentials: 'same-origin', headers: { ...authHeaders() } })
+    let res = await send()
+    if (res.status === 401 && (await refreshOrExpire()) === 'ok') res = await send() // 액세스 만료면 갱신 뒤 한 번만 다시
     if (!res.ok) {
       const error = new Error(`${res.status} ${res.statusText}`)
       reportApiResponseError(error, res)

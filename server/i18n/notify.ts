@@ -8,12 +8,16 @@ export const notify: Dict = {
   "notify.security.passwordChanged": { ko: "비밀번호가 바뀌었어요. 모든 기기에서 다시 로그인해야 해요", en: "Your password was changed. All devices must sign in again" },
   "notify.security.deviceSignedOut": { ko: "로그인한 기기 하나를 원격으로 로그아웃했어요", en: "A signed-in device was signed out remotely" },
   "notify.security.othersSignedOut": { ko: "다른 모든 기기를 로그아웃했어요", en: "All other devices were signed out" },
+  "notify.security.tokenReuse": { ko: "탈취가 의심되는 로그인 토큰 재사용이 감지되어 그 기기의 연결을 끊었어요", en: "Reuse of a sign-in token was detected, so that device was disconnected" },
   "notify.security.remoteAccessOn": { ko: "원격 접속을 켰어요", en: "Remote access was turned on" },
   "notify.security.remoteAccessOff": { ko: "원격 접속을 껐어요", en: "Remote access was turned off" },
   "notify.security.restoreScheduled": { ko: "DB 백업 복원을 예약했어요. 다음 재시작 때 적용돼요", en: "A database restore was scheduled for the next restart" },
   "notify.security.updateInstall": { ko: "업데이트 설치를 시작했어요", en: "An update install was started" },
   "notify.security.apiKeySaved": { ko: "AI 서비스 API 키를 저장했어요", en: "An AI service API key was saved" },
   "notify.security.apiKeyRemoved": { ko: "AI 서비스 API 키를 지웠어요", en: "An AI service API key was removed" },
+  "notify.security.passkeyLogin": { ko: "패스키로 새 기기에서 로그인했어요 ({device})", en: "New passkey sign-in from {device}" },
+  "notify.security.passkeyAdded": { ko: "새 패스키가 등록되었어요", en: "A new passkey was registered" },
+  "notify.security.passkeyRemoved": { ko: "패스키 하나가 삭제되었어요", en: "A passkey was removed" },
   "notify.security.unknownDevice": { ko: "알 수 없는 기기", en: "an unknown device" },
 
   // 잠금화면 미리보기 숨기기 — 본문 대신 보내는 상태 요약

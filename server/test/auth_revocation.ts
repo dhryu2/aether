@@ -18,7 +18,7 @@ process.env.AETHER_PASSWORD_HASH = HASH_A;
 process.env.AETHER_BCRYPT_COST = "4";
 delete process.env.AETHER_ALLOWED_LOGINS;
 
-const { signSession, verifySession, revokeSession, tokenClaims, knownDeviceKey } = await import("../auth/jwt");
+const { signSession, verifySession, revokeSession, tokenClaims, knownDeviceKey, issueSession } = await import("../auth/jwt");
 const { savePasswordHash, currentPasswordHash, revokeTokenId, isTokenRevoked, tokenKey, noteTokenIssued, noteSessionSeen, listSessions } = await import("../auth/passwordHash");
 const { createHmac, randomUUID } = await import("node:crypto");
 const { SignJWT } = await import("jose");
@@ -35,12 +35,12 @@ const clean = () => {
   process.env.AETHER_PASSWORD_HASH = HASH_A;
 };
 const epochOf = () => JSON.parse(fs.readFileSync(stateFile, "utf8")).epoch as string;
-const keyOf = async (t: string) => tokenKey((await tokenClaims(t))!.jti);
+const keyOf = async (t: string) => tokenKey((await tokenClaims(t))!.sid);
 /** 서버 파일과 .env만 읽은 상대가 만든 토큰(발급 목록에는 없다). jwt.ts와 같은 방식으로 서명 키를 만든다. */
-const forge = async (jti: string, exp: string | number = "30d", secretText = process.env.AETHER_JWT_SECRET!) => {
+const forge = async (sid: string, exp: string | number = "30d", secretText = process.env.AETHER_JWT_SECRET!) => {
   const key = createHmac("sha256", secretText).update(`${currentPasswordHash() ?? ""}\0${epochOf()}`).digest();
-  return new SignJWT({ sub: "owner" }).setProtectedHeader({ alg: "HS256" }).setIssuer("aether").setAudience("aether-web")
-    .setIssuedAt().setJti(jti).setExpirationTime(exp).sign(key);
+  return new SignJWT({ sub: "owner", typ: "access", sid }).setProtectedHeader({ alg: "HS256" }).setIssuer("aether").setAudience("aether-web")
+    .setIssuedAt().setJti(randomUUID()).setExpirationTime(exp).sign(key);
 };
 
 try {
@@ -126,7 +126,7 @@ try {
     check(!(await verifySession(await forge(knownKey))), "L2 목록에 적힌 해시 값을 번호로 넣은 토큰도 거부");
     check(await verifySession(real), "L3 signSession이 만든 토큰은 통과");
     const raw = fs.readFileSync(stateFile, "utf8");
-    check(!raw.includes((await tokenClaims(real))!.jti) && raw.includes(await keyOf(real)), "L3 파일에는 토큰 번호가 아니라 해시만 있다");
+    check(!raw.includes((await tokenClaims(real))!.sid) && !raw.includes((await tokenClaims(real))!.jti) && raw.includes(await keyOf(real)), "L3 파일에는 기기 번호·토큰 번호가 아니라 해시만 있다");
     const id = listSessions()[0]!.id;
     revokeTokenId(id, Math.floor(Date.now() / 1000) + 3600);
     check(!(await verifySession(real)), "L4 기기 목록 id로 폐기하면 거부");
@@ -149,7 +149,7 @@ try {
     await signSession(); // 새 발급이 정리를 돌려도(400일 안) 만료 항목은 남는다
     check((await knownDeviceKey(expired)) === ek, "L9 만료 항목은 쿠키 수명(400일) 동안 남는다");
     const old = Math.floor(Date.now() / 1000) - 401 * 24 * 3600;
-    noteTokenIssued(tokenKey("example-ancient"), old - 100, old);
+    noteTokenIssued(tokenKey("example-ancient"), old - 100, old, tokenKey("example-ancient-refresh"));
     await signSession();
     check(!fs.readFileSync(stateFile, "utf8").includes(tokenKey("example-ancient")), "L9 400일이 지난 항목은 정리된다");
   }
@@ -215,10 +215,11 @@ try {
     }
     clean();
     {
-      const t = await signSession(Math.floor(Date.now() / 1000) + 1);
+      // 액세스 만료(15분)로는 스트림을 끊지 않고, 기기 기록(리프레시 만료)이 끝나면 끊는다.
+      const t = (await issueSession({ refreshExp: Math.floor(Date.now() / 1000) + 1 })).access;
       const hs = await Promise.all(paths.map((p) => openStream(pw.base, p, t)));
       const closed = await Promise.all(hs.map((h) => h.closedWithin(3500)));
-      check(hs.every((h) => h.status === 200) && closed.every(Boolean), "S3 토큰이 만료되면 스트림이 닫힌다", closed.join(","));
+      check(hs.every((h) => h.status === 200) && closed.every(Boolean), "S3 리프레시 만료로 기기 기록이 끝나면 스트림이 닫힌다", closed.join(","));
     }
     const off = await mount(createOffStrategy());
     {
@@ -275,7 +276,7 @@ try {
     const live = await keyOf(await signSession());
     const nowSec = Math.floor(Date.now() / 1000);
     const expiredKey = tokenKey("example-expired-jti");
-    noteTokenIssued(expiredKey, nowSec - 100, nowSec - 1);
+    noteTokenIssued(expiredKey, nowSec - 100, nowSec - 1, tokenKey("example-expired-refresh"));
     const shortKey = await keyOf(await signSession());
     revokeTokenId(shortKey, nowSec - 5); // 폐기 항목이 이미 만료 지난 상태(다른 폐기가 정리한 것과 같다)
     addSubscription(sub(4), expiredKey);
@@ -405,9 +406,9 @@ try {
     check(codes.every((c) => c === 401), "R0 서로 다른 주소의 틀린 비밀번호 30번은 모두 401", codes.join(","));
     check((await login("example-pass-A1", "192.0.2.9")).status === 429, "R1 쿠키 없는 새 기기는 전체 잠금으로 429");
     const ok = await login("example-pass-A1", "192.0.2.9", expired);
-    const maxAge = /Max-Age=(\d+)/i.exec(ok.headers.get("set-cookie") ?? "")?.[1];
+    const maxAge = /Max-Age=(\d+)/i.exec(ok.headers.getSetCookie().find((c) => c.startsWith("aether_refresh=")) ?? "")?.[1];
     check(ok.status === 200, "R2 만료됐지만 발급 목록에 있는 토큰을 실은 로그인은 전체 잠금을 건너뛴다", String(ok.status));
-    check(Number(maxAge) > 30 * 24 * 3600, "R3 로그인 쿠키 수명이 토큰 수명(30일)보다 길다", String(maxAge));
+    check(Number(maxAge) > 30 * 24 * 3600, "R3 리프레시 쿠키 수명이 토큰 수명(30일)보다 길다", String(maxAge));
     check((await login("example-pass-A1", "192.0.2.9")).status === 429, "R4 그 뒤에도 쿠키 없는 새 기기는 429");
     const bad = await forge(randomUUID(), past);
     check((await login("example-pass-A1", "192.0.2.9", bad)).status === 429, "R5 서명은 맞지만 발급 목록에 없는 토큰은 우회하지 못한다");

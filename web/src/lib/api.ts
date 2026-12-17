@@ -28,10 +28,11 @@ import type {
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
 import type { ProjectCommandRunResult, ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting } from '@shared/http'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 import { requestReauth } from './reauth'
+import { markSessionFresh, refreshOrExpire } from './sessionRefresh'
 
 export const REQUEST_TIMEOUT_DEFAULT_MS = 30_000
 export const REQUEST_TIMEOUT_MAX_MS = 300_000
@@ -82,15 +83,44 @@ const decodeFailures = new Set<string>()
 
 type ReqInit = Omit<RequestInit, 'signal'> & { timeoutMs?: number }
 
-/** 고위험 API가 재확인을 요구하면 창을 한 번 띄우고, 통과하면 원래 요청을 딱 한 번만 다시 보낸다. */
-async function req<T>(url: string, init?: ReqInit): Promise<T> {
+// 로그인·갱신 요청 자체의 401은 "인증 만료"가 아니므로 갱신을 시도하지 않는다.
+const NO_REFRESH_PREFIXES = ['/api/auth/login', '/api/auth/refresh', '/api/auth/passkey/login/']
+
+/** 401이면 쿠키를 한 번 갱신하고 원래 요청을 딱 한 번만 다시 보낸다. 다시 보낸 결과는 그대로 돌려준다. */
+async function reqRefreshing<T>(url: string, init?: ReqInit): Promise<T> {
+  try {
+    return await reqOnce<T>(url, init)
+  } catch (e) {
+    if ((e as { status?: number })?.status !== 401 || NO_REFRESH_PREFIXES.some((p) => url.startsWith(p))) throw e
+    if (typeof ReadableStream !== 'undefined' && init?.body instanceof ReadableStream) throw e // 스트림 본문은 다시 보낼 수 없다
+    if ((await refreshOrExpire()) !== 'ok') throw e
+    return reqOnce<T>(url, init)
+  }
+}
+
+/**
+ * 재확인 창 전용 요청. 재확인 창이 떠 있는 동안 액세스가 만료되면 인증 관문이 코드 없는 401을 준다 — 그때만 갱신하고 한 번 다시 보낸다.
+ * 코드가 있는 401(틀린 비밀번호·패스키 실패)은 "틀림"이므로 갱신도 재전송도 하지 않는다(시도 횟수가 두 배가 되지 않게). 재확인 창은 다시 띄우지 않는다.
+ */
+async function reqReauth<T>(url: string, init?: ReqInit): Promise<T> {
   try {
     return await reqOnce<T>(url, init)
   } catch (e) {
     const err = e as { status?: number; code?: string }
+    if (err?.status !== 401 || err.code || (await refreshOrExpire()) !== 'ok') throw e
+    return reqOnce<T>(url, init)
+  }
+}
+
+/** 고위험 API가 재확인을 요구하면 창을 한 번 띄우고, 통과하면 원래 요청을 딱 한 번만 다시 보낸다. */
+async function req<T>(url: string, init?: ReqInit): Promise<T> {
+  try {
+    return await reqRefreshing<T>(url, init)
+  } catch (e) {
+    const err = e as { status?: number; code?: string }
     if (err?.status !== 403 || err.code !== 'reauth_required') throw e
     if (!(await requestReauth())) throw e
-    return reqOnce<T>(url, init)
+    return reqRefreshing<T>(url, init)
   }
 }
 
@@ -175,13 +205,13 @@ export const api = {
     req<{ ok: true }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ password }),
-    }),
+    }).then((r) => { markSessionFresh(); return r }),
   pushVapid: () => req<{ vapidPublic?: string }>('/api/push/vapid'),
   pushPrivacy: () => req<PushPrivacySetting>('/api/push/privacy'),
   setPushPrivacy: (hidePreview: boolean) =>
     req<PushPrivacySetting>('/api/push/privacy', { method: 'PUT', body: JSON.stringify({ hidePreview }) }),
-  // 재확인 창 전용 — 재확인 요청 자체는 창을 다시 띄우지 않도록 reqOnce를 쓴다.
-  reauth: (password: string) => reqOnce<ReauthResponse>('/api/auth/reauth', { method: 'POST', body: JSON.stringify({ password }) }),
+  // 재확인 창 전용 — 재확인 요청 자체는 창을 다시 띄우지 않도록 reqReauth를 쓴다.
+  reauth: (password: string) => reqReauth<ReauthResponse>('/api/auth/reauth', { method: 'POST', body: JSON.stringify({ password }) }),
   reauthStatus: () => req<ReauthStatusResponse>('/api/auth/reauth'),
 
   // 오류 기록 조회(설정 > 점검). 목록은 지문별 묶음, 상세는 묶음 하나의 최근 행.
@@ -249,6 +279,21 @@ export const api = {
   authDevices: () => req<AuthDevicesResponse>('/api/auth/devices'),
   signOutDevice: (id: string) => req<{ ok: true }>(`/api/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   signOutOtherDevices: () => req<{ ok: true }>('/api/auth/devices/sign-out-others', { method: 'POST' }),
+
+  // 패스키. 로그인 쪽은 401을 "틀림"으로 읽어야 하므로 reqOnce(갱신·재확인 창 없음), 재확인 쪽은 reqReauth(코드 없는 401만 갱신)를 쓴다.
+  passkeyStatus: () => reqOnce<PasskeyStatusResponse>('/api/auth/passkey/status'),
+  passkeyLoginOptions: () => reqOnce<PasskeyAuthOptionsResponse>('/api/auth/passkey/login/options', { method: 'POST' }),
+  passkeyLoginVerify: (body: PasskeyAuthVerifyRequest) =>
+    reqOnce<ChangePasswordResponse>('/api/auth/passkey/login/verify', { method: 'POST', body: JSON.stringify(body) }).then((r) => { markSessionFresh(); return r }),
+  reauthPasskeyOptions: () => reqReauth<PasskeyAuthOptionsResponse>('/api/auth/reauth/passkey/options', { method: 'POST' }),
+  reauthPasskeyVerify: (body: PasskeyAuthVerifyRequest) =>
+    reqReauth<ReauthResponse>('/api/auth/reauth/passkey/verify', { method: 'POST', body: JSON.stringify(body) }),
+  passkeys: () => req<PasskeyListResponse>('/api/auth/passkeys'),
+  passkeyRegisterOptions: (name?: string) =>
+    req<PasskeyRegisterOptionsResponse>('/api/auth/passkeys/register/options', { method: 'POST', body: JSON.stringify(name ? { name } : {}) }),
+  passkeyRegisterVerify: (body: PasskeyRegisterVerifyRequest) =>
+    req<PasskeyRegisterResponse>('/api/auth/passkeys/register/verify', { method: 'POST', body: JSON.stringify(body) }),
+  deletePasskey: (id: string) => req<{ ok: true }>(`/api/auth/passkeys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   // 백엔드 프로세스 재시작(process.exit(1) → launchd 재기동). 응답 직후 서버가 죽으므로 200을 받는 것 = 요청 접수 성공.
   restartServer: () => req<{ ok: true }>('/api/system/restart', { method: 'POST' }),

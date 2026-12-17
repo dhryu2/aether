@@ -12,6 +12,7 @@ import { ErrorLogView } from './settings/ErrorLogView'
 import { useErrorTodayCount } from './settings/useErrorTodayCount'
 import { Group, GroupTitle, Sep, TextRow } from './settings/parts'
 import { DevicesSection } from './settings/DevicesSection'
+import { PasskeysSection } from './settings/PasskeysSection'
 import { PasswordSection } from './settings/PasswordSection'
 import { LlmSection, ServerInfoSection } from './settings/ServerInfoSection'
 import { RemoteAccessSection } from './settings/RemoteAccessSection'
@@ -49,7 +50,7 @@ function PaneBody({ pane }: { pane: Pane }) {
     case 'general': return <GeneralSection hideTitle />
     case 'push': return <PushSection hideTitle />
     case 'autoResume': return <AutoResumeSection hideTitle />
-    case 'account': return <><PasswordSection /><DevicesSection /></>
+    case 'account': return <><PasswordSection /><DevicesSection /><PasskeysSection /></>
     case 'usage': return <SessionStatus />
     case 'info': return <><ServerInfoSection hideTitle /><RemoteAccessSection /></>
     case 'llm': return <LlmSection hideTitle />

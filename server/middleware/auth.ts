@@ -9,7 +9,7 @@ import { config } from "../config";
 import type { AuthStrategy, IdentityResolver } from "../auth/types";
 import { clientAddr, isDirectLoopback } from "../auth/clientAddr";
 import { tailscaleResolver } from "../auth/tailscale";
-import { tokenClaims, verifySession } from "../auth/jwt";
+import { sessionStillValid, tokenClaims, verifySession } from "../auth/jwt";
 import { noteSessionSeen, tokenKey } from "../auth/passwordHash";
 import { reportError } from "../observability/report";
 import { st } from "../i18n";
@@ -70,6 +70,8 @@ export async function entryAllowed(req: Request, resolver: IdentityResolver = ta
 /** password: 쿠키 JWT 우선, 없으면 Authorization Bearer. 쿠키가 있는데 실패하면 Bearer로 우회하지 않는다. */
 export function createPasswordStrategy(opts: { verify?: (t: string) => Promise<boolean> } = {}): AuthStrategy {
   const verify = opts.verify ?? verifySession;
+  // 열린 스트림은 액세스 토큰의 15분 만료로는 끊지 않고 기기 기록이 살아 있는지만 본다(시험이 verify를 주입하면 그것을 그대로 쓴다).
+  const alive = opts.verify ?? sessionStillValid;
   return {
     authenticate: async (req) => {
       if (!(await entryAllowed(req))) return null;
@@ -81,13 +83,13 @@ export function createPasswordStrategy(opts: { verify?: (t: string) => Promise<b
       let tokenId: string | undefined;
       try {
         const claims = await tokenClaims(token);
-        tokenId = claims && tokenKey(claims.jti);
+        tokenId = claims && tokenKey(claims.sid);
         const ua = req.headers?.["user-agent"];
         if (tokenId) noteSessionSeen(tokenId, typeof ua === "string" ? ua : undefined);
       } catch (error) {
         void reportError(error, { component: "auth", operation: "auth.session.note" });
       }
-      return { login: "owner", via: "password", tokenId, stillValid: () => verify(token) };
+      return { login: "owner", via: "password", tokenId, stillValid: () => alive(token) };
     },
   };
 }

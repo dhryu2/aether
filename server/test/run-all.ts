@@ -42,6 +42,8 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:errorQueue", file: path.join(TEST_DIR, "..", "..", "web", "test", "errorQueue.test.ts") },
   { name: "web:errorLog", file: path.join(TEST_DIR, "..", "..", "web", "test", "errorLog.test.ts") },
   { name: "web:authGate", file: path.join(TEST_DIR, "..", "..", "web", "test", "authGate.test.ts") },
+  { name: "web:webauthn", file: path.join(TEST_DIR, "..", "..", "web", "test", "webauthn.test.ts") },
+  { name: "web:sessionRefresh", file: path.join(TEST_DIR, "..", "..", "web", "test", "sessionRefresh.test.ts") },
   { name: "web:setupForm", file: path.join(TEST_DIR, "..", "..", "web", "test", "setupForm.test.ts") },
   { name: "web:passwordForm", file: path.join(TEST_DIR, "..", "..", "web", "test", "passwordForm.test.ts") },
   { name: "web:deriveTurn", file: path.join(TEST_DIR, "..", "..", "web", "test", "deriveTurn.test.ts") },

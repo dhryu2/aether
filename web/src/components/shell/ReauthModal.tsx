@@ -1,10 +1,13 @@
 // 고위험 작업 전 비밀번호 재확인 창. lib/reauth.ts가 열고 닫는다.
 //   Enter = 확인, Esc·막 클릭 = 취소. 틀리면 칸을 비우고 다시 초점을 준다.
 import { useId, useRef, useState, useSyncExternalStore, type FormEvent, type RefObject } from 'react'
+import { KeyRound } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { isReauthOpen, resolveReauth, subscribeReauth } from '../../lib/reauth'
 import { swallowEnter } from '../../lib/questionnaire'
+import { usePasskeyAvailable } from '../../lib/usePasskeyAvailable'
+import { getPasskey, isPasskeyCancel } from '../../lib/webauthn'
 import { C, Z } from '../../design/tokens'
 import { Button, ModalCard, ModalShell, Spinner } from '../ui'
 import { useModalFrame } from '../ui/useModalFrame'
@@ -35,6 +38,7 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const passkeyOk = usePasskeyAvailable()
 
   async function submit(e?: FormEvent) {
     e?.preventDefault()
@@ -56,6 +60,25 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
     }
     setBusy(false)
     inputRef.current?.focus()
+  }
+
+  async function submitPasskey() {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const { challengeId, options } = await api.reauthPasskeyOptions()
+      const credential = await getPasskey(options)
+      await api.reauthPasskeyVerify({ challengeId, credential })
+      resolveReauth(true)
+      return
+    } catch (err) {
+      if (!isPasskeyCancel(err)) {
+        const { status, retryAfter } = err as { status?: number; retryAfter?: number }
+        setError(status === 429 ? t('reauth.tooMany', { n: retryAfter ?? 60 }) : t('reauth.passkeyFailed'))
+      }
+    }
+    setBusy(false)
   }
 
   return (
@@ -82,7 +105,13 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
         />
       </label>
       {error && <p id={errId} role="alert" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.4, color: C.del }}>{error}</p>}
-      <div className="flex" style={{ gap: 10, marginTop: 18 }}>
+      {passkeyOk && (
+        <Button type="button" tone="gray" fullWidth height={44} fontSize={15} disabled={busy} style={{ marginTop: 14 }} onClick={() => void submitPasskey()}>
+          <KeyRound size={16} aria-hidden style={{ marginRight: 6 }} />
+          {t('reauth.passkeyConfirm')}
+        </Button>
+      )}
+      <div className="flex" style={{ gap: 10, marginTop: passkeyOk ? 10 : 18 }}>
         <Button type="button" tone="gray" grow height={44} fontSize={15} onClick={() => resolveReauth(false)}>{t('common.cancel')}</Button>
         <Button type="submit" tone="primary" grow height={44} fontSize={15} disabled={busy || !password}>
           {busy ? <Spinner size={16} thickness={2} /> : t('common.confirm')}

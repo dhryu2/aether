@@ -157,7 +157,7 @@ console.log("\n[재확인] 5분 승인");
   check(r1.status === 200 && r1.json?.ok === true && r1.json.token === undefined, "승인 뒤 sign-out-others 200(본문에 token 없음)");
   // 로그아웃하면 승인이 지워진다(토큰 폐기 시 clearReauth).
   const t2 = await signSession();
-  const id2 = tokenKey((await tokenClaims(t2))!.jti);
+  const id2 = tokenKey((await tokenClaims(t2))!.sid);
   grantReauth(id2);
   revokeTokenId(id2, Math.floor(Date.now() / 1000) + 3600);
   check(reauthExpiresAt(id2) === undefined, "토큰을 폐기하면 승인도 지워진다");

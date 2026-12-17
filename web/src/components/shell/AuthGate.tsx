@@ -3,11 +3,14 @@
  * 비번 칸은 health.auth==="password" 이고 보호 REST가 401일 때만.
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowBigUp, Eye, EyeOff, Lock, Network } from 'lucide-react'
+import { ArrowBigUp, Eye, EyeOff, KeyRound, Lock, Network } from 'lucide-react'
 import { api, classifyTransportError, reportApiResponseError } from '../../lib/api'
 import { reportClientError } from '../../lib/errorReporting'
 import { nextAuthPhase, type AuthPhase } from '../../lib/authGate'
 import { authHeaders } from '../../lib/clientAuth'
+import { onAuthExpired, refreshSessionOnce } from '../../lib/sessionRefresh'
+import { usePasskeyAvailable } from '../../lib/usePasskeyAvailable'
+import { getPasskey, isPasskeyCancel } from '../../lib/webauthn'
 import { t } from '../../lib/i18n'
 import { useDelayedFlag, useMediaQuery } from '../../lib/hooks'
 import { actions } from '../../lib/store'
@@ -57,6 +60,7 @@ export function AuthGate({ children }: Props) {
   const [capsOn, setCapsOn] = useState(false)
   const [busy, setBusy] = useState(false)
   const initOnce = useRef(false)
+  const healthAuthRef = useRef<'off' | 'tailscale' | 'password' | undefined>(undefined)
   const passwordId = useId()
   const errorId = useId()
   const capsId = useId()
@@ -64,6 +68,7 @@ export function AuthGate({ children }: Props) {
   // 부팅이 0.7초 안에 끝나면 참딩은 안 띄운다. 자리는 미리 비워 둔다.
   const bootReady = useDelayedFlag(phase === 'booting', 700)
   const bootH = 88
+  const passkeyOk = usePasskeyAvailable(phase === 'login')
 
   useEffect(() => {
     let cancelled = false
@@ -73,6 +78,7 @@ export function AuthGate({ children }: Props) {
       try {
         const h = await api.health()
         healthAuth = h.auth
+        healthAuthRef.current = h.auth
         healthSetup = h.setup === true
       } catch (error) {
         // API 실패는 공통 호출기가 이미 판정했다. 응답 처리 결함만 warning으로 남기고 인증 방식 탐지는 계속한다.
@@ -94,17 +100,23 @@ export function AuthGate({ children }: Props) {
         return
       }
 
-      let sessionsStatus: number | null
-      try {
-        const res = await fetch('/api/sessions', {
-          credentials: 'same-origin',
-          headers: { ...authHeaders() },
-        })
-        sessionsStatus = res.status
-        if (res.status >= 500) reportApiResponseError(new Error(`${res.status} ${res.statusText}`), res)
-      } catch (error) {
-        reportClientError(classifyTransportError(error), { component: 'auth', operation: 'web.auth.probe' })
-        sessionsStatus = null
+      const probe = async (): Promise<number | null> => {
+        try {
+          const res = await fetch('/api/sessions', {
+            credentials: 'same-origin',
+            headers: { ...authHeaders() },
+          })
+          if (res.status >= 500) reportApiResponseError(new Error(`${res.status} ${res.statusText}`), res)
+          return res.status
+        } catch (error) {
+          reportClientError(classifyTransportError(error), { component: 'auth', operation: 'web.auth.probe' })
+          return null
+        }
+      }
+      let sessionsStatus = await probe()
+      // 액세스 쿠키만 만료됐다면 30일 리프레시 쿠키로 비밀번호 없이 이어 간다(password 모드만).
+      if (sessionsStatus === 401 && healthAuth === 'password' && !cancelled && (await refreshSessionOnce()) === 'ok') {
+        sessionsStatus = await probe()
       }
       if (cancelled) return
       setPhase(nextAuthPhase({ sessionsStatus, healthAuth, originHost: host }))
@@ -114,12 +126,31 @@ export function AuthGate({ children }: Props) {
     }
   }, [])
 
+  // 쓰는 도중 액세스 쿠키를 갱신하지 못하면(password 모드) 로그인 화면으로 돌아간다.
+  useEffect(() => onAuthExpired(() => {
+    if (healthAuthRef.current === 'password') setPhase('login')
+  }), [])
+
   useEffect(() => {
     if (phase !== 'ready') return
     if (initOnce.current) return
     initOnce.current = true
     void actions.init()
   }, [phase])
+
+  // 로그인 호출이 쿠키를 받은 뒤 공통으로: 보호 REST를 다시 확인하고 ready로 간다.
+  async function finishLogin() {
+    const res = await fetch('/api/sessions', {
+      credentials: 'same-origin',
+      headers: { ...authHeaders() },
+    })
+    if (res.status >= 200 && res.status < 300) {
+      setPhase('ready')
+    } else {
+      reportApiResponseError(new Error(`${res.status} ${res.statusText}`), res)
+      setLoginError(t('nav.auth.loginFailed'))
+    }
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
@@ -128,20 +159,31 @@ export function AuthGate({ children }: Props) {
     setLoginError('')
     try {
       await api.login(password)
-      const res = await fetch('/api/sessions', {
-        credentials: 'same-origin',
-        headers: { ...authHeaders() },
-      })
-      if (res.status >= 200 && res.status < 300) {
-        setPhase('ready')
-      } else {
-        reportApiResponseError(new Error(`${res.status} ${res.statusText}`), res)
-        setLoginError(t('nav.auth.loginFailed'))
-      }
+      await finishLogin()
     } catch (err) {
       reportClientError(classifyTransportError(err), { component: 'auth', operation: 'web.auth.login' })
       const locked = (err as { status?: number } | null)?.status === 429
       setLoginError(t(locked ? 'nav.auth.tooManyAttempts' : 'nav.auth.loginFailed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function onPasskey() {
+    if (busy) return
+    setBusy(true)
+    setLoginError('')
+    try {
+      const { challengeId, options } = await api.passkeyLoginOptions()
+      const credential = await getPasskey(options)
+      await api.passkeyLoginVerify({ challengeId, credential })
+      await finishLogin()
+    } catch (err) {
+      if (!isPasskeyCancel(err)) {
+        reportClientError(classifyTransportError(err), { component: 'auth', operation: 'web.auth.passkey' })
+        const locked = (err as { status?: number } | null)?.status === 429
+        setLoginError(t(locked ? 'nav.auth.tooManyAttempts' : 'nav.auth.passkeyFailed'))
+      }
     } finally {
       setBusy(false)
     }
@@ -287,6 +329,12 @@ export function AuthGate({ children }: Props) {
           >
             {busy ? t('nav.auth.loginBusy') : t('nav.auth.loginSubmit')}
           </Button>
+          {passkeyOk && (
+            <Button type="button" tone="gray" fullWidth height={fieldH} fontSize={15} disabled={busy} onClick={() => void onPasskey()}>
+              <KeyRound size={16} aria-hidden style={{ marginRight: 6 }} />
+              {t('nav.auth.passkeyLogin')}
+            </Button>
+          )}
         </form>
         <details style={{ width: '100%', marginTop: 12, fontSize: 13, color: C.label2 }}>
           <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer', color: C.tint }}>{t('nav.auth.forgot')}</summary>

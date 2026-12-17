@@ -1,55 +1,38 @@
 /**
  * 인증 라우트(password 모드용). 게이트 *앞에* 공개 mount(로그인해서 쿠키 받을 길 보장).
- *   POST /api/auth/login  { password } → bcrypt 검증 → httpOnly 쿠키에 JWT 발급
- *   POST /api/auth/logout → 동일 옵션으로 쿠키 clear + 그 토큰을 서버에서 폐기(이 기기만)
+ *   POST /api/auth/login  { password } → bcrypt 검증 → httpOnly 쿠키 둘 발급(액세스 15분 + 리프레시 30일)
+ *   POST /api/auth/refresh → 리프레시 토큰을 새 쿠키 한 쌍으로 회전(재사용 탐지 시 그 기기 폐기)
+ *   POST /api/auth/logout → 동일 옵션으로 쿠키 clear + 그 기기를 서버에서 폐기(이 기기만)
  *   POST /api/auth/password { current, next } → 비밀번호 변경(게이트 통과 + password 모드만)
  *   POST·GET /api/auth/reauth → 고위험 작업 전 비밀번호 재확인(5분 승인) 요청·상태(password 모드만)
  *   GET /api/auth/devices · DELETE /api/auth/devices/:id · POST /api/auth/devices/sign-out-others → 로그인한 기기 목록과 원격 로그아웃(password 모드만)
+ *   패스키(WebAuthn) 로그인·재확인·등록·삭제 → routes/passkeys.ts(/passkey/…, /passkeys/…, /reauth/passkey/…). 비밀번호 길은 그대로 남는다
  * 로그인은 시도 제한(auth/loginLimiter.ts)을 거친다. 잠기면 429 + Retry-After(초).
  * ⚠️ 비번/해시를 로깅하지 않는다(시크릿 평문 금지).
  */
 import { Router, type Request, type RequestHandler } from "express";
 import bcrypt from "bcryptjs";
 import { config } from "../config";
-import { knownDeviceKey, revokeSession, signSession, tokenClaims } from "../auth/jwt";
-import { currentPasswordHash, isValidNewPassword, listSessions, revokeAllTokens, revokeTokenId, savePasswordHash, tokenEpoch, tokenKey } from "../auth/passwordHash";
-import { deliverSecurityPush, removeSubscriptionsByToken } from "../push";
+import { issueSession, knownDeviceKey, revokeSession, rotateRefresh } from "../auth/jwt";
+import { currentPasswordHash, isValidNewPassword, listSessions, revokeAllTokens, revokeTokenId, savePasswordHash, tokenEpoch } from "../auth/passwordHash";
+import { removeSubscriptionsByToken } from "../push";
+import { ACCESS_COOKIE, REFRESH_COOKIE, clearSessionCookies, securityPush, setSessionCookies, summarizeDevice, tokenBody } from "../auth/sessionHttp";
 import { grantReauth, reauthExpiresAt, requireReauth } from "../auth/reauth";
 import { bearerToken, createAuthMiddleware, entryAllowed, selectStrategy } from "../middleware/auth";
 import { reportError } from "../observability/report";
-import { TOKEN_RESPONSE_HEADER, type AuthDevicesResponse, type ChangePasswordResponse, type ReauthResponse, type ReauthStatusResponse } from "../../shared/http";
+import { REFRESH_TOKEN_HEADER, type AuthDevicesResponse, type ReauthResponse, type ReauthStatusResponse } from "../../shared/http";
 import { createLoginLimiter } from "../auth/loginLimiter";
 import { st } from "../i18n";
+import { passkeyRouter } from "./passkeys";
 
 export const authRouter = Router();
 
-const COOKIE = "aether_session";
-// 쿠키는 토큰(30일)보다 오래 남긴다 — 만료된 토큰을 실은 로그인이 알려진 기기로 알아볼 수 있게(auth/jwt.ts knownDeviceKey).
-const MAX_AGE_MS = 400 * 24 * 60 * 60 * 1000; // 400d(브라우저 쿠키 수명 상한)
 // 타이밍 보정용 더미 해시(비번 미설정/요청 시에도 항상 1회 compare → 타이밍 일정).
 // 부팅을 막지 않도록 첫 필요 때 비동기로 만든다.
 let dummyHash: Promise<string> | undefined;
 const getDummyHash = () => (dummyHash ??= bcrypt.hash("aether-dummy", config.bcryptCost));
 
-function cookieOpts(secure: boolean) {
-  // secure는 req.secure 파생(하드코딩 금지) — serve(HTTPS)면 true, dev(HTTP)면 false. set/clear 동일 옵션.
-  return { httpOnly: true, sameSite: "lax" as const, secure, path: "/", maxAge: MAX_AGE_MS };
-}
-
-/** 로그인·변경 응답에 토큰을 싣기를 요청했는가. 기본은 쿠키만 굽는다(스크립트가 토큰을 읽을 일이 없다). */
-const wantsToken = (req: Request): boolean => req.get(TOKEN_RESPONSE_HEADER) === "1";
-
-/** 보안 알림에 적을 기기 요약(브라우저 · 운영체제). 모르면 "알 수 없는 기기". */
-export function summarizeDevice(ua: string | undefined): string {
-  if (!ua) return st("notify.security.unknownDevice");
-  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : undefined;
-  const browser = /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : undefined;
-  const parts = [browser, os].filter(Boolean);
-  return parts.length ? parts.join(" · ") : st("notify.security.unknownDevice");
-}
-
-/** 보안 알림. 알림 실패가 API 응답을 실패시키지 않게 deliverSecurityPush가 던지지 않는다. */
-const securityPush = (kind: string, body: string, excludeTokenId?: string) => void deliverSecurityPush({ kind, title: st("notify.security.title"), body, excludeTokenId });
+export { summarizeDevice };
 
 const limiter = createLoginLimiter();
 const reauthLimiter = createLoginLimiter(); // 재확인은 기기별로 따로 센다
@@ -71,7 +54,7 @@ authRouter.post("/login", async (req, res) => {
     return;
   }
   // 발급 목록에 있는 기기의 토큰이 실려 오면 전체 잠금을 건너뛰고 그 기기 칸으로 센다(주소는 상대가 고를 수 있다).
-  const presented = req.cookies?.[COOKIE] || bearerToken(req);
+  const presented = req.cookies?.[REFRESH_COOKIE] || req.cookies?.[ACCESS_COOKIE] || bearerToken(req);
   const device = config.authMode === "password" && typeof presented === "string" && presented ? await knownDeviceKey(presented) : undefined;
   const wait = device ? limiter.acquire(`device:${device}`, { skipGlobal: true }) : limiter.acquire(req.ip ?? "");
   if (wait) {
@@ -100,20 +83,48 @@ authRouter.post("/login", async (req, res) => {
     res.status(401).json({ error: st("routes.auth.failed") });
     return;
   }
-  const token = await signSession();
-  res.cookie(COOKIE, token, cookieOpts(req.secure));
-  const claims = await tokenClaims(token);
+  const session = await issueSession();
+  setSessionCookies(req, res, session);
   const ua = req.headers["user-agent"];
-  securityPush("login", st("notify.security.login", { device: summarizeDevice(typeof ua === "string" ? ua : undefined) }), claims && tokenKey(claims.jti));
-  res.json(wantsToken(req) ? { ok: true, token } : { ok: true });
+  securityPush("login", st("notify.security.login", { device: summarizeDevice(typeof ua === "string" ? ua : undefined) }), session.key);
+  res.json(tokenBody(req, session));
+});
+
+/** 리프레시 토큰: 쿠키가 있으면 쿠키만 본다(쿠키가 있는데 실패하면 머리글로 우회하지 않는다). 쿠키를 못 쓰는 클라이언트만 머리글. */
+authRouter.post("/refresh", async (req, res) => {
+  if (config.authMode !== "password") {
+    res.status(404).json({ error: st("routes.common.apiNotFound") });
+    return;
+  }
+  if (!(await entryAllowed(req))) {
+    res.status(403).json({ error: st("routes.common.authRequired") });
+    return;
+  }
+  const header = req.get(REFRESH_TOKEN_HEADER);
+  const token = req.cookies?.[REFRESH_COOKIE] || header;
+  if (typeof token !== "string" || !token) {
+    res.status(401).json({ error: st("routes.common.authRequired") });
+    return;
+  }
+  const r = await rotateRefresh(token);
+  if (r.kind === "rotated" || r.kind === "grace") { // 유예도 현재 세대 리프레시를 다시 줘서 유실된 회전 응답을 메운다
+    setSessionCookies(req, res, r);
+    res.json(tokenBody(req, r));
+  } else if (r.kind === "reuse") {
+    removeSubscriptionsByToken(r.key);
+    securityPush("token-reuse", st("notify.security.tokenReuse"), r.key);
+    clearSessionCookies(req, res);
+    res.status(401).json({ error: st("routes.auth.failed"), code: "refresh_reuse" });
+  } else {
+    res.status(401).json({ error: st("routes.auth.failed") });
+  }
 });
 
 authRouter.post("/logout", async (req, res) => {
-  const { maxAge: _omit, ...clearOpts } = cookieOpts(req.secure);
-  res.clearCookie(COOKIE, clearOpts);
-  // 이 기기의 토큰만 서버에서도 무효로 만든다(쿠키와 Bearer 각각). 모드 조건: off 모드의 묵은 쿠키로 시크릿 검사가 throw하지 않게.
+  clearSessionCookies(req, res);
+  // 이 기기만 서버에서도 무효로 만든다(액세스·리프레시 쿠키, Bearer, 리프레시 머리글 각각). 모드 조건: off 모드의 묵은 쿠키로 시크릿 검사가 throw하지 않게.
   if (config.authMode === "password") {
-    for (const token of [req.cookies?.[COOKIE], bearerToken(req)]) if (typeof token === "string" && token) await revokeSession(token);
+    for (const token of [req.cookies?.[ACCESS_COOKIE], req.cookies?.[REFRESH_COOKIE], bearerToken(req), req.get(REFRESH_TOKEN_HEADER)]) if (typeof token === "string" && token) await revokeSession(token);
   }
   res.json({ ok: true });
 });
@@ -152,10 +163,9 @@ authRouter.post("/password", createAuthMiddleware(selectStrategy()), async (req,
       res.status(500).json({ error: st("routes.auth.saveFailed") });
       return;
     }
-    const token = await signSession(); // 새 해시로 바뀐 키로 서명
-    res.cookie(COOKIE, token, cookieOpts(req.secure));
-    const body: ChangePasswordResponse = wantsToken(req) ? { ok: true, token } : { ok: true };
-    res.json(body);
+    const session = await issueSession(); // 새 해시로 바뀐 키로 서명
+    setSessionCookies(req, res, session);
+    res.json(tokenBody(req, session));
     ok = true;
   } finally {
     passwordLimiter.release(ok);
@@ -190,7 +200,7 @@ authRouter.post("/reauth", gate, passwordOnly, async (req, res) => {
     reauthLimiter.release(ok);
   }
   if (!ok) {
-    res.status(401).json({ error: st("routes.auth.failed") });
+    res.status(401).json({ error: st("routes.auth.failed"), code: "reauth_failed" });
     return;
   }
   const body: ReauthResponse = { ok: true, expiresAt: grantReauth(tokenId) };
@@ -233,8 +243,9 @@ authRouter.delete("/devices/:id", gate, passwordOnly, requireReauth, (req, res) 
 authRouter.post("/devices/sign-out-others", gate, passwordOnly, requireReauth, async (req, res) => {
   securityPush("others-signed-out", st("notify.security.othersSignedOut"), req.auth?.tokenId); // 지문이 바뀌기 전에 부른다
   revokeAllTokens(); // 세대 값이 바뀌어 이 기기 토큰도 무효가 되므로 새 토큰을 준다. 옛 구독은 자격 지문이 달라져 보낼 때 걸러진다.
-  const token = await signSession();
-  res.cookie(COOKIE, token, cookieOpts(req.secure));
-  const body: ChangePasswordResponse = wantsToken(req) ? { ok: true, token } : { ok: true };
-  res.json(body);
+  const session = await issueSession();
+  setSessionCookies(req, res, session);
+  res.json(tokenBody(req, session));
 });
+
+authRouter.use(passkeyRouter);

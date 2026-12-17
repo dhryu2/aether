@@ -59,6 +59,8 @@ import { HandoffNote } from './HandoffNote'
 import type { BackgroundTask, HandoffSource, UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
 import { armFlight, prefersReducedMotion } from '../../lib/chatFlight'
+import { scrollThenRun } from '../../lib/scrollThenRun'
+import { BOTTOM_PX } from '../stream/useStreamScroll'
 
 const NO_TASKS: BackgroundTask[] = [] // 빈 목록을 렌더마다 새로 만들지 않는다(효과 의존성 안정)
 
@@ -449,18 +451,26 @@ export function Composer({ sessionId }: { sessionId: string }) {
     const height = Math.max(40, Math.min(b.bottom, ta ? ta.bottom + 10 : b.bottom) - top)
     armFlight([...new Set([execId, sessionId])], text, { left: b.left, top, width: b.width, height }, getComputedStyle(box).backgroundColor)
   }
+  // 위로 스크롤해 있으면 이 칸 대화 목록을 먼저 바닥까지 내린 뒤 비행·전송한다. 내려가는 동안(waiting) 중복 전송을 막는다.
+  const waiting = useRef<(() => void) | null>(null)
+  useEffect(() => () => waiting.current?.(), []) // 칸이 닫히거나 세션이 바뀌면(key 교체) 예약된 전송을 취소
   const deliver = (finalText: string, images?: UserImage[], documents?: UserDoc[], asBrief = false, texts?: TextAttachment[]) => {
-    launch(finalText)
-    // idle이면 즉시 전송, 진행 중(running·카드 대기·압축 같은 명령 작업)이면 큐에 쌓아 다음 턴에 순차 자동 전송.
-    if (finalText.trim()) rememberPrompt(sessionId, finalText)
-    if (turn === 'idle') void actions.send(finalText, images, documents, sessionId, asBrief, texts)
-    else actions.enqueue(finalText, images, documents, sessionId, asBrief, texts)
-    setBrowse({ cursor: null, draft: '' })
-    reset()
+    const go = () => {
+      waiting.current = null
+      launch(finalText)
+      // idle이면 즉시 전송, 진행 중(running·카드 대기·압축 같은 명령 작업)이면 큐에 쌓아 다음 턴에 순차 자동 전송.
+      if (finalText.trim()) rememberPrompt(sessionId, finalText)
+      if (turn === 'idle') void actions.send(finalText, images, documents, sessionId, asBrief, texts)
+      else actions.enqueue(finalText, images, documents, sessionId, asBrief, texts)
+      setBrowse({ cursor: null, draft: '' })
+      reset()
+    }
+    const list = outerRef.current?.closest('[data-split-pane]')?.querySelector<HTMLElement>('.stream-scroll') ?? null
+    waiting.current = scrollThenRun(list, go, BOTTOM_PX)
   }
   const submit = () => {
     const trimmed = messageText.trim()
-    if ((!trimmed && attach.length === 0) || pending.length > 0 || loading) return // 텍스트·이미지 둘 다 없거나 로딩 중이면 차단
+    if ((!trimmed && attach.length === 0) || pending.length > 0 || loading || waiting.current) return // 텍스트·이미지 둘 다 없거나 로딩 중이거나 바닥으로 내려가는 중이면 차단
     setSent((n) => n + 1)
     // 코드 상자가 섞여 있으면 슬래시 명령으로 보지 않는다. 글 전체가 명령일 때만 실행한다.
     const slash = plain !== null && trimmed ? parseSlashCommand(trimmed, SLASH_CMDS) : null
@@ -487,7 +497,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
   // 갈래는 입력 전체를 요구로 보낸다. 슬래시 명령으로 실행하지 않고, 다음 글에 남지 않는다.
   const submitBrief = () => {
     const trimmed = messageText.trim()
-    if ((!trimmed && attach.length === 0) || pending.length > 0 || loading) return
+    if ((!trimmed && attach.length === 0) || pending.length > 0 || loading || waiting.current) return
     setSent((n) => n + 1)
     const packed = pack()
     deliver(packed.finalText, packed.images, packed.documents, true, packed.texts)

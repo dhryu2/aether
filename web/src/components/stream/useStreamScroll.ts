@@ -25,7 +25,7 @@ import { captureAnchor, centerOn, clearJumpTerm, createAnchorFixer, findJumpIdx,
 import { emptyHistorySearchCursor } from './olderHistorySearch'
 import { canFetchOlder, OLDER_IDLE, olderLoadNext, type OlderLoadEvent } from './olderLoadMachine'
 
-const BOTTOM_PX = 8 // 이 거리 이내면 '바닥'으로 보고 자동 추적(재부착 포함). 이탈은 거리 임계치가 아니라 '위로 이동' 자체로 판정
+export const BOTTOM_PX = 8 // 이 거리 이내면 '바닥'으로 보고 자동 추적(재부착 포함). 이탈은 거리 임계치가 아니라 '위로 이동' 자체로 판정
 const INITIAL_WINDOW = 18 // 진입 시 최초로 그리는 최근 세그먼트 수 — 한 번에 그리는 양의 상한(작게 잡아 첫 렌더 비용 최소화)
 const WINDOW_CHUNK = 24 // 위로 스크롤할 때 추가로 그리는 묶음
 const LOAD_OLDER_PX = 300 // 상단에서 이 거리 이내로 스크롤하면 이전 묶음을 미리 로드(도달 전에 준비)

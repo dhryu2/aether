@@ -7,6 +7,7 @@
 import crypto from "node:crypto";
 import { Router } from "express";
 import { bearerToken } from "../middleware/auth";
+import { isDirectLoopback } from "../auth/clientAddr";
 import type { createScreenRegistry } from "./screens";
 
 const sha = (s: string) => crypto.createHash("sha256").update(s).digest();
@@ -15,6 +16,8 @@ export function createAdminRouter(token: string, registry: ReturnType<typeof cre
   const r = Router();
   const want = sha(token);
   r.use((req, res, next) => {
+    // 관리 앱은 이 맥 안 루프백 직접 연결만 쓴다. 프록시를 거친 요청은 토큰이 맞아도 막는다.
+    if (!isDirectLoopback(req)) return void res.status(403).json({ error: "forbidden" });
     const got = bearerToken(req);
     if (got && crypto.timingSafeEqual(sha(got), want)) return next();
     res.status(401).json({ error: "unauthorized" });

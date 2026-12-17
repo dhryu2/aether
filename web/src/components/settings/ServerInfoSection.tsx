@@ -107,6 +107,12 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
           <StackRow label={t('settings.info.dataDir')} value={info.dataDir} copy={info.dataDir} />
           <Sep />
           <StackRow label={t('settings.info.projectRoot')} value={info.projectRoot} copy={info.projectRoot} />
+          {info.allowedRoots && info.allowedRoots.length > 0 && (
+            <>
+              <Sep />
+              <StackRow label={t('settings.info.allowedRoots')} value={info.allowedRoots.map((r) => <div key={r}>{r}</div>)} copy={info.allowedRoots.join('\n')} />
+            </>
+          )}
         </Group>
       )}
       {link && info !== 'loading' && info !== 'failed' && <GroupNote>{t('update.row.note')}</GroupNote>}

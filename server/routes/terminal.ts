@@ -4,6 +4,8 @@
  * 터미널 동안 대화 상태를 바꾸는 경로는 아래 가드가 막는다.
  */
 import { Router, type NextFunction, type Request, type Response } from "express";
+import { registerLiveStream } from "../auth/liveStreams";
+import { requireReauth, requireRemoteAllowed } from "../auth/reauth";
 import { endIfRevoked } from "../middleware/auth";
 import { reportResponseError } from "../observability/http";
 import { sessionManager, TerminalBlockedError } from "../sessions/SessionManager";
@@ -38,7 +40,7 @@ function replyFailure(res: Response, err: unknown, id: string, operation: string
   return res.status(500).json({ error: st("routes.terminal.failed") });
 }
 
-terminalRouter.post("/:id/terminal", async (req: Request, res: Response) => {
+terminalRouter.post("/:id/terminal", requireRemoteAllowed("remoteTerminal"), requireReauth, async (req: Request, res: Response) => {
   const id = String(req.params.id);
   const { clientId, cols, rows } = (req.body ?? {}) as Record<string, unknown>;
   if (!validClient(clientId) || !inRange(cols, TERMINAL_LIMITS.cols) || !inRange(rows, TERMINAL_LIMITS.rows)) return badRequest(res);
@@ -60,7 +62,7 @@ terminalRouter.delete("/:id/terminal", async (req: Request, res: Response) => {
   }
 });
 
-terminalRouter.post("/:id/terminal/input", (req: Request, res: Response) => {
+terminalRouter.post("/:id/terminal/input", requireRemoteAllowed("remoteTerminal"), (req: Request, res: Response) => {
   const id = String(req.params.id);
   const { clientId, seq, data, claim } = (req.body ?? {}) as Record<string, unknown>;
   if (!validClient(clientId) || typeof seq !== "number" || !Number.isInteger(seq) || seq < 1 || typeof data !== "string" || (claim !== undefined && typeof claim !== "boolean")) return badRequest(res);
@@ -72,7 +74,7 @@ terminalRouter.post("/:id/terminal/input", (req: Request, res: Response) => {
   res.status(204).end();
 });
 
-terminalRouter.post("/:id/terminal/resize", (req: Request, res: Response) => {
+terminalRouter.post("/:id/terminal/resize", requireRemoteAllowed("remoteTerminal"), (req: Request, res: Response) => {
   const { clientId, cols, rows } = (req.body ?? {}) as Record<string, unknown>;
   if (!validClient(clientId) || !inRange(cols, TERMINAL_LIMITS.cols) || !inRange(rows, TERMINAL_LIMITS.rows)) return badRequest(res);
   const run = sessionManager.terminalRunOf(String(req.params.id));
@@ -90,7 +92,7 @@ terminalRouter.post("/:id/terminal/ack", (req: Request, res: Response) => {
   res.status(204).end();
 });
 
-terminalRouter.get("/:id/terminal/stream", (req: Request, res: Response) => {
+terminalRouter.get("/:id/terminal/stream", requireRemoteAllowed("remoteTerminal"), (req: Request, res: Response) => {
   if (req.destroyed) return;
   const clientId = req.query.clientId;
   if (!validClient(clientId)) return badRequest(res);
@@ -101,9 +103,15 @@ terminalRouter.get("/:id/terminal/stream", (req: Request, res: Response) => {
   let closed = false;
   let detach = () => {};
   let hb: ReturnType<typeof setInterval> | undefined;
+  // 로그인 토큰이 폐기되면 심장박동을 기다리지 않고 바로 닫는다.
+  const unregister = registerLiveStream(req.auth?.tokenId, () => {
+    cleanup();
+    if (!res.writableEnded) res.end();
+  });
   function cleanup() {
     if (closed) return;
     closed = true;
+    unregister();
     if (hb) clearInterval(hb);
     hb = undefined;
     detach();

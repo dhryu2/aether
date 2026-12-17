@@ -127,7 +127,7 @@ console.log("\n=== password Bearer ===");
     const up = await waitPort(PORT);
     check(up, "password 픽스처 부팅");
     const login = await req(PORT, "POST", "/api/auth/login", {
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-aether-token-response": "1" },
       body: JSON.stringify({ password: "testpw123" }),
     });
     let token = "";

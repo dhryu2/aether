@@ -13,8 +13,10 @@ import { config } from "./config";
 import { credentialStamp } from "./auth/jwt";
 import { listSessions } from "./auth/passwordHash";
 import type { NotifyIntent } from "./notify/worthNotifying";
+import type { PushPrivacySetting } from "../shared/http";
+import { st } from "./i18n";
 
-type Sub = webpush.PushSubscription & { stamp?: string; tokenId?: string }; // stamp: 등록 때의 로그인 자격 지문, tokenId: 등록한 로그인 토큰(둘 다 password 모드만)
+type Sub = webpush.PushSubscription & { expirationTime?: number | null; stamp?: string; tokenId?: string }; // stamp: 등록 때의 로그인 자격 지문, tokenId: 등록한 로그인 토큰(둘 다 password 모드만)
 
 function vapidPublic(): string | undefined {
   const v = process.env.AETHER_VAPID_PUBLIC;
@@ -86,17 +88,34 @@ const MAX_SUBS = 50; // 구독 무제한 증식 방지(인증 off에서도 디�
 /** password 모드에서 지금 자격의 지문. 다른 모드는 자격 폐기가 없어 지문을 쓰지 않는다. */
 const currentStamp = () => (config.authMode === "password" ? credentialStamp() : undefined);
 
-export function addSubscription(sub: Sub, tokenId?: string) {
-  if (!sub?.endpoint) return;
+const MAX_SUBS_PER_TOKEN = 2; // 로그인 기기(토큰) 하나의 구독 상한. 넘으면 그 기기의 가장 오래된 것만 지운다.
+
+export function addSubscription(input: Sub, tokenId?: string) {
+  if (!input?.endpoint) return;
+  // 알려진 필드만 저장한다(브라우저가 보낸 여분 필드는 버린다).
+  const sub: Sub = {
+    endpoint: input.endpoint,
+    keys: { p256dh: input.keys?.p256dh, auth: input.keys?.auth },
+    ...(typeof input.expirationTime === "number" || input.expirationTime === null ? { expirationTime: input.expirationTime } : {}),
+  };
   const stamp = currentStamp();
   const list = load();
   const hit = list.find((s) => s.endpoint === sub.endpoint); // dedup
   if (hit) {
-    // 같은 endpoint의 재등록: 자격이 바뀐 뒤라면 새 지문으로 갱신해야 다시 전송 대상이 된다.
-    if (hit.stamp !== stamp || hit.tokenId !== tokenId) { hit.stamp = stamp; hit.tokenId = tokenId; save(); }
+    // 같은 endpoint의 재등록: 자격이 바뀐 뒤라면 새 지문으로, 키가 바뀌었으면 새 키로 갱신해야 보낸 알림이 풀린다.
+    const changed = hit.stamp !== stamp || hit.tokenId !== tokenId || hit.keys.p256dh !== sub.keys.p256dh || hit.keys.auth !== sub.keys.auth || hit.expirationTime !== sub.expirationTime;
+    if (changed) {
+      hit.stamp = stamp; hit.tokenId = tokenId; hit.keys = sub.keys;
+      if (sub.expirationTime === undefined) delete hit.expirationTime; else hit.expirationTime = sub.expirationTime;
+      save();
+    }
     return;
   }
   list.push({ ...sub, stamp, tokenId });
+  if (tokenId) {
+    const mine = list.filter((s) => s.tokenId === tokenId); // 등록 순서 = 오래된 것이 앞
+    for (const old of mine.slice(0, Math.max(0, mine.length - MAX_SUBS_PER_TOKEN))) list.splice(list.indexOf(old), 1);
+  }
   if (list.length > MAX_SUBS) list.splice(0, list.length - MAX_SUBS);
   save();
 }
@@ -131,11 +150,36 @@ export type BrowserPushPayload = {
 
 export type PushSendResult = { attempted: number; reason?: "no-vapid" | "no-subscribers" };
 
+const PRIVACY_FILE = path.join(config.dataDir, "push-privacy.json");
+let privacy: PushPrivacySetting | null = null;
+
+/** 잠금화면 미리보기 숨기기 설정. 파일이 없거나 깨지면 꺼짐(기본). */
+export function getPushPrivacy(): PushPrivacySetting {
+  if (privacy) return privacy;
+  try {
+    privacy = { hidePreview: JSON.parse(fs.readFileSync(PRIVACY_FILE, "utf8"))?.hidePreview === true };
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code !== "ENOENT") void reportError(e, { component: "push", operation: "push.privacy.load" });
+    privacy = { hidePreview: false };
+  }
+  return privacy;
+}
+
+export function setPushPrivacy(v: PushPrivacySetting): void {
+  fs.mkdirSync(config.dataDir, { recursive: true });
+  const tmp = PRIVACY_FILE + ".tmp";
+  fs.writeFileSync(tmp, JSON.stringify({ hidePreview: v.hidePreview }), { mode: 0o600 });
+  fs.renameSync(tmp, PRIVACY_FILE); // 원자 교체
+  privacy = { hidePreview: v.hidePreview };
+}
+
 /** 판정부 의도 → 브라우저 payload. 알림에는 승인·거부 버튼이 없다 — 앱에서 카드의 전체 내용을 보고 결정한다. */
-export function toBrowserPayload(intent: NotifyIntent): BrowserPushPayload {
+export function toBrowserPayload(intent: NotifyIntent, hidePreview = getPushPrivacy().hidePreview): BrowserPushPayload {
+  // 미리보기 숨기기: 세션 이름·명령·답변 원문 없이 상태 요약만 보낸다. 이동용 sessionId/seq/tag는 그대로.
+  const hiddenKey = intent.kind === "permission" || intent.kind === "plan" ? "permission" : intent.kind === "question" ? "question" : intent.kind === "done" ? "done" : "attention";
   return {
-    title: intent.title,
-    body: intent.body,
+    title: hidePreview ? st("notify.hidden.title") : intent.title,
+    body: hidePreview ? st(`notify.hidden.${hiddenKey}`) : intent.body,
     sessionId: intent.sessionId,
     ...(intent.seq != null ? { seq: intent.seq } : {}),
     tag: intent.topic === "context" ? `ctx-${intent.sessionId}` : intent.sessionId,
@@ -171,6 +215,10 @@ export function notifyPush(payload: BrowserPushPayload): PushSendResult {
   if (!pushEnabled()) return { attempted: 0, reason: "no-vapid" };
   const list = liveSubs();
   if (!list.length) return { attempted: 0, reason: "no-subscribers" };
+  return sendTo(list, payload);
+}
+
+function sendTo(list: Sub[], payload: BrowserPushPayload): PushSendResult {
   if (!ensureVapid()) return { attempted: 0, reason: "no-vapid" };
   const data = JSON.stringify(payload);
   for (const sub of [...list]) {
@@ -188,6 +236,25 @@ export function notifyPush(payload: BrowserPushPayload): PushSendResult {
     });
   }
   return { attempted: list.length };
+}
+
+export type SecurityPushEvent = { kind: string; title: string; body: string; excludeTokenId?: string };
+
+/**
+ * 보안 사건(새 기기 로그인·비밀번호 변경·원격 로그아웃 등) 알림. 받는 구독은 부르는 순간 고른다 —
+ * 비밀번호 변경처럼 직후에 자격 지문이 바뀌는 경우 바꾸기 직전에 부르면 기존 기기들에 닿는다.
+ * 푸시가 꺼졌거나 구독이 없으면 조용히 끝난다. 실패는 보고만 하고 던지지 않는다(API 응답을 실패시키지 않는다).
+ */
+export function deliverSecurityPush(event: SecurityPushEvent): PushSendResult {
+  try {
+    if (!pushEnabled()) return { attempted: 0, reason: "no-vapid" };
+    const list = liveSubs().filter((s) => !event.excludeTokenId || s.tokenId !== event.excludeTokenId);
+    if (!list.length) return { attempted: 0, reason: "no-subscribers" };
+    return sendTo(list, { title: event.title, body: event.body, tag: `security-${event.kind}` });
+  } catch (error) {
+    void reportError(error, { component: "push", operation: "push.security.send" });
+    return { attempted: 0 };
+  }
 }
 
 /** 조립부가 판정부에 넘기는 전송 함수. */

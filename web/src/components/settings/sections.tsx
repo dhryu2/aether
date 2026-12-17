@@ -297,7 +297,38 @@ export function PushSection({ hideTitle }: { hideTitle?: boolean }) {
         </label>
       </Group>
       <GroupNote>{note}</GroupNote>
+      <HidePreviewRow />
     </section>
+  )
+}
+
+/** 잠금화면 알림 내용 숨기기. 불러오는 동안과 실패 때는 비활성이고, 저장 실패 시 원래 값을 유지한다. */
+function HidePreviewRow() {
+  const t = useT()
+  const narrow = useNarrow()
+  const [hide, setHide] = useState<boolean | undefined>(undefined) // undefined=불러오는 중이거나 실패
+  useEffect(() => {
+    let alive = true
+    api.pushPrivacy().then((r) => alive && setHide(r.hidePreview), () => {})
+    return () => { alive = false }
+  }, [])
+  const usable = hide !== undefined
+  return (
+    <div style={{ marginTop: 24 }}>
+      <Group>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: usable ? 'pointer' : 'default' }}>
+          <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.push.hidePreview.title')}</span>
+          <Switch
+            className={narrow ? 'hit-44' : undefined}
+            on={!!hide}
+            disabled={!usable}
+            label={t('settings.push.hidePreview.title')}
+            onChange={() => usable && void api.setPushPrivacy(!hide).then((r) => setHide(r.hidePreview), (e) => actions.showError(errMsg(e)))}
+          />
+        </label>
+      </Group>
+      <GroupNote>{t('settings.push.hidePreview.note')}</GroupNote>
+    </div>
   )
 }
 

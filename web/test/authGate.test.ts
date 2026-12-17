@@ -75,9 +75,9 @@ check(
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const gateSrc = fs.readFileSync(path.join(HERE, '../src/components/shell/AuthGate.tsx'), 'utf8')
-check('AuthGate가 setClientToken을 부른다', /setClientToken\(/.test(gateSrc))
+check('AuthGate가 로그인 토큰을 보관하지 않는다', !/setClientToken|body\.token/.test(gateSrc))
 check('AuthGate가 ready 전에 init 0 — init는 ready effect', /phase !== 'ready'/.test(gateSrc) && /actions\.init\(/.test(gateSrc))
-check('로그인 성공 후 보호 REST 재시도', /api\/sessions/.test(gateSrc) && /setClientToken/.test(gateSrc))
+check('로그인 성공 후 보호 REST 재시도', /api\/sessions/.test(gateSrc) && /api\.login\(/.test(gateSrc))
 
 const firstSessions = gateSrc.indexOf("fetch('/api/sessions'")
 const setupBranch = gateSrc.indexOf("=== 'setup'")

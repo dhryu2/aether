@@ -11,6 +11,7 @@ import path from "node:path";
 const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-cmds-data-")));
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-cmds-root-")));
 process.env.AETHER_DATA_DIR = DATA;
+process.env.AETHER_AUTH_MODE = "off"; // 셸에서 물려받은 password 모드면 고위험 경로가 재확인을 요구한다
 process.env.AETHER_PROJECT_ROOT = ROOT;
 process.env.AETHER_JWT_SECRET = "test-secret-must-not-leak";
 

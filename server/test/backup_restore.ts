@@ -11,6 +11,7 @@ import { spawnSync } from 'node:child_process';
 
 const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-backup-data-'));
 process.env.AETHER_DATA_DIR = dataDir;
+process.env.AETHER_AUTH_MODE = 'off'; // 셸에서 물려받은 password 모드면 고위험 경로가 재확인을 요구한다
 process.env.AETHER_BACKUP_KEEP = '2';
 delete process.env.AETHER_DB_PATH;
 delete process.env.AETHER_BACKUP_DIR;

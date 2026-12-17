@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react'
 import { actions, chromeRoomId, chromeSessionId, focusedTurn, type State } from '../../lib/store'
 import { MOD } from '../../lib/format'
+import { isReauthOpen } from '../../lib/reauth'
 
 /**
  * 지금 화면 위에 떠 있는 것이 하나라도 있는가.
@@ -29,7 +30,8 @@ export function overlayOpen(s: State): boolean {
     s.contextMenu || // Esc는 메뉴가 window 캡처 단계에서 먼저 삼킨다(ContextMenu.tsx). 여기는 칸 이동 같은 다른 단축키를 막기 위한 것.
     s.renameTarget ||
     s.fileViewer ||
-    s.updateProgress
+    s.updateProgress ||
+    isReauthOpen()
   )
 }
 

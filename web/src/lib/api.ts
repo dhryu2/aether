@@ -28,9 +28,10 @@ import type {
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewDetailResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
 import type { ProjectCommandRunResult, ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse } from '@shared/http'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
+import { requestReauth } from './reauth'
 
 export const REQUEST_TIMEOUT_DEFAULT_MS = 30_000
 export const REQUEST_TIMEOUT_MAX_MS = 300_000
@@ -81,7 +82,19 @@ const decodeFailures = new Set<string>()
 
 type ReqInit = Omit<RequestInit, 'signal'> & { timeoutMs?: number }
 
+/** 고위험 API가 재확인을 요구하면 창을 한 번 띄우고, 통과하면 원래 요청을 딱 한 번만 다시 보낸다. */
 async function req<T>(url: string, init?: ReqInit): Promise<T> {
+  try {
+    return await reqOnce<T>(url, init)
+  } catch (e) {
+    const err = e as { status?: number; code?: string }
+    if (err?.status !== 403 || err.code !== 'reauth_required') throw e
+    if (!(await requestReauth())) throw e
+    return reqOnce<T>(url, init)
+  }
+}
+
+async function reqOnce<T>(url: string, init?: ReqInit): Promise<T> {
   // 타임아웃 — 네트워크 무응답 시 fetch가 영원히 await되어 send()의 pendingSend가 영구 고착되는 것 차단(FE-05).
   const ctrl = new AbortController()
   const timeoutMs = requestTimeoutMs(init?.body, init?.timeoutMs)
@@ -124,6 +137,8 @@ async function req<T>(url: string, init?: ReqInit): Promise<T> {
     const detail = body?.error ?? ''
     const err = new Error(detail || `${res.status} ${res.statusText}`) as Error & { status?: number; expected?: number; code?: string }
     err.status = res.status
+    const retryAfter = Number(res.headers.get('Retry-After'))
+    if (Number.isFinite(retryAfter) && retryAfter > 0) (err as Error & { retryAfter?: number }).retryAfter = retryAfter // 429일 때 다시 시도할 수 있는 초
     if (typeof body?.code === 'string') err.code = body.code // 서버가 거절 사유를 코드로 줄 때(터미널 전환 등)
     if (typeof body?.expected === 'number') err.expected = body.expected // 입력 순번이 어긋났을 때 서버가 기대하는 순번
     reportApiResponseError(err, res)
@@ -157,11 +172,17 @@ export const api = {
     req<{ ok: true; port: number }>('/api/setup/complete', { method: 'POST', body: JSON.stringify(body) }),
   logout: () => req<unknown>('/api/auth/logout', { method: 'POST' }),
   login: (password: string) =>
-    req<{ ok: true; token?: string }>('/api/auth/login', {
+    req<{ ok: true }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ password }),
     }),
   pushVapid: () => req<{ vapidPublic?: string }>('/api/push/vapid'),
+  pushPrivacy: () => req<PushPrivacySetting>('/api/push/privacy'),
+  setPushPrivacy: (hidePreview: boolean) =>
+    req<PushPrivacySetting>('/api/push/privacy', { method: 'PUT', body: JSON.stringify({ hidePreview }) }),
+  // 재확인 창 전용 — 재확인 요청 자체는 창을 다시 띄우지 않도록 reqOnce를 쓴다.
+  reauth: (password: string) => reqOnce<ReauthResponse>('/api/auth/reauth', { method: 'POST', body: JSON.stringify({ password }) }),
+  reauthStatus: () => req<ReauthStatusResponse>('/api/auth/reauth'),
 
   // 오류 기록 조회(설정 > 점검). 목록은 지문별 묶음, 상세는 묶음 하나의 최근 행.
   errorGroups: (q: { since: ErrorLogPeriod; source: ErrorLogSource; cursor?: string }) =>
@@ -227,7 +248,7 @@ export const api = {
     req<ChangePasswordResponse>('/api/auth/password', { method: 'POST', body: JSON.stringify({ current, next }) }),
   authDevices: () => req<AuthDevicesResponse>('/api/auth/devices'),
   signOutDevice: (id: string) => req<{ ok: true }>(`/api/auth/devices/${encodeURIComponent(id)}`, { method: 'DELETE' }),
-  signOutOtherDevices: () => req<ChangePasswordResponse>('/api/auth/devices/sign-out-others', { method: 'POST' }),
+  signOutOtherDevices: () => req<{ ok: true }>('/api/auth/devices/sign-out-others', { method: 'POST' }),
 
   // 백엔드 프로세스 재시작(process.exit(1) → launchd 재기동). 응답 직후 서버가 죽으므로 200을 받는 것 = 요청 접수 성공.
   restartServer: () => req<{ ok: true }>('/api/system/restart', { method: 'POST' }),

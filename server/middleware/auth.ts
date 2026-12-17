@@ -7,7 +7,7 @@ import { FailureTracker } from "../providers/failureTracking";
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import { config } from "../config";
 import type { AuthStrategy, IdentityResolver } from "../auth/types";
-import { clientAddr } from "../auth/clientAddr";
+import { clientAddr, isDirectLoopback } from "../auth/clientAddr";
 import { tailscaleResolver } from "../auth/tailscale";
 import { tokenClaims, verifySession } from "../auth/jwt";
 import { noteSessionSeen, tokenKey } from "../auth/passwordHash";
@@ -36,7 +36,7 @@ export function createTailscaleStrategy(opts: { resolver?: IdentityResolver } = 
       });
       if (!id) return null;
       // 화이트리스트 비면 "검증된 신원 누구나"(단일망 전제), 있으면 일치만.
-      if (config.allowedLogins.length && !config.allowedLogins.includes(id.login)) return null;
+      if (config.allowedLogins.length && !config.allowedLogins.includes(id.login.toLowerCase())) return null;
       return { login: id.login, via: "tailscale" };
     },
   };
@@ -49,11 +49,30 @@ export function bearerToken(req: Request): string | undefined {
   return /^Bearer\s+(\S+)/i.exec(raw.trim())?.[1];
 }
 
+/**
+ * password 모드 입구 교차 검증. 허용 로그인 목록이 비면 항상 통과한다(fail-closed는 목록이 있을 때만).
+ * - 루프백 소켓: 머리글이 없으면 이 맥 안의 소유자라 통과. 있으면 앞단 프록시(tailscale serve)가 붙인 tailscale-user-login이 목록에 있어야 한다.
+ * - 루프백이 아닌 직접 연결: 머리글은 상대가 꾸밀 수 있어 보지 않고, 소켓 주소를 tailscale whois로 확인한 로그인만 본다.
+ */
+export async function entryAllowed(req: Request, resolver: IdentityResolver = tailscaleResolver): Promise<boolean> {
+  if (!config.allowedLogins.length || isDirectLoopback(req)) return true;
+  const socket = req.socket.remoteAddress ?? "";
+  if (["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(socket)) {
+    const login = req.headers?.["tailscale-user-login"];
+    return typeof login === "string" && config.allowedLogins.includes(login.toLowerCase());
+  }
+  const addr = clientAddr(req);
+  if (!addr) return false;
+  const id = await resolver(addr.ip, addr.port).catch(() => null);
+  return !!id && config.allowedLogins.includes(id.login.toLowerCase());
+}
+
 /** password: 쿠키 JWT 우선, 없으면 Authorization Bearer. 쿠키가 있는데 실패하면 Bearer로 우회하지 않는다. */
 export function createPasswordStrategy(opts: { verify?: (t: string) => Promise<boolean> } = {}): AuthStrategy {
   const verify = opts.verify ?? verifySession;
   return {
     authenticate: async (req) => {
+      if (!(await entryAllowed(req))) return null;
       const cookie = req.cookies?.aether_session as string | undefined;
       const token = cookie || bearerToken(req); // 쿠키가 있는데 실패하면 Bearer로 우회하지 않는다
       if (!token) return null;

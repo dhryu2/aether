@@ -15,6 +15,7 @@ import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import type { MutationPreview } from "../../shared/http";
 import type { ProjectCommandsResponse, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse } from "../../shared/project";
+import { requireReauth, requireRemoteAllowed } from "../auth/reauth";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { commitProjectChanges, discardProjectPath, isHomeFolder, ProjectGitError, readProjectGitDiff, readProjectGitStatus, stageProjectPaths, unstageProjectPaths } from "../sessions/projectGit";
@@ -192,7 +193,7 @@ projectRouter.put("/:id/commands", (req, res) =>
   }),
 );
 
-projectRouter.post("/:id/commands/run", (req, res) =>
+projectRouter.post("/:id/commands/run", requireRemoteAllowed("remoteShellCommands"), requireReauth, (req, res) =>
   withSession(req, res, "project.commands.run", async (item) => {
     res.json(await projectCommandRunner.run(item.id, item.cwd, (req.body as { command?: unknown } | undefined)?.command));
   }),

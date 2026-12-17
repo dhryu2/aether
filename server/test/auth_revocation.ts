@@ -332,6 +332,9 @@ try {
 
     const idA = both.find((d) => d.userAgent === "UA-A")!.id;
     const idB = both.find((d) => d.current)!.id;
+    // 원격 로그아웃은 비밀번호 재확인이 먼저 필요하다
+    check((await call("DELETE", `/devices/${idA}`, tB)).status === 403, "D4 재확인 없이 DELETE는 403");
+    await fetch(base + "/reauth", { method: "POST", headers: { Cookie: `aether_session=${tB}`, "Content-Type": "application/json" }, body: JSON.stringify({ password: "example-pass-A1" }) });
     check((await call("DELETE", `/devices/${idB}`, tB)).status === 400, "D4 지금 기기 id로 DELETE하면 400");
     check((await call("DELETE", "/devices/no-such-id", tB)).status === 404, "D4 목록에 없는 id는 404");
 
@@ -352,7 +355,11 @@ try {
     clean();
     const o1 = await signSession(), o2 = await signSession(), me = await signSession();
     await devices(o1, "UA-1"); await devices(o2, "UA-2"); await devices(me, "UA-me");
-    const res = await call("POST", "/devices/sign-out-others", me);
+    // 비밀번호 재확인 없이는 403, 확인한 뒤에는 통과한다
+    check((await call("POST", "/devices/sign-out-others", me)).status === 403, "D6 재확인 없이 sign-out-others는 403");
+    const reauth = await fetch(base + "/reauth", { method: "POST", headers: { Cookie: `aether_session=${me}`, "Content-Type": "application/json" }, body: JSON.stringify({ password: "example-pass-A1" }) });
+    check(reauth.status === 200, "D6 비밀번호 재확인 200", String(reauth.status));
+    const res = await fetch(base + "/devices/sign-out-others", { method: "POST", headers: { Cookie: `aether_session=${me}`, "X-Aether-Token-Response": "1" } });
     const body = (await res.json()) as { ok: boolean; token: string };
     check(res.status === 200 && body.ok && typeof body.token === "string", "D6 sign-out-others가 새 토큰을 준다");
     check((await call("GET", "/devices", o1)).status === 401 && (await call("GET", "/devices", o2)).status === 401 && (await call("GET", "/devices", me)).status === 401, "D6 옛 토큰은 지금 기기 것까지 모두 거부");

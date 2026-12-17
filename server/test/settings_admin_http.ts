@@ -95,7 +95,7 @@ try {
 
   const changed = await req("POST", "/api/auth/password", { cookie, json: { current: ENV_PW, next: NEW_PW } });
   const newCookie = cookieOf(changed);
-  check(changed.status === 200 && !!newCookie && newCookie !== cookie && typeof JSON.parse(changed.body).token === "string", "비밀번호: 성공 시 새 쿠키");
+  check(changed.status === 200 && !!newCookie && newCookie !== cookie && JSON.parse(changed.body).token === undefined, "비밀번호: 성공 시 새 쿠키만(본문에 token 없음)");
   check((await req("GET", "/api/system/info", { cookie })).status === 401, "비밀번호: 옛 토큰은 401");
   check((await req("GET", "/api/system/info", { cookie: newCookie })).status === 200, "비밀번호: 새 토큰은 200");
   const file = path.join(dataDir, "auth-password.json");

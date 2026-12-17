@@ -35,6 +35,15 @@ const SECRET_DENY = [
   /\.keystore$/i,
   /\.tfvars$/i,
   /(^|\/)auth(-password)?\.json$/i,
+  /(^|\/)\.gitconfig$/i,
+  /(^|\/)\.git-credentials$/i,
+  /oauth_creds\.json$/i,
+  /(^|\/)\.(pypirc|yarnrc(\.yml)?|pnpmrc|vault-token|s3cfg|boto|my\.cnf|rclone\.conf)$/i,
+  /(^|\/)\.(bash|zsh|psql|node_repl)_history$/i,
+  /(^|\/)secrets?\.(ya?ml|json|toml)$/i,
+  /\.(kdbx|ppk)$/i,
+  /(^|\/)aether\.sqlite(-wal|-shm)?$/i,
+  /(^|\/)id_(ed25519|ecdsa)_sk(\.pub)?$/i,
 ];
 
 /** 경로(상대·절대 어느 쪽이든)가 비밀 보유 파일이면 true → 내용을 가린다. */

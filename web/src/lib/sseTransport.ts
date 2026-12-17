@@ -1,5 +1,5 @@
-/** SSE 전송 — 토큰 있으면 fetch+스트림, 없으면 EventSource. 질의에 token 금지. */
-import { authHeaders, getClientToken } from './clientAuth'
+/** SSE 전송 — 쿠키 인증 EventSource. 질의에 token 금지. */
+import { authHeaders } from './clientAuth'
 import { classifyTransportError } from './api'
 import { isExpectedClientError } from './errorReporting'
 import { createClientErrorReporter } from './errors'
@@ -169,13 +169,14 @@ function openFetchStream(opts: OpenSseOpts): SseHandle {
 }
 
 /**
- * 토큰이 있으면 fetch SSE, 없으면 EventSource(쿠키).
+ * 추가 머리글이 있으면 fetch SSE, 없으면 EventSource(쿠키).
  * URL에 token 질의 금지.
  */
 export function openSse(opts: OpenSseOpts): SseHandle {
   if (/[?&]token=/.test(opts.url)) {
     throw new Error('SSE URL에 token 질의를 붙이면 안 된다')
   }
-  if (getClientToken()) return openFetchStream(opts)
+  // 설정 일회용 값이 있거나 호출부가 머리글을 요구하면 EventSource가 못 붙이므로 fetch 스트림을 쓴다.
+  if (Object.keys(authHeaders()).length || (opts.headers && Object.keys(opts.headers).length)) return openFetchStream(opts)
   return openEventSource(opts)
 }

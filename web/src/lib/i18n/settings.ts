@@ -55,6 +55,12 @@ export const settings: Dict = {
     en: 'Allow notifications for this site in the browser settings to turn this on.',
   },
 
+  'settings.push.hidePreview.title': { ko: '잠금화면 알림 내용 숨기기', en: 'Hide notification content on the lock screen' },
+  'settings.push.hidePreview.note': {
+    ko: "켜면 알림에 명령·파일 경로·AI 답변을 싣지 않고 '승인 요청이 기다리고 있어요' 같은 요약만 보여요.",
+    en: "When on, notifications show only a summary like 'An approval request is waiting' instead of commands, file paths, or AI replies.",
+  },
+
   'settings.account.empty': { ko: '이 서버에서는 바꿀 계정 설정이 없어요.', en: 'There are no account settings to change on this server.' },
 
   'settings.refresh.title': { ko: '앱 새로고침', en: 'Reload the app' },
@@ -130,6 +136,7 @@ export const settings: Dict = {
   'settings.info.dataDir': { ko: '데이터 폴더', en: 'Data folder' },
   'settings.info.port': { ko: '포트', en: 'Port' },
   'settings.info.authMode': { ko: '로그인 방식', en: 'Sign-in method' },
+  'settings.info.allowedRoots': { ko: '작업 폴더 허용 범위', en: 'Allowed work folders' },
   'settings.info.projectRoot': { ko: '프로젝트 폴더', en: 'Project folder' },
   'settings.info.auth.off': { ko: '없음', en: 'None' },
   'settings.info.auth.tailscale': { ko: 'Tailscale', en: 'Private network (Tailscale)' },

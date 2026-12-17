@@ -526,10 +526,10 @@ class SessionManager {
         // 원 폴더에 붙이지 않고 손상으로 남긴다.
         try {
           if (meta.workspaceSource) {
-            resolveWorkFolder(meta.workspaceSource);
+            resolveWorkFolder(meta.workspaceSource, { existing: true });
             if (!fs.existsSync(meta.cwd) || !fs.statSync(meta.cwd).isDirectory()) throw classifyError(new Error("isolated missing"), "user_action");
           } else {
-            resolveWorkFolder(meta.cwd);
+            resolveWorkFolder(meta.cwd, { existing: true });
           }
         } catch (resumeError) {
           void reportError(resumeError, { component: "session", operation: "session.cwd.restore", session_id: id });
@@ -1112,7 +1112,7 @@ class SessionManager {
     let cwd: string;
     if (workspaceSource) {
       try {
-        resolveWorkFolder(workspaceSource);
+        resolveWorkFolder(workspaceSource, { existing: true });
       } catch (cause) {
         const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
         throw isExpectedError(cause) ? classifyError(error, "user_action") : error;
@@ -1127,7 +1127,7 @@ class SessionManager {
       }
     } else {
       try {
-        cwd = resolveWorkFolder(meta.cwd);
+        cwd = resolveWorkFolder(meta.cwd, { existing: true });
       } catch (cause) {
         const error = new CorruptedSessionError(st("notice.session.corruptedCwdMissing"), { cause });
         throw isExpectedError(cause) ? classifyError(error, "user_action") : error;

@@ -130,8 +130,8 @@ const staticAddon = createStaticAddon({ enabled: config.serveStatic, rootDir: ()
 if (config.helmet) app.use(helmet(staticAddon.helmetOptions()));
 if (config.compression) app.use(sseSafeCompression()); // 기본 ON, SSE는 자동 제외
 app.use(cookieParser());
-// 브라우저 요청 검사. 인증·파서 앞에서 한다. password 모드는 이름을 고를 수 있어 Host는 보지 않고 Origin만 본다.
-app.use("/api", browserRequestGuard({ checkHost: config.authMode !== "password" }));
+// 브라우저 요청 검사. 인증·파서 앞에서 한다. 모든 모드에서 Host 이름과 Origin을 본다(별도 도메인은 AETHER_ALLOWED_HOSTS).
+app.use("/api", browserRequestGuard({ checkHost: true, extraHosts: config.allowedHosts }));
 // 큰 본문 파싱은 인증 뒤에서만 한다(인증 없는 요청이 40MB 파서나 압축 해제를 돌리지 못하게). 게이트는 파서 앞에 한 번만 둔다.
 app.use("/api/sessions", createAuthMiddleware(selectStrategy()));
 // 이미지 첨부 메시지 라우트만 큰 한도로 파싱(전역은 256kb 유지 — DoS 표면 축소). 먼저 파싱하면 _body 마킹으로 아래 전역 json은 skip.

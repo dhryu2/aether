@@ -3,19 +3,21 @@
  *   POST /api/auth/login  { password } → bcrypt 검증 → httpOnly 쿠키에 JWT 발급
  *   POST /api/auth/logout → 동일 옵션으로 쿠키 clear + 그 토큰을 서버에서 폐기(이 기기만)
  *   POST /api/auth/password { current, next } → 비밀번호 변경(게이트 통과 + password 모드만)
+ *   POST·GET /api/auth/reauth → 고위험 작업 전 비밀번호 재확인(5분 승인) 요청·상태(password 모드만)
  *   GET /api/auth/devices · DELETE /api/auth/devices/:id · POST /api/auth/devices/sign-out-others → 로그인한 기기 목록과 원격 로그아웃(password 모드만)
  * 로그인은 시도 제한(auth/loginLimiter.ts)을 거친다. 잠기면 429 + Retry-After(초).
  * ⚠️ 비번/해시를 로깅하지 않는다(시크릿 평문 금지).
  */
-import { Router, type RequestHandler } from "express";
+import { Router, type Request, type RequestHandler } from "express";
 import bcrypt from "bcryptjs";
 import { config } from "../config";
-import { knownDeviceKey, revokeSession, signSession } from "../auth/jwt";
-import { currentPasswordHash, isValidNewPassword, listSessions, revokeAllTokens, revokeTokenId, savePasswordHash, tokenEpoch } from "../auth/passwordHash";
-import { removeSubscriptionsByToken } from "../push";
-import { bearerToken, createAuthMiddleware, selectStrategy } from "../middleware/auth";
+import { knownDeviceKey, revokeSession, signSession, tokenClaims } from "../auth/jwt";
+import { currentPasswordHash, isValidNewPassword, listSessions, revokeAllTokens, revokeTokenId, savePasswordHash, tokenEpoch, tokenKey } from "../auth/passwordHash";
+import { deliverSecurityPush, removeSubscriptionsByToken } from "../push";
+import { grantReauth, reauthExpiresAt, requireReauth } from "../auth/reauth";
+import { bearerToken, createAuthMiddleware, entryAllowed, selectStrategy } from "../middleware/auth";
 import { reportError } from "../observability/report";
-import type { AuthDevicesResponse, ChangePasswordResponse } from "../../shared/http";
+import { TOKEN_RESPONSE_HEADER, type AuthDevicesResponse, type ChangePasswordResponse, type ReauthResponse, type ReauthStatusResponse } from "../../shared/http";
 import { createLoginLimiter } from "../auth/loginLimiter";
 import { st } from "../i18n";
 
@@ -34,12 +36,33 @@ function cookieOpts(secure: boolean) {
   return { httpOnly: true, sameSite: "lax" as const, secure, path: "/", maxAge: MAX_AGE_MS };
 }
 
+/** 로그인·변경 응답에 토큰을 싣기를 요청했는가. 기본은 쿠키만 굽는다(스크립트가 토큰을 읽을 일이 없다). */
+const wantsToken = (req: Request): boolean => req.get(TOKEN_RESPONSE_HEADER) === "1";
+
+/** 보안 알림에 적을 기기 요약(브라우저 · 운영체제). 모르면 "알 수 없는 기기". */
+export function summarizeDevice(ua: string | undefined): string {
+  if (!ua) return st("notify.security.unknownDevice");
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X|Macintosh/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : /Linux/.test(ua) ? "Linux" : undefined;
+  const browser = /Edg/.test(ua) ? "Edge" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Chrome|CriOS/.test(ua) ? "Chrome" : /Safari/.test(ua) ? "Safari" : undefined;
+  const parts = [browser, os].filter(Boolean);
+  return parts.length ? parts.join(" · ") : st("notify.security.unknownDevice");
+}
+
+/** 보안 알림. 알림 실패가 API 응답을 실패시키지 않게 deliverSecurityPush가 던지지 않는다. */
+const securityPush = (kind: string, body: string, excludeTokenId?: string) => void deliverSecurityPush({ kind, title: st("notify.security.title"), body, excludeTokenId });
+
 const limiter = createLoginLimiter();
+const reauthLimiter = createLoginLimiter(); // 재확인은 기기별로 따로 센다
 const passwordLimiter = createLoginLimiter(); // 비밀번호 변경 경로는 따로 센다 — 로그인 잠금이 이미 로그인한 소유자의 변경을 막지 않게
 
 authRouter.post("/login", async (req, res) => {
   if (config.authMode !== "password") {
     res.status(404).json({ error: st("routes.common.apiNotFound") });
+    return;
+  }
+  // 입구 자격이 없는 요청은 비밀번호 비교·시도 제한보다 먼저 돌려보낸다(자격 없는 요청이 잠금 횟수를 쓰지 못하게).
+  if (!(await entryAllowed(req))) {
+    res.status(403).json({ error: st("routes.common.authRequired") });
     return;
   }
   // 비밀번호가 문자열이 아닌 요청은 실패 횟수에 넣지 않고 돌려보낸다(자격 없이 소유자의 로그인을 잠그지 못하게).
@@ -79,7 +102,10 @@ authRouter.post("/login", async (req, res) => {
   }
   const token = await signSession();
   res.cookie(COOKIE, token, cookieOpts(req.secure));
-  res.json({ ok: true, token });
+  const claims = await tokenClaims(token);
+  const ua = req.headers["user-agent"];
+  securityPush("login", st("notify.security.login", { device: summarizeDevice(typeof ua === "string" ? ua : undefined) }), claims && tokenKey(claims.jti));
+  res.json(wantsToken(req) ? { ok: true, token } : { ok: true });
 });
 
 authRouter.post("/logout", async (req, res) => {
@@ -117,7 +143,10 @@ authRouter.post("/password", createAuthMiddleware(selectStrategy()), async (req,
       return;
     }
     try {
-      savePasswordHash(await bcrypt.hash(next, config.bcryptCost));
+      // 지문이 바뀌기 전에 불러야 기존 기기들이 골라진다.
+      const hash = await bcrypt.hash(next, config.bcryptCost);
+      securityPush("password-changed", st("notify.security.passwordChanged"), req.auth?.tokenId);
+      savePasswordHash(hash);
     } catch (error) {
       void reportError(error, { component: "auth", operation: "auth.password.save" });
       res.status(500).json({ error: st("routes.auth.saveFailed") });
@@ -125,7 +154,7 @@ authRouter.post("/password", createAuthMiddleware(selectStrategy()), async (req,
     }
     const token = await signSession(); // 새 해시로 바뀐 키로 서명
     res.cookie(COOKIE, token, cookieOpts(req.secure));
-    const body: ChangePasswordResponse = { ok: true, token };
+    const body: ChangePasswordResponse = wantsToken(req) ? { ok: true, token } : { ok: true };
     res.json(body);
     ok = true;
   } finally {
@@ -140,6 +169,42 @@ const passwordOnly: RequestHandler = (_req, res, next) => {
   res.status(404).json({ error: st("routes.common.apiNotFound") });
 };
 
+// 비밀번호 재확인. 승인은 기기(토큰)별로 5분 유지되고, 시도 횟수도 기기별로 센다(다른 기기를 잠그지 않게).
+authRouter.post("/reauth", gate, passwordOnly, async (req, res) => {
+  const tokenId = req.auth?.tokenId;
+  if (typeof req.body?.password !== "string" || !tokenId) {
+    res.status(400).json({ error: st("routes.auth.failed") });
+    return;
+  }
+  const wait = reauthLimiter.acquire(`reauth:${tokenId}`, { skipGlobal: true });
+  if (wait) {
+    res.set("Retry-After", String(wait));
+    res.status(429).json({ error: st("routes.auth.tooMany") });
+    return;
+  }
+  let ok = false;
+  try {
+    const stored = currentPasswordHash();
+    ok = (await bcrypt.compare(req.body.password, stored || await getDummyHash())) && !!stored;
+  } finally {
+    reauthLimiter.release(ok);
+  }
+  if (!ok) {
+    res.status(401).json({ error: st("routes.auth.failed") });
+    return;
+  }
+  const body: ReauthResponse = { ok: true, expiresAt: grantReauth(tokenId) };
+  res.json(body);
+});
+
+authRouter.get("/reauth", gate, (req, res) => {
+  const expiresAt = reauthExpiresAt(req.auth?.tokenId);
+  const body: ReauthStatusResponse = config.authMode === "password"
+    ? { required: true, verified: expiresAt !== undefined, ...(expiresAt !== undefined ? { expiresAt } : {}) }
+    : { required: false, verified: true };
+  res.json(body);
+});
+
 authRouter.get("/devices", gate, passwordOnly, (req, res) => {
   const devices = listSessions()
     .sort((a, b) => b.seen - a.seen)
@@ -148,7 +213,7 @@ authRouter.get("/devices", gate, passwordOnly, (req, res) => {
   res.json(body);
 });
 
-authRouter.delete("/devices/:id", gate, passwordOnly, (req, res) => {
+authRouter.delete("/devices/:id", gate, passwordOnly, requireReauth, (req, res) => {
   const id = String(req.params.id);
   if (id === req.auth?.tokenId) {
     res.status(400).json({ error: st("routes.auth.deviceCurrent") }); // 이 기기는 기존 로그아웃을 쓴다
@@ -161,13 +226,15 @@ authRouter.delete("/devices/:id", gate, passwordOnly, (req, res) => {
   }
   revokeTokenId(id, target.exp);
   removeSubscriptionsByToken(id);
+  securityPush("device-signed-out", st("notify.security.deviceSignedOut"), req.auth?.tokenId);
   res.json({ ok: true });
 });
 
-authRouter.post("/devices/sign-out-others", gate, passwordOnly, async (req, res) => {
+authRouter.post("/devices/sign-out-others", gate, passwordOnly, requireReauth, async (req, res) => {
+  securityPush("others-signed-out", st("notify.security.othersSignedOut"), req.auth?.tokenId); // 지문이 바뀌기 전에 부른다
   revokeAllTokens(); // 세대 값이 바뀌어 이 기기 토큰도 무효가 되므로 새 토큰을 준다. 옛 구독은 자격 지문이 달라져 보낼 때 걸러진다.
   const token = await signSession();
   res.cookie(COOKIE, token, cookieOpts(req.secure));
-  const body: ChangePasswordResponse = { ok: true, token };
+  const body: ChangePasswordResponse = wantsToken(req) ? { ok: true, token } : { ok: true };
   res.json(body);
 });

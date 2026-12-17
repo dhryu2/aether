@@ -148,6 +148,29 @@ const FILE_WEB_DIST = filePath("webDist");
 const FILE_SKILLS_DIR = filePath("skillsDir");
 const FILE_WEB_AUTOBUILD = fromFile("webAutoBuild", "boolean");
 
+// 허용 루트: 환경변수는 path.delimiter 구분, 설정 파일은 문자열 배열. 없는 경로는 부팅을 막지 않고 경고만 한다
+//   (그대로 두어 어떤 폴더와도 맞지 않으므로 그 항목은 아무것도 허용하지 않는다 — 목록이 비어 제한이 풀리는 일은 없다).
+function allowedRootsList(): string[] {
+  usedKeys.add("allowedRoots");
+  const f = fileConfig.allowedRoots;
+  if (f !== undefined && !(Array.isArray(f) && f.every((x) => typeof x === "string"))) {
+    throw new Error("설정 파일 allowedRoots 값의 형식이 올바르지 않습니다 (문자열 배열 필요)");
+  }
+  const e = process.env.AETHER_ALLOWED_ROOTS;
+  noteOverride("AETHER_ALLOWED_ROOTS", e !== undefined && f !== undefined);
+  const raw = e !== undefined ? e.split(path.delimiter) : ((f as string[] | undefined) ?? []);
+  return raw.map((s) => s.trim()).filter(Boolean).map((p) => {
+    const abs = path.resolve(expandHome(p));
+    try {
+      return fs.realpathSync.native(abs);
+    } catch {
+      console.warn(`[aether config] allowedRoots 항목을 찾을 수 없어 그대로 둡니다: ${abs}`);
+      return abs;
+    }
+  });
+}
+const ALLOWED_ROOTS = allowedRootsList();
+
 function realRoot(root: string): string {
   try {
     return fs.realpathSync(root);
@@ -276,7 +299,19 @@ export const config = {
   authMode: AUTH_MODE as "off" | "tailscale" | "password",
 
   /** tailscale 모드 허용 login 화이트리스트(콤마구분). 비면 "검증된 신원 누구나"(단일망 전제). */
-  allowedLogins: envList("AETHER_ALLOWED_LOGINS", "allowedLogins"),
+  allowedLogins: envList("AETHER_ALLOWED_LOGINS", "allowedLogins").map((s) => s.toLowerCase()),
+
+  /** Host 검사에서 기본 허용(IP·localhost·점 없는 이름·*.ts.net) 밖에 더 받을 이름(콤마구분, 소문자). 기본 없음. */
+  allowedHosts: envList("AETHER_ALLOWED_HOSTS", "allowedHosts").map((s) => s.toLowerCase()),
+
+  /** 끄면 이 맥 밖(프록시·원격 주소)에서 온 「자주 쓰는 명령 실행」을 막는다. 기본 켜짐. */
+  remoteShellCommands: flag("AETHER_REMOTE_SHELL_COMMANDS", "remoteShellCommands", true),
+
+  /** 끄면 이 맥 밖(프록시·원격 주소)에서 온 터미널 열기를 막는다. 기본 켜짐. */
+  remoteTerminal: flag("AETHER_REMOTE_TERMINAL", "remoteTerminal", true),
+
+  /** 작업 폴더 허용 루트(realpath). 비면 제한 없음(기본). */
+  allowedRoots: ALLOWED_ROOTS,
 
   /** tailscale CLI 경로. 비우면 PATH와 알려진 설치 위치에서 찾는다(auth/tailscale.ts). */
   tailscaleCli: envStr("AETHER_TAILSCALE_CLI", "tailscaleCli", true) ?? "",

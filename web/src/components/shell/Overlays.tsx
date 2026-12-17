@@ -16,6 +16,7 @@ import { NewSessionModal } from '../NewSessionModal'
 import { DeleteConfirmModal } from '../DeleteConfirmModal'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { UpdateProgress } from '../UpdateProgress'
+import { ReauthModal } from './ReauthModal'
 import { RenameModal } from '../RenameModal'
 import { ContextMenu } from './ContextMenu'
 import { Toasts } from './Toasts'
@@ -79,6 +80,7 @@ export function Overlays() {
       {s.shortcutsOpen && <ShortcutsHelp />}
       <ConfirmDialog />
       <UpdateProgress />
+      <ReauthModal />
       <ContextMenu />
       <Toasts />
     </>

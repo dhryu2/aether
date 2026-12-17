@@ -1,8 +1,8 @@
 /**
- * sseTransport — 잘린 청크·named·복수 data·close 취소·재연결 since·Bearer.
+ * sseTransport — 잘린 청크·named·복수 data·close 취소·재연결 since·머리글.
  *   실행: npx tsx web/test/sseTransport.test.ts
  */
-import { setClientToken } from '../src/lib/clientAuth'
+import { clearSetupToken, rememberSetupToken } from '../src/lib/clientAuth'
 import { openSse } from '../src/lib/sseTransport'
 
 let pass = 0
@@ -31,7 +31,7 @@ const enc = new TextEncoder()
 
 // 1) 한 프레임을 두 청크로 자름
 {
-  setClientToken('tok')
+  rememberSetupToken('?setup=tok') // 추가 머리글이 있으면 fetch 스트림 경로를 쓴다
   const full = 'data: {"seq":1}\n\n'
   const mid = Math.floor(full.length / 2)
   const chunks = [enc.encode(full.slice(0, mid)), enc.encode(full.slice(mid))]
@@ -60,7 +60,7 @@ const enc = new TextEncoder()
 
 // 2) named ping / caught_up
 {
-  setClientToken('tok')
+  rememberSetupToken('?setup=tok') // 추가 머리글이 있으면 fetch 스트림 경로를 쓴다
   const body = 'event: ping\ndata:\n\nevent: caught_up\ndata: {"ok":true}\n\n'
   const named: Array<{ n: string; d: unknown }> = []
   const origFetch = globalThis.fetch
@@ -85,7 +85,7 @@ const enc = new TextEncoder()
 
 // 3) 같은 이벤트에 data: 두 줄 → \n join
 {
-  setClientToken('tok')
+  rememberSetupToken('?setup=tok') // 추가 머리글이 있으면 fetch 스트림 경로를 쓴다
   // 깨진 예(실행하지 않음): data: {"a":1\ndata: ,"b":2}\n\n
   // 스펙대로 두 data 줄을 join:
   const body2 = 'data: hello\ndata: world\n\n'
@@ -110,7 +110,7 @@ const enc = new TextEncoder()
 
 // 4+5) close 후 청크가 onMessage를 부르면 실패 / done 후 재 openSse
 {
-  setClientToken('tok')
+  rememberSetupToken('?setup=tok') // 추가 머리글이 있으면 fetch 스트림 경로를 쓴다
   let messages = 0
   let pulls = 0
   const slow = new ReadableStream<Uint8Array>({
@@ -147,7 +147,7 @@ const enc = new TextEncoder()
 
 // 6) 재연결 since= getSince() 현재값
 {
-  setClientToken('tok')
+  rememberSetupToken('?setup=tok') // 추가 머리글이 있으면 fetch 스트림 경로를 쓴다
   const sinceSeen: string[] = []
   const authSeen: string[] = []
   let seq = 0
@@ -156,7 +156,7 @@ const enc = new TextEncoder()
     const url = String(input)
     const m = /since=(\d+)/.exec(url)
     if (m) sinceSeen.push(m[1]!)
-    const ah = new Headers(init?.headers).get('Authorization')
+    const ah = new Headers(init?.headers).get('X-Aether-Setup-Token')
     if (ah) authSeen.push(ah)
     check('URL에 token= 없음', !/[?&]token=/.test(url))
     const body =
@@ -197,9 +197,9 @@ const enc = new TextEncoder()
   h2.close()
   globalThis.fetch = origFetch
   check('재연결 since=4', sinceSeen[1] === '4')
-  check('매 연결 Authorization Bearer', authSeen.length >= 2 && authSeen.every((a) => a === 'Bearer tok'))
+  check('매 연결 설정 일회용 머리글', authSeen.length >= 2 && authSeen.every((a) => a === 'tok'))
 }
 
-setClientToken(undefined)
+clearSetupToken()
 console.log(`\n${fail === 0 ? '✅' : '❌'} sseTransport: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

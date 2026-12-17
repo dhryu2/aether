@@ -16,6 +16,7 @@ import { reportResponseError } from "../observability/http";
  */
 import { Router, type Request, type Response } from "express";
 import { config } from "../config";
+import { registerLiveStream } from "../auth/liveStreams";
 import { endIfRevoked } from "../middleware/auth";
 import { sessionManager } from "../sessions/SessionManager";
 import type { LiveSession } from "../sessions/LiveSession";
@@ -210,6 +211,11 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
   let attached: LiveSession | null = null; // 현재 구독 중인 LiveSession 인스턴스(종료→재생성 감지용)
   let promotePoll: ReturnType<typeof setInterval> | null = null;
   const MAX_STREAM_BACKLOG_BYTES = 4 * 1024 * 1024;
+  // 로그인 토큰이 폐기되면 심장박동을 기다리지 않고 바로 닫는다.
+  const unregister = registerLiveStream(req.auth?.tokenId, () => {
+    cleanup();
+    res.end();
+  });
 
   // 역압(backpressure) 가드: 느린 클라에서 res.write가 false면 비필수 토큰 미리보기(partial)만 드롭하고
   // 필수 이벤트는 항상 전송. half-open 소켓으로 버퍼가 상한(4MiB)을 넘으면 연결을 정리해 서버 메모리 고갈을 막는다.
@@ -292,6 +298,7 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
   function cleanup() {
     if (closed) return;
     closed = true;
+    unregister();
     clearInterval(hb);
     if (promotePoll) clearInterval(promotePoll);
     unsub?.();

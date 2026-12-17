@@ -269,11 +269,11 @@ await test('저장소 장애 중 영구 거절 집계를 복구 시 합친다', 
 
 await test('fetch 스트림의 연결 실패·취소는 제외하고 내부 콜백 예외는 수집한다', async () => {
   const { openSse } = await import('../src/lib/sseTransport')
-  const { setClientToken } = await import('../src/lib/clientAuth')
+  const { clearSetupToken, rememberSetupToken } = await import('../src/lib/clientAuth')
   const rows: ClientErrorInput[] = []
   const previousFetch = globalThis.fetch
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
-  setClientToken('test-token')
+  rememberSetupToken('?setup=tok') // 추가 머리글이 있으면 fetch 스트림 경로를 쓴다
   let failure: unknown
   globalThis.fetch = async (url, init) => {
     if (String(url) === '/api/errors') {
@@ -307,13 +307,13 @@ await test('fetch 스트림의 연결 실패·취소는 제외하고 내부 콜�
     await new Promise(r => setTimeout(r, 20)); again.close()
     await flushClientErrors()
     assert.equal(rows.length, 2)
-  } finally { setClientToken(undefined); globalThis.fetch = previousFetch }
+  } finally { clearSetupToken(); globalThis.fetch = previousFetch }
 })
 
 // 기능을 줄여 계속하는 지점은 warning 등급으로 큐에 들어가고, 반복은 억제하며, 외부 원인은 제외한다.
 await test('기능 축소 지점의 실패는 severity warning으로 수집한다', async () => {
   const { openStream, openPresenceStream } = await import('../src/lib/sse')
-  const { setClientToken } = await import('../src/lib/clientAuth')
+  const { clearSetupToken, rememberSetupToken } = await import('../src/lib/clientAuth')
   const rows: ClientErrorInput[] = []
   const previousFetch = globalThis.fetch
   const windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
@@ -321,7 +321,7 @@ await test('기능 축소 지점의 실패는 severity warning으로 수집한�
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: true }, configurable: true })
   Object.defineProperty(globalThis, 'document', { value: { addEventListener() {}, removeEventListener() {}, visibilityState: 'visible' }, configurable: true })
   Object.defineProperty(globalThis, 'window', { value: { addEventListener() {}, removeEventListener() {} }, configurable: true })
-  setClientToken('test-token')
+  rememberSetupToken('?setup=tok') // 추가 머리글이 있으면 fetch 스트림 경로를 쓴다
   let frames = ''
   globalThis.fetch = async (url, init) => {
     if (String(url) === '/api/errors') {
@@ -357,7 +357,7 @@ await test('기능 축소 지점의 실패는 severity warning으로 수집한�
     assert.equal(rows.length, 1)
     assert.equal(rows[0].severity, undefined)
   } finally {
-    setClientToken(undefined); globalThis.fetch = previousFetch
+    clearSetupToken(); globalThis.fetch = previousFetch
     if (windowDescriptor) Object.defineProperty(globalThis, 'window', windowDescriptor)
     else Reflect.deleteProperty(globalThis, 'window')
     if (documentDescriptor) Object.defineProperty(globalThis, 'document', documentDescriptor)

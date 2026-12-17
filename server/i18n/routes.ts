@@ -10,6 +10,8 @@ export const routes: Dict = {
   "routes.common.apiNotFound": { ko: "API 경로 없음", en: "API route not found" },
 
   // 인증(비밀번호 모드)
+  "routes.auth.reauthRequired": { ko: "이 작업은 비밀번호를 한 번 더 확인해야 해요", en: "Confirm your password to continue" },
+  "routes.common.remoteDisabled": { ko: "이 기능은 이 맥에서만 쓸 수 있도록 꺼져 있어요", en: "This feature is turned off for remote access" },
   "routes.auth.failed": { ko: "로그인에 실패했어요", en: "Authentication failed" },
   "routes.auth.deviceCurrent": { ko: "지금 쓰는 기기는 이 방법으로 로그아웃할 수 없어요", en: "This device cannot be signed out this way" },
   "routes.auth.deviceNotFound": { ko: "로그인한 기기를 찾을 수 없어요", en: "Signed-in device not found" },

@@ -2,7 +2,6 @@
 import { useEffect, useState } from 'react'
 import type { AuthDevice } from '@shared/http'
 import { api } from '../../lib/api'
-import { setClientToken } from '../../lib/clientAuth'
 import { deviceLabel } from '../../lib/deviceLabel'
 import { errMsg } from '../../lib/errors'
 import { fmtMonthDay, relTime } from '../../lib/format'
@@ -66,8 +65,7 @@ export function DevicesSection() {
     title: t('settings.devices.confirm.allTitle'),
     message: t('settings.devices.confirm.allBody'),
     confirmLabel: t('settings.devices.confirm.allAction'),
-    onConfirm: () => void api.signOutOtherDevices().then((r) => {
-      setClientToken(r.token)
+    onConfirm: () => void api.signOutOtherDevices().then(() => {
       void actions.refreshPushState() // 세대 값이 바뀌어 이 기기의 알림 구독도 다시 등록해야 한다
       return reload()
     }, (e) => actions.showError(errMsg(e))),

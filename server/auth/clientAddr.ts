@@ -22,3 +22,13 @@ export function clientAddr(req: Request): { ip: string; port: number } | null {
   if (!CGNAT.test(ip) && !TS_V6.test(ip)) return null;
   return { ip, port };
 }
+
+// 앞단 프록시(tailscale serve 등)가 붙이는 머리글. 하나라도 있으면 이 맥 밖에서 온 요청으로 본다.
+const PROXY_HEADERS = ["x-forwarded-for", "forwarded", "tailscale-user-login", "x-forwarded-host", "x-forwarded-proto"];
+const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+/** 이 맥 안에서 프록시를 거치지 않고 루프백으로 바로 붙은 요청인가(소켓 주소 기준, 위조 가능한 머리글은 거꾸로 "원격" 쪽으로만 작용). */
+export function isDirectLoopback(req: Request): boolean {
+  if (!LOOPBACK.has(req.socket.remoteAddress ?? "")) return false;
+  return PROXY_HEADERS.every((h) => req.headers[h] === undefined);
+}

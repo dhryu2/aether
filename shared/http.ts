@@ -10,7 +10,7 @@
 import type { AgentEvent, BackgroundTask, ToolKind } from "./agentEvent";
 
 /** REST 오류 본문. 라우트가 실패를 JSON으로 줄 때 이 칸만 쓴다. */
-export type ApiErrorBody = { error: string };
+export type ApiErrorBody = { error: string; code?: string };
 
 /** `caught_up` 표지. 계약 버전이 없거나 다른 타입이면 화면이 구버전 서버로 보고 안내를 보류한다. */
 export type CaughtUpInfo = { contractVersion?: unknown; hiddenRanges?: HiddenRangeSummary[] };
@@ -638,6 +638,8 @@ export type ServerInfoResponse = {
   projectRoot: string;
   /** 사용 조건 주소. 배포 주소 없이 만든 빌드는 빈 문자열이다. */
   termsUrl: string;
+  /** 작업 폴더 허용 루트. 설정했을 때만 있다(없으면 제한 없음). */
+  allowedRoots?: string[];
 };
 
 /** 새 버전 확인 결과(GET /api/system/update). enabled=false면 나머지는 비어 있다. */
@@ -679,8 +681,21 @@ export type RestoreResult = { ok: boolean; id: string; at: string; code?: Restor
 export type RestoreStatus = { pending: { id: string; requestedAt: string } | null; last: RestoreResult | null };
 export type BackupListResponse = RestoreStatus & { items: BackupItem[]; running: boolean; keep: number };
 
-/** 비밀번호 변경 성공 응답. 새 세션 토큰을 함께 준다. */
-export type ChangePasswordResponse = { ok: true; token: string };
+/**
+ * 로그인·비밀번호 변경·다른 기기 로그아웃의 성공 응답. 웹은 HttpOnly 쿠키만 쓰므로 token이 없다.
+ * 요청 머리글 `X-Aether-Token-Response: 1`을 보낸 비브라우저 클라이언트에만 Bearer용 token을 준다.
+ */
+export type ChangePasswordResponse = { ok: true; token?: string };
+/** Bearer 토큰을 응답으로 받으려는 비브라우저 클라이언트가 보내는 머리글. */
+export const TOKEN_RESPONSE_HEADER = "X-Aether-Token-Response";
+
+/** 고위험 작업 전 비밀번호 재확인 상태(GET /api/auth/reauth). required=false면 이 모드는 재확인이 없다. */
+export type ReauthStatusResponse = { required: boolean; verified: boolean; expiresAt?: number };
+/** 재확인 성공(POST /api/auth/reauth). expiresAt(ms)까지 고위험 작업이 열린다. */
+export type ReauthResponse = { ok: true; expiresAt: number };
+
+/** 잠금화면 알림 미리보기 숨기기(GET·PUT /api/push/privacy). */
+export type PushPrivacySetting = { hidePreview: boolean };
 
 /** 로그인한 기기 한 줄. 시각은 ms. 접속 주소는 위조될 수 있어 담지 않는다. */
 export type AuthDevice = { id: string; issuedAt: number; lastSeenAt?: number; userAgent?: string; current: boolean };

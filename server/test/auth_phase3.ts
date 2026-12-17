@@ -18,7 +18,7 @@ import zlib from "node:zlib";
 import { inspect } from "node:util";
 
 const SERVER_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PORT = 8801;
+const PORT = 18800 + Math.floor(Math.random() * 500); // 고정 포트가 점유돼도 실패하지 않게 무작위로 고른다
 const cookieOf = (r: { headers: http.IncomingHttpHeaders }) => (r.headers["set-cookie"]?.[0] ?? "").split(";")[0];
 const delay = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
@@ -84,25 +84,27 @@ async function unitTests() {
   check(okGate.nexted && okGate.auth?.login === "user@example.com", "게이트 통과 → next + req.auth 주입");
 
   // password 전략 단위(verify DI)
+  const lo = { remoteAddress: "127.0.0.1" }; // 입구 검사가 보는 루프백 직접 연결
   const pwOk = createPasswordStrategy({ verify: async () => true });
-  check((await pwOk.authenticate({ cookies: { aether_session: "t" } } as any))?.via === "password", "password 전략: 유효쿠키 통과");
-  check((await pwOk.authenticate({ cookies: {} } as any)) === null, "password 전략: 쿠키 없으면 거부");
+  check((await pwOk.authenticate({ cookies: { aether_session: "t" }, socket: lo, headers: {} } as any))?.via === "password", "password 전략: 유효쿠키 통과");
+  check((await pwOk.authenticate({ cookies: {}, socket: lo, headers: {} } as any)) === null, "password 전략: 쿠키 없으면 거부");
 
   // Bearer: 쿠키 없음 + 유효/잘못된 헤더, 쿠키 우선(잘못된 Bearer 무시)
   const pwBearer = createPasswordStrategy({
     verify: async (t) => t === "good",
   });
   check(
-    (await pwBearer.authenticate({ cookies: {}, headers: { authorization: "Bearer good" } } as any))?.via === "password",
+    (await pwBearer.authenticate({ cookies: {}, socket: lo, headers: { authorization: "Bearer good" } } as any))?.via === "password",
     "password 전략: 쿠키 없음 + 유효 Bearer → 통과",
   );
   check(
-    (await pwBearer.authenticate({ cookies: {}, headers: { authorization: "Bearer bad" } } as any)) === null,
+    (await pwBearer.authenticate({ cookies: {}, socket: lo, headers: { authorization: "Bearer bad" } } as any)) === null,
     "password 전략: 쿠키 없음 + 잘못된 Bearer → null",
   );
   check(
     (await pwBearer.authenticate({
       cookies: { aether_session: "good" },
+      socket: lo,
       headers: { authorization: "Bearer bad" },
     } as any))?.via === "password",
     "password 전략: 유효 쿠키 + 잘못된 Bearer → 쿠키로 통과",
@@ -294,7 +296,7 @@ async function smokeTests() {
     try { wrongBody = JSON.parse(wrong.body); } catch { /* */ }
     check(wrongBody.token === undefined, "로그인 실패 401 body에 token 없음");
 
-    const login = await req("POST", "/api/auth/login", { headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "testpw123" }) });
+    const login = await req("POST", "/api/auth/login", { headers: { "content-type": "application/json", "x-aether-token-response": "1" }, body: JSON.stringify({ password: "testpw123" }) });
     const setCookie = login.headers["set-cookie"]?.[0] ?? "";
     check(login.status === 200 && /aether_session=/.test(setCookie) && /HttpOnly/i.test(setCookie), "C1 로그인 성공 → httpOnly 쿠키 발급");
     const cookie = setCookie.split(";")[0];

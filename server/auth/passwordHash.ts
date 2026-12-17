@@ -13,6 +13,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config";
 import { FailureTracker } from "../providers/failureTracking";
+import { closeAllLiveStreams, closeLiveStreamsFor } from "./liveStreams";
+import { clearReauth } from "./reauth";
 
 const failures = new FailureTracker();
 const BCRYPT_SHAPE = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
@@ -119,11 +121,15 @@ export function revokeTokenId(key: string, exp: number): void {
   state.revoked[key] = exp;
   delete state.sessions[key];
   writeState(state);
+  closeLiveStreamsFor(key);
+  clearReauth(key);
 }
 
 /** 세대 값을 새로 만들어 모든 토큰을 무효로 한다(기기 기록도 비워진다). */
 export function revokeAllTokens(): void {
   freshState();
+  closeAllLiveStreams();
+  clearReauth();
 }
 
 const SEEN_WRITE_GAP_SEC = 5 * 60; // 이 안의 재요청은 파일에 쓰지 않는다
@@ -185,4 +191,6 @@ export function isValidNewPassword(v: unknown): v is string {
 export function savePasswordHash(hash: string, dir: string = config.dataDir): void {
   freshState(dir);
   atomicWrite(storeFile(dir), JSON.stringify({ hash }));
+  closeAllLiveStreams();
+  clearReauth();
 }

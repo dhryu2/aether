@@ -29,6 +29,8 @@ import { database } from "../db/sqlite";
 import { disableRemoteAccess, enableRemoteAccess, remoteAccessStatus } from "../remote/tailscaleServe";
 import { reportError } from "../observability/report";
 import { readServerLog, serverLogDir } from "../observability/serverLog";
+import { requireReauth } from "../auth/reauth";
+import { deliverSecurityPush } from "../push";
 import { st } from "../i18n";
 import { termsUrl } from "../../shared/terms";
 import { updateChecker } from "../update/check";
@@ -41,6 +43,10 @@ let restartHandler: () => void = () => process.exit(1);
 export function setRestartHandler(fn: () => void): void {
   restartHandler = fn;
 }
+
+/** 보안 알림. 본문은 i18n 키로 받는다. 실패해도 응답에 영향이 없다(deliverSecurityPush는 던지지 않는다). */
+const notifySecurity = (kind: string, bodyKey: "notify.security.remoteAccessOn" | "notify.security.remoteAccessOff" | "notify.security.restoreScheduled" | "notify.security.updateInstall") =>
+  void deliverSecurityPush({ kind, title: st("notify.security.title"), body: st(bodyKey) });
 
 function updateStatus(): UpdateStatusResponse {
   return { ...updateChecker.status(), ...updateInstaller.status() };
@@ -55,6 +61,7 @@ systemRouter.get("/info", (_req: Request, res: Response) => {
     authMode: config.authMode,
     projectRoot: config.projectRoot,
     termsUrl: termsUrl((pkg as { aetherUpdateUrl?: string }).aetherUpdateUrl),
+    ...(config.allowedRoots.length > 0 ? { allowedRoots: config.allowedRoots } : {}),
   };
   res.json(body);
 });
@@ -68,7 +75,7 @@ systemRouter.post("/update/check", async (_req: Request, res: Response) => {
   res.json(updateStatus());
 });
 
-systemRouter.post("/update/install", async (req: Request, res: Response) => {
+systemRouter.post("/update/install", requireReauth, async (req: Request, res: Response) => {
   const version = (req.body as { version?: unknown } | undefined)?.version;
   if (typeof version !== "string") return void res.status(400).json(updateStatus());
   // 화면이 보여 준 버전이 서명된 최신 값과 같을 때만 설치한다. 먼저 최신 값으로 맞춘다.
@@ -78,6 +85,7 @@ systemRouter.post("/update/install", async (req: Request, res: Response) => {
   if (s.latest !== version) return void res.status(409).json({ ...s, error: st("routes.system.updateVersionChanged") });
   if (!updateInstaller.start(version)) return void res.status(409).json(updateStatus());
   res.status(202).json(updateStatus());
+  notifySecurity("update-install", "notify.security.updateInstall");
 });
 
 systemRouter.post("/update/cancel", (_req: Request, res: Response) => {
@@ -89,12 +97,16 @@ systemRouter.get("/remote-access", async (_req: Request, res: Response) => {
   res.json(await remoteAccessStatus());
 });
 
-systemRouter.post("/remote-access", async (_req: Request, res: Response) => {
-  res.json(await enableRemoteAccess());
+systemRouter.post("/remote-access", requireReauth, async (_req: Request, res: Response) => {
+  const result = await enableRemoteAccess();
+  res.json(result);
+  if (result.state === "on") notifySecurity("remote-access-on", "notify.security.remoteAccessOn");
 });
 
-systemRouter.delete("/remote-access", async (_req: Request, res: Response) => {
-  res.json(await disableRemoteAccess());
+systemRouter.delete("/remote-access", requireReauth, async (_req: Request, res: Response) => {
+  const result = await disableRemoteAccess();
+  res.json(result);
+  if (result.state === "off") notifySecurity("remote-access-off", "notify.security.remoteAccessOff");
 });
 
 systemRouter.get("/logs", (req: Request, res: Response) => {
@@ -137,7 +149,7 @@ systemRouter.post("/backups", async (_req: Request, res: Response) => {
   }
 });
 
-systemRouter.post("/backups/restore", (req: Request, res: Response) => {
+systemRouter.post("/backups/restore", requireReauth, (req: Request, res: Response) => {
   const id = (req.body as { id?: unknown } | undefined)?.id;
   if (typeof id !== "string" || !BACKUP_NAME.test(id)) {
     res.status(400).json({ error: st("routes.system.backupIdInvalid") });
@@ -153,6 +165,7 @@ systemRouter.post("/backups/restore", (req: Request, res: Response) => {
     throw err;
   }
   res.json(backupList());
+  notifySecurity("restore-scheduled", "notify.security.restoreScheduled");
 });
 
 systemRouter.delete("/backups/restore", (_req: Request, res: Response) => {

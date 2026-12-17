@@ -8,6 +8,7 @@
  */
 import { Router, type Request, type Response } from "express";
 import { config } from "../config";
+import { registerLiveStream } from "../auth/liveStreams";
 import { endIfRevoked } from "../middleware/auth";
 import { sessionManager } from "../sessions/SessionManager";
 import { AGENT_EVENT_CONTRACT_VERSION } from "../../shared/agentEvent";
@@ -39,10 +40,16 @@ presenceRouter.get("/stream", (req: Request, res: Response) => {
   let closed = false;
   let unsub: (() => void) | null = null;
   let hb: ReturnType<typeof setInterval> | null = null;
+  // 로그인 토큰이 폐기되면 심장박동을 기다리지 않고 바로 닫는다.
+  const unregister = registerLiveStream(req.auth?.tokenId, () => {
+    cleanup();
+    res.end();
+  });
 
   function cleanup() {
     if (closed) return;
     closed = true;
+    unregister();
     if (hb) {
       clearInterval(hb);
       hb = null;

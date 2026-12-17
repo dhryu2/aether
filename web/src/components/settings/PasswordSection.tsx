@@ -1,7 +1,6 @@
 // 설정 > 계정과 보안의 「보안」 묶음. 비밀번호 로그인 모드일 때만 보인다(서버가 알려 준 로그인 방식으로 판단).
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { api } from '../../lib/api'
-import { setClientToken } from '../../lib/clientAuth'
 import { useT } from '../../lib/i18n'
 import { validatePasswordForm, type PasswordField, type PasswordFormError } from '../../lib/passwordForm'
 import { C, R } from '../../design/tokens'
@@ -67,7 +66,6 @@ export function PasswordSection() {
         // 로그아웃한 기기로 알림이 계속 가지 않게, 로그인이 살아 있을 때 구독부터 지운다.
         if (getState().pushEnabled) await actions.disablePush()
         await api.logout()
-        setClientToken(undefined)
         window.location.reload()
       } catch (e) {
         actions.showError(errMsg(e))
@@ -84,8 +82,7 @@ export function PasswordSection() {
     setError(null)
     setBusy(true)
     try {
-      const r = await api.changePassword(values.current, values.next)
-      setClientToken(r.token)
+      await api.changePassword(values.current, values.next)
       void actions.refreshPushState() // 새 로그인 자격으로 이 기기의 알림 구독을 다시 등록
       setValues({ current: '', next: '', confirm: '' })
       setDone(true)

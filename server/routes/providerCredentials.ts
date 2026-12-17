@@ -10,6 +10,8 @@
  * 전체 키는 응답에 싣지 않는다. 상태에는 끝 4자리만 있다.
  */
 import { Router, type Request, type Response } from "express";
+import { requireReauth } from "../auth/reauth";
+import { deliverSecurityPush } from "../push";
 import { st } from "../i18n";
 import { listProviders, providerEntry } from "../providers/registry";
 import { CredentialInputError, type ProviderCredentials, type ProviderId } from "../providers/types";
@@ -42,18 +44,25 @@ function resolve(req: Request, res: Response): { id: ProviderId; creds: Provider
 }
 
 /** 입력 오류만 400으로 바꾸고, 나머지(디스크 오류 등)는 그대로 던져 전역 오류 처리에 맡긴다. */
-function apply(res: Response, { id, creds }: { id: ProviderId; creds: ProviderCredentials }, run: (c: ProviderCredentials) => void) {
+function notifyKey(bodyKey: "notify.security.apiKeySaved" | "notify.security.apiKeyRemoved", kind: string) {
+  deliverSecurityPush({ kind, title: st("notify.security.title"), body: st(bodyKey) });
+}
+
+/** 성공하면 true. 입력 오류로 400을 보냈으면 false. */
+function apply(res: Response, { id, creds }: { id: ProviderId; creds: ProviderCredentials }, run: (c: ProviderCredentials) => void): boolean {
   try {
     run(creds);
   } catch (err) {
     if (!(err instanceof CredentialInputError)) throw err;
-    return res.status(400).json({ error: st(err.code === "invalid_key" ? "routes.providerCredentials.invalidKey" : "routes.providerCredentials.keyMissing") });
+    res.status(400).json({ error: st(err.code === "invalid_key" ? "routes.providerCredentials.invalidKey" : "routes.providerCredentials.keyMissing") });
+    return false;
   }
   sessionManager.switchCredentials(id);
   res.json(creds.state());
+  return true;
 }
 
-providerCredentialsRouter.put("/:provider/mode", (req: Request, res: Response) => {
+providerCredentialsRouter.put("/:provider/mode", requireReauth, (req: Request, res: Response) => {
   const target = resolve(req, res);
   if (!target) return;
   const { mode } = (req.body ?? {}) as { mode?: unknown };
@@ -61,16 +70,16 @@ providerCredentialsRouter.put("/:provider/mode", (req: Request, res: Response) =
   apply(res, target, (c) => c.setMode(mode as never));
 });
 
-providerCredentialsRouter.put("/:provider/api-key", (req: Request, res: Response) => {
+providerCredentialsRouter.put("/:provider/api-key", requireReauth, (req: Request, res: Response) => {
   const target = resolve(req, res);
   if (!target) return;
   const { key } = (req.body ?? {}) as { key?: unknown };
   if (typeof key !== "string") return res.status(400).json({ error: st("routes.providerCredentials.invalidKey") });
-  apply(res, target, (c) => c.setApiKey(key));
+  if (apply(res, target, (c) => c.setApiKey(key))) notifyKey("notify.security.apiKeySaved", "api-key-saved");
 });
 
-providerCredentialsRouter.delete("/:provider/api-key", (req: Request, res: Response) => {
+providerCredentialsRouter.delete("/:provider/api-key", requireReauth, (req: Request, res: Response) => {
   const target = resolve(req, res);
   if (!target) return;
-  apply(res, target, (c) => c.setApiKey(null));
+  if (apply(res, target, (c) => c.setApiKey(null))) notifyKey("notify.security.apiKeyRemoved", "api-key-removed");
 });

@@ -7,7 +7,7 @@ import { ArrowBigUp, Eye, EyeOff, Lock, Network } from 'lucide-react'
 import { api, classifyTransportError, reportApiResponseError } from '../../lib/api'
 import { reportClientError } from '../../lib/errorReporting'
 import { nextAuthPhase, type AuthPhase } from '../../lib/authGate'
-import { authHeaders, setClientToken } from '../../lib/clientAuth'
+import { authHeaders } from '../../lib/clientAuth'
 import { t } from '../../lib/i18n'
 import { useDelayedFlag, useMediaQuery } from '../../lib/hooks'
 import { actions } from '../../lib/store'
@@ -127,8 +127,7 @@ export function AuthGate({ children }: Props) {
     setBusy(true)
     setLoginError('')
     try {
-      const body = await api.login(password)
-      if (body.token) setClientToken(body.token)
+      await api.login(password)
       const res = await fetch('/api/sessions', {
         credentials: 'same-origin',
         headers: { ...authHeaders() },

@@ -4,14 +4,14 @@ import { reportError } from "../observability/report";
  * 폴더 고르기(FolderPicker) 서버 쪽 — 서버 컴퓨터의 폴더 구조를 앱 안에서 탐색기처럼 보여 준다.
  *   GET /api/fs/places                         즐겨찾기(홈·데스크탑·문서·다운로드)와 장치(드라이브·루트·볼륨)
  *   GET /api/fs/list?path=<절대경로>&showHidden=0|1   그 폴더 안의 하위 폴더 목록(파일은 보내지 않는다)
- * 허용 범위(루트) 제한은 없다. 파일 이름·내용은 보내지 않고, .env/.git/node_modules와 홈의 비밀 폴더는 목록에서 빼고 진입도 막는다.
+ * 허용 루트(config.allowedRoots)가 비어 있으면 범위 제한이 없다. 파일 이름·내용은 보내지 않고, .env/.git/node_modules와 홈의 비밀 폴더는 목록에서 빼고 진입도 막는다.
  * 인증 게이트 뒤에 마운트(보호). 읽기는 모두 비동기다(느린 디스크가 서버 전체를 붙잡지 않게).
  */
 import { Router, type Request, type Response } from "express";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { folderReasonOf, isSensitiveEntry, isSensitiveRealAsync, resolveWorkFolderAsync, sensitiveIdsAsync, type FolderReason } from "../sessions/safePath";
+import { folderReasonOf, isSensitiveEntry, isUnderAllowedRoots, isSensitiveRealAsync, resolveWorkFolderAsync, sensitiveIdsAsync, type FolderReason } from "../sessions/safePath";
 import { isGitRepoAsync } from "../sessions/isolatedWorkspace";
 import { config } from "../config";
 import { defaultProbe, isHiddenName, listPlaces } from "./fsPlaces";
@@ -76,7 +76,15 @@ function crumbsOf(real: string): { name: string; path: string }[] {
 
 fsRouter.get("/places", async (_req: Request, res: Response) => {
   try {
-    res.json(await listPlaces({ platform: process.platform, home: os.homedir(), volumesDir: config.volumesDir, env: process.env, probe: defaultProbe }));
+    const places = await listPlaces({ platform: process.platform, home: os.homedir(), volumesDir: config.volumesDir, env: process.env, probe: defaultProbe });
+    if (config.allowedRoots.length === 0) return res.json(places);
+    // 허용 루트가 있으면 그 안의 바로가기만 남기고, 루트 자체를 장치 칸에 보여 준다(응답 모양은 그대로).
+    const roots = config.allowedRoots.filter((root) => fs.existsSync(root));
+    res.json({
+      home: isUnderAllowedRoots(places.home) ? places.home : (roots[0] ?? places.home),
+      favorites: places.favorites.filter((f) => isUnderAllowedRoots(f.path)),
+      devices: roots.map((root) => ({ kind: "volume" as const, name: path.basename(root) || root, path: root })),
+    });
   } catch (err) {
     void reportError(err, { component: "routes", operation: "filesystem.places.list" });
     console.error("[aether] fs/places 오류:", err);
@@ -113,7 +121,7 @@ fsRouter.get("/list", async (req: Request, res: Response) => {
       try {
         // 심볼릭 링크는 가리키는 곳을 풀어 폴더인지, 제외·보호 폴더가 아닌지 다시 확인한다.
         const linkReal = await fs.promises.realpath(abs);
-        if (hasDeniedSegment(linkReal) || await isSensitiveRealAsync(linkReal, sensitiveIds)) return null;
+        if (hasDeniedSegment(linkReal) || !isUnderAllowedRoots(linkReal) || await isSensitiveRealAsync(linkReal, sensitiveIds)) return null;
         const isDir = (await fs.promises.stat(linkReal)).isDirectory();
         failures.clear(`link:${abs}`);
         return isDir ? { name: d.name, abs } : null;
@@ -124,12 +132,13 @@ fsRouter.get("/list", async (req: Request, res: Response) => {
     });
     const folders = checked.filter((x): x is { name: string; abs: string } => x !== null).sort((a, b) => collator.compare(a.name, b.name));
     const truncated = folders.length > MAX_ENTRIES;
-    const parent = path.dirname(real);
-    const crumbs = crumbsOf(real);
+    const parentDir = path.dirname(real);
+    const parent = parentDir !== real && isUnderAllowedRoots(parentDir) ? parentDir : null; // 허용 루트 위로는 올라가지 않는다
+    const crumbs = crumbsOf(real).filter((c) => isUnderAllowedRoots(c.path) || c.path === real);
     res.json({
       path: real,
       name: crumbs[crumbs.length - 1].name,
-      parent: parent === real ? null : parent,
+      parent,
       crumbs,
       canCopy: await isGitRepoAsync(real), // 이 폴더에서 복사본을 만들 수 있는지. git 명령 이름은 나가지 않는다.
       entries: folders.slice(0, MAX_ENTRIES).map((f) => ({ name: f.name, path: f.abs, hidden: isHiddenName(f.name) })),

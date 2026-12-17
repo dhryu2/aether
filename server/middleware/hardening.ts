@@ -62,14 +62,15 @@ function allowedHostName(name: string): boolean {
 
 /**
  * 브라우저가 보낸 요청 검사.
- * - checkHost: Host 이름을 허용 목록으로 거른다(DNS 재바인딩 방어). 포트는 보지 않는다.
+ * - checkHost: Host 이름을 허용 목록(기본 규칙 + extraHosts)으로 거른다(DNS 재바인딩 방어). 포트는 보지 않는다.
  * - 상태를 바꾸는 메서드는 같은 출처에서 온 것만 받는다. Origin과 Sec-Fetch-Site가 모두 없는
  *   비브라우저 요청(관리 앱, curl, 시험)은 통과한다. 브라우저는 교차 출처 요청에 Origin을 늘 붙인다.
  */
-export function browserRequestGuard(opts: { checkHost: boolean }): RequestHandler {
+export function browserRequestGuard(opts: { checkHost: boolean; extraHosts?: string[] }): RequestHandler {
   return (req, res, next) => {
     const host = req.get("host") ?? "";
-    if (opts.checkHost && !allowedHostName(hostName(host))) {
+    const name = hostName(host);
+    if (opts.checkHost && !allowedHostName(name) && !opts.extraHosts?.includes(name)) {
       res.status(403).json({ error: "forbidden_host" });
       return;
     }
@@ -79,8 +80,11 @@ export function browserRequestGuard(opts: { checkHost: boolean }): RequestHandle
     if (origin !== undefined) {
       try {
         // 앞단이 Host를 바꿔 넘길 수 있어 원래 Host와 넘겨받은 호스트(req.host)를 둘 다 받는다.
-        const o = new URL(origin).host.toLowerCase();
-        same = o === host.toLowerCase() || o === req.host?.toLowerCase();
+        const u = new URL(origin);
+        const o = u.host.toLowerCase();
+        // 스킴: http/https만, 앞단이 HTTPS로 종단한 요청(req.secure)은 https 출처만 같은 출처로 본다.
+        const schemeOk = (u.protocol === "http:" || u.protocol === "https:") && (!req.secure || u.protocol === "https:");
+        same = schemeOk && (o === host.toLowerCase() || o === req.host?.toLowerCase());
       } catch {
         same = false;
       }

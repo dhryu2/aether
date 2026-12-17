@@ -179,12 +179,16 @@ export async function runAntigravityDistillObserved(prompt: string, opts?: Disti
     let stderr = "";
     let timedOut = false;
     let overflowed = false;
+    let exited: { code: number | null } | null = null;
+    let settle: (code: number | null) => void = () => {};
     const killNow = () => {
       try {
         child.kill("SIGKILL");
       } catch {
         /* 이미 끝났으면 무해 */
       }
+      // 프로세스가 이미 끝났는데 손자가 출력 파이프를 쥐고 있으면 close가 오지 않는다. 우리가 죽이기로 한 순간 끝난 것으로 본다.
+      if (exited) settle(exited.code);
     };
     const onLine = (line: string) => {
       if (!line.trim()) return;
@@ -229,11 +233,13 @@ export async function runAntigravityDistillObserved(prompt: string, opts?: Disti
     child.stdin?.end(JSON.stringify({ event: "user", message: { content: prompt } }) + "\n");
 
     const exit = new Promise<number | null>((resolve, reject) => {
+      settle = resolve;
       child.on("error", reject);
-      // 정상 종료는 출력이 다 비워지는 close까지 기다린다. 우리가 죽인 경우(격리 위반·시간 초과)만 exit에서 끝낸다.
+      // 정상 종료는 출력이 다 비워지는 close까지 기다린다. 우리가 죽인 경우(격리 위반·시간 초과·출력 상한)만 exit에서 끝낸다.
       child.on("close", (code) => resolve(code));
       child.on("exit", (code) => {
-        if (killedForIsolation || timedOut) resolve(code);
+        exited = { code };
+        if (killedForIsolation || timedOut || overflowed) resolve(code);
       });
     });
     timer = setTimeout(() => {

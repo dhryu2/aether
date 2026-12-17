@@ -8,6 +8,7 @@ import type { UsageWindow } from '../../lib/types'
 import { useStore } from '../../lib/store'
 import { projectedLimitAt, rateLimitLabel, warningWindows } from '../../lib/usageLabels'
 import { ctxTone } from '../UsageChip'
+import { R } from '../../design/tokens'
 
 // 서비스별 마지막 경고. 한 칸이 새로 읽으면 같은 서비스의 다른 칸도 함께 바뀐다.
 // at = 읽은 시각(ms). 남은 한도 예측의 기준 시각으로 쓴다.
@@ -79,7 +80,7 @@ export function LimitChip({ sessionId, provider, busy, strip = false }: { sessio
 
   if (strip) {
     return (
-      <div className="flex flex-wrap items-center" style={{ gap: '2px 10px', padding: '0 8px', minWidth: 0 }}>
+      <div data-testid="limit-strip" className="glass flex flex-wrap items-center" style={{ gap: '3px 10px', padding: '6px 12px', borderRadius: R.card, minWidth: 0 }}>
         {items}
       </div>
     )

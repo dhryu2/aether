@@ -1,6 +1,6 @@
 // 프로젝트 패널(코드 이름 brain) — 데스크톱은 우측 고정 도킹 패널, 모바일은 상위 탭 화면으로 그린다.
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, Columns2, GitBranch, X } from 'lucide-react'
+import { ChevronLeft, GitBranch, X } from 'lucide-react'
 import markUrl from '../../assets/aether-chamding-mark.png'
 import { C, MS, R } from '../../design/tokens'
 import { useT } from '../../lib/i18n'
@@ -16,7 +16,6 @@ import { ProjectFilesView } from './ProjectFilesView'
 import { ProjectNotesView } from './ProjectNotesView'
 import { ProjectRunView } from './ProjectRunView'
 import { defaultProjectTab } from '../../lib/projectNotes'
-import { CompareSheet } from './CompareSheet'
 import { useProjectChanges } from './useProjectChanges'
 import { toBrainTab } from '../../lib/brain'
 
@@ -75,8 +74,6 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
     const want = defaultProjectTab(first)
     actions.setBrainTab(want) // 이미 같은 탭이면 setBrainTab이 아무 일도 하지 않는다
   }, [execId, first])
-  const [compareOpen, setCompareOpen] = useState(false)
-  const canCompare = s.sessions.filter((x) => !x.archivedAt).length >= 2
   const showTabs = BRAIN_TABS.length > 1
   const scrollerRef = useRef<HTMLDivElement>(null)
   const asideRef = useRef<HTMLElement>(null)
@@ -163,20 +160,6 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
               </div>
             </div>
           )}
-          {canCompare && (
-            <IconButton
-              type="button"
-              label={t('brain.compare.title')}
-              title={t('brain.compare.title')}
-              size={30}
-              color={C.label2}
-              lift={false}
-              className="press icon-ghost hit-44"
-              onClick={() => setCompareOpen(true)}
-            >
-              <Columns2 size={16} />
-            </IconButton>
-          )}
           {docked && (
             <IconButton
               type="button"
@@ -222,7 +205,6 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
             : <ProjectRunView key={pc.execId ?? ''} pc={pc} docked={docked} />}
         </div>
       </div>
-      {compareOpen && <CompareSheet onClose={() => setCompareOpen(false)} />}
     </aside>
   )
 }

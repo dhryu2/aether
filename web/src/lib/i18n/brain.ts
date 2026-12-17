@@ -66,16 +66,6 @@ export const brain: Dict = {
   'brain.recap.recentFiles': { ko: '최근 수정 파일', en: 'Recently edited' },
   'brain.recap.openTodos': { ko: '남은 할 일', en: 'Open to-dos' },
 
-  'brain.compare.open': { ko: '결과 비교', en: 'Compare' },
-  'brain.compare.title': { ko: '여러 AI 결과 비교', en: 'Compare session results' },
-  'brain.compare.pickHint': { ko: '비교할 세션을 2~4개 선택해 주세요', en: 'Pick 2 to 4 sessions to compare' },
-  'brain.compare.fanoutPreset': { ko: '최근 동시 실행 묶음', en: 'Latest multi-AI run' },
-  'brain.compare.sharedFiles': { ko: '공통 수정 파일', en: 'Shared edited files' },
-  'brain.compare.statusOk': { ko: '완료', en: 'Completed' },
-  'brain.compare.statusFailed': { ko: '실패', en: 'Failed' },
-  'brain.compare.statusInterrupted': { ko: '중단됨', en: 'Stopped' },
-  'brain.compare.noFiles': { ko: '변경된 파일 없음', en: 'No changed files' },
-
   // 프로젝트 패널 탭
   'project.tabs.changes': { ko: '변경', en: 'Changes' },
   'project.tabs.files': { ko: '파일', en: 'Files' },

@@ -9,7 +9,7 @@ import { useT } from '../../lib/i18n'
 import { actions } from '../../lib/store'
 import { safeHttpUrl } from '../../lib/updateNotice'
 import { C } from '../../design/tokens'
-import { Button } from '../ui'
+import { Button, Switch } from '../ui'
 import { Group, GroupNote, GroupTitle, Sep, StackRow, TextRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
@@ -60,12 +60,12 @@ export function RemoteAccessSection() {
     onConfirm: () => void act(api.disableRemoteAccess),
   })
   const view = {
-    off: { value: t('settings.remote.off'), label: t('settings.remote.turnOn'), run: () => void act(api.enableRemoteAccess), primary: true, note: t('settings.remote.note.off') },
-    on: { value: t('settings.remote.on'), label: t('settings.remote.turnOff'), run: requestOff, primary: false, note: t('settings.remote.note.on') },
-    consent: { value: t('settings.remote.waiting'), label: t('settings.remote.cancel'), run: () => void act(api.disableRemoteAccess), primary: false, note: t('settings.remote.note.waiting') },
-    noTailscale: { value: t('settings.remote.noTailscale'), label: t('settings.remote.recheck'), run: () => void act(api.remoteAccess), primary: false, note: t('settings.remote.note.noTailscale') },
-    offline: { value: t('settings.remote.offline'), label: t('settings.remote.recheck'), run: () => void act(api.remoteAccess), primary: false, note: t('settings.remote.note.offline') },
-    conflict: { value: t('settings.remote.conflict'), label: t('settings.remote.recheck'), run: () => void act(api.remoteAccess), primary: false, note: t('settings.remote.note.conflict') },
+    off: { value: '', label: '', run: () => undefined, note: t('settings.remote.note.off') },
+    on: { value: '', label: '', run: () => undefined, note: t('settings.remote.note.on') },
+    consent: { value: t('settings.remote.waiting'), label: t('settings.remote.cancel'), run: () => void act(api.disableRemoteAccess), note: t('settings.remote.note.waiting') },
+    noTailscale: { value: t('settings.remote.noTailscale'), label: t('settings.remote.recheck'), run: () => void act(api.remoteAccess), note: t('settings.remote.note.noTailscale') },
+    offline: { value: t('settings.remote.offline'), label: t('settings.remote.recheck'), run: () => void act(api.remoteAccess), note: t('settings.remote.note.offline') },
+    conflict: { value: t('settings.remote.conflict'), label: t('settings.remote.recheck'), run: () => void act(api.remoteAccess), note: t('settings.remote.note.conflict') },
   }[remote.state]
   const consentLink = safeHttpUrl(remote.consentUrl)
   const remoteLink = safeHttpUrl(remote.url)
@@ -74,11 +74,24 @@ export function RemoteAccessSection() {
     <section style={{ marginTop: 24 }}>
       <GroupTitle>{t('settings.remote.title')}</GroupTitle>
       <Group>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '4px 16px' }}>
-          <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.remote.row')}</span>
-          <span role="status" style={{ fontSize: 15, color: C.label2 }}>{view.value}</span>
-          <Button type="button" tone={view.primary ? 'primary' : 'gray'} height={narrow ? 44 : 32} paddingX={14} fontSize={14} disabled={busy} onClick={view.run}>{view.label}</Button>
-        </div>
+        {remote.state === 'off' || remote.state === 'on' ? (
+          <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: busy ? 'default' : 'pointer' }}>
+            <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.remote.row')}</span>
+            <Switch
+              className={narrow ? 'hit-44' : undefined}
+              on={remote.state === 'on'}
+              disabled={busy}
+              label={t('settings.remote.row')}
+              onChange={(next) => { if (busy) return; if (next) void act(api.enableRemoteAccess); else requestOff() }}
+            />
+          </label>
+        ) : (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '4px 16px' }}>
+            <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.remote.row')}</span>
+            <span role="status" style={{ fontSize: 15, color: C.label2 }}>{view.value}</span>
+            <Button type="button" tone="gray" height={narrow ? 44 : 32} paddingX={14} fontSize={14} disabled={busy} onClick={view.run}>{view.label}</Button>
+          </div>
+        )}
         {remote.url && remoteLink && (
           <>
             <Sep />

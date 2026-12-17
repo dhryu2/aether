@@ -2,7 +2,7 @@
  * 터미널 입력 큐·출력 확인(ack)·세션 잠듦 판정 시험. 실행: npx tsx web/test/terminalInput.test.ts
  * 가짜 타이머와 가짜 post로 결정적으로 돈다.
  */
-import { FIRST_SEQ, createAckCounter, createInputQueue, createOutputFlow, newClientId, parseStreamMessage } from '../src/lib/terminal'
+import { FIRST_SEQ, createAckCounter, createHangulInput, createInputQueue, createOutputFlow, newClientId, parseStreamMessage } from '../src/lib/terminal'
 import { isSessionAsleep } from '../src/lib/store'
 import type { SessionListItem } from '../src/lib/types'
 
@@ -227,6 +227,61 @@ function fakePost() {
   const item = (o: object) => ({ id: 's1', ...o }) as unknown as SessionListItem
   check('끝난 세션은 잠들었다', isSessionAsleep([item({ status: 'completed' })], 's1'))
   check('터미널이 열려 있으면 잠들지 않았다', !isSessionAsleep([item({ status: 'completed', terminal: 'running' })], 's1'))
+}
+
+// 한글 입력기(iOS keyCode 0 / macOS Safari 229)
+{
+  const make = () => {
+    const sent: string[] = []
+    const h = createHangulInput((t) => sent.push(t), () => {})
+    // iOS 가상 키보드: keydown은 keyCode 0, keypress는 막혀야 하고, 이어서 input이 온다.
+    const ios = (kind: string, data: string | null, key = data ?? 'Unidentified') => {
+      const blocked = h.keydown(0, key)
+      return blocked && h.keypress(key) && h.input(kind, data)
+    }
+    return { sent, h, ios }
+  }
+
+  {
+    const { sent, h, ios } = make()
+    const steps: [string, string][] = [
+      ['insertText', 'ㄱ'], ['insertReplacementText', '구'], ['insertReplacementText', '궇'], ['insertReplacementText', '구혀'],
+      ['insertReplacementText', '현'], ['insertReplacementText', '혛'], ['insertReplacementText', '현하'], ['insertReplacementText', '한'],
+      ['insertText', 'ㄱ'], ['insertReplacementText', '거'],
+    ]
+    const all = steps.every(([k, d]) => ios(k, d))
+    check('iOS: 모든 타건을 입력기 처리로 보고 xterm에 넘기지 않는다', all)
+    check('iOS: 조합 중 글자를 끝까지 보내지 않는다(마지막 글자 거만 남음)', sent.join('') === '구현한')
+    check('iOS: Enter 때 마지막 글자까지 정확히 "구현한거"', h.keydown(13, 'Enter') === false && sent.join('') === '구현한거')
+  }
+  {
+    const { sent, h, ios } = make()
+    ios('insertText', 'ㅎ'); ios('insertReplacementText', '하'); ios('insertReplacementText', '한'); ios('insertReplacementText', '한ㄱ')
+    ios('insertReplacementText', '그'); ios('insertReplacementText', '거')
+    h.keydown(13, 'Enter')
+    check('iOS: 뒤 자모가 "한ㄱ" 한 덩어리로 와도 앞 글자는 확정하고 "한거"가 된다', sent.join('') === '한거')
+  }
+  {
+    const { sent, h, ios } = make()
+    ios('insertText', 'ㄱ'); ios('insertReplacementText', '구'); ios('insertReplacementText', '궇')
+    check('조합 중 Backspace는 xterm으로 보내지 않고 붙든 글자를 보존한다', h.keydown(8, 'Backspace') === true && sent.length === 0)
+    h.input('insertReplacementText', '구')
+    h.keydown(13, 'Enter')
+    check('Backspace 뒤 갱신으로 "궇"이 "구"로 되돌아간다', sent.join('') === '구')
+  }
+  {
+    const { sent, h } = make()
+    h.keydown(0, 'ㄱ'); h.input('insertText', 'ㄱ')
+    check('단자모 조합 중 Backspace는 deleteContentBackward로 지워진다', h.keydown(8, 'Backspace') === true && h.input('deleteContentBackward', null) === true && sent.length === 0)
+    check('붙든 글자가 없으면 Backspace는 xterm에 통과', h.keydown(8, 'Backspace') === false)
+  }
+  {
+    const { sent, h } = make()
+    h.keydown(229); h.input('insertText', 'ㅎ'); h.input('insertReplacementText', '하')
+    check('macOS Safari: Shift(16)는 조합을 건드리지 않는다', h.keydown(16, 'Shift') === false && sent.length === 0)
+    check('macOS Safari: 방향키·Esc는 229로 와도 조합 글자를 보내고 통과', h.keydown(229, 'ArrowLeft') === false && sent.join('') === '하' && h.keydown(229, 'Escape') === false)
+    check('영문 일반 키는 막지 않는다', h.keydown(65, 'a') === false && h.keypress('a') === false)
+  }
 }
 
 if (fail) {

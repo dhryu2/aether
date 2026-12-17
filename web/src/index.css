@@ -224,7 +224,10 @@
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1); /* 빠르게 가서 오버슈트 없이 안착 */
   /* 떠 있는 하단 탭 막대가 차지하는 높이(막대 60 + 아래 여백 + 콘텐츠와의 간격 8). 상위 탭 본문이 이만큼 비운다. */
   --mobile-tabbar-h: calc(68px + max(10px, env(safe-area-inset-bottom)));
+  /* 하단 안전 영역. 키보드가 올라와 있으면 홈 인디케이터가 가려져 있으므로 0이다(appViewport.ts가 data-kb-open을 켠다). */
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
 }
+:root[data-kb-open='1'] { --safe-bottom: 0px; }
 @supports (transition-timing-function: linear(0, 1)) {
   :root { --ease-spring: linear(0, 0.18 5%, 0.43 12%, 0.65 20%, 0.82 30%, 0.92 42%, 0.97 55%, 0.99 70%, 1); }
 }
@@ -282,12 +285,15 @@ a,
 .app-root {
   /* JS(main.tsx)가 VisualViewport 실측 높이(--app-h)·패닝량(--app-top)을 바인딩.
      position:fixed + top=--app-top으로 가시영역 밴드에 고정 → iOS 키보드 패닝을 상쇄(툴바·컴포저 유지).
-     미지원/초기 페인트엔 top=0·100dvh 폴백. fixed는 fixed 자식(모달·드로어)의 컨테이닝블록이 아니라 무해. */
+     --app-h가 없으면 top=0·bottom=0·height=auto로 실제 WebView 바닥에 맞춘다. iOS standalone에서 100dvh는
+     상태바 높이를 포함해 바닥이 그만큼 잘렸다. --app-h가 있으면 height가 걸려 bottom은 무시된다.
+     fixed는 fixed 자식(모달·드로어)의 컨테이닝블록이 아니라 무해. */
   position: fixed;
   top: var(--app-top, 0px);
   left: 0;
   right: 0;
-  height: var(--app-h, 100dvh);
+  bottom: 0;
+  height: var(--app-h, auto);
   overflow: hidden;
   background: var(--c-bg);
 }

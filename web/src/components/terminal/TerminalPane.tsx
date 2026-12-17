@@ -133,11 +133,13 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       : undefined
     const onImeKey = (e: KeyboardEvent) => { if (hangul?.keydown(e.keyCode, e.key)) e.stopPropagation() }
     const onImeInput = (e: Event) => { const ie = e as InputEvent; if (hangul?.input(ie.inputType, ie.data)) e.stopPropagation() }
+    const onImeKeyPress = (e: KeyboardEvent) => { if (hangul?.keypress(e.key)) e.stopPropagation() }
     const onCompStart = () => hangul?.composition(true)
     const onCompEnd = () => hangul?.composition(false)
     const onImeBlur = () => hangul?.flush()
     if (hangul) {
       host.addEventListener('keydown', onImeKey, true)
+      host.addEventListener('keypress', onImeKeyPress, true)
       host.addEventListener('input', onImeInput, true)
       host.addEventListener('compositionstart', onCompStart, true)
       host.addEventListener('compositionend', onCompEnd, true)
@@ -195,7 +197,11 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows)) return
       const cols = Math.max(20, Math.min(500, d.cols))
       const rows = Math.max(5, Math.min(200, d.rows))
-      if (cols !== term.cols || rows !== term.rows) term.resize(cols, rows)
+      if (cols !== term.cols || rows !== term.rows) {
+        const rowsChanged = rows !== term.rows
+        term.resize(cols, rows)
+        if (rowsChanged) term.scrollToBottom() // 키보드로 줄이 줄어도 입력 줄·커서가 아래에 가려지지 않게 한다
+      }
       const key = `${cols}x${rows}`
       if (key !== lastSent) {
         lastSent = key
@@ -215,6 +221,23 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       raf = requestAnimationFrame(applyFit)
     })
     ro.observe(host)
+
+    // 폰: 사용자가 터미널을 탭해 키보드가 열릴 때 이 기기가 크기 주인이 아니면 가져온다(안 그러면 입력 줄이 키보드 뒤에 남는다).
+    // 데스크탑은 보기만 해도 주인이 바뀌지 않도록 폰에만 건다.
+    const onHostFocusIn = () => { if (!iAmOwner) keyRef.current?.claimSize() }
+    // 키보드 높이가 바뀌면 줄 수를 다시 맞추고 입력 줄이 보이게 아래로 내린다.
+    const vv = coarse ? window.visualViewport : null
+    let kbRaf = 0
+    const onViewportResize = () => {
+      cancelAnimationFrame(kbRaf)
+      kbRaf = requestAnimationFrame(() => {
+        if (!host.contains(document.activeElement)) return
+        applyFit()
+        term.scrollToBottom()
+      })
+    }
+    if (coarse) host.addEventListener('focusin', onHostFocusIn)
+    vv?.addEventListener('resize', onViewportResize)
 
     // 출력 스트림. 공통 전송(토큰이 있으면 헤더 인증)으로 열고, 끊기거나 거절당하면 점점 길게 쉬며 다시 연다.
     // 서버는 새 연결마다 흐름 제어 몫을 0에서 시작하므로 연결이 열릴 때만 ack 상태를 비운다(옛 연결의 쓰기 완료는 flow가 거른다).
@@ -281,6 +304,9 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       es?.close()
       ro.disconnect()
       cancelAnimationFrame(raf)
+      cancelAnimationFrame(kbRaf)
+      host.removeEventListener('focusin', onHostFocusIn)
+      vv?.removeEventListener('resize', onViewportResize)
       clearTimeout(droppedTimer)
       clearTimeout(pasteTimer)
       keyRef.current = null
@@ -288,6 +314,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       host.removeEventListener('paste', touch, true)
       host.removeEventListener('compositionend', touch, true)
       host.removeEventListener('keydown', onImeKey, true)
+      host.removeEventListener('keypress', onImeKeyPress, true)
       host.removeEventListener('input', onImeInput, true)
       host.removeEventListener('compositionstart', onCompStart, true)
       host.removeEventListener('compositionend', onCompEnd, true)
@@ -321,7 +348,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       aria-describedby={`terminal-hint-${sessionId}`}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       style={{
-        margin: narrow ? '0 0 env(safe-area-inset-bottom)' : '0 8px 8px',
+        margin: narrow ? '0 0 var(--safe-bottom, env(safe-area-inset-bottom))' : '0 8px 8px',
         padding: narrow ? '6px 8px' : '10px 12px',
         background: C.cell,
         border: `0.5px solid ${C.sep}`,

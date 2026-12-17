@@ -20,6 +20,15 @@ export function resolveAppViewport(editableFocused: boolean, viewport?: Viewport
   return { height: `${viewport.height}px`, top: `${top}px` }
 }
 
+/** 가상 키보드가 실제로 올라와 있는가 — 편집 요소 포커스 중이고 보이는 높이가 레이아웃 높이보다 100px 넘게 작을 때. */
+export function isKeyboardOpen(editableFocused: boolean, viewport?: ViewportLike | null, layoutHeight?: number): boolean {
+  if (!editableFocused) return false
+  const vh = viewport?.height
+  if (vh === undefined || !Number.isFinite(vh) || vh <= 0) return false
+  if (layoutHeight === undefined || !Number.isFinite(layoutHeight) || layoutHeight <= 0) return false
+  return layoutHeight - vh > 100
+}
+
 /** 사용자가 방금 탭·키 입력을 했으면 복귀 복구가 포커스를 빼앗지 않는 시간 창(ms). */
 export const USER_INPUT_GRACE_MS = 1000
 
@@ -44,8 +53,11 @@ function activeEditable(): HTMLElement | null {
   return isEditableElement(el) ? el : null
 }
 
-function writeVars(vars: AppViewportVars) {
-  const style = document.documentElement.style
+function writeVars(vars: AppViewportVars, kbOpen = false) {
+  const root = document.documentElement
+  if (kbOpen) root.setAttribute('data-kb-open', '1')
+  else root.removeAttribute('data-kb-open')
+  const style = root.style
   if (vars.height === null) style.removeProperty('--app-h')
   else style.setProperty('--app-h', vars.height)
   if (vars.top === null) style.removeProperty('--app-top')
@@ -66,8 +78,25 @@ export function installAppViewportBinding(): () => void {
   let recoveryFrame = 0
   let lastUserInputAt = -Infinity
 
-  const restoreFullViewport = () => writeVars({ height: null, top: null })
-  const apply = () => writeVars(resolveAppViewport(!!activeEditable(), viewport))
+  let focusTimers: ReturnType<typeof setTimeout>[] = []
+  const clearFocusTimers = () => {
+    focusTimers.forEach(clearTimeout)
+    focusTimers = []
+  }
+
+  const restoreFullViewport = () => {
+    writeVars({ height: null, top: null })
+    // iOS가 키보드를 위해 밀어 올린 페이지 스크롤이 남으면 하단바가 어긋난다.
+    if (window.scrollY !== 0 || window.scrollX !== 0) window.scrollTo(0, 0)
+  }
+  const apply = () => {
+    const editable = !!activeEditable()
+    if (!editable) {
+      restoreFullViewport()
+      return
+    }
+    writeVars(resolveAppViewport(true, viewport), isKeyboardOpen(true, viewport, window.innerHeight))
+  }
 
   const cancelRecoveryForUserInput = () => {
     lastUserInputAt = Date.now()
@@ -118,8 +147,14 @@ export function installAppViewportBinding(): () => void {
     // WebKit이 자동으로 되살린 포커스라면 recoveryFrame에서 다시 해제된다.
     // 정상 사용자 포커스는 pointerdown/keydown이 recovering을 먼저 취소한다.
     requestAnimationFrame(apply)
+    // iOS 키보드 애니메이션이 끝난 뒤의 높이로 한 번 더 맞춘다.
+    clearFocusTimers()
+    focusTimers = [120, 350].map((ms) => setTimeout(apply, ms))
   }
-  const onFocusOut = () => requestAnimationFrame(apply)
+  const onFocusOut = () => {
+    clearFocusTimers()
+    requestAnimationFrame(apply)
+  }
 
   recoverInstalledViewport = recover
   apply()
@@ -144,6 +179,7 @@ export function installAppViewportBinding(): () => void {
   return () => {
     if (recoverInstalledViewport === recover) recoverInstalledViewport = null
     if (recoveryFrame) cancelAnimationFrame(recoveryFrame)
+    clearFocusTimers()
     window.removeEventListener('blur', suspend)
     window.removeEventListener('focus', onWindowFocus)
     window.removeEventListener('pagehide', suspend)

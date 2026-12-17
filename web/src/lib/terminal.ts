@@ -265,7 +265,7 @@ const PASS_THROUGH_KEYS = new Set([
  */
 export function createHangulInput(send: (text: string) => void, preview: (text: string) => void) {
   let pending = ''
-  let ime = false // 마지막 keydown이 입력기 처리(keyCode 229)였는가
+  let ime = false // 마지막 keydown이 입력기 처리(macOS keyCode 229, iOS keyCode 0·자모 key)였는가
   let composing = false
   const hold = (t: string) => { pending = t; preview(t) }
   const flush = () => {
@@ -273,6 +273,18 @@ export function createHangulInput(send: (text: string) => void, preview: (text: 
     const t = pending
     hold('')
     send(t)
+  }
+  // 입력기가 두 글자 이상을 한 번에 줄 때(iOS 받침 분리: '구혀') 마지막 한 글자만 조합 중이므로 앞부분은 바로 확정해 보낸다.
+  const commitAndHold = (text: string) => {
+    const chars = Array.from(text)
+    const last = chars.pop() ?? ''
+    if (last && HANGUL.test(last)) {
+      if (chars.length) send(chars.join(''))
+      hold(last)
+    } else {
+      hold('')
+      send(text)
+    }
   }
   return {
     flush,
@@ -286,17 +298,28 @@ export function createHangulInput(send: (text: string) => void, preview: (text: 
         flush()
         return false
       }
-      ime = keyCode === 229
+      // 조합 중 Backspace는 보내지 않고 막는다. 뒤따르는 input 이벤트가 조합 글자를 되돌리거나 지운다.
+      if (keyCode === 8 || key === 'Backspace') {
+        ime = !!pending
+        return ime
+      }
+      // iOS 가상 키보드의 한글 타건은 keyCode 0(또는 key가 자모)으로 온다. macOS Safari는 229다.
+      ime = keyCode === 229 || (keyCode === 0 && (!key || key === 'Unidentified' || key === 'Process' || HANGUL.test(key))) || (!!key && HANGUL.test(key))
       if (!ime) flush()
       return ime
     },
-    // shortcut: 갱신이 붙든 글자 전체를 바꾼다고 본다. 입력기가 두 글자 중 뒤만 바꾸는 경우가 나오면 getTargetRanges로 범위를 본다.
+    // 입력기가 만든 keypress를 막아 xterm이 생 자모를 한 번 더 보내지 않게 한다.
+    keypress(key?: string): boolean {
+      if (composing) return false
+      return ime || (!!key && HANGUL.test(key))
+    },
+    // shortcut: 갱신이 붙든 글자의 마지막 한 글자를 바꾼다고 본다(앞 글자는 확정). 한 글자 갱신이 앞 글자까지 바꾸는 입력기가 나오면 getTargetRanges로 범위를 본다.
     input(type: string, data: string | null): boolean {
       if (composing) return false
-      if (type === 'insertReplacementText' && data) { hold(data); return true }
+      if (type === 'insertReplacementText' && data) { commitAndHold(data); return true }
       if (type === 'insertText' && data) {
         flush()
-        if (HANGUL.test(data)) { hold(data); return true }
+        if (HANGUL.test(data)) { commitAndHold(data); return true }
         if (ime) { send(data); return true }
         return false
       }

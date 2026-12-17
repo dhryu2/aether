@@ -2,7 +2,7 @@
  * iOS PWA 앱 뷰포트 판정 회귀 테스트(프레임워크 없는 독립 tsx).
  *   실행: server/node_modules/.bin/tsx web/test/appViewport.test.ts
  */
-import { resolveAppViewport, shouldReleaseFocus, USER_INPUT_GRACE_MS } from '../src/lib/appViewport'
+import { isKeyboardOpen, resolveAppViewport, shouldReleaseFocus, USER_INPUT_GRACE_MS } from '../src/lib/appViewport'
 
 let pass = 0
 let fail = 0
@@ -44,6 +44,16 @@ check(
   'NaN offsetTop은 0으로 보정',
   resolveAppViewport(true, { height: 500, offsetTop: Number.NaN }),
   { height: '500px', top: '0px' },
+)
+
+console.log('── 키보드 열림 판정 ──')
+check('편집 포커스 + 높이 차 100px 초과면 열림', isKeyboardOpen(true, { height: 500, offsetTop: 0 }, 850), true)
+check('높이 차가 100px 이하면 닫힘', isKeyboardOpen(true, { height: 750, offsetTop: 0 }, 850), false)
+check('편집 포커스가 없으면 stale 축소 높이여도 닫힘', isKeyboardOpen(false, { height: 500, offsetTop: 0 }, 850), false)
+check(
+  'viewport 없음·비정상 값은 닫힘',
+  [isKeyboardOpen(true, null, 850), isKeyboardOpen(true, { height: 0, offsetTop: 0 }, 850), isKeyboardOpen(true, { height: 500, offsetTop: 0 }), isKeyboardOpen(true, { height: 500, offsetTop: 0 }, Number.NaN)],
+  [false, false, false, false],
 )
 
 console.log('── 복귀 복구의 포커스 해제 판정 ──')

@@ -42,13 +42,14 @@ export function isNewerVersion(latest: string, current: string): boolean {
   return false;
 }
 
-/** http(s)만 받는다. 사용자 이름·비밀번호·질의·조각이 있으면 거절한다(로그와 설치본에 비밀이 남지 않게). 끝의 슬래시를 정리한 기준 주소, 그 밖이면 null. */
+/** https만 받는다. 이 컴퓨터 안(루프백) 주소에 한해 http도 받는다(개발·시험용). 사용자 이름·비밀번호·질의·조각이 있으면 거절한다(로그와 설치본에 비밀이 남지 않게). 끝의 슬래시를 정리한 기준 주소, 그 밖이면 null. */
 export function normalizeUpdateUrl(raw: string): string | null {
   const s = raw.trim();
   if (!s) return null;
   try {
     const u = new URL(s);
-    if (u.protocol !== "http:" && u.protocol !== "https:") return null;
+    // 평문 http는 중간자가 version.json과 설치 파일을 바꿔치기할 수 있다(서명 검사 전에 읽는 값도 있다).
+    if (u.protocol !== "https:" && !(u.protocol === "http:" && ["127.0.0.1", "[::1]", "localhost"].includes(u.hostname))) return null;
     if (u.username || u.password || u.search || u.hash) return null;
     return u.href.replace(/\/+$/, "");
   } catch {
@@ -128,7 +129,7 @@ export function createUpdateChecker(opts: UpdateCheckerOptions) {
   let warned = false;
   let timers: NodeJS.Timeout[] = [];
 
-  if (opts.url.trim() && !base) warn("[aether update] updateUrl이 사용자 이름·질의·조각이 없는 http 또는 https 주소가 아니어서 새 버전 확인을 끕니다");
+  if (opts.url.trim() && !base) warn("[aether update] updateUrl이 사용자 이름·질의·조각이 없는 https 주소(이 컴퓨터 안 주소는 http도 가능)가 아니어서 새 버전 확인을 끕니다");
 
   async function checkNow(): Promise<void> {
     if (!base) return;

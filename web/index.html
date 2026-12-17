@@ -15,12 +15,7 @@
     <meta name="apple-mobile-web-app-title" content="Aether" />
     <title>Aether</title>
     <!-- 손으로 고른 화면 테마를 첫 그리기 전에 건다(늦으면 다른 색이 한 번 번쩍인다). 키·값은 src/lib/theme.ts와 같다. -->
-    <script>
-      try {
-        var theme = localStorage.getItem('aether.theme')
-        if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme
-      } catch (e) {}
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>

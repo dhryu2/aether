@@ -111,10 +111,10 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
       )}
       {link && info !== 'loading' && info !== 'failed' && <GroupNote>{t('update.row.note')}</GroupNote>}
       {update?.rolledBackVersion && info !== 'loading' && info !== 'failed' && <GroupNote>{t('update.row.rolledBack')}</GroupNote>}
-      {info !== 'loading' && info !== 'failed' && info.termsUrl && (
+      {info !== 'loading' && info !== 'failed' && safeHttpUrl(info.termsUrl) && (
         <div style={{ marginTop: 16 }}>
           <Group>
-            <TextRow onClick={() => window.open(info.termsUrl, '_blank', 'noopener,noreferrer')}>
+            <TextRow onClick={() => window.open(safeHttpUrl(info.termsUrl)!, '_blank', 'noopener,noreferrer')}>
               {t('setup.terms.title')}
               <ExternalLink size={16} aria-hidden color={C.label3} />
             </TextRow>

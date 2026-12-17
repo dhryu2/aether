@@ -70,8 +70,10 @@ function shrinkUpdate(update: Record<string, unknown>, max: number, secretCall: 
       changed = true;
     }
   }
-  if (next.rawInput && typeof next.rawInput === "object") {
-    const raw = { ...(next.rawInput as Record<string, unknown>) };
+  // 호출 인자는 rawInput 또는 input 칸으로 온다. 둘 다 같은 축소·가림을 받는다.
+  for (const field of ["rawInput", "input"] as const) {
+    if (!next[field] || typeof next[field] !== "object") continue;
+    const raw = { ...(next[field] as Record<string, unknown>) };
     if (secretCall) {
       for (const k of BODY_KEYS) if (k in raw) raw[k] = redactedResult();
       changed = true;
@@ -91,7 +93,7 @@ function shrinkUpdate(update: Record<string, unknown>, max: number, secretCall: 
         changed = true;
       }
     }
-    next.rawInput = raw;
+    next[field] = raw;
   }
   if ("content" in next) {
     // 비밀 호출이면 diff 아닌 블록(읽은 파일 본문)도 통째로 가린다.

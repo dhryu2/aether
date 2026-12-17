@@ -6,6 +6,7 @@ import { isManagedWorkspacePath } from "./isolatedWorkspace";
  * 지운 구간은 사건 기록에서 빼지 않고, 순번 범위로 숨긴다.
  * 파일은 승인 당시에 남겨 둔 이전 내용만 되돌린다. 모델 실행기에는 손대지 않는다.
  */
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config";
@@ -16,7 +17,7 @@ import type { AetherEvent, MutationPreview, SessionMeta, TextAttachment } from "
 import { appendTexts } from "./textAttachments";
 import { readBefore } from "./mutationPreview";
 import * as store from "./persistence";
-import { resolveFileUnderCwd } from "./safePath";
+import { isSensitiveRealSync, resolveFileUnderCwd, resolveWorkFolder, sensitiveIdsSync } from "./safePath";
 import { isSecretPath } from "./secretPaths";
 
 const failures = new FailureTracker();
@@ -95,13 +96,26 @@ export function checkpointFromMutation(seq: number, mutation: MutationPreview | 
   return { seq, path: filePath, before: mutation.before, isCreate: false, ok: true, wholeFile: true };
 }
 
+/**
+ * 복원·기록이 건드려도 되는 경로인가. 통과하면 해소된 경로를, 막히면 건너뛸 사유를 돌려준다.
+ * base는 실제 경로여야 한다. 링크(부모 포함)를 지나는 경로, 비밀·`.git` 내부, 홈의 보호 폴더는 막는다.
+ */
+function guardedTarget(base: string, filePath: string): { real: string; rel: string; isNew: boolean } | { skip: SkipReason } {
+  const target = resolveFileUnderCwd(base, filePath);
+  // 글자 그대로의 경로와 링크를 푼 경로가 다르면 어딘가에 링크가 끼어 있다. 링크 대상은 건드리지 않는다.
+  if (path.resolve(base, filePath) !== target.real) return { skip: "outside" };
+  if (isSecretPath(target.rel) || /(^|\/)\.git(\/|$)/i.test(target.rel.replace(/\\/g, "/"))) return { skip: "secret" };
+  if (isSensitiveRealSync(target.real, sensitiveIdsSync())) return { skip: "secret" };
+  return target;
+}
+
 /** 승인 순간 작업 폴더에 있는 이전 내용. 없으면 새 파일이라 되돌릴 때 지운다. */
 function noteFromWorkdir(seq: number, filePath: string, cwd: string): CheckpointNote {
   const shown = filePath.trim();
   // 맥의 /var 처럼 폴더 자체가 심볼릭 링크면, 파일만 실제 경로로 풀었을 때 경계 검사가 실패한다.
   let base = cwd;
   try {
-    base = fs.realpathSync(cwd);
+    base = fs.realpathSync.native(cwd);
   } catch (error) {
     if (!isManagedWorkspacePath(cwd) && ((error as NodeJS.ErrnoException)?.code === "EACCES" || (error as NodeJS.ErrnoException)?.code === "EPERM")) classifyError(error as Error, "user_action");
     failures.file(error, { component: "session", operation: "session.workspace.realpath", severity: "warning" }, cwd);
@@ -109,7 +123,9 @@ function noteFromWorkdir(seq: number, filePath: string, cwd: string): Checkpoint
   }
   try {
     if (isSecretPath(shown)) return { seq, path: shown, before: null, isCreate: false, ok: false, skip: "secret" };
-    const { real, rel, isNew } = resolveFileUnderCwd(base, shown);
+    const target = guardedTarget(base, shown);
+    if ("skip" in target) return { seq, path: shown, before: null, isCreate: false, ok: false, skip: target.skip };
+    const { real, rel, isNew } = target;
     const pathShown = rel || shown;
     if (isSecretPath(pathShown)) return { seq, path: pathShown, before: null, isCreate: isNew, ok: false, skip: "secret" };
     if (isNew) return { seq, path: pathShown, before: null, isCreate: true, ok: true };
@@ -315,7 +331,7 @@ export function applyRestore(
   // 맥의 /var 처럼 폴더 자체가 심볼릭 링크면, 파일만 실제 경로로 풀었을 때 경계 검사가 실패한다.
   let base = cwd;
   try {
-    base = fs.realpathSync(cwd);
+    base = fs.realpathSync.native(cwd);
   } catch (error) {
     if (!isManagedWorkspacePath(cwd) && ((error as NodeJS.ErrnoException)?.code === "EACCES" || (error as NodeJS.ErrnoException)?.code === "EPERM")) classifyError(error as Error, "user_action");
     failures.file(error, { component: "session", operation: "session.workspace.realpath", severity: "warning" }, cwd);
@@ -325,6 +341,11 @@ export function applyRestore(
       failed: notes.map((note) => ({ path: note.path, reason: note.ok ? "outside" : (note.skip ?? "unknown") })),
     };
   }
+  try {
+    resolveWorkFolder(base); // 보호 폴더이거나 폴더가 아니면 아무것도 쓰지 않는다
+  } catch {
+    return { restored: [], failed: notes.map((note) => ({ path: note.path, reason: note.ok ? "secret" : (note.skip ?? "unknown") })) };
+  }
   const restored: string[] = [];
   const failed: { path: string; reason: SkipReason }[] = [];
   for (const note of notes) {
@@ -333,14 +354,37 @@ export function applyRestore(
       continue;
     }
     try {
-      const { real, isNew } = resolveFileUnderCwd(base, note.path);
+      const target = guardedTarget(base, note.path);
+      if ("skip" in target) {
+        failed.push({ path: note.path, reason: target.skip });
+        continue;
+      }
+      const { real, isNew } = target;
+      const existing = fs.lstatSync(real, { throwIfNoEntry: false });
+      if (existing && !existing.isFile()) {
+        failed.push({ path: note.path, reason: "outside" });
+        continue;
+      }
       if (note.isCreate || note.before == null) {
-        if (!isNew) fs.rmSync(real, { force: true });
+        if (!isNew && existing) fs.unlinkSync(real);
       } else {
         fs.mkdirSync(path.dirname(real), { recursive: true });
         const mode = typeof note.mode === "number" ? note.mode & 0o777 : 0o600;
-        fs.writeFileSync(real, note.before, { encoding: "utf8", mode });
-        fs.chmodSync(real, mode);
+        // 같은 폴더의 임시 파일에 쓴 뒤 이름을 바꿔, 쓰는 도중 끊겨도 원본이 반쯤 덮이지 않게 한다.
+        const tmp = path.join(path.dirname(real), `.aether-restore-${randomUUID()}.tmp`);
+        const fd = fs.openSync(tmp, "wx", mode);
+        try {
+          fs.writeSync(fd, note.before, null, "utf8");
+          fs.fchmodSync(fd, mode);
+        } finally {
+          fs.closeSync(fd);
+        }
+        try {
+          fs.renameSync(tmp, real);
+        } catch (error) {
+          fs.rmSync(tmp, { force: true });
+          throw error;
+        }
       }
       failures.clear(`restore:${cwd}:${note.path}`);
       restored.push(note.path);
@@ -387,7 +431,7 @@ export function appendCheckpoint(id: string, note: CheckpointNote): void {
   notes.push(note);
   const file = checkpointsFile(id);
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.tmp`;
+  const tmp = `${file}.${randomUUID()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify({ notes }), { mode: 0o600 });
   fs.renameSync(tmp, file);
 }

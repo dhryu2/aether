@@ -11,7 +11,7 @@ import type { ProjectChangesResponse, ProjectGitCommit, ProjectGitFile, ProjectG
 import { config } from "../config";
 import { guardedGitRunner, isGitRepoAsync } from "./isolatedWorkspace";
 import { countLines, parseUnifiedDiff, patch, readBefore } from "./mutationPreview";
-import { isSensitivePath, resolveFileUnderCwd } from "./safePath";
+import { isSensitiveRealSync, resolveFileUnderCwd, sensitiveIdsSync } from "./safePath";
 import { canonPath, isSecretTarget } from "./workspaceFiles";
 
 /** 라우트가 문구 키와 상태 코드로 바꿔 답하는 오류. */
@@ -45,7 +45,7 @@ function parseNumstat(out: string): Map<string, { additions: number; deletions: 
 function checkedRel(cwd: string, rel: unknown): string {
   if (typeof rel !== "string" || !rel || rel.includes("\0") || path.isAbsolute(rel)) throw new ProjectGitError(400, "routes.files.pathInvalid");
   try {
-    resolveFileUnderCwd(fs.realpathSync(cwd), rel);
+    resolveFileUnderCwd(fs.realpathSync.native(cwd), rel);
   } catch {
     throw new ProjectGitError(400, "routes.files.pathInvalid");
   }
@@ -60,8 +60,8 @@ export async function readProjectGitStatus(cwd: string): Promise<GitStatus> {
   const prefix = (await run(["rev-parse", "--show-prefix"])).trim();
   const [status, numUnstaged, numStaged, branch, counts, log] = await Promise.all([
     run(["status", "--porcelain=v1", "-z", "-uall", "--", "."]),
-    soft(["diff", "--numstat", "-z", "--relative", "--"]),
-    soft(["diff", "--cached", "--numstat", "-z", "--relative", "--"]),
+    soft(["diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--relative", "--"]),
+    soft(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--relative", "--"]),
     soft(["branch", "--show-current"]),
     soft(["rev-list", "--left-right", "--count", "@{u}...HEAD"]),
     soft(["log", "-n", "10", "--format=%H%x1f%h%x1f%s%x1f%ct%x1f%an"]),
@@ -100,7 +100,7 @@ export async function readProjectGitStatus(cwd: string): Promise<GitStatus> {
 /** 파일 하나의 변경 내용. 변경이 없으면 null이고, 비밀 파일은 내용을 가린다. 경계를 벗어나면 400. */
 export async function readProjectGitDiff(cwd: string, relPath: string, staged: boolean): Promise<MutationPreview | null> {
   const rel = checkedRel(cwd, relPath);
-  if (isSecretTarget(cwd, rel) || isSensitivePath(canonPath(path.resolve(cwd, rel)))) return { kind: "edit", path: relPath, redacted: true };
+  if (isSecretTarget(cwd, rel) || isSensitiveRealSync(canonPath(path.resolve(cwd, rel)), sensitiveIdsSync())) return { kind: "edit", path: relPath, redacted: true };
   const run = await guardedGitRunner(cwd);
   const diffArgs = ["diff", ...(staged ? ["--cached"] : []), "--no-ext-diff", "--no-textconv", "--no-color", "-U3", "--", rel];
   let out = "";
@@ -117,7 +117,7 @@ export async function readProjectGitDiff(cwd: string, relPath: string, staged: b
   // 추적하지 않는 새 파일은 git diff에 안 나오므로 디스크에서 직접 읽어 새 파일로 보여 준다.
   const others = await run(["ls-files", "--others", "--exclude-standard", "-z", "--", rel]);
   if (!others.split("\0").includes(rel)) return null;
-  const b = readBefore(resolveFileUnderCwd(fs.realpathSync(cwd), rel).real);
+  const b = readBefore(resolveFileUnderCwd(fs.realpathSync.native(cwd), rel).real);
   if (b.binary) return { kind: "write", path: relPath, binary: true, isCreate: true, totalBytes: b.totalBytes };
   if (b.before === null) return null;
   return { kind: "write", path: relPath, isCreate: true, truncated: b.truncated, totalBytes: b.totalBytes, ...(b.truncated ? {} : patch(relPath, "", b.before)) };
@@ -149,8 +149,8 @@ export async function unstageProjectPaths(cwd: string, sel: PathSel): Promise<vo
 /** 변경 하나를 되돌린다. 추적 안 하는 새 파일은 지우고, 추적 중인 파일은 스테이징 전 상태(인덱스)로 복원한다. */
 export async function discardProjectPath(cwd: string, relPath: string, untracked = false): Promise<void> {
   const rel = checkedRel(cwd, relPath);
-  if (isSecretTarget(cwd, rel) || isSensitivePath(canonPath(path.resolve(cwd, rel)))) throw new ProjectGitError(409, "routes.project.protectedPath");
-  const realCwd = fs.realpathSync(cwd);
+  if (isSecretTarget(cwd, rel) || isSensitiveRealSync(canonPath(path.resolve(cwd, rel)), sensitiveIdsSync())) throw new ProjectGitError(409, "routes.project.protectedPath");
+  const realCwd = fs.realpathSync.native(cwd);
   // 마지막 이름은 링크를 따라가지 않도록, 부모만 실제 경로로 풀고 이름을 붙여 직접 본다.
   const abs = path.resolve(realCwd, rel);
   const target = path.join(resolveFileUnderCwd(realCwd, path.dirname(abs)).real, path.basename(abs));
@@ -175,11 +175,11 @@ export async function commitProjectChanges(cwd: string, message: string): Promis
   const text = message.trim();
   if (!text) throw new ProjectGitError(400, "routes.project.messageEmpty");
   const run = await guardedGitRunner(cwd);
-  const nothing = await run(["diff", "--cached", "--quiet"]).then(() => true, (e: { code?: unknown }) => {
+  const nothing = await run(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--quiet"]).then(() => true, (e: { code?: unknown }) => {
     if (e.code === 1) return false;
     throw e;
   });
   if (nothing) throw new ProjectGitError(409, "routes.project.nothingStaged");
-  await run(["commit", "-q", "-m", text], { timeout: 30_000 });
+  await run(["commit", "-q", "--no-gpg-sign", "-m", text], { timeout: 30_000 });
   return (await run(["rev-parse", "HEAD"])).trim();
 }

@@ -11,6 +11,10 @@ export const notice: Dict = {
   },
 
   // 배경 작업이 도구를 쓰려 한 흔적이 보여 결과를 버렸을 때. 호출부는 요약 대신 원문을 쓴다.
+  "notice.distill.outputTooLarge": {
+    ko: "배경 작업의 출력이 상한을 넘어 중단했어요.",
+    en: "The background task was stopped because its output exceeded the limit.",
+  },
   "notice.distill.isolationBroken": {
     ko: "백그라운드 작업이 도구를 쓰려고 해서 그 결과를 쓰지 않았어요.",
     en: "Background work tried to use a tool, so its result was discarded.",
@@ -311,6 +315,10 @@ export const notice: Dict = {
   "notice.antigravity.tool.command": { ko: "명령 실행", en: "Run command" },
   "notice.antigravity.tool.fileChange": { ko: "파일 변경", en: "Change files" },
   "notice.antigravity.tool.knowledge": { ko: "지식 도구 ({name})", en: "Knowledge tool ({name})" },
+  "notice.antigravity.permission.widerScope": {
+    ko: "이 허용은 한 번만이 아니라 Antigravity가 정한 범위({option})로 적용돼요.",
+    en: "This approval applies to a wider scope chosen by Antigravity ({option}), not just this once.",
+  },
   "notice.antigravity.permission.bypassSandbox": { ko: "샌드박스 밖에서 실행해요", en: "Runs outside the sandbox" },
 
   // 영속단 축소/redact(디스크 전용 — 라이브/SSE는 원본)

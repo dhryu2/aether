@@ -144,14 +144,14 @@ try {
 // 가짜 PTY와 가짜 프로세스 표로 종료 사다리의 예외 경로를 본다
 {
   function fakePtyHost(listImpl: () => Promise<ProcInfo[]>) {
-    const sigs: { sig: string; at: number }[] = [];
+    const sigs: { sig: string; at: number; pid: number }[] = [];
     let exitFn: (e: { exitCode: number; signal?: number }) => void = () => {};
     const fakePty = { pid: 4242, onData() {}, onExit: (fn: typeof exitFn) => void (exitFn = fn), write() {}, resize() {}, pause() {}, resume() {}, kill() {} };
     const t0 = Date.now();
     const procs = {
       list: listImpl,
       kill: (pid: number, sig: string) => {
-        sigs.push({ sig, at: Date.now() - t0 });
+        sigs.push({ sig, at: Date.now() - t0, pid });
         if (sig === "SIGKILL" && pid === 4242) exitFn({ exitCode: 0, signal: 9 });
       },
     };
@@ -169,6 +169,18 @@ try {
   f1.h.send({ op: "kill", id: "f", mode: "user" });
   await waitFor(f1.exited, 6000);
   check(f1.sigs.some((x) => x.sig === "SIGHUP") && f1.sigs.some((x) => x.sig === "SIGKILL") && f1.exited(), "조회 실패: 알던 대상(TUI)에 HUP과 마지막 KILL을 보내고 exit가 나온다", f1.sigs);
+
+  // 조회 결과에 pid 1이나 서버 자신이 섞여 있어도 그들에게는 신호를 보내지 않는다
+  const f0 = fakePtyHost(async () => [
+    { pid: 4242, pgid: 4242, startedAt: 0, hasToken: () => false },
+    { pid: 1, pgid: 4242, startedAt: 0, hasToken: () => false },
+    { pid: process.pid, pgid: 999, startedAt: 0, hasToken: () => false },
+    { pid: 777, pgid: 999, startedAt: 0, hasToken: () => true }, // 서버와 같은 그룹
+  ]);
+  await sleep(100);
+  f0.h.send({ op: "kill", id: "f", mode: "user" });
+  await waitFor(f0.exited, 6000);
+  check(f0.sigs.some((x) => x.pid === 4242) && f0.sigs.every((x) => x.pid === 4242), "pid 1·서버 자신·서버와 같은 그룹은 종료 신호에서 빠지고 TUI에만 신호가 간다", f0.sigs);
 
   // shutdown은 조회가 느려도 2.5초 상한 근처에서 KILL한다
   const f2 = fakePtyHost(stubborn(800));
@@ -444,6 +456,18 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   let closed = false;
   const off = run.attach({ ...v.v, close: () => void (closed = true) });
   check(v.msgs.length === 1 && v.msgs[0].t === "exit" && closed && ((run as any).viewers as Set<unknown>).size === 0 && typeof off === "function", "끝난 실행 단위에 접속하면 exit만 보내고 닫는다");
+}
+
+{
+  // 화면 수·입력 순번 기억 수에는 상한이 있다
+  const { run } = await mkRun();
+  const closed: string[] = [];
+  const n = TERMINAL_LIMITS.maxViewers + 3;
+  for (let i = 0; i < n; i++) run.attach({ ...viewer(`c${i}`).v, close: () => void closed.push(`c${i}`) });
+  const viewers = (run as any).viewers as Set<unknown>;
+  check(viewers.size === TERMINAL_LIMITS.maxViewers && closed.length === 3 && closed[0] === "c0", "화면이 상한을 넘으면 가장 오래된 화면을 닫는다", [viewers.size, closed]);
+  for (let i = 0; i < TERMINAL_LIMITS.maxSeqClients + 5; i++) run.input(`k${i}`, 1, "x", false);
+  check(((run as any).lastSeq as Map<string, number>).size === TERMINAL_LIMITS.maxSeqClients, "입력 순번 기억은 상한을 넘지 않는다");
 }
 
 console.log(`\n${fail === 0 ? "✅" : "❌"} 통과 ${pass} / 실패 ${fail}`);

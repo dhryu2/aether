@@ -23,6 +23,7 @@ import { detectSuggestedCommands, parseCommandsBody, projectCommandRunner, readS
 import { sessionManager } from "../sessions/SessionManager";
 import { fileEditPreview } from "../sessions/fileEdits";
 import { canonPath, isSecretTarget } from "../sessions/workspaceFiles";
+import { isSensitiveRealSync, sensitiveIdsSync } from "../sessions/safePath";
 import type { FileEdit } from "../sessions/codec/types";
 import { isGitRepoAsync } from "../sessions/isolatedWorkspace";
 import { compute, readRange } from "./review";
@@ -89,7 +90,7 @@ projectRouter.get("/:id/changes", (req, res) =>
 
 /** 세션 기록에서 이 파일의 수정 조각을 모아 미리보기로 만든다(실패한 도구 호출은 뺀다). 비밀 파일이면 가린다. */
 function recordEdits(item: Item, want: string): MutationPreview[] {
-  if (isSecretTarget(item.cwd, want)) return [{ kind: "edit", path: want, redacted: true }];
+  if (isSecretTarget(item.cwd, want) || isSensitiveRealSync(canonPath(path.resolve(item.cwd, want)), sensitiveIdsSync())) return [{ kind: "edit", path: want, redacted: true }];
   const { codec, raw } = readRange(item.id, 0, lastSeqFromDisk(item.id));
   const target = path.resolve(item.cwd, want);
   const byTool = new Map<string, FileEdit[]>();

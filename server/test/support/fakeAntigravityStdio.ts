@@ -165,6 +165,10 @@ async function runDistill(argv: string[]) {
       process.exit(1);
     }
     if (prompt.includes("@@hang@@")) return void hang();
+    if (prompt.includes("@@flood@@")) {
+      const chunk = "x".repeat(1024 * 1024); // 줄바꿈 없는 출력이 상한을 넘게 계속 낸다.
+      return void setInterval(() => process.stdout.write(chunk), 5);
+    }
     if (prompt.includes("@@tool-done@@")) {
       send({ event: "step_update", step: { step_type: "tool", state: "DONE", name: "run_command" } });
       return void hang(); // 감시가 죽이지 않으면 멈춰 있다.

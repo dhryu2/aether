@@ -14,11 +14,11 @@ import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { folderFileListAsync } from "../sessions/isolatedWorkspace";
 import { readBefore } from "../sessions/mutationPreview";
-import { isSensitivePath, resolveFileUnderCwd } from "../sessions/safePath";
+import { isSensitiveEntry, isSensitiveRealSync, resolveFileUnderCwd, sensitiveIdsAsync, sensitiveIdsSync } from "../sessions/safePath";
 import { isSecretPath } from "../sessions/secretPaths";
 import { isHomeFolder } from "../sessions/projectGit";
 import { sessionManager } from "../sessions/SessionManager";
-import { isSecretTarget } from "../sessions/workspaceFiles";
+import { canonPath, isSecretTarget } from "../sessions/workspaceFiles";
 import { isHiddenName } from "./fsPlaces";
 
 export const filesRouter = Router();
@@ -33,6 +33,9 @@ const SKIP = new Set([".env", ".git", "node_modules"]); // routes/fs.ts의 DENY�
 export async function walkFiles(root: string, max: number): Promise<{ files: string[]; truncated: boolean }> {
   const files: string[] = [];
   const queue = [""];
+  const sensitiveIds = await sensitiveIdsAsync();
+  const realRoot = canonPath(root); // 경로 표기(대소문자·링크)가 달라도 보호 폴더를 알아보도록 실제 경로 기준으로 본다
+  if (isSensitiveRealSync(realRoot, sensitiveIds)) return { files, truncated: false };
   let opened = 0;
   let truncated = false;
   while (queue.length) {
@@ -48,7 +51,7 @@ export async function walkFiles(root: string, max: number): Promise<{ files: str
     for (const e of entries) {
       if (isHiddenName(e.name) || SKIP.has(e.name.toLowerCase()) || e.isSymbolicLink()) continue;
       const rel = dir ? `${dir}/${e.name}` : e.name;
-      if (isSensitivePath(path.join(root, rel))) continue; // 홈의 보호 폴더는 열지 않는다(맥 권한 창도 띄우지 않는다)
+      if (await isSensitiveEntry(path.join(realRoot, rel), e.name, sensitiveIds)) continue; // 홈의 보호 폴더는 열지 않는다(맥 권한 창도 띄우지 않는다)
       if (e.isDirectory()) queue.push(rel);
       else if (e.isFile()) {
         if (files.length >= max) return { files, truncated: true };
@@ -107,7 +110,7 @@ filesRouter.get("/:id/content", (req: Request, res: Response) => {
     if (resolved.isNew) return rejectRequest(res, 404, { error: st("routes.files.notFound") });
     if (fs.statSync(resolved.real).isDirectory()) return rejectRequest(res, 400, { error: st("routes.files.notFile") });
     // 링크를 푼 실제 경로로 한 번 더 본다. 작업 폴더가 홈이면 폴더 고르기가 막는 보호 폴더(~/Library 등)도 가린다.
-    if (isSecretTarget(cwd, resolved.real) || isSensitivePath(resolved.real)) return redacted();
+    if (isSecretTarget(cwd, resolved.real) || isSensitiveRealSync(resolved.real, sensitiveIdsSync())) return redacted();
     const r = readBefore(resolved.real);
     const body: WorkspaceFileResponse = r.binary
       ? { path: want, binary: true, totalBytes: r.totalBytes }
@@ -129,12 +132,12 @@ filesRouter.get("/:id/tree", async (req: Request, res: Response) => {
   if (cwd === null) return;
   const dirQ = req.query.dir;
   if (dirQ !== undefined && typeof dirQ !== "string") return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
-  const dir = (dirQ ?? "").replace(/^\/+|\/+$/g, "");
+  const dir = (dirQ ?? "").replace(/^[\\/]+|[\\/]+$/g, "");
   try {
-    const root = fs.realpathSync(cwd);
+    const root = fs.realpathSync.native(cwd);
     let target = root;
     if (dir) {
-      if (isSecretTarget(cwd, dir) || dir.split("/").some((seg) => SKIP.has(seg.toLowerCase()))) return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+      if (isSecretTarget(cwd, dir) || dir.split(/[\\/]/).some((seg) => SKIP.has(seg.toLowerCase()))) return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
       try {
         target = resolveFileUnderCwd(root, dir).real;
       } catch {
@@ -144,14 +147,15 @@ filesRouter.get("/:id/tree", async (req: Request, res: Response) => {
       try { isDir = fs.statSync(target).isDirectory(); } catch { return rejectRequest(res, 404, { error: st("routes.files.notFound") }); }
       if (!isDir) return rejectRequest(res, 400, { error: st("routes.files.notDir") });
     }
-    if (isSecretTarget(cwd, target) || isSensitivePath(target)) return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+    const sensitiveIds = await sensitiveIdsAsync();
+    if (isSecretTarget(cwd, target) || isSensitiveRealSync(target, sensitiveIds)) return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
     const hideDots = isHomeFolder(cwd);
     const dirents = await fs.promises.readdir(target, { withFileTypes: true });
     const kept: ProjectTreeEntry[] = [];
     for (const e of dirents) {
       if (e.isSymbolicLink() || SKIP.has(e.name.toLowerCase()) || (hideDots && isHiddenName(e.name))) continue;
       const rel = dir ? `${dir}/${e.name}` : e.name;
-      if (isSecretPath(rel) || isSecretTarget(cwd, rel) || isSensitivePath(path.join(target, e.name))) continue;
+      if (isSecretPath(rel) || isSecretTarget(cwd, rel) || (await isSensitiveEntry(path.join(target, e.name), e.name, sensitiveIds))) continue;
       if (e.isDirectory()) kept.push({ name: e.name, path: rel, kind: "dir" });
       else if (e.isFile()) kept.push({ name: e.name, path: rel, kind: "file" });
     }

@@ -1,6 +1,6 @@
 // 화면 테마 — 기기 설정을 따르거나(system) 밝게·어둡게로 고정한다.
 //   고른 값은 이 기기의 localStorage에만 둔다(기기마다 화면 사정이 달라서 서버에 올리지 않는다).
-//   첫 그리기 전 적용은 index.html의 인라인 스크립트가 같은 키로 한다. 늦게 적용하면 다른 색이 한 번 번쩍인다.
+//   첫 그리기 전 적용은 index.html이 동기로 불러오는 public/theme-init.js가 같은 키로 한다. 늦게 적용하면 다른 색이 한 번 번쩍인다.
 //   색 값은 index.css가 html의 data-theme 속성을 보고 고른다. 이 파일은 그 속성만 바꾼다.
 import { useSyncExternalStore } from 'react'
 import { createStorageErrorReporter } from './errors'

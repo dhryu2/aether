@@ -11,6 +11,7 @@ import path from "node:path";
 import express, { type Express } from "express";
 import type helmet from "helmet";
 import { config } from "../config";
+import { modelEnv } from "../providers/modelEnv";
 import { AGENT_EVENT_CONTRACT_VERSION } from "../../shared/agentEvent";
 import { computeWebSourceHash, hasWebSource, type WebBuildInfo } from "../observability/webBuildHash";
 
@@ -59,7 +60,7 @@ export function runViteBuild(webDir: string): { ok: boolean; error?: string } {
   const old = path.join(webDir, `.dist-old-${process.pid}`);
   try {
     fs.rmSync(tmp, { recursive: true, force: true });
-    const r = spawnSync(process.execPath, [bin, "build", "--outDir", tmp, "--emptyOutDir"], { cwd: webDir, encoding: "utf8", timeout: 120_000 });
+    const r = spawnSync(process.execPath, [bin, "build", "--outDir", tmp, "--emptyOutDir"], { cwd: webDir, encoding: "utf8", timeout: 120_000, env: modelEnv() });
     if (r.status !== 0) {
       const out = `${r.error?.message ?? ""}\n${r.stderr || ""}\n${r.stdout || ""}`.trim();
       console.error(`[aether] vite build 출력:\n${out}`);
@@ -174,7 +175,8 @@ export function createStaticAddon(opts?: {
         directives: {
           defaultSrc: ["'self'"],
           connectSrc: ["'self'"], // SSE/fetch same-origin
-          imgSrc: ["'self'", "data:"],
+          imgSrc: ["'self'", "data:", "blob:"],
+          fontSrc: ["'self'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           // 아이폰 사진(HEIC) 변환 코드가 작업 스레드를 blob: 주소로 띄운다. 막으면 변환이 실패한다.
           workerSrc: ["'self'", "blob:"],
@@ -214,11 +216,12 @@ export function createStaticAddon(opts?: {
         staticDir = root;
         staticHandler = express.static(root, {
           index: false,
+          dotfiles: "ignore",
           etag: true,
           lastModified: true,
           fallthrough: true,
           setHeaders: (r, p) => {
-            const isAsset = p.includes(`${path.sep}assets${path.sep}`);
+            const isAsset = path.relative(root, p).startsWith(`assets${path.sep}`);
             r.setHeader("Cache-Control", isAsset ? "public, max-age=31536000, immutable" : "no-cache");
           },
         });

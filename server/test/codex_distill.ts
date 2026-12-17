@@ -207,6 +207,16 @@ check(unknownTool.toolAttempts.includes("dynamicToolCall"), "⑨ 처음 보는 �
   observe();
   const kept = await runCodexDistill("@@newkind@@ 새 항목", CWD);
   check(kept.includes("새 항목"), "⑨b 모르는 항목 종류는 경고만 하고 결과를 돌려준다", kept);
+  observe();
+  let collab = "";
+  try { await runCodexDistill("@@collab@@ 하위 에이전트", CWD); } catch (e) { collab = String((e as Error)?.message ?? e); }
+  check(collab === st("notice.distill.isolationBroken"), "⑨c 하위 에이전트 도구 항목도 결과를 버리고 오류를 던진다", collab);
+  observe();
+  process.env.FAKE_MCP_SERVERS = "node_repl";
+  let mcp = "";
+  try { await runCodexDistill("MCP 서버가 붙어 있다", CWD); } catch (e) { mcp = String((e as Error)?.message ?? e); }
+  delete process.env.FAKE_MCP_SERVERS;
+  check(mcp === st("notice.distill.isolationBroken"), "⑨c MCP 서버가 붙은 실행은 결과를 버리고 오류를 던진다", mcp);
 }
 
 // JSON 객체 답 하나 — 가짜 서버는 「받음: 」 뒤에 입력을 붙인 assistant 메시지 하나를 보낸다. 그 글이 한 번만, 그대로 돌아온다.

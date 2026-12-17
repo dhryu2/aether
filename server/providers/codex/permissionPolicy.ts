@@ -58,7 +58,8 @@ import { reportError } from "../../observability/report";
 import fs from "node:fs";
 import path from "node:path";
 import { PERMISSION_RANK, type PermissionMode } from "../../../shared/http";
-import type { PermissionPolicy, PermissionPolicyScope } from "../types";
+import { isSecretPath } from "../../sessions/secretPaths";
+import type { PermissionPolicy,PermissionPolicyScope } from "../types";
 import type { ConfigLayerSource } from "../../codex/protocol/v2/ConfigLayerSource";
 
 const failures = new FailureTracker();
@@ -308,7 +309,8 @@ export function codexTurnStaysWider(sent: PermissionMode, next: PermissionMode):
  * `..`와 심볼릭 링크로 빠져나가는 경로를 막으려고 실제 경로(realpath)로 비교한다.
  * 아직 없는 파일(새로 만들기)은 가장 가까운 기존 상위 폴더의 실제 경로에 나머지를 붙여 판정한다.
  */
-const CONTROL_DIRS = new Set([".git", ".codex"]);
+const CONTROL_DIRS = new Set([".git", ".codex", ".claude", ".agents", ".grok", ".vscode"]);
+const CONTROL_FILES = new Set([".mcp.json"]);
 
 export function changesInsideFolder(cwd: string, paths: readonly string[]): boolean {
   if (!paths.length) return false;
@@ -345,6 +347,8 @@ export function changesInsideFolder(cwd: string, paths: readonly string[]): bool
     const rel = path.relative(root, real);
     if (rel !== "" && (rel.startsWith("..") || path.isAbsolute(rel))) return false;
     // 저장소·도구 제어 폴더(.git/hooks, .codex 등)는 다음 실행에 영향을 주므로 폴더 안이어도 카드로 묻는다. 대소문자는 구분하지 않는다.
-    return ![...p.split(/[\\/]+/), ...rel.split(path.sep)].some((seg) => CONTROL_DIRS.has(seg.toLowerCase()));
+    //   도구 설정 파일(.mcp.json)과 비밀 경로도 같다.
+    if (isSecretPath(rel) || isSecretPath(p)) return false;
+    return ![...p.split(/[\\/]+/), ...rel.split(path.sep)].some((seg) => CONTROL_DIRS.has(seg.toLowerCase()) || CONTROL_FILES.has(seg.toLowerCase()));
   });
 }

@@ -112,11 +112,15 @@ function startLadder(procs: ProcessTable, t: LadderTarget, mode: "user" | "shutd
       return false;
     }
     known.clear();
-    for (const p of list) if (p.hasToken(t.token) || p.pgid === t.pid) known.add(p.pid);
+    ownPgid = list.find((p) => p.pid === process.pid)?.pgid;
+    for (const p of list) if ((p.hasToken(t.token) || p.pgid === t.pid) && p.pgid !== ownPgid) known.add(p.pid);
     if (t.alive()) known.add(t.pid);
     return known.size === 0;
   };
-  const sendAll = (sig: NodeJS.Signals) => known.forEach((pid) => procs.kill(pid, sig));
+  // pid 0·1·서버 자신은 조회 오류나 pid 재사용으로 섞여 들어와도 죽이지 않는다. 서버와 같은 그룹도 조회 표에서 가려낸다.
+  let ownPgid: number | undefined;
+  const protectedPid = (pid: number) => !Number.isInteger(pid) || pid <= 1 || pid === process.pid || pid === ownPgid;
+  const sendAll = (sig: NodeJS.Signals) => known.forEach((pid) => { if (!protectedPid(pid)) procs.kill(pid, sig); });
   const wait = async (phaseEnd: number): Promise<boolean> => {
     for (;;) {
       const end = Math.min(phaseEnd, capAt);

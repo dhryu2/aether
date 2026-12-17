@@ -2040,6 +2040,7 @@ export class LiveSession {
    * 한 이벤트가 여러 행(병렬 tool_result=결과당 1행, part 0,1,2…). 색인이 닫혀 있으면 조용히 skip.
    */
   private indexLive(persisted: AetherEvent) {
+    if (this.isolation) return; // 외부 격리 세션의 대화는 검색 색인에 넣지 않는다.
     let items: { part: number; role: "user" | "assistant" | "assistant_interim" | "tool"; content: string }[] = [];
     let turnEnded = false;
     try {

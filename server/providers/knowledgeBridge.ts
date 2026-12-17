@@ -34,7 +34,7 @@ import { reportError } from "../observability/report";
  * 그쪽은 도구 단위로 못 가르고, 카드에 우리 문맥(무엇을 어디에 쓰는지)을 실을 수 없다.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { pick } from "../i18n";
 import { textResult, type KnowledgeParam, type KnowledgeToolDefinition, type KnowledgeToolResult } from "../knowledge/types";
 import type { TodoItem } from "../../shared/agentEvent";
@@ -294,9 +294,29 @@ function bearerToken(req: IncomingMessage): string {
   return typeof value === "string" && value.startsWith("Bearer ") ? value.slice(7) : "";
 }
 
+/** 토큰이 등록표에 있는 것과 같은지 SHA-256 해시 후 상수 시간으로 비교해 그 세션을 찾는다. */
+function findRegistration(token: string): Registration | undefined {
+  const sha = (v: string) => createHash("sha256").update(v).digest();
+  const given = sha(token);
+  let found: Registration | undefined;
+  for (const [t, reg] of registry) if (timingSafeEqual(sha(t), given)) found = reg;
+  return found;
+}
+
 async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
   if (req.method !== "POST") {
     res.writeHead(405).end();
+    return;
+  }
+  // 인증·출처 검사를 본문 읽기보다 먼저 한다. 브라우저 요청(Origin 있음)과 토큰 없는 요청은 본문을 받지 않는다.
+  if (req.url !== "/mcp" || req.headers.origin !== undefined) {
+    res.writeHead(403).end();
+    return;
+  }
+  const reg = findRegistration(bearerToken(req));
+  if (!reg) {
+    // 토큰이 없거나 이미 버려진 세션 것이다. 어느 쪽인지 밝히지 않는다.
+    res.writeHead(401).end();
     return;
   }
   let body: string;
@@ -318,12 +338,6 @@ async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> 
   // 알림(id 없음)은 본문 없는 202로 답한다 — 규약을 어기면 상대가 해석 오류 루프에 빠진다(8a 함정 8).
   if (msg?.id === undefined || msg.id === null) {
     res.writeHead(202).end();
-    return;
-  }
-  const reg = registry.get(bearerToken(req));
-  if (!reg) {
-    // 토큰이 없거나 이미 버려진 세션 것이다. 어느 쪽인지 밝히지 않는다.
-    res.writeHead(401).end();
     return;
   }
   const id = msg.id;

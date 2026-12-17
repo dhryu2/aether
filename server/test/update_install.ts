@@ -159,6 +159,22 @@ await failedWith({ size: payload.length + 1 }, "verify", "선언보다 작으면
   check(st.phase === "failed" && st.reason === "network", "받기가 멈추면 실패", st);
 }
 
+// 6-1. 받는 폴더와 임시 파일은 이 사용자만 쓴다
+if (process.platform !== "win32") {
+  const m = make(site({ hang: true }));
+  fs.mkdirSync(m.updatesDir, { mode: 0o755 });
+  fs.chmodSync(m.updatesDir, 0o755);
+  const part = path.join(m.updatesDir, "Aether-update.exe.part");
+  fs.writeFileSync(part, "남이 미리 둔 파일");
+  m.inst.start("0.0.3");
+  for (let i = 0; i < 200 && m.inst.status().install.phase !== "downloading"; i++) await new Promise((r) => setTimeout(r, 5));
+  for (let i = 0; i < 200 && fs.existsSync(part) && fs.statSync(part).size === 17; i++) await new Promise((r) => setTimeout(r, 5));
+  check((fs.statSync(m.updatesDir).mode & 0o777) === 0o700, "받는 폴더가 이미 있어도 0700으로 맞춘다");
+  check(fs.existsSync(part) && (fs.statSync(part).mode & 0o777) === 0o600 && fs.readFileSync(part, "utf8") !== "남이 미리 둔 파일", "임시 파일은 새로 0600으로 만든다");
+  m.inst.cancel();
+  await settled(m.inst);
+}
+
 // 7. 정상 표시와 되돌림 표시
 {
   const m = make(site());
@@ -227,15 +243,23 @@ if (process.platform === "darwin") {
     const dmg = path.join(dir, "Aether-update.dmg");
     spawnSync("hdiutil", ["create", "-volname", "Aether", "-srcfolder", src, "-format", "UDZO", "-ov", dmg]);
     const record = path.join(dir, "record.txt");
-    fs.writeFileSync(path.join(dir, "res", "apply-update.sh"), `#!/bin/bash\necho "$1|$AETHER_APP_BASE|$AETHER_UPDATE_VERSION|$(ls "$AETHER_APP_BASE/update")" > "${record}"\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, "res", "apply-update.sh"), `#!/bin/bash\necho "$1|$AETHER_APP_BASE|$AETHER_UPDATE_VERSION|$(ls "$AETHER_APP_BASE/update")" > "${record}"\necho "$PATH" > "${record}.path"\nenv > "${record}.env"\n`, { mode: 0o755 });
     return { dmg, conf, core, record };
   };
   const before = mounts();
 
   const ok = scenario("mac-ok", false);
+    // 시험용 재정의 변수가 서버 환경에 있어도 교체 스크립트에는 넘기지 않아야 한다.
+  const leaked = { AETHER_UPDATE_SKIP_VERIFY: "1", AETHER_UPDATE_APP: "/x", AETHER_UPDATE_OPEN: "/x", AETHER_UPDATE_PORT: "1", AETHER_UPDATE_HEALTH_WAIT: "1", AETHER_UPDATE_BACKUP: "/x" };
+  Object.assign(process.env, leaked);
   await handoffMac(ok.dmg, "0.0.9", ok.conf, ok.core);
+  for (const k of Object.keys(leaked)) delete process.env[k];
   check(fs.existsSync(path.join(ok.conf, "update", "Aether.app", "Contents", "MacOS", "Aether")), "맥: 대기 폴더에 새 앱이 복사된다");
   check(fs.existsSync(ok.record) && fs.readFileSync(ok.record, "utf8").trim() === `--detach|${ok.conf}|0.0.9|Aether.app`, "맥: 교체 스크립트에 인자·설정 폴더·버전을 넘긴다", fs.existsSync(ok.record) && fs.readFileSync(ok.record, "utf8"));
+  const names = fs.readFileSync(`${ok.record}.env`, "utf8").split("\n").map((l) => l.split("=")[0]);
+  check(!names.some((k) => k.startsWith("AETHER_UPDATE_") && k !== "AETHER_UPDATE_VERSION") && names.includes("AETHER_APP_BASE"), "맥: 교체 스크립트 환경에 시험용 재정의 변수가 없다", names);
+  check(fs.readFileSync(`${ok.record}.path`, "utf8").trim() === "/usr/bin:/bin:/usr/sbin:/sbin", "맥: 교체 스크립트의 PATH는 시스템 경로로 고정된다");
+  check((fs.statSync(path.join(ok.conf, "update")).mode & 0o777) === 0o700, "맥: 대기 폴더는 이 사용자만 쓴다");
   check(mounts() === before, "맥: dmg 마운트가 남지 않는다");
 
   const bad = scenario("mac-bad", true);

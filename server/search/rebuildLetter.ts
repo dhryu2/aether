@@ -12,6 +12,7 @@ import { codecFor, storedProviderId } from "../providers/registry";
 import { diaryMaxSeq, forEachDiaryRow, listDiarySessionIds } from "../db/sessionDiary";
 import { deleteLetterRanges, hasLetterSession, readLetterProgress, replaceSessionLetter, sessionLetterReady, touchLetterSession, type LetterSessionMeta } from "../db/sessionLetter";
 import { loadMeta } from "../sessions/persistence";
+import { restoreIsolation } from "../sessions/isolation";
 import { isHiddenSeq, parseHiddenRanges } from "../sessions/rewind";
 import { applyRecover, buildLetterDocs, checkLetters, detectCodec, type RowSource } from "./letterBuild";
 import { database } from "../db/sqlite";
@@ -43,6 +44,8 @@ async function rebuildOne(sessionId: string, rules?: Partial<RefineRules>): Prom
   if (!meta && (await hasLetterSession(sessionId))) return -1;
   // 원본도 폴더도 없으면 만들 재료가 없다. 있는 글자는 그대로 두고, 완전 삭제된 세션을 빈 채로 되살리지도 않는다.
   if (!meta && diaryMaxSeq(sessionId) === 0) return -1;
+  // 외부 격리 세션은 색인에 넣지 않는다. 이미 남은 글자는 조회 쪽이 거른다.
+  if (meta && restoreIsolation(meta.isolation)) return -1;
   const version = letterRulesVersion(rules);
   const hidden = parseHiddenRanges(meta?.hiddenRanges);
   const done = await readLetterProgress(sessionId);
@@ -88,6 +91,7 @@ export function metaOf(sessionId: string, meta: ReturnType<typeof loadMeta>): Le
 export function ensureLettersBeforeDelete(sessionId: string, meta: ReturnType<typeof loadMeta>): boolean {
   if (!sessionLetterReady()) return false;
   if (diaryMaxSeq(sessionId) === 0) return true;
+  if (meta && restoreIsolation(meta.isolation)) return true; // 색인에 넣지 않는 세션이라 채울 글자가 없다.
   const db = database();
   const source: RowSource = (visit) => forEachDiaryRow(sessionId, visit);
   const codec = meta ? codecFor(storedProviderId(meta.provider)) : detectCodec(source);

@@ -39,7 +39,7 @@ import { streamRouter } from "./routes/stream";
 import { terminalRouter } from "./routes/terminal";
 import { presenceRouter } from "./routes/presence";
 import { pushRouter } from "./routes/push";
-import { systemRouter } from "./routes/system";
+import { setRestartHandler, systemRouter } from "./routes/system";
 import { updateInstaller } from "./update/install";
 import { localeRouter } from "./routes/locale";
 import { st } from "./i18n";
@@ -158,6 +158,11 @@ if (config.authMode === "password") {
 // ── 공개 엔드포인트(게이트 앞) ──
 // liveness만 반환(경로/화이트리스트 경계 미노출 — 운영자는 부팅 로그로 확인).
 // database 칸은 Express 생존(HTTP 200)과 DB 생존을 분리한다.
+// /api 응답은 기본 캐시 금지. 첨부 이미지(sessions)와 SSE(stream)는 뒤에서 자기 값으로 덮어쓴다.
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
 app.get("/api/health", (_req, res) => {
   const database = probeDatabase();
   res.json({ ok: true, version: pkg.aetherReleaseVersion, serverVersion: pkg.version, database, auth: config.authMode });
@@ -273,6 +278,7 @@ let restored = 0;
 // HTTP로 loopback 바인드. HTTPS 종단은 tailscale serve가 담당(tailnet HTTPS → 127.0.0.1:port 포워딩).
 // 인증서 발급·자동갱신 일체를 Tailscale에 위임 → 앱은 평문 HTTP만 서빙(cert 파일/핫리로드 불필요).
 updateInstaller.onExit((code) => void shutdown(code));
+setRestartHandler(() => void shutdown(1));
 
 const onListen = () => {
   updateInstaller.markHealthy();

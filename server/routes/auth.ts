@@ -11,7 +11,7 @@ import { Router, type RequestHandler } from "express";
 import bcrypt from "bcryptjs";
 import { config } from "../config";
 import { knownDeviceKey, revokeSession, signSession } from "../auth/jwt";
-import { currentPasswordHash, isValidNewPassword, listSessions, revokeAllTokens, revokeTokenId, savePasswordHash } from "../auth/passwordHash";
+import { currentPasswordHash, isValidNewPassword, listSessions, revokeAllTokens, revokeTokenId, savePasswordHash, tokenEpoch } from "../auth/passwordHash";
 import { removeSubscriptionsByToken } from "../push";
 import { bearerToken, createAuthMiddleware, selectStrategy } from "../middleware/auth";
 import { reportError } from "../observability/report";
@@ -38,6 +38,10 @@ const limiter = createLoginLimiter();
 const passwordLimiter = createLoginLimiter(); // 비밀번호 변경 경로는 따로 센다 — 로그인 잠금이 이미 로그인한 소유자의 변경을 막지 않게
 
 authRouter.post("/login", async (req, res) => {
+  if (config.authMode !== "password") {
+    res.status(404).json({ error: st("routes.common.apiNotFound") });
+    return;
+  }
   // 비밀번호가 문자열이 아닌 요청은 실패 횟수에 넣지 않고 돌려보낸다(자격 없이 소유자의 로그인을 잠그지 못하게).
   if (typeof req.body?.password !== "string") {
     res.status(400).json({ error: st("routes.auth.failed") });
@@ -53,15 +57,23 @@ authRouter.post("/login", async (req, res) => {
     return;
   }
   let ok = false;
+  let stored: string | undefined;
+  let epoch: ReturnType<typeof tokenEpoch>;
   try {
     const password: string = req.body.password;
-    const stored = currentPasswordHash();
+    stored = currentPasswordHash();
+    epoch = tokenEpoch();
     const match = await bcrypt.compare(password, stored || await getDummyHash()); // 미설정 시 더미와 비교(항상 실패, 타이밍 일정)
     ok = match && !!stored;
   } finally {
     limiter.release(ok);
   }
   if (!ok) {
+    res.status(401).json({ error: st("routes.auth.failed") });
+    return;
+  }
+  // compare 도중 비밀번호나 세대 값이 바뀌었으면(변경·전체 로그아웃) 옛 자격으로 통과한 로그인이므로 발급하지 않는다.
+  if (currentPasswordHash() !== stored || tokenEpoch() !== epoch) {
     res.status(401).json({ error: st("routes.auth.failed") });
     return;
   }

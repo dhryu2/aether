@@ -68,7 +68,7 @@ check "detach: 즉시 반환 코드 0" '[ $rc -eq 0 ]'
 wait_log
 check "detach: 새 앱으로 교체" '[ "$(cat "$AETHER_UPDATE_APP/VERSION")" = new ]'
 check "detach: 로그 끝" '[ "$(last | cut -d" " -f3-)" = "업데이트 완료" ]'
-check "detach: 임시 복사본 삭제" '[ -z "$(ls "$T"/aether-apply-update.* 2>/dev/null)" ]'
+check "detach: 임시 복사본 삭제" '[ -z "$(ls "$AETHER_APP_BASE"/.apply-update.* 2>/dev/null)" ]'
 
 # 3-1) 앱 없음 + 백업 있음 + 새 앱 실패: 백업을 지우지 않고 앱 자리로 복구한다. 낡은 락(죽은 pid)도 치우고 진행한다.
 pkill -f "$T/Aether.app/" ; sleep 1
@@ -110,6 +110,25 @@ mkapp "$AETHER_UPDATE_APP" old; mkapp "$AETHER_APP_BASE/update/Aether.app" new
 FAKE_DESIGNATED='cdhash H"bb"' bash -c 'unset AETHER_UPDATE_SKIP_VERIFY; PATH="$1/fakebin:$PATH" bash "$2/apply-update.sh"' _ "$T" "$HERE"
 check "임시 서명: 요구 조건을 묶지 않는다" '[ ! -s "$FAKE_REQLOG" ]'
 pkill -f "$T/Aether.app/" ; rm -rf "$AETHER_APP_BASE/update"
+
+# 6) 위험한 입력: 산술 확장 주입은 무시하고 기본값으로 진행하고, 빈 경로나 /는 바로 거절한다.
+mkapp "$AETHER_UPDATE_APP" old; mkapp "$AETHER_APP_BASE/update/Aether.app" new
+AETHER_UPDATE_HEALTH_WAIT='x[$(touch "$T/pwned")]' bash "$HERE/apply-update.sh"; rc=$?
+check "주입: 숫자가 아닌 대기 시간은 기본값으로 진행" '[ $rc -eq 0 ]'
+check "주입: 명령이 실행되지 않는다" '[ ! -e "$T/pwned" ]'
+pkill -f "$T/Aether.app/" ; rm -rf "$AETHER_APP_BASE/update"
+AETHER_UPDATE_APP=/ bash "$HERE/apply-update.sh" 2>/dev/null; check "경로가 /이면 거절" '[ $? -eq 1 ]'
+AETHER_UPDATE_BACKUP=/ bash "$HERE/apply-update.sh" 2>/dev/null; check "백업 경로가 /이면 거절" '[ $? -eq 1 ]'
+AETHER_APP_BASE=/ bash "$HERE/apply-update.sh" 2>/dev/null; check "설정 폴더가 /이면 거절" '[ $? -eq 1 ]'
+
+# 7) 락 폴더만 있고 pid가 아직 없으면 잠깐 기다린 뒤 다시 읽는다. 그 사이 살아 있는 pid가 적히면 진행 중으로 본다.
+mkapp "$AETHER_APP_BASE/update/Aether.app" new
+sleep 30 & SLEEPER=$!
+mkdir "$AETHER_APP_BASE/update.lock"; : >"$AETHER_APP_BASE/update.log"
+(sleep 0.3; echo $SLEEPER >"$AETHER_APP_BASE/update.lock/pid") &
+bash "$HERE/apply-update.sh"; rc=$?
+check "락: pid가 늦게 적혀도 진행 중으로 본다" '[ $rc -eq 1 ] && [ "$(last | cut -d" " -f3-)" = "업데이트 실패: 이미 진행 중입니다" ]'
+kill $SLEEPER 2>/dev/null; wait 2>/dev/null; rm -rf "$AETHER_APP_BASE/update.lock" "$AETHER_APP_BASE/update"
 
 # 4) 대기 앱이 없으면 오류
 bash "$HERE/apply-update.sh" --detach 2>/dev/null; check "대기 앱 없음: detach 오류" '[ $? -eq 1 ]'

@@ -43,6 +43,7 @@ type Inner = {
   onServerRequest(r: { method: string; params: unknown; id: number }): Promise<{ outcome?: { outcome?: string; optionId?: string } }>;
   stdio: { request: (m: string) => Promise<{ argv: string[] }> };
   bridge: unknown;
+  knowledgeToolNames: Set<string>;
   lastPlanPath: string;
 };
 const inner = (rt: Rt) => rt as unknown as Inner;
@@ -229,10 +230,18 @@ async function main() {
     await perm(rt, { toolCallId: "t11", title: "exit_plan_mode", kind: "execute", rawInput: {} });
     check(asks.length === 5 && plans.length === 0, "실행 종류는 계획 도구 특례를 받지 못한다", { asks: asks.length, plans: plans.length });
     const before = asks.length;
-    const r12 = await perm(rt, { toolCallId: "t12", title: "mcp__aether__session_search", kind: "other", rawInput: {} });
+    inner(rt).knowledgeToolNames = new Set(["aether__session_search", "mcp__aether__session_search"]); // 창구를 열 때 등록하는 이름 집합
+    const r12 = await perm(rt, { toolCallId: "t12", toolName: "mcp__aether__session_search", title: "검색", kind: "other", rawInput: {} });
     check(asks.length === before && r12.outcome?.optionId === "allow-once", "창구가 열린 런타임의 지식 도구는 카드 없이 허용한다", r12);
+    await perm(rt, { toolCallId: "t12b", title: "mcp__aether__session_search", kind: "other", rawInput: {} });
+    check(asks.length === before + 1, "title만 지식 도구처럼 꾸민 호출은 자동 허용되지 않는다", asks.length);
+    await perm(rt, { toolCallId: "t12c", toolName: "mcp__aether__not_registered", kind: "other", rawInput: {} });
+    check(asks.length === before + 2, "등록하지 않은 이름은 자동 허용되지 않는다", asks.length);
+    await perm(rt, { toolCallId: "t12d", title: "enter_plan_mode", kind: "other", rawInput: {} });
+    check(asks.length === before + 3, "title만 enter_plan_mode인 호출은 자동 허용되지 않는다", asks.length);
+    const before2 = asks.length;
     await perm(rt, { toolCallId: "tp", title: "exit_plan_mode", kind: "other", rawInput: { plan: "1. 하나" } });
-    check(plans.length === 1 && asks.length === before, "정확한 이름의 exit_plan_mode는 계획 카드다", { plans: plans.length, asks: asks.length });
+    check(plans.length === 1 && asks.length === before2, "정확한 이름의 exit_plan_mode는 계획 카드다", { plans: plans.length, asks: asks.length });
     await rt.dispose();
   }
 

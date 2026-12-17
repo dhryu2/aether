@@ -36,6 +36,12 @@ import { updateInstaller } from "../update/install";
 
 export const systemRouter = Router();
 
+/** 재시작이 거칠 정상 종료 경로. 서버 진입점이 등록하고, 없으면 바로 끝낸다(시험 등). */
+let restartHandler: () => void = () => process.exit(1);
+export function setRestartHandler(fn: () => void): void {
+  restartHandler = fn;
+}
+
 function updateStatus(): UpdateStatusResponse {
   return { ...updateChecker.status(), ...updateInstaller.status() };
 }
@@ -155,10 +161,10 @@ systemRouter.delete("/backups/restore", (_req: Request, res: Response) => {
 });
 
 systemRouter.post("/restart", (_req: Request, res: Response) => {
-  console.log("[aether] UI 요청으로 백엔드 재시작 — process.exit(1) → launchd 재기동");
+  console.log("[aether] UI 요청으로 백엔드 재시작 — 정상 종료 경로(exit 1) → 자동 재기동");
   res.json({ ok: true });
   // 응답이 완전히 flush된 뒤 종료(finish). 리버스 프록시(tailscale serve)까지 200이 전달되도록 보장.
-  const bye = () => process.exit(1);
+  const bye = () => restartHandler(); // 종료 함수는 여러 번 불려도 한 번만 돈다
   res.on("finish", bye);
   setTimeout(bye, 1500); // finish 누락 대비 안전망
 });

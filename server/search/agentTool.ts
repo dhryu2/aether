@@ -482,7 +482,7 @@ export function searchToolDef(): KnowledgeToolDefinition {
           return textResult(pick({ ko: "세션 글자 색인을 열지 못했다", en: "The session letter index is not open." }));
         }
         if (args.query && args.query.trim()) {
-          const hits = await searchLettersWithContext(
+          const found = await searchLettersWithContext(
             {
               query: args.query,
               limit: args.limit ?? 4,
@@ -496,6 +496,8 @@ export function searchToolDef(): KnowledgeToolDefinition {
             },
             { window: 4, bookend: 2 },
           );
+          const { sessionManager } = await import("../sessions/SessionManager");
+          const hits = found.filter((h) => !sessionManager.isExternal(h.sessionId)); // 외부 격리 세션은 사람용 검색처럼 뺀다.
           try {
             await recordSearchAudit({
               actorId: "person",
@@ -517,6 +519,9 @@ export function searchToolDef(): KnowledgeToolDefinition {
             if (summary) return textResult(summary);
           }
           return textResult(text);
+        }
+        if (args.session_id && (await import("../sessions/SessionManager")).sessionManager.isExternal(args.session_id)) {
+          return textResult(pick({ ko: "찾을 수 없는 세션이다", en: "Session not found." }));
         }
         if (args.session_id && typeof args.around_id === "number") {
           if (scopeProject && !(await letterSessionInProject(args.session_id, ctx.cwd))) {

@@ -9,6 +9,7 @@ import { flushSync } from 'react-dom'
 import { ChevronRight, ExternalLink, Eye, EyeOff, Folder } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
+import { safeHttpUrl } from '../../lib/updateNotice'
 import { clearSetupToken } from '../../lib/clientAuth'
 import { useMediaQuery } from '../../lib/hooks'
 import { actions, getState } from '../../lib/store'
@@ -379,8 +380,8 @@ export function SetupScreen() {
         <Section>
           <ConsentList />
           <div>
-            {defaults.termsUrl ? (
-              <a href={defaults.termsUrl} target="_blank" rel="noopener noreferrer" className="setup-link" style={{ ...small, textDecoration: 'none' }}>
+            {safeHttpUrl(defaults.termsUrl) ? (
+              <a href={safeHttpUrl(defaults.termsUrl)!} target="_blank" rel="noopener noreferrer" className="setup-link" style={{ ...small, textDecoration: 'none' }}>
                 {t('setup.terms.open')}<ExternalLink size={14} aria-hidden />
               </a>
             ) : <span style={{ fontSize: 13, color: C.label2 }}>{t('setup.terms.noLink')}</span>}

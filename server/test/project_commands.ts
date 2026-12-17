@@ -148,6 +148,44 @@ console.log("\n=== 중단·동시 실행 ===");
   eq("중단 뒤 다시 실행된다", again.json.exitCode, 0);
 }
 
+console.log("\n=== 감지 보안·동시 상한·세션 삭제 ===");
+{
+  const evil = path.join(ROOT, "evil-app");
+  fs.mkdirSync(evil, { recursive: true });
+  fs.writeFileSync(path.join(evil, "package.json"), JSON.stringify({ scripts: { "-rf": "x", ok: "y" } }));
+  fs.writeFileSync(path.join(evil, "Makefile"), "-x:\n\techo\ngood:\n\techo\n");
+  const { detectSuggestedCommands } = await import("../sessions/projectCommands");
+  eq("-로 시작하는 이름은 버린다", detectSuggestedCommands(evil).map((x) => x.command), ["npm run ok", "make good"]);
+  const outside = path.join(ROOT, "outside.json");
+  fs.writeFileSync(outside, JSON.stringify({ scripts: { leak: "x" } }));
+  const linked = path.join(ROOT, "linked-app");
+  fs.mkdirSync(linked, { recursive: true });
+  fs.symlinkSync(outside, path.join(linked, "package.json"));
+  eq("package.json이 링크면 읽지 않는다", detectSuggestedCommands(linked), []);
+  const fifoDir = path.join(ROOT, "fifo-app");
+  fs.mkdirSync(fifoDir, { recursive: true });
+  const { spawnSync } = await import("node:child_process");
+  spawnSync("mkfifo", [path.join(fifoDir, "Makefile")]);
+  eq("FIFO Makefile은 멈추지 않고 건너뛴다", detectSuggestedCommands(fifoDir), []);
+
+  const { MAX_CONCURRENT_RUNS, ProjectCommandRunner } = await import("../sessions/projectCommands");
+  const r = new ProjectCommandRunner();
+  const ps = Array.from({ length: MAX_CONCURRENT_RUNS }, (_, i) => r.run(`s${i}`, proj, `node -e "setTimeout(()=>{},30000)"`));
+  let status = 0;
+  try { r.run("extra", proj, "echo hi"); } catch (e) { status = (e as { status?: number }).status ?? 0; }
+  eq("전역 동시 실행 상한을 넘으면 409", status, 409);
+  r.disposeAll();
+  await Promise.all(ps);
+
+  const del = newSession(proj);
+  sessionManager.restoreFromDisk();
+  const pr = projectCommandRunner.run(del, proj, `node -e "setTimeout(()=>{},30000)"`);
+  await new Promise((res) => setTimeout(res, 300));
+  sessionManager.delete(del);
+  const out = await pr;
+  check(out.cancelled === true, "세션을 지우면 실행 중 명령도 중단된다", out);
+}
+
 server.close();
 console.log(`\n${fail === 0 ? "✅" : "❌"} project_commands: ${pass} passed, ${fail} failed`);
 process.exit(fail === 0 ? 0 : 1);

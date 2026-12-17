@@ -35,7 +35,7 @@
  * DB 주소는 서버 코드만 쓴다. 모델은 지식 도구를 HTTP로 부르므로 필요 없다(M4 실기에서 모델 환경에 넘어가는 것을 확인했다).
  */
 export function isAetherSecretName(name: string): boolean {
-  return /^AETHER_/.test(name) && /(SECRET|TOKEN|PASSWORD|PASSWD|HASH|PRIVATE|CREDENTIAL|DATABASE_URL|API_KEY)/.test(name);
+  return /^AETHER_/i.test(name) && /(SECRET|TOKEN|PASSWORD|PASSWD|HASH|PRIVATE|CREDENTIAL|DATABASE_URL|API_KEY)/i.test(name);
 }
 
 /**

@@ -64,7 +64,7 @@ function homeReal(): string {
   if (homeRealCache?.home !== home) {
     let real = home;
     try {
-      real = fs.realpathSync(home);
+      real = fs.realpathSync.native(home); // 맥에서 대소문자를 디스크 표기로 맞춘다
     } catch {
       /* 홈을 못 풀면 글자 그대로 비교한다 */
     }
@@ -84,7 +84,7 @@ export function isSensitivePath(real: string): boolean {
 const idOf = (st: fs.Stats) => `${st.dev}:${st.ino}`;
 
 /** 홈 바로 아래에 실제로 있는 보호 폴더들의 정체. 홈 아래 이름이 HOME_DENY에 드는 항목만 stat한다. */
-function sensitiveIdsSync(): Set<string> {
+export function sensitiveIdsSync(): Set<string> {
   const ids = new Set<string>();
   try {
     const home = homeReal();
@@ -133,7 +133,7 @@ function selfAndAncestors(real: string): string[] {
 }
 
 /** 실제 경로나 그 조상 중 하나가 보호 폴더와 같은 폴더인가(글자 비교 + 폴더 정체 비교). */
-function isSensitiveRealSync(real: string, ids: Set<string>): boolean {
+export function isSensitiveRealSync(real: string, ids: Set<string>): boolean {
   if (isSensitivePath(real)) return true;
   if (ids.size === 0) return false;
   for (const p of selfAndAncestors(real)) {
@@ -237,7 +237,7 @@ export function resolveFileUnderCwd(cwd: string, filePath: string): { real: stri
       tail.unshift(path.basename(probe));
       probe = path.dirname(probe);
     }
-    real = path.join(fs.realpathSync(probe), ...tail);
+    real = path.join(fs.realpathSync.native(probe), ...tail);
     isNew = tail.length > 0;
   } catch (e) {
     // lstat에는 보이는데 realpath가 못 푸는 ENOENT는 끊긴 링크다. 어디로 가는지 모르므로 밖으로 본다.
@@ -248,7 +248,9 @@ export function resolveFileUnderCwd(cwd: string, filePath: string): { real: stri
     }
     throw classifyError(new Error(st("notice.path.accessDenied"), { cause: e }), (e as NodeJS.ErrnoException).code === "EACCES" || (e as NodeJS.ErrnoException).code === "EPERM" ? "user_action" : "aether_defect");
   }
-  const rel = path.relative(cwd, real);
+  let base = cwd;
+  try { base = fs.realpathSync.native(cwd); } catch { /* 폴더를 못 풀면 받은 글자 그대로 비교한다 */ }
+  const rel = path.relative(base, real);
   if (rel.startsWith("..") || path.isAbsolute(rel)) throw classifyError(new Error(st("notice.path.outsideCwd")), "user_action");
   return { real, rel, isNew };
 }

@@ -9,6 +9,8 @@ import type { PtyHost, PtyHostEvent, PtySpawn } from "./ptyHost";
 
 export const TERMINAL_LIMITS = {
   maxTerminals: 8,
+  maxViewers: 16, // 실행 단위 하나에 동시에 붙는 화면 수. 넘으면 가장 오래된 화면을 닫는다.
+  maxSeqClients: 64, // 입력 순번을 기억하는 클라이언트 수. 넘으면 가장 오래된 것부터 잊는다.
   scrollback: 2000,
   creditChars: 256 * 1024,
   ackChars: 128 * 1024,
@@ -233,6 +235,11 @@ export class TerminalRun {
       return () => {};
     }
     const vs: ViewerState = { v, inflight: 0, pending: "", needSnapshot: false };
+    while (this.viewers.size >= TERMINAL_LIMITS.maxViewers) {
+      const oldest: ViewerState = this.viewers.values().next().value!;
+      this.viewers.delete(oldest);
+      try { oldest.v.close(); } catch { /* 이미 닫힘 */ }
+    }
     this.viewers.add(vs);
     this.sendSnapshot(vs);
     return () => {
@@ -255,7 +262,9 @@ export class TerminalRun {
     const last = this.lastSeq.get(clientId) ?? 0;
     if (seq <= last) return { dup: true };
     if (seq > last + 1) return { gap: last + 1 };
+    this.lastSeq.delete(clientId); // 다시 넣어 최근 사용 순서로 맞춘다
     this.lastSeq.set(clientId, seq);
+    if (this.lastSeq.size > TERMINAL_LIMITS.maxSeqClients) this.lastSeq.delete(this.lastSeq.keys().next().value!);
     this.lastInputAt = Date.now();
     if (claim) this.setOwner(clientId, this.cols, this.rows);
     if (this.paused) {

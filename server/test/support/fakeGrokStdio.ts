@@ -149,6 +149,12 @@ function runFakeDistill(argv: string[]) {
     setInterval(() => {}, 60_000);
     return;
   }
+  if (prompt.includes("@@flood@@")) {
+    // 출력 상한을 넘기는 줄바꿈 없는 출력을 계속 낸다.
+    const chunk = "x".repeat(1024 * 1024);
+    setInterval(() => process.stdout.write(chunk), 5);
+    return;
+  }
   if (prompt.includes("@@empty@@")) {
     process.exit(0);
     return;

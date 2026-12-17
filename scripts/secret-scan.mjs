@@ -26,7 +26,9 @@ const RULES = [
   ["Tailscale 키", /\btskey-[A-Za-z0-9-]{10,}/],
   ["JWT", /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/],
   ["주소 안의 비밀번호", /(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:\/\/[^\s:/@'"`]+:[^\s:/@'"`$<{]{3,}@(?!localhost\b|127\.0\.0\.1\b|\[::1\]|example\.)[a-z0-9]/i],
-  ["비밀값 대입", /\b[\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i, (m) => !PLACEHOLDER.test(m[0]) && /\d/.test(m[1]) && /[A-Za-z]/.test(m[1])],
+  ["비밀값 대입", /\b[\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*["']?\s*[:=]\s*["']([^"'\s]{12,})["']/i, (m) => !PLACEHOLDER.test(m[1]) && /\d/.test(m[1]) && /[A-Za-z]/.test(m[1])],
+  ["업데이트 서명키", /\bAETHER_UPDATE_SIGNING_KEY\b["']?\s*[:=]\s*["']?([A-Za-z0-9+\/=_-]{20,})/, (m) => !PLACEHOLDER.test(m[1])],
+  ["PKCS#8 Ed25519 개인키", /\bMC4CAQAwBQYDK2Vw[A-Za-z0-9+\/]{20,}/],
   ["주민등록번호", /\b\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])-[1-4]\d{6}\b/],
   ["전화번호", /\b01[016789][- .]\d{3,4}[- .]\d{4}\b/],
   ["카드번호", /\b\d{4}[- ]\d{4}[- ]\d{4}[- ]\d{4}\b/],
@@ -38,7 +40,7 @@ const RULES = [
   ["Apple 팀 ID", /DEVELOPMENT_TEAM\s*=\s*[A-Z0-9]{10}\b/],
   ["이메일", /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/, (m) => !/^(?:noreply|no-reply|git)@|@(?:[\w-]+\.)*(?:example(?:\.(?:com|org|net))?|test|invalid|local|localhost|anthropic\.com|users\.noreply\.github\.com)$|\.(?:png|jpe?g|gif|svg|webp|ico|pdf|ts|tsx|mts|js|jsx|mjs|cjs|json|md|css|html?|dart|py|sh|rs|ya?ml|toml|txt|lock|map)$/i.test(m[0])],
 ];
-const BAD_FILE = /(?:^|\/)(?:\.env(?:\.(?!example$)[^/]+)?|id_(?:rsa|dsa|ecdsa|ed25519)|credentials\.json|auth\.json|[^/]+\.(?:pem|p12|pfx|key|keystore|jks|sqlite3?|sqlite-wal|sqlite-shm|db))$|^server\/data\//;
+const BAD_FILE = /(?:^|\/)(?:\.env(?:\.(?!example$)[^/]+)?|id_(?:rsa|dsa|ecdsa|ed25519)|credentials\.json|auth\.json|auth-password\.json|\.npmrc|[^/]+\.(?:pem|p8|p12|pfx|key|keystore|jks|sqlite3?|sqlite-wal|sqlite-shm|db))$|^server\/data\//;
 // 공개하지 않는 경로. 강제로 추가해도 막는다.
 const PRIVATE_PATH = /^(?:\.private(?:\/|$)|docs\/|CLAUDE\.md$|AGENTS\.md$|HANDOFF\.md$|SPEC\.md$|PRODUCT\.md$|PHASE0_RESULTS\.md$|mobile\/|server\/spikes\/|\.claude\/(?:agents|skills)(?:\/|$)|\.grok(?:\/|$)|\.graphifyignore$|deploy\/dev-postgres\/|deploy\/notify\.sh$|graphify-out\/)/;
 // 새 파일은 정한 자리에만 둔다. 문서와 루트 항목을 늘리려면 여기를 고쳐 이유를 남긴다.
@@ -80,10 +82,13 @@ function hit(rule, where, file) {
   if (file && allowed(rule, file)) return;
   findings.set(`${rule}\t${where}`, { rule, where });
 }
+// 한 줄에 같은 규칙이 여러 번 나올 수 있으므로 앞의 오탐 값 뒤의 진짜 값을 놓치지 않게 전부 본다.
+const GLOBAL_RULES = RULES.map(([rule, re, ok]) => [rule, new RegExp(re.source, re.flags + "g"), ok]);
 function scanLine(text, where, file) {
-  for (const [rule, re, ok] of RULES) {
-    const m = re.exec(text);
-    if (m && (!ok || ok(m))) hit(rule, where, file);
+  for (const [rule, re, ok] of GLOBAL_RULES) {
+    for (const m of text.matchAll(re)) {
+      if (!ok || ok(m)) { hit(rule, where, file); break; }
+    }
   }
   for (const [rule, v] of literals) if (text.includes(v)) hit(rule, where, file);
 }
@@ -144,9 +149,10 @@ async function scanPatch(args) {
     }
     hunk = null; // 줄 수를 채우기 전에 다른 줄이 오면 머리글 판정으로 되돌린다
     if (line.startsWith("\0C")) {
-      const [hash, author = ""] = line.slice(2).split(" ");
+      const [hash, author = "", committer = ""] = line.slice(2).split(" ");
       commit = hash; inMsg = true; file = null;
       if (!NOREPLY.test(author)) hit("작성자 메일", `${commit.slice(0, 8)} 작성자`);
+      if (!NOREPLY.test(committer)) hit("작성자 메일", `${commit.slice(0, 8)} 커밋한 사람`);
       continue;
     }
     if (line.startsWith("\0E")) { inMsg = false; continue; }
@@ -175,7 +181,7 @@ async function scanPatch(args) {
 // --text는 `-diff` 속성이나 NUL 한 글자로 이진 취급되어 내용이 빠지는 것을 막는다.
 // shortcut: --text는 병합 커밋(-c)에 듣지 않는다. NUL이 든 병합은 내용을 못 읽는다. 병합에 키를 숨기는 경우가 실제로 보이면 병합도 -m으로 펼친다.
 const FORMAT = ["--no-color", "--no-renames", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "--text"];
-const LOG = ["log", "-p", "-U0", "-c", "--no-show-signature", ...FORMAT, "--format=%x00C%H %ae%n%B%n%x00E"];
+const LOG = ["log", "-p", "-U0", "-c", "--no-show-signature", ...FORMAT, "--format=%x00C%H %ae %ce%n%B%n%x00E"];
 const [mode, ...rest] = process.argv.slice(2);
 if (mode === "--staged") {
   checkStagedPaths();

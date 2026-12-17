@@ -13,6 +13,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { config } from "../config";
 import { findOnPath } from "../providers/installed";
+import { modelEnv } from "../providers/modelEnv";
 import type { IdentityResolver } from "./types";
 
 const failures = new FailureTracker();
@@ -78,6 +79,7 @@ const runWhois: IdentityResolver = async (ip, port) => {
   try {
     const { stdout } = await execFileP(cli, ["whois", "--json", net.isIPv6(ip) ? `[${ip}]:${port}` : `${ip}:${port}`], {
       timeout: 3000,
+      env: modelEnv(),
     });
     const login = JSON.parse(stdout)?.UserProfile?.LoginName;
     failures.clear("auth.identity.resolve");

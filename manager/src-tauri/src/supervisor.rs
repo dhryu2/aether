@@ -82,12 +82,20 @@ pub fn parse_announce(line: &str) -> Option<(u16, bool)> {
     if it.next()? != "aether-listening" {
         return None;
     }
-    let port = it.next()?.parse().ok()?;
+    let port: u16 = it.next()?.parse().ok()?;
+    if port == 0 {
+        return None;
+    }
     match (it.next(), it.next()) {
         (None, _) => Some((port, false)),
         (Some("setup"), None) => Some((port, true)),
         _ => None,
     }
+}
+
+/// 포트 공지는 서버를 띄운 직후(Starting)에 한 번만 받는다. 이미 실행 중인 서버가 다시 공지해도 상태를 덮어쓰지 않는다.
+fn accepts_announce(state: State) -> bool {
+    state == State::Starting
 }
 
 /// 설정 폴더: AETHER_APP_BASE가 있으면 그 폴더, 없으면 ~/Library/Application Support/Aether
@@ -107,6 +115,8 @@ pub fn config_dir() -> PathBuf {
 
 /// 묶음의 core 폴더. 개발 시험용으로 환경 변수만 허용한다.
 pub fn core_dir() -> PathBuf {
+    // 배포 빌드는 환경 변수로 서버 실행 파일 위치를 바꿀 수 없다.
+    #[cfg(debug_assertions)]
     if let Some(d) = std::env::var_os("AETHER_MANAGER_CORE_DIR") {
         return PathBuf::from(d);
     }
@@ -140,7 +150,8 @@ fn run_installer() -> bool {
 /// 사용자의 로그인 셸이 쓰는 PATH. 서버를 띄울 때마다 새로 읽어 새 CLI 설치 후 재시작만으로 반영되게 한다.
 #[cfg(not(windows))]
 fn login_shell_path() -> String {
-    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    let etc_shells = std::fs::read_to_string("/etc/shells").unwrap_or_default();
+    let shell = trusted_shell(std::env::var("SHELL").ok().as_deref(), &etc_shells);
     let Ok(mut child) = Command::new(shell)
         .args(["-ilc", "echo __AETHER_PATH__${PATH}__AETHER_PATH__"])
         .stdin(Stdio::null())
@@ -162,6 +173,15 @@ fn login_shell_path() -> String {
     let _ = child.kill();
     let _ = child.wait();
     got.split("__AETHER_PATH__").nth(1).unwrap_or("").to_string()
+}
+
+/// 로그인 셸로 쓸 실행 파일. 절대경로이고 /etc/shells에 줄로 있을 때만 받고, 아니면 /bin/zsh다.
+#[cfg(not(windows))]
+fn trusted_shell(shell: Option<&str>, etc_shells: &str) -> String {
+    match shell {
+        Some(s) if s.starts_with('/') && etc_shells.lines().any(|l| l.trim() == s) => s.to_string(),
+        _ => "/bin/zsh".into(),
+    }
 }
 
 fn new_token() -> Result<String, getrandom::Error> {
@@ -318,7 +338,8 @@ pub fn start(on_change: impl Fn(State) + Send + 'static, on_quit: impl FnOnce() 
                 return;
             }
             Ok(Cmd::Announced(pid, port, setup)) => {
-                if w.run.as_ref().is_some_and(|r| r.child.id() == pid) {
+                let starting = accepts_announce(w.shared.lock().unwrap().0);
+                if starting && w.run.as_ref().is_some_and(|r| r.child.id() == pid) {
                     w.set(if setup { State::Setup(port) } else { State::Running(port) });
                 }
             }
@@ -413,5 +434,25 @@ mod tests {
         assert_eq!(parse_announce("aether-listening x"), None);
         assert_eq!(parse_announce("aether-listening 1 other"), None);
         assert_eq!(parse_announce("hello"), None);
+        assert_eq!(parse_announce("aether-listening 0"), None);
+        assert_eq!(parse_announce("aether-listening 70000"), None);
+    }
+    #[test]
+    fn 포트_공지는_시작_중에만_받는다() {
+        assert!(accepts_announce(State::Starting));
+        for s in [State::Running(1), State::Setup(1), State::Stopped, State::Error] {
+            assert!(!accepts_announce(s));
+        }
+    }
+    #[cfg(not(windows))]
+    #[test]
+    fn 로그인_셸은_목록에_있는_절대경로만() {
+        let list = "# 주석\n/bin/zsh\n/bin/bash\n";
+        assert_eq!(trusted_shell(Some("/bin/bash"), list), "/bin/bash");
+        assert_eq!(trusted_shell(Some("/tmp/evil"), list), "/bin/zsh");
+        assert_eq!(trusted_shell(Some("bash"), list), "/bin/zsh");
+        assert_eq!(trusted_shell(Some("# 주석"), list), "/bin/zsh");
+        assert_eq!(trusted_shell(None, list), "/bin/zsh");
+        assert_eq!(trusted_shell(Some("/bin/bash"), ""), "/bin/zsh");
     }
 }

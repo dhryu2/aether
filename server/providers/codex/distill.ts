@@ -146,7 +146,10 @@ export type DistillObservation = {
 export const HARMLESS_ITEM_TYPES: ReadonlySet<string> = new Set(["agentMessage", "reasoning", "userMessage", "plan"]);
 
 /** 바깥 세상에 자국을 남기는 것이 확실한 항목 종류. 이게 관측되면 그 실행의 결과를 버린다. 이름은 생성 타입 `ThreadItem`의 것이다. */
-const KNOWN_TOOL_ITEM_TYPES: ReadonlySet<string> = new Set(["commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch"]);
+const KNOWN_TOOL_ITEM_TYPES: ReadonlySet<string> = new Set([
+  "commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch",
+  "collabAgentToolCall", "subAgentActivity", "imageView", "imageGeneration", "functionCallOutput",
+]);
 
 /** 한 턴이 어떻게 끝났는가 — 성공만 성공으로 친다. */
 type TurnEnd = { kind: "turn"; status: string; error?: {message: string; codexErrorInfo?: unknown} } | { kind: "processGone" };
@@ -160,9 +163,9 @@ type TurnEnd = { kind: "turn"; status: string; error?: {message: string; codexEr
  */
 export async function runCodexDistill(prompt: string, cwd: string, opts?: DistillOptions): Promise<string> {
   const o = await runCodexDistillObserved(prompt, cwd, opts);
-  // 알려진 종류의 도구(명령 실행·파일 변경·MCP·동적 도구·웹 검색)를 쓰려 했다면 그 실행의 글은 믿지 않는다.
+  // 알려진 종류의 도구(명령 실행·파일 변경·MCP·동적 도구·웹 검색·하위 에이전트·이미지)를 쓰려 했거나 MCP 서버가 붙어 있었다면 그 실행의 글은 믿지 않는다.
   //   모르는 종류의 항목은 경고만 남긴다. 무해한 새 항목 하나가 모든 배경 작업을 막지 않게 하려는 것이다.
-  const isolationBroken = o.toolAttempts.some((a) => KNOWN_TOOL_ITEM_TYPES.has(a.split(":")[0]));
+  const isolationBroken = o.mcpServers.length > 0 || o.toolAttempts.some((a) => KNOWN_TOOL_ITEM_TYPES.has(a.split(":")[0]));
   if (o.toolAttempts.length || o.mcpServers.length || o.threadPath || o.observeFailed) {
     void reportError(new Error("배경 작업 도구 격리 실패 또는 확인 불가"), { component: "provider", operation: "provider.distill.isolation", provider: "codex" });
     console.error(

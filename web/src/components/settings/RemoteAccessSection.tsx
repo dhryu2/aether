@@ -68,6 +68,7 @@ export function RemoteAccessSection() {
     conflict: { value: t('settings.remote.conflict'), label: t('settings.remote.recheck'), run: () => void act(api.remoteAccess), primary: false, note: t('settings.remote.note.conflict') },
   }[remote.state]
   const consentLink = safeHttpUrl(remote.consentUrl)
+  const remoteLink = safeHttpUrl(remote.url)
 
   return (
     <section style={{ marginTop: 24 }}>
@@ -78,10 +79,10 @@ export function RemoteAccessSection() {
           <span role="status" style={{ fontSize: 15, color: C.label2 }}>{view.value}</span>
           <Button type="button" tone={view.primary ? 'primary' : 'gray'} height={narrow ? 44 : 32} paddingX={14} fontSize={14} disabled={busy} onClick={view.run}>{view.label}</Button>
         </div>
-        {remote.url && (
+        {remote.url && remoteLink && (
           <>
             <Sep />
-            <StackRow label={t('settings.remote.url')} value={<a href={remote.url} target="_blank" rel="noopener noreferrer" style={{ color: C.tint }}>{remote.url}</a>} copy={remote.url} />
+            <StackRow label={t('settings.remote.url')} value={<a href={remoteLink} target="_blank" rel="noopener noreferrer" style={{ color: C.tint }}>{remote.url}</a>} copy={remote.url} />
           </>
         )}
         {consentLink && (

@@ -185,10 +185,10 @@ try {
           const marker = path.join(cwd, '.git'), parent = path.join(cwd, 'missing');
           if (operation === 'parent') fs.mkdirSync(parent);
           fs.statSync = ((p: any, ...args: any[]) => { if ((operation === 'linked' && p === marker) || (operation === 'exists' && p === cwd)) throw error(); return (stat as any)(p, ...args); }) as typeof stat;
-          fs.realpathSync = ((p: any, ...args: any[]) => {
-            if ((['same', 'approval', 'restore'].includes(operation) && p === cwd) || (operation === 'parent' && p === parent)) throw error();
-            return (realpath as any)(p, ...args);
-          }) as typeof realpath;
+          // 코드는 실제 경로 해소에 realpathSync.native를 쓰므로 둘 다 같은 조건으로 실패시킨다.
+          const failReal = (p: any) => { if ((['same', 'approval', 'restore'].includes(operation) && p === cwd) || (operation === 'parent' && p === parent)) throw error(); };
+          fs.realpathSync = ((p: any, ...args: any[]) => { failReal(p); return (realpath as any)(p, ...args); }) as typeof realpath;
+          fs.realpathSync.native = ((p: any, ...args: any[]) => { failReal(p); return (realpath.native as any)(p, ...args); }) as typeof realpath.native;
           if (operation === 'linked') assert.equal(workspace.isLinkedWorktree(cwd), false);
           if (operation === 'exists') assert.equal(workspace.isolatedWorkspaceExists(cwd), false);
           // samePath에서 두 번째 인자의 소유도 판정한다.

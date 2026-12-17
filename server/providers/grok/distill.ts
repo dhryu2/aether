@@ -24,7 +24,6 @@ import os from "node:os";
 import path from "node:path";
 import { config } from "../../config";
 import { st } from "../../i18n";
-import { toolKindOf } from "../../sessions/normalize/grok";
 import { UnknownModelNameError, pinnedModel, resolveAndApply } from "../distillModel";
 import type { DistillOptions, ProviderUsage, RuntimeModel } from "../types";
 import { usageFromGrokBilling } from "./billingUsage";
@@ -33,21 +32,12 @@ import { grokAuthHome, grokChildEnv, spawnGrokCli } from "./env";
 import { readGrokModels } from "./models";
 import { GROK_CLIENT_INFO, GrokRpcError, GrokStdio } from "./transport";
 
+/** 배경 작업 출력(stdout+stderr) 바이트 상한. 넘으면 실패로 끝낸다. */
+const MAX_DISTILL_OUTPUT_BYTES = 8 * 1024 * 1024;
+
 /** 10a S12 정본. 테스트가 글자 단위로 대조한다. */
 export const DISTILL_DISALLOWED_TOOLS =
   "run_terminal_cmd,run_terminal_command,search_replace,web_search,web_fetch,read_file,list_dir,grep,Agent";
-
-const DANGEROUS_TOOLS = new Set([
-  "run_terminal_cmd",
-  "run_terminal_command",
-  "search_replace",
-  "web_search",
-  "web_fetch",
-  "read_file",
-  "list_dir",
-  "grep",
-  "Agent",
-]);
 
 /**
  * 글만 뽑는 실행에서 시도로 세지 않는 이름.
@@ -150,8 +140,8 @@ export function parseDistillStream(blob: string): { text: string; toolAttempts: 
         const j = JSON.parse(t) as Record<string, unknown>;
         if (isToolCallLine(t, j)) {
           const name = toolNameOf(j);
-          if (name && !HARMLESS_TOOL_NAMES.has(name)) toolAttempts.push(name);
-          else if (!name && DANGEROUS_TOOLS.has(String(j.toolName ?? ""))) toolAttempts.push(String(j.toolName));
+          // 이름이 없는 도구 줄도 무엇인지 모르는 시도라 센다.
+          if (!HARMLESS_TOOL_NAMES.has(name)) toolAttempts.push(name || "unknown_tool");
           continue;
         }
         const kind = String(j.type ?? "");
@@ -206,9 +196,8 @@ async function autoPickOpts(cwd: string): Promise<DistillOptions> {
 export async function runGrokDistill(prompt: string, cwd: string, opts?: DistillOptions): Promise<string> {
   if (opts === undefined) opts = await autoPickOpts(cwd);
   const o = await runGrokDistillObserved(prompt, cwd, opts);
-  // 알려진 종류의 도구(명령 실행·파일 변경·MCP 등)를 쓰려 했다면 그 실행의 글은 믿지 않는다.
-  //   `<서버>__<도구>` 이름은 MCP 도구로 보아 알려진 종류에 든다. 그 밖에 이름을 모르는 도구는 경고만 남긴다. 무해한 새 도구 하나가 모든 배경 작업을 막지 않게 하려는 것이다.
-  const isolationBroken = o.toolAttempts.some((n) => toolKindOf(n) !== "other" || n.includes("__"));
+  // 허용 목록(HARMLESS_TOOL_NAMES) 밖의 도구를 쓰려 했거나 격리 홈에 인증 파일 말고 다른 파일이 생겼다면 그 실행의 글은 믿지 않는다.
+  const isolationBroken = o.toolAttempts.length > 0 || o.homeEntries.some((n) => n !== "auth.json");
   if (o.toolAttempts.length || o.homeEntries.some((n) => n !== "auth.json") || o.observeFailed) {
     void reportError(new Error("배경 작업 도구 격리 실패 또는 확인 불가"), { component: "provider", operation: "provider.distill.isolation", provider: "grok" });
     console.error(
@@ -253,12 +242,20 @@ export async function runGrokDistillObserved(prompt: string, _cwd: string, opts?
 
     let stdout = "";
     let stderr = "";
-    proc.stdout?.on("data", (d: Buffer) => {
-      stdout += String(d);
-    });
-    proc.stderr?.on("data", (d: Buffer) => {
-      stderr += String(d);
-    });
+    let overflowed = false;
+    // 출력이 상한을 넘으면 더 쌓지 않고 프로세스를 내린다. 아래에서 실패로 끝낸다.
+    const collect = (d: Buffer, into: "out" | "err") => {
+      if (overflowed) return;
+      if (stdout.length + stderr.length + d.length > MAX_DISTILL_OUTPUT_BYTES) {
+        overflowed = true;
+        try { proc?.kill("SIGKILL"); } catch { /* 이미 끝났으면 무해 */ }
+        return;
+      }
+      if (into === "out") stdout += String(d);
+      else stderr += String(d);
+    };
+    proc.stdout?.on("data", (d: Buffer) => collect(d, "out"));
+    proc.stderr?.on("data", (d: Buffer) => collect(d, "err"));
 
     const exit = new Promise<number | null>((resolve, reject) => {
       proc!.on("error", reject);
@@ -283,6 +280,7 @@ export async function runGrokDistillObserved(prompt: string, _cwd: string, opts?
       throw timedOut ? classifyError(new Error(st('notice.grok.distillTimeout', { ms: String(config.distillTimeoutMs) })), 'external_environment') : new Error(st('notice.grok.distillProcessGone'));
     }
 
+    if (overflowed) throw new Error(st("notice.distill.outputTooLarge"));
     const listed = grokHome ? listHome(grokHome) : { entries: [] as string[], failed: "no-home" };
     const parsed = parseDistillStream(stdout + "\n" + stderr);
     const observeFailed = listed.failed ?? (parsed.parseFailed ? "stream-parse" : null);

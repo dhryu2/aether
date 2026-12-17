@@ -29,7 +29,7 @@ import { reviewRequestText } from "../sessions/reviewRequest";
 import { listProviders, providerAvailability } from "../providers/registry";
 import { deletedFileStems, removedDefinitions } from "../sessions/reviewLeftovers";
 import { createFileTouches, type FileTouch } from "../sessions/fileTrace";
-import { isSensitivePath, resolveFileUnderCwd, resolveWorkFolder } from "../sessions/safePath";
+import { isSensitiveRealSync, resolveFileUnderCwd, resolveWorkFolder, sensitiveIdsSync } from "../sessions/safePath";
 import { fileEditPreview } from "../sessions/fileEdits";
 import { canonPath, isSecretTarget } from "../sessions/workspaceFiles";
 import type { FileEdit } from "../sessions/codec/types";
@@ -209,7 +209,7 @@ reviewRouter.get("/:id/diff", async (req: Request, res: Response) => {
     // 비밀 판정은 요청 글자만 보지 않는다: 링크를 푼 실제 경로, 저장소 내부(.git), 이름이 바뀐 쪽의 경로도 본다.
     const secret = (p: string) => isSecretTarget(item.cwd, p);
     const redacted = () => done("record", [{ kind: "edit", path: want, redacted: true }]);
-    if (secret(want)) return redacted();
+    if (secret(want) || isSensitiveRealSync(real, sensitiveIdsSync())) return redacted();
 
     // 같은 도구 호출의 뒤 사건이 앞 사건의 내용을 통째로 대체한다(시작·완료가 둘 다 내용을 싣는 경우). 처음 나온 순서는 유지한다.
     const byTool = new Map<string, FileEdit[]>();
@@ -354,12 +354,12 @@ reviewRouter.get("/trace", async (req: Request, res: Response) => {
     // /api/files와 같은 경계·비밀 검사. 폴더 밖이면 거절하고 비밀 파일이면 빈 결과다. 응답에 서버 절대 경로를 싣지 않는다.
     let real: string;
     try {
-      real = resolveFileUnderCwd(fs.realpathSync(origin.cwd), want).real;
+      real = resolveFileUnderCwd(fs.realpathSync.native(origin.cwd), want).real;
     } catch {
       return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
     }
     const empty: FileTraceResponse = { path: want, entries: [], partial: false };
-    if (isSecretTarget(origin.cwd, want) || isSecretTarget(origin.cwd, real) || isSensitivePath(real)) return res.json(empty);
+    if (isSecretTarget(origin.cwd, want) || isSecretTarget(origin.cwd, real) || isSensitiveRealSync(real, sensitiveIdsSync())) return res.json(empty);
     const target = traceKeyOf(origin)(want); // 경계는 real로 이미 확인했다. 열쇠는 기록 쪽과 같은 규칙으로 want에서 만든다
     const project = projectOf(origin);
     const items = sessionManager

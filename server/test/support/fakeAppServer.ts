@@ -241,6 +241,9 @@ function main() {
       // 우리가 감시 목록에 적어 둔 적 없는 항목 종류 — 새 도구가 생겼을 때를 흉내 낸다.
       send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "dynamicToolCall", id: "it-weird", status: "inProgress" } } });
     }
+    if (text.includes("@@collab@@")) {
+      send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "collabAgentToolCall", id: "it-collab", status: "inProgress" } } });
+    }
     if (text.includes("@@newkind@@")) {
       // 어떤 알려진 도구 종류도 아닌 처음 보는 항목 종류 — 무해한 새 항목이 생겼을 때를 흉내 낸다.
       send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "brandNewKind", id: "it-new", status: "inProgress" } } });

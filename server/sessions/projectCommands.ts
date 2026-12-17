@@ -27,6 +27,8 @@ const MAX_MANIFEST_BYTES = 100 * 1024;
 const MAX_NPM_SCRIPTS = 20;
 const MAX_MAKE_TARGETS = 15;
 const KILL_GRACE_MS = 1500;
+/** 세션 수와 관계없이 서버 전체에서 동시에 도는 명령 수 상한. */
+export const MAX_CONCURRENT_RUNS = 4;
 
 const bad = () => new ProjectGitError(400, "routes.project.bodyInvalid");
 
@@ -72,12 +74,18 @@ export function writeSavedCommands(projectPath: string, body: ProjectCommandsSav
   fs.renameSync(tmp, fileOf(key));
 }
 
+/** 일반 파일만 읽는다. 링크(밖을 가리킬 수 있음)·FIFO·장치는 열다가 멈추거나 밖을 읽으므로 거른다. */
 function readSmall(file: string): string | null {
+  let fd: number | undefined;
   try {
-    if (fs.statSync(file).size > MAX_MANIFEST_BYTES) return null;
-    return fs.readFileSync(file, "utf8");
+    fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | (fs.constants.O_NOFOLLOW ?? 0));
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size > MAX_MANIFEST_BYTES) return null;
+    return fs.readFileSync(fd, "utf8");
   } catch {
     return null;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
   }
 }
 
@@ -89,7 +97,7 @@ export function detectSuggestedCommands(cwd: string): ProjectSuggestedCommand[] 
     try {
       const scripts = (JSON.parse(pkg) as { scripts?: unknown }).scripts;
       if (scripts && typeof scripts === "object") {
-        for (const name of Object.keys(scripts).filter((k) => /^[A-Za-z0-9:._-]+$/.test(k)).slice(0, MAX_NPM_SCRIPTS)) {
+        for (const name of Object.keys(scripts).filter((k) => /^[A-Za-z0-9:._-]+$/.test(k) && !k.startsWith("-")).slice(0, MAX_NPM_SCRIPTS)) {
           out.push({ name, command: `npm run ${name}`, source: "package.json" });
         }
       }
@@ -100,7 +108,7 @@ export function detectSuggestedCommands(cwd: string): ProjectSuggestedCommand[] 
     const seen = new Set<string>();
     for (const m of mk.matchAll(/^([A-Za-z0-9._-]+)\s*:(?!=)/gm)) {
       const name = m[1];
-      if (name.startsWith(".") || seen.has(name)) continue;
+      if (name.startsWith(".") || name.startsWith("-") || seen.has(name)) continue;
       seen.add(name);
       out.push({ name, command: `make ${name}`, source: "Makefile" });
       if (seen.size >= MAX_MAKE_TARGETS) break;
@@ -134,7 +142,7 @@ export class ProjectCommandRunner {
 
   run(sessionId: string, cwd: string, rawCommand: unknown): Promise<ProjectCommandRunResult> {
     const command = parseCommand(rawCommand);
-    if (this.running.has(sessionId)) throw new ProjectGitError(409, "routes.project.commandBusy");
+    if (this.running.has(sessionId) || this.running.size >= MAX_CONCURRENT_RUNS) throw new ProjectGitError(409, "routes.project.commandBusy");
     const win = process.platform === "win32";
     // -c(로그인 아님): modelEnv의 PATH를 그대로 쓰고 사용자 셸 설정 파일의 부작용을 피한다.
     const child = spawn(win ? "cmd.exe" : "/bin/sh", win ? ["/c", command] : ["-c", command], {

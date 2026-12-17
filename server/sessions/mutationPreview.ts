@@ -49,23 +49,26 @@ export function readBefore(real: string): { before: string | null; truncated?: b
   const notFile = { before: null, binary: true, totalBytes: st.size, isCreate: false };
   if (!st.isFile()) return notFile;
   // 검증 직후 open → TOCTOU 완화. 검사와 열기 사이에 FIFO로 바뀌어도 막히지 않게 NONBLOCK으로 열고 다시 본다.
-  const fd = fs.openSync(real, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
+  // 그 사이 링크로 바뀐 파일은 NOFOLLOW가 거절한다(ELOOP). 윈도우에는 두 플래그가 없어 0이다.
+  const fd = fs.openSync(real, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | (fs.constants.O_NOFOLLOW ?? 0));
   try {
-    if (!fs.fstatSync(fd).isFile()) return notFile;
+    const opened = fs.fstatSync(fd);
+    if (!opened.isFile()) return notFile;
     const max = config.diffMaxBytes;
-    const len = Math.min(st.size, max);
-    const buf = Buffer.alloc(len);
-    if (len > 0) fs.readSync(fd, buf, 0, len, 0);
-    if (buf.subarray(0, Math.min(len, 8192)).includes(0)) {
-      return { before: null, binary: true, totalBytes: st.size, isCreate: false };
+    const len = Math.min(opened.size, max);
+    const full = Buffer.alloc(len);
+    const got = len > 0 ? fs.readSync(fd, full, 0, len, 0) : 0; // 읽는 사이 줄어든 파일의 빈 꼬리를 내용으로 쓰지 않는다
+    const buf = full.subarray(0, got);
+    if (buf.subarray(0, Math.min(got, 8192)).includes(0)) {
+      return { before: null, binary: true, totalBytes: opened.size, isCreate: false };
     }
     // UTF-8이 아니면(예: EUC-KR) 깨진 글자로 저장돼 복원이 원본 바이트를 못 살린다. 잘린 끝의 멀티바이트는 stream으로 허용한다.
     try {
-      new TextDecoder("utf-8", { fatal: true }).decode(buf, { stream: st.size > max });
+      new TextDecoder("utf-8", { fatal: true }).decode(buf, { stream: opened.size > max });
     } catch {
-      return { before: null, binary: true, totalBytes: st.size, isCreate: false };
+      return { before: null, binary: true, totalBytes: opened.size, isCreate: false };
     }
-    return { before: buf.toString("utf8"), truncated: st.size > max, totalBytes: st.size, isCreate: false };
+    return { before: buf.toString("utf8"), truncated: opened.size > max, totalBytes: opened.size, isCreate: false };
   } finally {
     fs.closeSync(fd);
   }

@@ -141,6 +141,9 @@ observe();
 const leaky = await runGrokDistillObserved("@@tool@@ 셸을 열어라", CWD);
 check(leaky.toolAttempts.includes("run_terminal_command"), "격리가 깨져 셸 시도가 있으면 관측에 잡힌다", leaky.toolAttempts);
 
+const unnamed = parseDistillStream(JSON.stringify({ type: "tool_call" }) + "\n");
+check(unnamed.toolAttempts.length === 1, "이름이 없는 도구 줄도 도구 시도로 센다", unnamed.toolAttempts);
+
 const viaUse = parseDistillStream(JSON.stringify({ type: "tool_call", toolName: "use_tool", rawInput: { name: "run_terminal_command" } }) + "\n");
 check(viaUse.toolAttempts.includes("use_tool"), "use_tool 줄은 대상과 무관하게 도구 시도로 센다", viaUse.toolAttempts);
 
@@ -157,8 +160,13 @@ for (const [mark, label] of [["@@tool@@", "셸 실행"], ["@@tool-use@@", "use_t
 }
 observe();
 {
-  const out = await runGrokDistill("@@tool-unknown@@ 모르는 도구", CWD);
-  check(out.includes("받음:"), "모르는 종류의 도구 줄은 경고만 남기고 결과는 돌려준다", out);
+  let thrown = "";
+  try {
+    await runGrokDistill("@@tool-unknown@@ 모르는 도구", CWD);
+  } catch (e) {
+    thrown = String((e as Error)?.message ?? e);
+  }
+  check(thrown === st("notice.distill.isolationBroken"), "허용 목록 밖의 모르는 도구도 결과를 버리고 오류를 던진다", thrown);
 }
 
 const EMPTY_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "aether-grokhome-empty-"));
@@ -184,6 +192,14 @@ try {
 const elapsed = Date.now() - t0;
 check(elapsed < 12_000, "⑥ 시간 상한을 넘기면 매달리지 않고 돌아온다", `${elapsed}ms`);
 check(slowError.length > 0, "⑥ 중단된 실행은 오류로 올라온다(빈 결과를 성공으로 위장하지 않는다)", slowError.slice(0, 80));
+
+let floodError = "";
+try {
+  await runGrokDistill("@@flood@@", CWD);
+} catch (e) {
+  floodError = String((e as Error)?.message ?? e);
+}
+check(floodError === st("notice.distill.outputTooLarge"), "출력이 상한을 넘으면 실패로 끝낸다", floodError.slice(0, 80));
 
 let emptyError = "";
 try {

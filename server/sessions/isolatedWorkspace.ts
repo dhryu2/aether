@@ -68,6 +68,16 @@ const GUARD_PAIRS: [string, string][] = [
   ["core.fsmonitor", "false"],
   ["core.hooksPath", "/dev/null"],
   ["safe.bareRepository", "explicit"],
+  // 아래는 저장소 설정이 외부 프로그램을 돌리지 못하게 막는다. 빈 값은 "실행할 명령 없음"이라 실행하지 않고 실패로 끝난다.
+  ["commit.gpgsign", "false"],
+  ["tag.gpgSign", "false"],
+  ["diff.external", ""],
+  ["core.sshCommand", ""],
+  ["credential.helper", ""],
+  ["core.askPass", ""],
+  ["core.alternateRefsCommand", ""],
+  ["core.editor", "true"], // 빈 값은 편집기를 못 찾아 커밋이 실패하므로, 아무것도 안 하고 성공하는 명령으로 바꾼다.
+  ["core.pager", "cat"],
 ];
 
 /** 허브 비밀을 뺀 환경에 보호 설정을 실어 돌려준다. git -c는 이름에 =가 든 필터를 못 비우므로 환경변수 쌍(git 2.31 이상)을 쓴다. */
@@ -89,6 +99,8 @@ function guardedEnvFrom(stdout: Buffer): NodeJS.ProcessEnv {
   const pairs: [string, string][] = [];
   for (let i = 0; i + 1 < f.length; i += 2) {
     const [scope, key] = [f[i], f[i + 1]];
+    // 저장소 설정의 diff 드라이버(textconv·command)도 외부 프로그램을 돌리므로 범위와 무관하게 비운다.
+    if (key.startsWith("diff.") && /\.(textconv|command)$/i.test(key) && key.split(".").length > 2) pairs.push([key, ""]);
     if (key !== "aether.guard" && !key.startsWith("filter.")) continue; // 정규식 대신 전체 목록에서 거른다(UTF-8이 아닌 이름을 놓치지 않으려고)
     if (scope === "command" && key === "aether.guard") guarded = true;
     if (!key.startsWith("filter.")) continue;

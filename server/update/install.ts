@@ -15,6 +15,7 @@ import { config } from "../config";
 import { createBackup } from "../db/backups";
 import { restoreStatus } from "../db/restore";
 import { database } from "../db/sqlite";
+import { modelEnv } from "../providers/modelEnv";
 import { appPaths, bundleProgramDir } from "../setup/paths";
 import { VersionMetaError, fetchVerifiedMeta, isNewerVersion, normalizeUpdateUrl, verifySignature } from "./check";
 import type { UpdateInstallFailure, UpdateInstallState } from "../../shared/http";
@@ -30,6 +31,12 @@ const ROLLED_BACK = "rolled-back";
 const UPDATE_LOG = "update.log"; // 되돌린 뒤 원인을 볼 수 있게 남긴다
 
 type Target = { os: "win" | "mac"; arch: "x64" | "arm64"; staged: string; pattern: RegExp };
+
+/** 내려받은 설치 파일이 놓이는 폴더라서 이 사용자만 쓰게 만든다(이미 있어도 권한을 맞춘다). */
+function ensurePrivateDir(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.chmodSync(dir, 0o700);
+}
 
 /** 이 컴퓨터에 맞는 설치 파일 종류. 배포하지 않는 조합이면 null이다. */
 export function targetFor(platform: NodeJS.Platform, arch: string): Target | null {
@@ -105,7 +112,7 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
       const res = await fetchFn(`${base}/${encodeURIComponent(file.name)}`, { signal: ctrl.signal, redirect: "error" });
       if (!res.ok || !res.body) throw new InstallError("network");
       const hash = crypto.createHash("sha256");
-      const out = await fs.promises.open(part, "w");
+      const out = await fs.promises.open(part, "wx", 0o600); // 새로 만든 파일만 연다(남이 미리 둔 파일·링크를 따라가지 않는다)
       const reader = res.body.getReader();
       let received = 0;
       try {
@@ -143,7 +150,7 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
   async function run(ctrl: AbortController, expected: string): Promise<void> {
     let version: string | undefined;
     try {
-      fs.mkdirSync(opts.updatesDir, { recursive: true });
+      ensurePrivateDir(opts.updatesDir);
       fs.rmSync(staged, { force: true });
       fs.rmSync(part, { force: true });
       fs.rmSync(path.join(opts.updatesDir, ROLLED_BACK), { force: true });
@@ -246,23 +253,31 @@ export async function handoffMac(dmg: string, version: string, configDir: string
   const staged = path.join(configDir, "update", "Aether.app");
   const mnt = fs.mkdtempSync(path.join(os.tmpdir(), "aether-dmg-"));
   fs.rmSync(staged, { recursive: true, force: true });
-  fs.mkdirSync(path.dirname(staged), { recursive: true });
+  ensurePrivateDir(path.dirname(staged));
+  const sysEnv = { env: modelEnv() };
   try {
     try {
-      await execFileAsync("hdiutil", ["attach", dmg, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt]);
-      await execFileAsync("ditto", [path.join(mnt, "Aether.app"), staged]);
+      await execFileAsync("/usr/bin/hdiutil", ["attach", dmg, "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt], sysEnv);
+      await execFileAsync("/usr/bin/ditto", [path.join(mnt, "Aether.app"), staged], sysEnv);
     } finally {
-      await execFileAsync("hdiutil", ["detach", mnt, "-force"]).catch(() => undefined);
+      await execFileAsync("/usr/bin/hdiutil", ["detach", mnt, "-force"], sysEnv).catch(() => undefined);
       try { fs.rmdirSync(mnt); } catch { /* 붙어 있던 볼륨이 아직 남았으면 비어 있지 않을 수 있다. 임시 폴더라 둬도 된다. */ }
     }
-    await execFileAsync("codesign", ["--verify", "--deep", "--strict", staged]);
+    await execFileAsync("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged], sysEnv);
   } catch (e) {
     fs.rmSync(staged, { recursive: true, force: true });
     throw e;
   }
   await execFileAsync("/bin/bash", [path.join(programDir, "..", "apply-update.sh"), "--detach"], {
-    env: { ...process.env, AETHER_APP_BASE: configDir, AETHER_UPDATE_VERSION: version },
+    env: scriptEnv(configDir, version),
   });
+}
+
+/** 교체 스크립트에 넘길 환경. 허용 목록만 넘겨, 이 서버가 물려받은 AETHER_UPDATE_* 같은 시험용 재정의와 PATH가 앱 교체에 섞이지 않게 한다. */
+function scriptEnv(configDir: string, version: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG"]) if (process.env[k] !== undefined) env[k] = process.env[k];
+  return { ...env, PATH: "/usr/bin:/bin:/usr/sbin:/sbin", AETHER_APP_BASE: configDir, AETHER_UPDATE_VERSION: version };
 }
 
 const updatesDir = path.join(appPaths().configDir, "updates");

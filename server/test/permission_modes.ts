@@ -317,6 +317,9 @@ console.log("\n=== 저장소 제어 폴더는 카드로 묻는다 ===");
   check(!changesInsideFolder(root, [path.join(root, ".git", "hooks", "x")]), "절대 경로의 .git");
   check(!changesInsideFolder(root, ["a.txt", "x/.Git/y"]), "하나라도 제어 폴더면 전체가 아니다");
   check(changesInsideFolder(root, [".gitignore", "src/.github/ci.yml"]), ".gitignore·.github는 제어 폴더가 아니다");
+  for (const p of [".claude/settings.json", ".agents/x.md", "sub/.grok/config", ".vscode/tasks.json", ".mcp.json", "pkg/.mcp.json", ".env", "sub/.env.local"]) {
+    check(!changesInsideFolder(root, [p]), `도구 설정·비밀 경로는 폴더 안이어도 카드로 묻는다: ${p}`);
+  }
 }
 
 console.log("\n=== Claude 어댑터 매핑 ===");

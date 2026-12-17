@@ -3,6 +3,7 @@
  * 불변식: 라이브 ev 불변(COW), seq/kind/msg.type 보존, assistant 답변 text 무손상, 변경불요 시 동일 참조(no-op).
  */
 import { collectSecretToolUseIds, filterSdkForPersist } from "../providers/claude/persistFilter";
+import { GrokPersistFilter } from "../providers/grok/persistFilter";
 import type { AetherEvent } from "../types";
 
 let pass = 0;
@@ -150,6 +151,29 @@ const secretBig = {
 const r11 = filterSdkForPersist(secretBig, MAX, empty) as any;
 const in11 = r11.msg.message.content[0].input;
 check(in11.command.length < big.length && in11.command.includes("Aether:") && in11.content !== big && in11.content.length < big.length, "11a 비밀 호출의 긴 command도 길이 상한을 지킨다(content는 가림)");
+
+// ── 12. tool_result의 base64 document 블록도 이미지처럼 stub ──
+const toolResultDoc = {
+  seq: 15, ts: 1, kind: "sdk",
+  msg: { type: "user", message: { role: "user", content: [
+    { type: "tool_result", tool_use_id: "tu4", content: [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: b64 } }] },
+  ] } },
+} as unknown as AetherEvent;
+const r12 = filterSdkForPersist(toolResultDoc, MAX, empty) as any;
+const docBlk = r12.msg.message.content[0].content[0];
+check(docBlk.type === "document" && !docBlk.source.data.includes("AAAA") && docBlk.source.data.includes("application/pdf"), "12a document base64 → stub 치환");
+check((toolResultDoc as any).msg.message.content[0].content[0].source.data === b64, "12b 원본 ev 불변(COW)");
+
+// ── 13. Grok tool_call의 input 칸도 rawInput처럼 축소·가림 ──
+const grokCall = (update: Record<string, unknown>) =>
+  ({ seq: 1, ts: 1, kind: "grok", msg: { method: "session/update", params: { update: { sessionUpdate: "tool_call", toolCallId: "g1", ...update } } } }) as unknown as AetherEvent;
+const hugeBody = "y".repeat(40_000);
+const g1 = new GrokPersistFilter().apply(grokCall({ input: { file_path: "a.txt", content: hugeBody } })) as any;
+check(g1.msg.params.update.input.content.length < hugeBody.length && g1.msg.params.update.input.file_path === "a.txt", "13a input.content도 길이 상한으로 자른다");
+const g2 = new GrokPersistFilter().apply(grokCall({ input: { file_path: ".env", content: "DUMMY-SECRET-BODY" } })) as any;
+check(!JSON.stringify(g2).includes("DUMMY-SECRET-BODY") && g2.msg.params.update.input.file_path === ".env", "13b 비밀 경로 호출의 input 본문은 가린다");
+const g3 = new GrokPersistFilter().apply(grokCall({ rawInput: { file_path: ".env", content: "DUMMY-SECRET-BODY" } })) as any;
+check(!JSON.stringify(g3).includes("DUMMY-SECRET-BODY"), "13c rawInput 쪽 가림은 그대로 동작한다");
 
 console.log("─".repeat(50));
 console.log(`persist filter: ${pass} PASS / ${fail} FAIL`);

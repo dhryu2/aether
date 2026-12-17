@@ -146,6 +146,14 @@ try {
       check(sessionManager.terminalBlockReason(fresh.id) === "no_resume_key", "식별자가 있어도 사람 말이 없는 새 세션: no_resume_key");
       sessionManager.delete(fresh.id);
     }
+    {
+      // 명령줄 인자로 가는 값이 옵션 모양이면 띄우기 전에 거절한다
+      const keep = diskEntry(id).meta.resumeKey;
+      diskEntry(id).meta.resumeKey = "--dangerous";
+      const e = await rejection(sessionManager.enterTerminal(id, REQ));
+      diskEntry(id).meta.resumeKey = keep;
+      check(codeOf(e) === "launch_failed" && !slots().has(id), "-로 시작하는 resumeKey는 launch_failed로 거절된다", codeOf(e));
+    }
     sessionManager.updateDiskMeta(id, { handoffJob: { state: "writing", requestedAt: 1 } });
     check(sessionManager.terminalBlockReason(id) === "handoff", "인계서 쓰는 중: handoff");
     sessionManager.updateDiskMeta(id, { handoffJob: undefined });

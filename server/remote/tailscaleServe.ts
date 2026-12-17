@@ -8,6 +8,7 @@ import os from "node:os";
 import { promisify } from "node:util";
 import { config } from "../config";
 import { resolveTailscaleCli } from "../auth/tailscale";
+import { modelEnv } from "../providers/modelEnv";
 import type { RemoteAccessResponse } from "../../shared/http";
 
 const execFileP = promisify(execFile);
@@ -21,7 +22,7 @@ let lastError: string | undefined;
 const serveArgs = () => ["serve", "--bg", `--https=${config.port}`, `http://127.0.0.1:${config.port}`];
 const command = () => ["tailscale", ...serveArgs()].join(" ");
 const supported = () => config.authMode === "password" && ["127.0.0.1", "localhost"].includes(config.host.trim().toLowerCase());
-const run = (cli: string, args: string[]) => execFileP(cli, args, { timeout: CLI_TIMEOUT_MS, windowsHide: true }).then((r) => r.stdout);
+const run = (cli: string, args: string[]) => execFileP(cli, args, { timeout: CLI_TIMEOUT_MS, windowsHide: true, env: modelEnv() }).then((r) => r.stdout);
 
 type ServeConfig = {
   TCP?: Record<string, unknown>;
@@ -75,15 +76,24 @@ export async function remoteAccessStatus(): Promise<RemoteAccessResponse> {
   return { ...base, state: seen.state, consentUrl, error: lastError };
 }
 
+// 켜기·끄기가 겹쳐 serve 설정을 서로 덮지 않게 한 줄로 세운다.
+let chain: Promise<unknown> = Promise.resolve();
+const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+  const r = chain.then(fn, fn);
+  chain = r.catch(() => {});
+  return r;
+};
+
 /** 켠다. HTTPS가 아직 꺼진 망이면 CLI가 허용 링크를 찍고 허용될 때까지 기다리므로, 링크를 받으면 먼저 답한다. */
-export async function enableRemoteAccess(): Promise<RemoteAccessResponse> {
+export const enableRemoteAccess = (): Promise<RemoteAccessResponse> => serial(enableNow);
+async function enableNow(): Promise<RemoteAccessResponse> {
   if (!supported() || waiting) return remoteAccessStatus();
   const seen = await observe();
   if (seen.state !== "off" || waiting) return remoteAccessStatus();
   consentUrl = lastError = undefined;
   await new Promise<void>((answer) => {
     // cwd를 설치 폴더 밖에 둔다. 기다리는 동안 업데이트가 폴더를 바꿔도 윈도우에서 잠기지 않는다.
-    const child = spawn(seen.cli, serveArgs(), { cwd: os.homedir(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
+    const child = spawn(seen.cli, serveArgs(), { cwd: os.homedir(), stdio: ["ignore", "pipe", "pipe"], windowsHide: true, env: modelEnv() });
     waiting = child;
     let out = "";
     const timer = setTimeout(() => child.kill(), CONSENT_WAIT_MS);
@@ -111,7 +121,8 @@ export async function enableRemoteAccess(): Promise<RemoteAccessResponse> {
 }
 
 /** 끈다. 허용을 기다리는 중이면 기다림만 취소한다. */
-export async function disableRemoteAccess(): Promise<RemoteAccessResponse> {
+export const disableRemoteAccess = (): Promise<RemoteAccessResponse> => serial(disableNow);
+async function disableNow(): Promise<RemoteAccessResponse> {
   if (waiting) {
     const child = waiting;
     await new Promise((done) => { child.once("close", done); child.kill(); });

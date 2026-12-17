@@ -41,6 +41,7 @@ import yaml from 'react-syntax-highlighter/dist/esm/languages/prism/yaml'
 import { oneLight, oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { useT } from '../lib/i18n'
 import { useCopy } from '../lib/hooks'
+import { safeHttpUrl } from '../lib/updateNotice'
 import { useEffectiveTheme } from '../lib/theme'
 import { C, FONT, R } from '../design/tokens'
 
@@ -256,7 +257,20 @@ const markdownComponents: Components = {
   // 좁은 화면에서 표는 가로로 스크롤된다(index.css의 .md table) — 스크롤바 모양을 공통으로 맞춘다.
   table: ({ children }) => <table className="scroll-area">{children}</table>,
   code: MdCode,
+  // 모델이 쓴 글이므로 링크는 http(s)·mailto만 열고 새 탭에서 연다. 그 밖(javascript: 등)은 글자로만 둔다.
+  a: ({ href, children }) => {
+    const safe = href?.startsWith('mailto:') ? href : safeHttpUrl(href)
+    return safe ? <a href={safe} target="_blank" rel="noopener noreferrer">{children}</a> : <>{children}</>
+  },
+  // 이미지는 불러오지 않는다(외부·내부 주소로 요청이 나가 정보가 새거나 /api를 건드릴 수 있다). alt 글자만 보이고, http(s)면 링크로 연다.
+  img: ({ src, alt }) => {
+    const safe = safeHttpUrl(src)
+    return safe ? <a href={safe} target="_blank" rel="noopener noreferrer">{alt || safe}</a> : <>{alt}</>
+  },
 }
+
+// react-markdown 기본 변환 대신 같은 규칙(http·https·mailto)만 통과시킨다. 나머지는 빈 주소가 되어 링크가 되지 않는다.
+const urlTransform: Options['urlTransform'] = (url) => (url.startsWith('mailto:') ? url : (safeHttpUrl(url) ?? ''))
 
 export const Markdown = memo(function Markdown({ children, dark, size = 13.5 }: { children: string; dark?: boolean; size?: number }) {
   const indexRef = useRef(0)
@@ -266,7 +280,7 @@ export const Markdown = memo(function Markdown({ children, dark, size = 13.5 }: 
   return (
     <div className="md" style={{ fontSize: size, color: C.label }}>
       <MarkdownCtx.Provider value={ctx}>
-        <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents}>
+        <ReactMarkdown remarkPlugins={remarkPlugins} components={markdownComponents} urlTransform={urlTransform}>
           {children}
         </ReactMarkdown>
       </MarkdownCtx.Provider>

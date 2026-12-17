@@ -111,9 +111,9 @@ fsRouter.get("/list", async (req: Request, res: Response) => {
       if (d.isDirectory()) return (await isSensitiveEntry(abs, d.name, sensitiveIds)) ? null : { name: d.name, abs };
       if (!d.isSymbolicLink()) return null; // 파일은 보내지 않는다
       try {
-        // 심볼릭 링크는 가리키는 곳을 풀어 폴더인지, 보호 폴더가 아닌지 다시 확인한다.
+        // 심볼릭 링크는 가리키는 곳을 풀어 폴더인지, 제외·보호 폴더가 아닌지 다시 확인한다.
         const linkReal = await fs.promises.realpath(abs);
-        if (await isSensitiveRealAsync(linkReal, sensitiveIds)) return null;
+        if (hasDeniedSegment(linkReal) || await isSensitiveRealAsync(linkReal, sensitiveIds)) return null;
         const isDir = (await fs.promises.stat(linkReal)).isDirectory();
         failures.clear(`link:${abs}`);
         return isDir ? { name: d.name, abs } : null;

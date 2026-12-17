@@ -57,7 +57,9 @@ export function createSetupApp(opts: SetupAppOptions): Express {
       return;
     }
     // 소유자 채널로만 전해지는 값. 같은 컴퓨터의 다른 계정이나 tailscale serve 너머의 기기는 Host·Origin을 흉내 내도 이 값을 모른다.
-    if (req.path.startsWith("/api/") && req.path !== "/api/health") {
+    // Express 라우팅은 경로 대소문자를 구분하지 않으므로 소문자로 맞춰 본다(/API/... 우회 방지).
+    const lowerPath = req.path.toLowerCase();
+    if (lowerPath.startsWith("/api/") && lowerPath !== "/api/health") {
       const sha = (v: string) => crypto.createHash("sha256").update(v).digest();
       if (!crypto.timingSafeEqual(sha(String(req.headers["x-aether-setup-token"] ?? "")), sha(opts.setupToken))) {
         res.status(403).json({ error: "setup_token_required" });

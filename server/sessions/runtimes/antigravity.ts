@@ -113,12 +113,15 @@ function isSettledUpdate(update: Record<string, unknown>): boolean {
   return update.sessionUpdate === "tool_call_update" && /complet|fail|error|cancel|reject|denied/i.test(String(update.status ?? ""));
 }
 
-/** 허용·거부 옵션 id. 한 번만 허용(allow_once)이 있으면 그걸, 없으면 같은 계열의 다른 옵션을 고른다. */
+/** 허용·거부 옵션 id. 한 번만(`_once`)이 있으면 그걸, 없으면 세션·항상 범위가 아닌 옵션, 그것도 없을 때만 같은 계열의 아무 옵션을 고른다. */
 export function pickOptionId(options: unknown, want: "allow" | "deny"): string | undefined {
   const prefix = want === "allow" ? "allow" : "reject";
   const opts = (Array.isArray(options) ? options : []).map(asRecord).filter((o): o is Record<string, unknown> => !!o);
   const kindOf = (o: Record<string, unknown>) => String(o.kind ?? "");
-  const picked = opts.find((o) => kindOf(o) === `${prefix}_once`) ?? opts.find((o) => kindOf(o).startsWith(prefix));
+  const picked =
+    opts.find((o) => kindOf(o) === `${prefix}_once`) ??
+    opts.find((o) => kindOf(o).startsWith(prefix) && !/session|always|edits/i.test(kindOf(o))) ??
+    opts.find((o) => kindOf(o).startsWith(prefix));
   return typeof picked?.optionId === "string" && picked.optionId ? picked.optionId : undefined;
 }
 
@@ -758,9 +761,14 @@ export class AntigravityRuntime implements AgentRuntime {
           : rawTitle && rawTitle !== command && !rawTitle.includes("\n") && rawTitle.length <= 80
             ? rawTitle
             : st("notice.antigravity.tool.generic");
-    const decisionReason = raw.BypassSandbox === true || raw.bypassSandbox === true
-      ? st("notice.antigravity.permission.bypassSandbox")
+    // 한 번만 허용이 아닌 옵션으로 답하게 되면 그 범위를 카드에 알린다.
+    const allowId = pickOptionId(p.options, "allow");
+    const allowOpt = (Array.isArray(p.options) ? p.options : []).map(asRecord).find((o) => o && o.optionId === allowId);
+    const wider = allowOpt && allowOpt.kind !== "allow_once"
+      ? st("notice.antigravity.permission.widerScope", { option: String(allowOpt.name ?? allowOpt.kind ?? allowId) })
       : undefined;
+    const decisionReason = [raw.BypassSandbox === true || raw.bypassSandbox === true ? st("notice.antigravity.permission.bypassSandbox") : undefined, wider]
+      .filter(Boolean).join(" · ") || undefined;
     // 비밀 경로(폴더 밖 포함)는 경로·명령 칸만 값을 남기고 나머지는 칸 이름만 남겨 값을 가린다.
     //   내용이 낯선 칸에 담겨도 새지 않고, 다른 인자가 있다는 사실은 카드에 보인다.
     const input: Record<string, unknown> = { ...raw };

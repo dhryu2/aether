@@ -65,16 +65,22 @@ fn open(target: &str) {
     let _ = std::process::Command::new("/usr/bin/open").arg(target).spawn();
 }
 
+/// 윈도우 폴더(%SystemRoot%, 없으면 C:\Windows). 실행 파일 이름만 넘기면 작업 폴더나 PATH의 같은 이름 파일이 먼저 실행될 수 있어 절대경로로 부른다.
+#[cfg(windows)]
+fn windows_dir() -> std::path::PathBuf {
+    std::env::var_os("SystemRoot").filter(|r| !r.is_empty()).map(std::path::PathBuf::from).unwrap_or_else(|| "C:\\Windows".into())
+}
+
 /// 주소는 기본 브라우저로, 그 밖(폴더)은 탐색기로 연다.
 #[cfg(windows)]
 fn open(target: &str) {
     use std::os::windows::process::CommandExt;
     let mut cmd = if target.starts_with("http") {
-        let mut c = std::process::Command::new("rundll32.exe");
+        let mut c = std::process::Command::new(windows_dir().join("System32").join("rundll32.exe"));
         c.args(["url.dll,FileProtocolHandler", target]);
         c
     } else {
-        let mut c = std::process::Command::new("explorer.exe");
+        let mut c = std::process::Command::new(windows_dir().join("explorer.exe")); // explorer.exe는 System32가 아니라 윈도우 폴더에 있다
         c.arg(target);
         c
     };
@@ -100,6 +106,14 @@ fn port_of(s: State) -> Option<u16> {
         State::Running(p) | State::Setup(p) => Some(p),
         _ => None,
     }
+}
+
+/// 앱 교체 스크립트에 넘길 환경. 허용 목록만 넘겨, 이 앱이 물려받은 시험용 재정의 변수(AETHER_UPDATE_* 등)나 PATH가 운영 앱 교체에 섞이지 않게 한다.
+fn update_script_env(get: impl Fn(&str) -> Option<std::ffi::OsString>, base: &std::path::Path) -> Vec<(&'static str, std::ffi::OsString)> {
+    let mut v: Vec<(&'static str, std::ffi::OsString)> = ["HOME", "USER", "LOGNAME", "TMPDIR", "LANG"].into_iter().filter_map(|k| get(k).map(|x| (k, x))).collect();
+    v.push(("PATH", "/usr/bin:/bin:/usr/sbin:/sbin".into()));
+    v.push(("AETHER_APP_BASE", base.into()));
+    v
 }
 
 /// 서버가 실행 중이면 세션 수를 물어 확인 창을 띄운다. 진행해도 되면 true.
@@ -274,7 +288,7 @@ fn main() {
                             } else if confirm(&app, &sup, Action::Update) {
                                 // 교체 스크립트는 새 세션으로 떨어져 나가 앱이 종료돼도 끝까지 돈다
                                 let script = std::env::current_exe().unwrap_or_default().with_file_name("../Resources/apply-update.sh");
-                                if std::process::Command::new("/bin/bash").arg(script).arg("--detach").env("AETHER_APP_BASE", config_dir()).spawn().is_err() {
+                                if std::process::Command::new("/bin/bash").arg(script).arg("--detach").env_clear().envs(update_script_env(|k| std::env::var_os(k), &config_dir())).spawn().is_err() {
                                     let (title, body) = text::update_failed();
                                     app.dialog().message(body).title(title).blocking_show();
                                 }
@@ -320,4 +334,23 @@ fn main() {
             api.prevent_exit();
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 교체_스크립트_환경은_허용_목록만() {
+        let src = |k: &str| match k {
+            "HOME" => Some("/home/u".into()),
+            "AETHER_UPDATE_SKIP_VERIFY" | "AETHER_UPDATE_APP" | "PATH" | "DYLD_INSERT_LIBRARIES" => Some("x".into()),
+            _ => None,
+        };
+        let env = update_script_env(src, std::path::Path::new("/conf"));
+        let names: Vec<&str> = env.iter().map(|(k, _)| *k).collect();
+        assert_eq!(names, ["HOME", "PATH", "AETHER_APP_BASE"]);
+        assert_eq!(env[1].1, "/usr/bin:/bin:/usr/sbin:/sbin");
+        assert_eq!(env[2].1, "/conf");
+    }
 }

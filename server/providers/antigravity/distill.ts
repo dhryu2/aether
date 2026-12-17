@@ -38,6 +38,9 @@ export const DISTILL_HOOKS = JSON.stringify({
   "aether-deny-all": { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: "exit 1", timeout: 10 }] }] },
 });
 
+/** 배경 작업 출력(글자 수) 상한. 넘으면 실패로 끝낸다. */
+const MAX_DISTILL_OUTPUT_CHARS = 8 * 1024 * 1024;
+
 const UNKNOWN_MODEL_RE = /not recognized as a known model|invalid model selection/i;
 
 export type DistillObservation = {
@@ -175,6 +178,7 @@ export async function runAntigravityDistillObserved(prompt: string, opts?: Disti
     let stdoutBuf = "";
     let stderr = "";
     let timedOut = false;
+    let overflowed = false;
     const killNow = () => {
       try {
         child.kill("SIGKILL");
@@ -206,6 +210,13 @@ export async function runAntigravityDistillObserved(prompt: string, opts?: Disti
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (d: string) => {
       stdoutBuf += d;
+      // 줄바꿈 없이 계속 쌓이는 출력이 메모리를 채우지 않게 상한에서 끊는다.
+      if (stdoutBuf.length > MAX_DISTILL_OUTPUT_CHARS) {
+        overflowed = true;
+        stdoutBuf = "";
+        killNow();
+        return;
+      }
       for (let nl = stdoutBuf.indexOf("\n"); nl >= 0; nl = stdoutBuf.indexOf("\n")) {
         onLine(stdoutBuf.slice(0, nl));
         stdoutBuf = stdoutBuf.slice(nl + 1);
@@ -238,6 +249,7 @@ export async function runAntigravityDistillObserved(prompt: string, opts?: Disti
     } catch {
       throw timedOut ? classifyError(new Error(st("notice.antigravity.distillTimeout", { ms: String(config.distillTimeoutMs) })), "external_environment") : new Error(st("notice.antigravity.distillProcessGone"));
     }
+    if (overflowed) throw new Error(st("notice.distill.outputTooLarge"));
     if (stdoutBuf.trim()) onLine(stdoutBuf);
     if (timedOut) throw classifyError(new Error(st("notice.antigravity.distillTimeout", { ms: String(config.distillTimeoutMs) })), "external_environment");
     if (code === null && !killedForIsolation) throw new Error(st("notice.antigravity.distillProcessGone"));

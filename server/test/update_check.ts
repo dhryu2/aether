@@ -35,6 +35,8 @@ check(parseSemver("1.2.3")?.join() === "1,2,3" && parseSemver("v1.2.3") === null
 
 // 2. 주소 검사
 check(normalizeUpdateUrl("http://127.0.0.1:1/") === "http://127.0.0.1:1" && normalizeUpdateUrl("https://a.example/x//") === "https://a.example/x", "http·https 통과, 끝 슬래시 정리");
+check(normalizeUpdateUrl("http://localhost:1/x/") === "http://localhost:1/x" && normalizeUpdateUrl("http://[::1]:1/") === "http://[::1]:1", "루프백 주소는 http도 통과");
+check(["http://dl.example/", "http://192.0.2.1/", "http://127.0.0.1.example/"].every((u) => normalizeUpdateUrl(u) === null), "루프백이 아닌 http는 거절");
 check(["", "  ", "ftp://a/", "https://user:pw@a.example/", "https://u@a.example/", "https://a.example/?k=v", "https://a.example/#x", "file:///etc/x", "javascript:alert(1)", "data:text/plain,x", "a.example", "//a.example"].every((u) => normalizeUpdateUrl(u) === null), "http·https 외 거절");
 
 // 3. 가짜 fetch로 확인기
@@ -44,13 +46,13 @@ const mk = (url: string, fetchFn: typeof fetch) => createUpdateChecker({ url, cu
 
 let calls: string[] = [];
 const okFetch = (async (u: string | URL | Request, init?: RequestInit) => { calls.push(String(u)); calls.push(String(init?.headers ? Object.keys(init.headers as object) : "")); return jsonRes(good); }) as typeof fetch;
-const a = mk("http://dl.example/aether/", okFetch);
+const a = mk("https://dl.example/aether/", okFetch);
 check(a.status().enabled && !a.status().available && a.status().latest === undefined, "확인 전: 켜짐, 새 버전 없음");
 await a.checkNow();
 const sa = a.status();
-check(calls[0] === "http://dl.example/aether/version.json", "version.json 주소로 GET", calls[0]);
+check(calls[0] === "https://dl.example/aether/version.json", "version.json 주소로 GET", calls[0]);
 check(sa.available && sa.latest === "99.0.0" && sa.current === "0.0.1" && !!sa.checkedAt && sa.notes === "- 새 기능", "새 버전을 받아 표시", sa);
-check(sa.pageUrl === "http://dl.example/aether/", "pageUrl은 updateUrl만 쓴다(원격이 준 pageUrl 무시)", sa.pageUrl);
+check(sa.pageUrl === "https://dl.example/aether/", "pageUrl은 updateUrl만 쓴다(원격이 준 pageUrl 무시)", sa.pageUrl);
 check(calls[1] === "accept", "보내는 헤더는 accept뿐(식별자 없음)", calls[1]);
 
 // 실패는 마지막 값을 유지하고 경고는 한 번만

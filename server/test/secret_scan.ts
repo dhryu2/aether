@@ -230,6 +230,41 @@ check(ren.status !== 0 && /올리면 안 되는 파일/.test(ren.stderr), "순�
   check(addr.status !== 0 && /주소 안의 비밀번호/.test(addr.stderr), "주소 안의 비밀번호는 여전히 잡는다", addr.stderr);
 }
 
+// 한 줄에 같은 규칙이 여러 번 나오거나 이름에 시험 단어가 들어 있어도 값이 진짜면 잡고, 서명키·개인키 모양·위험한 파일 이름도 막는다.
+{
+  const SIGN = "AETHER_UPDATE_" + "SIGNING_KEY";
+  const cases: [string, string, RegExp][] = [
+    ["한 줄의 두 번째 값", 'pass' + 'word: "changeme-example1", pass' + 'word: "correct-horse-1"', /비밀값 대입/],
+    ["이름에 test가 든 진짜 값", "test" + "Tok" + 'en: "Zq7pass9RtWx4"', /비밀값 대입/],
+    ["업데이트 서명키 대입", `${SIGN}=` + "Zq7Lm2Vx9Rt4Kp8Ws3Yn6Bd1", /업데이트 서명키/],
+    ["PKCS#8 Ed25519 개인키", "MC4CAQAwBQYDK2Vw" + "BCIEIAbCdEfGhIjKlMnOpQrStUvWx", /PKCS#8/],
+  ];
+  for (const [name, line, re] of cases) {
+    pw("sec.txt", `${line}\n`);
+    pcommit("규칙");
+    const r = scan("HEAD~1..HEAD");
+    check(r.status !== 0 && re.test(r.stderr) && !r.stderr.includes("Zq7"), `막는다: ${name}`, r.stderr);
+  }
+  for (const line of [`${SIGN}=<개인키> node a.mjs`, `process.env.${SIGN}?.trim()`, "tok" + "en: \"changeme-example1\""]) {
+    pw("sec.txt", `${line}\n`);
+    pcommit("오탐 아님");
+    const r = scan("HEAD~1..HEAD");
+    check(r.status === 0, `오탐이 아니다: ${line}`, r.stderr);
+  }
+  for (const f of [".npmrc", "auth-password.json", "k.p8", "sub/.npmrc"]) {
+    fs.mkdirSync(path.dirname(path.join(plain, f)), { recursive: true });
+    pw(f, "x\n");
+    pcommit("파일");
+    const r = scan("HEAD~1..HEAD");
+    check(r.status !== 0 && /올리면 안 되는 파일/.test(r.stderr), `막는다: ${f}`, r.stderr);
+  }
+  pw("cm.txt", "내용\n");
+  pgit("add", "-A");
+  spawnSync("git", ["commit", "-q", "-m", "커미터"], { cwd: plain, env: { ...env, GIT_COMMITTER_EMAIL: "me@" + "gmail.com" } });
+  const cm = scan("HEAD~1..HEAD");
+  check(cm.status !== 0 && /작성자 메일/.test(cm.stderr) && /커밋한 사람/.test(cm.stderr), "noreply가 아닌 커미터 메일도 잡는다", cm.stderr);
+}
+
 // 출력 형식을 읽지 못하면 조용히 통과하지 않고 실패한다
 const stubDir = path.join(tmp, "stub");
 fs.mkdirSync(stubDir);

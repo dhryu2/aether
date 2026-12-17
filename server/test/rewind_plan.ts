@@ -215,7 +215,7 @@ fs.rmSync(diffWork, { recursive: true, force: true });
     { seq: 4, path: "a/b/new.txt", before: "n", isCreate: false, ok: true, wholeFile: true },
     { seq: 4, path: "inlink/new.txt", before: "n", isCreate: false, ok: true, wholeFile: true },
   ]);
-  check(okApplied.restored.length === 3 && okApplied.failed.length === 0, "새 파일, 없는 하위 폴더, 폴더 안 링크 경로는 통과한다", okApplied);
+  check(okApplied.restored.join() === "new.txt,a/b/new.txt" && okApplied.failed.length === 1 && okApplied.failed[0].path === "inlink/new.txt" && okApplied.failed[0].reason === "outside", "새 파일, 없는 하위 폴더는 통과하고 폴더 안 링크 경로는 링크라 건너뛴다", okApplied);
   fs.rmSync(work, { recursive: true, force: true });
   fs.rmSync(away, { recursive: true, force: true });
 }

@@ -64,8 +64,8 @@ function clampResultContent(content: unknown, max: number): unknown {
     const next = content.map((blk) => {
       if (!blk || typeof blk !== "object") return blk;
       const o = blk as { type?: unknown; text?: unknown; source?: { data?: unknown; media_type?: unknown } };
-      // base64 이미지: 거대 payload → 디스크엔 stub만(라이브/SSE는 full). text clamp와 동형의 '디스크만 축소' 비대칭.
-      if (o.type === "image" && o.source && typeof o.source.data === "string") {
+      // base64 이미지·문서: 거대 payload → 디스크엔 stub만(라이브/SSE는 full). text clamp와 동형의 '디스크만 축소' 비대칭.
+      if ((o.type === "image" || o.type === "document") && o.source && typeof o.source.data === "string") {
         changed = true;
         return { ...(blk as object), source: { ...(o.source as object), data: imageStub((o.source.data as string).length, o.source.media_type) } };
       }

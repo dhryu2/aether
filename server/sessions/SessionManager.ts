@@ -16,11 +16,12 @@ import { mergeModelList } from "../providers/modelCatalogMemory";
 import { adoptEventLog, closeEventLog, eventLogFor as openEventLog } from "./eventLog";
 import type { SessionEventLog } from "./eventLog";
 import { resolveWorkFolder, samePath } from "./safePath";
+import { projectCommandRunner } from "./projectCommands";
 import * as store from "./persistence";
 import { ensureLettersBeforeDelete } from "../search/rebuildLetter";
 import { codecFor, providerEntry, storedProviderId } from "../providers/registry";
 import { HOLD_EVENT_KINDS, orphanHoldResolves, orphanHoldWaiting } from "./orphanHolds";
-import { applyIsolatedWorkspace, discardIsolatedWorkspace, folderHeadCommit, folderUncommittedChanges, isolatedWorkspaceExists, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
+import { applyIsolatedWorkspace, discardIsolatedWorkspace, folderHeadCommit, folderUncommittedChanges, isManagedWorkspacePath, isolatedWorkspaceExists, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
 import { lastWorkPreview } from "./workPreview";
 import type { ProviderEventCodec } from "./codec/types";
 import type { ProviderId } from "../providers/types";
@@ -863,6 +864,7 @@ class SessionManager {
     if (!UUID_RE.test(id)) return false;
     const target = this.workspaceTarget(id);
     if (target) discardIsolatedWorkspace(target.cwd, target.workspaceSource, { force: true });
+    projectCommandRunner.cancel(id); // 「실행」 탭 명령이 지워진 세션 폴더에서 계속 돌지 않게
     // 터미널이 열려 있으면 기록을 가져오지 않고 끈다. 슬롯을 먼저 지워 진행 중인 진입·복귀가 이 세션에 더 쓰지 못하게 한다.
     const termSlot = this.terminals.get(id);
     if (termSlot) {
@@ -1119,6 +1121,10 @@ class SessionManager {
         throw classifyError(new Error(st("notice.session.isolatedWorkspaceMissing")), "user_action");
       }
       cwd = fs.realpathSync(meta.cwd);
+      // meta 변조로 임의 폴더가 격리 작업 폴더로 둔갑하지 못하게 Aether가 관리하는 경계 안인지 본다.
+      if (!isManagedWorkspacePath(cwd)) {
+        throw classifyError(new Error(st("notice.session.isolatedWorkspaceMissing")), "user_action");
+      }
     } else {
       try {
         cwd = resolveWorkFolder(meta.cwd);
@@ -1238,6 +1244,13 @@ class SessionManager {
       } catch (e) {
         void reportError(e, { component: "session", operation: "session.terminal.provider", session_id: id });
         throw new TerminalBlockedError("unavailable");
+      }
+      // 명령줄 인자로 넘어가는 값이라 옵션처럼 읽히거나 공백·제어문자가 든 값은 띄우기 전에 거부한다(provider 공통).
+      const argSafe = (v: unknown) => typeof v === "string" && /^[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,199}$/.test(v);
+      const { resumeKey, model, effort } = entry.meta;
+      if (!argSafe(resumeKey) || (model != null && !argSafe(model)) || (effort != null && !argSafe(effort))) {
+        void reportError(new Error("터미널 인자 형식 불량"), { component: "session", operation: "session.terminal.args", session_id: id });
+        throw new TerminalBlockedError("launch_failed");
       }
       const target = { resumeKey: entry.meta.resumeKey, cwd };
       let cursor: string;

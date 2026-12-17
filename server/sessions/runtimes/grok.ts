@@ -87,7 +87,6 @@ function deletePreview(filePath: string, cwd: string): MutationPreview {
 /** 모델이 정하는 인자(rawInput)가 아니라 Grok이 준 도구 필드만, 전체 일치로 도구 이름을 본다. */
 const PLAN_ENTER_RE = /^enter[_ ]?plan[_ ]?mode$/i;
 const PLAN_EXIT_RE = /^exit[_ ]?plan[_ ]?mode$/i;
-const KNOWLEDGE_TOOL_RE = /^(mcp__)?aether__[a-z0-9_]+$/;
 /** 이 종류의 도구는 계획·지식 도구 특례를 받지 못한다. 틀리면 카드가 한 장 더 뜨는 쪽이다. */
 const NO_SPECIAL_KINDS = new Set(["execute", "edit", "delete", "move"]);
 
@@ -128,12 +127,17 @@ function toolNamesOf(toolCall: Record<string, unknown>): string[] {
   return [toolCall.toolName, toolCall.name, toolCall.title].filter((v): v is string => typeof v === "string");
 }
 
+/** 자동 허용 판정용. 화면에 보이는 설명(title)은 도구가 정하는 문구라 이름으로 믿지 않는다. */
+function idNamesOf(toolCall: Record<string, unknown>): string[] {
+  return [toolCall.toolName, toolCall.name].filter((v): v is string => typeof v === "string");
+}
+
 function hasSpecialKind(toolCall: Record<string, unknown>): boolean {
   return !(typeof toolCall.kind === "string" && NO_SPECIAL_KINDS.has(toolCall.kind));
 }
 
 function isPlanEnter(toolCall: Record<string, unknown>): boolean {
-  return hasSpecialKind(toolCall) && toolNamesOf(toolCall).some((n) => PLAN_ENTER_RE.test(n.trim()));
+  return hasSpecialKind(toolCall) && idNamesOf(toolCall).some((n) => PLAN_ENTER_RE.test(n.trim()));
 }
 
 function isPlanExit(toolCall: Record<string, unknown>): boolean {
@@ -282,6 +286,7 @@ export class GrokRuntime implements AgentRuntime {
   private readonly attachments: AttachmentStore;
   private stdio: GrokStdio;
   private bridge: KnowledgeBridge | null = null;
+  private knowledgeToolNames = new Set<string>();
 
   private booted: Promise<RuntimeHandshake> | null = null;
   private sessionId: string | null = null;
@@ -397,6 +402,7 @@ export class GrokRuntime implements AgentRuntime {
   private async openBridge(): Promise<KnowledgeBridge | null> {
     const tools = buildKnowledgeTools();
     if (!tools.length) return null;
+    this.knowledgeToolNames = new Set(tools.flatMap((t) => [`${MCP_SERVER_NAME}__${t.name}`, `mcp__${MCP_SERVER_NAME}__${t.name}`]));
     const bridge = await openKnowledgeBridge({
       sessionId: this.opts.sessionId,
       cwd: this.opts.cwd,
@@ -867,7 +873,7 @@ export class GrokRuntime implements AgentRuntime {
       const toolCall = asRecord(p.toolCall) ?? {};
       const raw = asRecord(toolCall.rawInput) ?? asRecord(toolCall.input) ?? {};
       // 지식 도구의 쓰기 승인은 창구가 집행한다. 여기서 카드를 또 띄우면 같은 호출이 두 번 묻힌다.
-      if (this.bridge && isAetherKnowledgeCall(toolCall)) {
+      if (this.bridge && isAetherKnowledgeCall(toolCall, this.knowledgeToolNames)) {
         const optionId = pickOptionId(p.options, "allow");
         if (!optionId) return { outcome: { outcome: "cancelled" } };
         return { outcome: { outcome: "selected", optionId } };
@@ -1141,8 +1147,8 @@ function mcpServersOf(bridge: KnowledgeBridge | null): unknown[] {
   ];
 }
 
-/** Grok이 준 도구 필드만 본다. 모델이 정하는 인자(rawInput)와 부분 일치는 믿지 않는다. 놓치면 카드가 한 장 더 뜬다. */
-function isAetherKnowledgeCall(toolCall: Record<string, unknown>): boolean {
+/** 등록한 지식 도구 이름과 정확히 같은 호출만 본다. title·인자(rawInput)·부분 일치는 믿지 않는다. 놓치면 카드가 한 장 더 뜬다. */
+function isAetherKnowledgeCall(toolCall: Record<string, unknown>, names: ReadonlySet<string>): boolean {
   if (!hasSpecialKind(toolCall)) return false;
-  return toolCall.server === MCP_SERVER_NAME || toolNamesOf(toolCall).some((n) => KNOWLEDGE_TOOL_RE.test(n.trim()));
+  return idNamesOf(toolCall).some((n) => names.has(n.trim()));
 }

@@ -85,6 +85,8 @@ async function main() {
   const t1 = Date.now();
   const slow = await fails(runAntigravityDistill("@@hang@@", ""));
   check(!!slow && /1500ms/.test(slow.message) && Date.now() - t1 < 6000, "시간이 지나면 죽이고 던진다", { msg: slow?.message, ms: Date.now() - t1 });
+  const flood = await fails(runAntigravityDistill("@@flood@@", ""));
+  check(!!flood && /상한|limit/i.test(flood.message), "출력이 상한을 넘으면 실패로 끝낸다", flood?.message);
   const left = distillCalls().filter((x) => fs.existsSync((x.params as { cwd: string }).cwd));
   check(left.length === 0, "어떤 경우에도 임시 폴더가 남지 않는다", left.map((x) => (x.params as { cwd: string }).cwd));
 

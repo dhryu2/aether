@@ -350,6 +350,8 @@ async function main() {
   }
   check(parseElicitationForm({ mode: "form", requestedSchema: { properties: { a: { type: "number" } } } }) === null, "⑩ 모르는 모양의 폼은 null(건너뛴다)");
   check(pickOptionId([{ optionId: "a", kind: "allow_always" }, { optionId: "b", kind: "allow_once" }], "allow") === "b" && pickOptionId([{ optionId: "x", kind: "allow_once" }], "deny") === undefined, "⑩ 옵션은 한 번 허용을 먼저 고르고 없는 계열은 undefined");
+  check(pickOptionId([{ optionId: "a", kind: "allow_always" }, { optionId: "c", kind: "allow" }], "allow") === "c", "⑩-2 한 번 허용이 없으면 항상·세션 범위가 아닌 옵션을 먼저 고른다");
+  check(pickOptionId([{ optionId: "a", kind: "allow_always" }, { optionId: "s", kind: "allow_session" }], "allow") === "a", "⑩-3 넓은 범위뿐이면 그것을 고른다(카드가 범위를 알린다)");
   check(JSON.stringify(elicitationReply([], { answered: false, reason: "x" })) === '{"action":"decline"}', "⑩ 답이 없으면 decline");
 
   // ⑪ 명령·압축

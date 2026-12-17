@@ -13,6 +13,8 @@ import { applyTheme, parseTheme, THEME_KEY } from '../src/lib/theme'
 const WEB_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const css = fs.readFileSync(path.join(WEB_DIR, 'src', 'index.css'), 'utf8')
 const html = fs.readFileSync(path.join(WEB_DIR, 'index.html'), 'utf8')
+// 첫 적용 스크립트는 CSP(script-src 'self') 때문에 인라인이 아니라 public의 외부 파일이다.
+const themeInit = fs.readFileSync(path.join(WEB_DIR, 'public', 'theme-init.js'), 'utf8')
 
 let pass = 0
 let fail = 0
@@ -49,7 +51,8 @@ applyTheme('dark', root)
 check(root.dataset.theme === 'dark', '다크로 고정하면 data-theme="dark"')
 applyTheme('system', root)
 check(!('theme' in root.dataset), '★ 시스템으로 되돌리면 속성을 지운다(기기 설정 규칙이 고른다)')
-check(html.includes(`localStorage.getItem('${THEME_KEY}')`), '★ index.html의 첫 적용 스크립트가 같은 키를 읽는다')
+check(html.includes('<script src="/theme-init.js"></script>'), '★ index.html이 첫 적용 스크립트를 동기로 불러온다')
+check(themeInit.includes(`localStorage.getItem('${THEME_KEY}')`), '★ 첫 적용 스크립트가 같은 키를 읽는다')
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} theme: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

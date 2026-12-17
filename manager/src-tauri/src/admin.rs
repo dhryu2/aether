@@ -3,7 +3,8 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).build().into()
+    // 관리 토큰이 든 요청이므로 리다이렉트는 따라가지 않는다.
+    ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(2))).max_redirects(0).build().into()
 }
 
 fn get(port: u16, token: &str, path: &str) -> Result<Value, String> {
@@ -12,7 +13,8 @@ fn get(port: u16, token: &str, path: &str) -> Result<Value, String> {
         .header("Authorization", format!("Bearer {token}"))
         .call()
         .map_err(|e| e.to_string())?;
-    let body = r.body_mut().read_to_string().map_err(|e| e.to_string())?;
+    // 응답 크기 상한: 화면 목록과 상태는 작은 JSON이다.
+    let body = r.body_mut().with_config().limit(1 << 20).read_to_string().map_err(|e| e.to_string())?;
     serde_json::from_str(&body).map_err(|e| e.to_string())
 }
 
@@ -26,8 +28,8 @@ pub fn put_screens(port: u16, token: &str, screens: Vec<Value>) -> Result<(), St
         .header("Authorization", format!("Bearer {token}"))
         .header("Content-Type", "application/json")
         .send(json!({ "screens": screens }).to_string())
-        .map(|_| ())
         .map_err(|e| e.to_string())
+        .and_then(|r| if r.status().is_success() { Ok(()) } else { Err(format!("HTTP {}", r.status())) })
 }
 
 pub fn running_sessions(port: u16, token: &str) -> Result<u64, String> {

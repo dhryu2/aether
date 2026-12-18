@@ -115,6 +115,8 @@ console.log("\n[응답] 토큰은 쿠키로만");
   check(/HttpOnly/i.test(plain.headers["set-cookie"]?.[0] ?? ""), "Set-Cookie에 HttpOnly");
   const withToken = await login({ "x-aether-token-response": "1" });
   check(typeof withToken.json?.token === "string" && withToken.json.token.length > 10, "X-Aether-Token-Response: 1이면 token 포함");
+  const fromBrowser = await login({ "x-aether-token-response": "1", "sec-fetch-site": "same-origin" });
+  check(fromBrowser.status === 200 && fromBrowser.json?.token === undefined && fromBrowser.json?.refreshToken === undefined, "브라우저 요청(Sec-Fetch-Site)이면 머리글이 있어도 token 없음");
   const zero = await login({ "x-aether-token-response": "true" });
   check(zero.json?.token === undefined, "값이 정확히 1이 아니면 token 없음");
 }

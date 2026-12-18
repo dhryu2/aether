@@ -48,7 +48,8 @@ import type { SessionEffort, ImageRef, DocRef, UserImage, UserDoc, TextAttachmen
 import { isMediaRef, mediaPath, saveMedia } from "../sessions/sessionMedia";
 import { st } from "../i18n";
 import { parseIsolation } from "../sessions/isolation";
-import { PERMISSION_MODES } from "../../shared/http";
+import { PERMISSION_MODES, PERMISSION_RANK, type PermissionMode } from "../../shared/http";
+import { requireReauth } from "../auth/reauth";
 import { isHiddenSeq, RewindError, summarizeHiddenRanges } from "../sessions/rewind";
 import { AUTO_RESUME_TEXT_MAX } from "../sessions/autoResume";
 
@@ -143,6 +144,14 @@ function parseQuestionAnswers(
   return { answers: out };
 }
 
+/** 사람 승인 없이 명령을 실행하는 모드(자동·권한 무시)로 만들거나 바꿀 때는 비밀번호 재확인을 거친다. 막히면 응답을 이미 보냈고 false. */
+function reauthForUnattended(req: Request, res: Response, mode: PermissionMode): boolean {
+  if (PERMISSION_RANK[mode] < PERMISSION_RANK.auto) return true;
+  let pass = false;
+  requireReauth(req, res, () => { pass = true; });
+  return pass;
+}
+
 /**
  * 세션 생성.
  *
@@ -156,6 +165,7 @@ sessionsRouter.post("/", async (req: Request, res: Response) => {
   const { cwd, provider, model, resume, permissionMode, isolateWorkspace, name } = req.body ?? {};
   const wanted = typeof model === "string" ? model.trim() : "";
   if (permissionMode !== undefined && !PERMISSION_MODES.includes(permissionMode)) return res.status(400).json({ error: st("routes.sessions.permissionModeInvalid") });
+  if (permissionMode !== undefined && !reauthForUnattended(req, res, permissionMode)) return;
 
   // ── 형식 가드 — 프로세스를 띄우기 전에 걸러낸다(모양이 틀린 값은 물어볼 필요가 없다). ──
   if (wanted && !isWellFormedName(wanted)) return res.status(400).json({ error: st("routes.sessions.modelMalformed") });
@@ -538,16 +548,6 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
   }
 });
 
-/**
- * 잠든 세션 깨우기 — **모델에게는 아무것도 묻지 않는다.**
- *
- * 서버를 재시작하면 저장된 세션들은 프로세스 없이 메타만 복원된다(SessionManager.restoreFromDisk).
- * 그 상태에서는 모델 목록·슬래시 명령·승인 정책 조회가 전부 404다. 지금까지는 사용자가 메시지를 한 번
- * 보내야 세션이 깨어났는데, 그러려고 보내는 메시지는 대화 기록에 남고 토큰도 쓴다.
- *
- * 여기서 하는 일은 `getOrResume` 한 번이 전부다. 프로세스만 뜨고 턴은 소비되지 않으므로 토큰이 0이고,
- * 대화에도 아무것도 안 쌓인다(이어가기 안내 notice는 기존 resume 경로가 원래 남기던 것 그대로).
- * 이미 깨어 있으면 아무것도 하지 않고 성공으로 답한다(멱등).
 // 질문지 카드의 「건너뛰기」 — AI에게 아무것도 보내지 않고 열린 질문지만 닫는다.
 sessionsRouter.post("/:id/questionnaire/:questionnaireId/skip", async (req: Request, res: Response) => {
   const id = String(req.params.id);
@@ -569,6 +569,16 @@ sessionsRouter.post("/:id/questionnaire/:questionnaireId/skip", async (req: Requ
   }
 });
 
+/**
+ * 잠든 세션 깨우기 — **모델에게는 아무것도 묻지 않는다.**
+ *
+ * 서버를 재시작하면 저장된 세션들은 프로세스 없이 메타만 복원된다(SessionManager.restoreFromDisk).
+ * 그 상태에서는 모델 목록·슬래시 명령·승인 정책 조회가 전부 404다. 지금까지는 사용자가 메시지를 한 번
+ * 보내야 세션이 깨어났는데, 그러려고 보내는 메시지는 대화 기록에 남고 토큰도 쓴다.
+ *
+ * 여기서 하는 일은 `getOrResume` 한 번이 전부다. 프로세스만 뜨고 턴은 소비되지 않으므로 토큰이 0이고,
+ * 대화에도 아무것도 안 쌓인다(이어가기 안내 notice는 기존 resume 경로가 원래 남기던 것 그대로).
+ * 이미 깨어 있으면 아무것도 하지 않고 성공으로 답한다(멱등).
  */
 sessionsRouter.post("/:id/wake", async (req: Request, res: Response) => {
   const id = String(req.params.id);
@@ -725,6 +735,7 @@ sessionsRouter.post("/:id/permissions", async (req: Request, res: Response) => {
   const id = String(req.params.id);
   const mode = req.body?.permissionMode;
   if (!PERMISSION_MODES.includes(mode)) return res.status(400).json({ error: st("routes.sessions.permissionModeInvalid") });
+  if (!reauthForUnattended(req, res, mode)) return;
   const s = sessionManager.get(id);
   if (s) {
     try {

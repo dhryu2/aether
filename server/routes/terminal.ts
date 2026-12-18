@@ -25,6 +25,12 @@ const validClient = (v: unknown): v is string => typeof v === "string" && CLIENT
 function fail(res: Response, status: number, code: TerminalErrorCode, extra: object = {}) {
   return res.status(status).json({ error: st(`routes.terminal.${code}`), code, ...extra });
 }
+/** 재확인으로 참여하지 않은 기기의 요청을 막는다. 막았으면 true. */
+function notParticipant(req: Request, res: Response, run: { allows(d: string | undefined): boolean }): boolean {
+  if (run.allows(req.auth?.tokenId)) return false;
+  fail(res, 403, "not_participant");
+  return true;
+}
 const badRequest = (res: Response) => res.status(400).json({ error: st("routes.terminal.badRequest") });
 
 function blockedStatus(code: string): number {
@@ -47,6 +53,7 @@ terminalRouter.post("/:id/terminal", requireRemoteAllowed("remoteTerminal"), req
   if (!sessionManager.isOpenable(id)) return res.status(404).json({ error: st("routes.common.sessionNotFound") });
   try {
     const r = await sessionManager.enterTerminal(id, { clientId, cols, rows });
+    sessionManager.terminalRunOf(id)?.join(req.auth?.tokenId); // 재확인을 통과한 기기만 입력·크기·출력에 참여한다
     res.json({ ok: true, ...(r === "already" ? { already: true } : {}) });
   } catch (err) {
     replyFailure(res, err, id, "terminal.enter");
@@ -69,6 +76,7 @@ terminalRouter.post("/:id/terminal/input", requireRemoteAllowed("remoteTerminal"
   if (data.length > TERMINAL_LIMITS.inputMaxChars) return res.status(413).json({ error: st("routes.terminal.inputTooLarge") });
   const run = sessionManager.terminalRunOf(id);
   if (!run) return fail(res, 409, "terminal_inactive");
+  if (notParticipant(req, res, run)) return;
   const r = run.input(clientId, seq, data, claim === true);
   if ("gap" in r) return fail(res, 409, "input_gap", { expected: r.gap });
   res.status(204).end();
@@ -79,6 +87,7 @@ terminalRouter.post("/:id/terminal/resize", requireRemoteAllowed("remoteTerminal
   if (!validClient(clientId) || !inRange(cols, TERMINAL_LIMITS.cols) || !inRange(rows, TERMINAL_LIMITS.rows)) return badRequest(res);
   const run = sessionManager.terminalRunOf(String(req.params.id));
   if (!run) return fail(res, 409, "terminal_inactive");
+  if (notParticipant(req, res, run)) return;
   run.resize(clientId, cols, rows);
   res.status(204).end();
 });
@@ -98,6 +107,7 @@ terminalRouter.get("/:id/terminal/stream", requireRemoteAllowed("remoteTerminal"
   if (!validClient(clientId)) return badRequest(res);
   const run = sessionManager.terminalRunOf(String(req.params.id));
   if (!run) return fail(res, 409, "terminal_inactive");
+  if (notParticipant(req, res, run)) return;
   res.writeHead(200, SSE_HEADERS);
   res.flushHeaders?.();
   let closed = false;

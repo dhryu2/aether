@@ -51,7 +51,7 @@ export type TerminalPhase = "starting" | "running" | "stopping";
 export type TerminalBlockReason =
   | "busy" | "waiting" | "background" | "no_resume_key" | "archived" | "isolated" | "handoff"
   | "auto_resume" | "transitioning" | "limit" | "unavailable" | "history_unavailable" | "launch_failed";
-export type TerminalErrorCode = TerminalBlockReason | "terminal_active" | "terminal_inactive" | "input_gap";
+export type TerminalErrorCode = TerminalBlockReason | "terminal_active" | "terminal_inactive" | "input_gap" | "not_participant";
 export type TerminalErrorResponse = { error: string; code: TerminalErrorCode; expected?: number };
 export type TerminalStartRequest = { clientId: string; cols: number; rows: number };
 export type TerminalInputRequest = { clientId: string; seq: number; data: string; claim: boolean };

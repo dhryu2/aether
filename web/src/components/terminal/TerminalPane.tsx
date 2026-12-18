@@ -35,6 +35,8 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
   const narrowRef = useRef(s.isNarrow)
   const coarseRef = useRef(s.coarsePointer)
   const [reconnecting, setReconnecting] = useState(false)
+  const [needJoin, setNeedJoin] = useState(false)
+  const joinRef = useRef<(() => void) | null>(null)
   const [dropped, setDropped] = useState(false)
   const [ctrlOn, setCtrlOn] = useState(false)
   const [otherOwner, setOtherOwner] = useState(false)
@@ -284,12 +286,24 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
           es = null
           if (closed) return
           setReconnecting(true)
-          cancelRetry = reconnectAfterRefresh(backoff, connect) // 액세스 쿠키 만료 대비로 갱신을 기다린 뒤 다시 연다
+          cancelRetry = reconnectAfterRefresh(backoff, () => {
+            // 이 기기가 참여자가 아니면 재시도를 멈추고 직접 연결하게 한다.
+            void api.terminalStreamDenied(sessionId, clientId).then((denied) => {
+              if (closed) return
+              if (denied) { setReconnecting(false); setNeedJoin(true) } else connect()
+            })
+          }) // 액세스 쿠키 만료 대비로 갱신을 기다린 뒤 다시 연다
           backoff = Math.min(Math.round(backoff * 1.8), 10000)
         },
       })
     }
     connect()
+    // 참여 요청(재확인 창은 req()가 띄운다)이 성공하면 스트림을 다시 연다.
+    const join = () => {
+      const { cols, rows } = term
+      void api.startTerminal(sessionId, clientId, cols, rows).then(() => { setNeedJoin(false); backoff = 600; connect() }).catch(() => {})
+    }
+    joinRef.current = join
 
     // 이 기기에서 스위치를 눌러 들어왔거나 포커스가 비어 있을 때만 가져온다. 다른 칸·다른 입력란을 쓰는 중이면 뺏지 않는다.
     const active = document.activeElement
@@ -310,6 +324,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       clearTimeout(droppedTimer)
       clearTimeout(pasteTimer)
       keyRef.current = null
+      joinRef.current = null
       host.removeEventListener('keydown', onKeydown, true)
       host.removeEventListener('paste', touch, true)
       host.removeEventListener('compositionend', touch, true)
@@ -370,12 +385,17 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       {s.coarsePointer && (
         <TerminalKeys ctrlOn={ctrlOn} onKey={(k) => keyRef.current?.key(k)} onCtrl={() => keyRef.current?.ctrl()} onPaste={() => keyRef.current?.paste()} />
       )}
-      {(reconnecting || pasteDenied || dropped) && (
+      {(reconnecting || needJoin || pasteDenied || dropped) && (
         <div
           className="flex flex-col items-center"
           style={{ position: 'absolute', top: 8, left: '50%', transform: 'translateX(-50%)', zIndex: 1, gap: 6, pointerEvents: 'none', maxWidth: 'calc(100% - 16px)' }}
         >
           {reconnecting && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.reconnecting')}</div>}
+          {needJoin && (
+            <div className="flex items-center" style={{ ...pill, gap: 8, background: C.fill, color: C.label2, pointerEvents: 'auto' }}>
+              <Button tone="gray" height={s.coarsePointer ? 44 : 28} paddingX={10} fontSize={12} onClick={() => joinRef.current?.()}>{t('session.terminal.join')}</Button>
+            </div>
+          )}
           {pasteDenied && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.pasteDenied')}</div>}
           {dropped && (
             <div role="status" className="flex items-center" style={{ ...pill, gap: 6, background: C.attnSoft, color: C.attn }}>

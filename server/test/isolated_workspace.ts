@@ -243,6 +243,17 @@ check(!leftover.trim(), "폐기 후 aether/ 브랜치도 지운다", leftover);
     leftoverClean = "error";
   }
   check(!leftoverClean.trim(), "삭제 후 aether/ 브랜치가 없다", leftoverClean);
+
+  // 메타의 cwd가 관리 경계 밖이면 반영하지 않는다.
+  const outId = "cccccccc-dddd-4eee-8fff-aaaaaaaaaaaa";
+  const outside = fs.mkdtempSync(path.join(os.tmpdir(), "aether-iso-outside-"));
+  fs.writeFileSync(path.join(outside, "evil.txt"), "EVIL");
+  writeDisk(outId, outside);
+  sessionManager.restoreFromDisk();
+  let outErr = false;
+  try { sessionManager.applyWorkspace(outId); } catch { outErr = true; }
+  check(outErr && !fs.existsSync(path.join(source, "evil.txt")), "관리 경계 밖 복사본은 반영을 거절한다");
+  fs.rmSync(outside, { recursive: true, force: true });
 }
 
 // git 프로그램이 없는 컴퓨터 — PATH를 빈 폴더로 바꿔 흉내 낸다. 끝나면 반드시 되돌린다.

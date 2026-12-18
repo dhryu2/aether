@@ -4,7 +4,7 @@ use objc2_service_management::SMAppService;
 
 pub fn register_once() {
     // 시험용 설정 폴더를 쓰는 동안은 이 맥의 로그인 항목을 건드리지 않는다
-    if std::env::var_os("AETHER_APP_BASE").is_some() {
+    if cfg!(debug_assertions) && std::env::var_os("AETHER_APP_BASE").is_some() {
         return;
     }
     let dir = config_dir();

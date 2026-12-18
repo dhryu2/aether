@@ -5,8 +5,23 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { appPaths } from "./setup/paths";
 
 const here = path.dirname(fileURLToPath(import.meta.url)); // .../aether/server
+
+// 시험·실험 파일을 직접 실행하면 데이터 폴더 지정이 빠져 운영 server/data에 쓰게 된다. 그래서 새 임시 폴더를 쓰게 하고,
+//   환경변수에 적어 그 파일이 띄우는 서버도 같은 폴더를 물려받게 한다. scripts/는 운영 도구라 넣지 않는다.
+//   설정 파일을 읽기 전에 판정한다(시험이 운영 설정 파일을 읽지 않게 하려는 것).
+const entry = process.argv[1] ? path.resolve(process.argv[1]) : "";
+// spikes는 위치와 상관없이 폴더 이름으로 가린다.
+const sandboxed = entry.startsWith(path.join(here, "test") + path.sep) || path.dirname(entry).split(path.sep).includes("spikes");
+if (sandboxed && !process.env.AETHER_DATA_DIR?.trim()) {
+  process.env.AETHER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "aether-test-"));
+}
+// 시험이 운영 앱에게서 물려받은 운영 설정 파일 경로는 무시한다.
+if (sandboxed && process.env.AETHER_CONFIG?.trim() && path.resolve(process.env.AETHER_CONFIG.trim()) === path.resolve(appPaths().configFile)) {
+  delete process.env.AETHER_CONFIG;
+}
 
 // ── 설정 파일(선택) ──
 //   AETHER_CONFIG가 가리키는 JSON을 부팅 때 한 번만 읽는다. 우선순위: 환경변수 > 설정 파일 > 기본값.
@@ -125,15 +140,6 @@ const PROJECT_ROOT = path.resolve(
       .find(Boolean) ?? os.homedir(),
   ),
 );
-
-// 시험·실험 파일을 직접 실행하면 데이터 폴더 지정이 빠져 운영 server/data에 쓰게 된다. 그래서 새 임시 폴더를 쓰게 하고,
-//   환경변수에 적어 그 파일이 띄우는 서버도 같은 폴더를 물려받게 한다. scripts/는 운영 도구라 넣지 않는다.
-const entry = process.argv[1] ? path.resolve(process.argv[1]) : "";
-// spikes는 위치와 상관없이 폴더 이름으로 가린다.
-const sandboxed = entry.startsWith(path.join(here, "test") + path.sep) || path.dirname(entry).split(path.sep).includes("spikes");
-if (sandboxed && !process.env.AETHER_DATA_DIR?.trim()) {
-  process.env.AETHER_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "aether-test-"));
-}
 
 // 데이터 폴더·DB 경로는 부팅 때 한 번 정하는 고정값이다(원래 동작). errorDir만 환경변수 원문을 다시 본다.
 const DATA_DIR_RAW = envStr("AETHER_DATA_DIR", "dataDir", true);

@@ -5,6 +5,7 @@
 # 기본은 임시 서명(ad-hoc)이다. 배포용이 아니다(Gatekeeper가 막고, 빌드마다 앱 신원이 바뀌어 권한을 다시 묻는다).
 # 환경: AETHER_SIGN_IDENTITY(선택) = 서명 인증서 이름, AETHER_SIGN_KEYCHAIN(선택) = 그 인증서가 든 키체인 경로.
 #       같은 인증서로 서명하면 다시 빌드해도 앱 신원이 같아 macOS 권한이 유지된다.
+#       AETHER_HARDENED_RUNTIME=0(선택) = 강화된 런타임을 끈다. 기본은 켜짐이다(--options runtime과 entitlements로 서명해 DYLD_* 환경 변수 주입을 막는다).
 set -euo pipefail
 export PATH="$HOME/.cargo/bin:$PATH"
 export COPYFILE_DISABLE=1
@@ -29,7 +30,18 @@ rm -rf "$DEST/Aether.app/Contents/Resources/core/bin"  # pkg 전용(삭제·업�
 cp "$REPO/manager/src-tauri/resources/apply-update.sh" "$DEST/Aether.app/Contents/Resources/apply-update.sh"  # 서명 전에 넣는다
 chmod 755 "$DEST/Aether.app/Contents/Resources/apply-update.sh"
 
-codesign --force --deep --sign "${AETHER_SIGN_IDENTITY:--}" ${AETHER_SIGN_KEYCHAIN:+--keychain "$AETHER_SIGN_KEYCHAIN"} "$DEST/Aether.app"
+SIGN=(codesign --force --sign "${AETHER_SIGN_IDENTITY:--}")
+[ -z "${AETHER_SIGN_KEYCHAIN:-}" ] || SIGN+=(--keychain "$AETHER_SIGN_KEYCHAIN")
+if [ "${AETHER_HARDENED_RUNTIME:-1}" != 0 ]; then
+  # 강화된 런타임은 안쪽 실행 파일(번들 node, node-pty의 .node 애드온과 도우미)을 먼저 같은 옵션으로 서명해야 한다. --deep으로는 entitlements가 안쪽에 퍼지지 않는다.
+  HARD=(--options runtime --entitlements "$REPO/manager/src-tauri/entitlements.plist")
+  while IFS= read -r f; do
+    if file -b "$f" | grep -q '^Mach-O'; then "${SIGN[@]}" "${HARD[@]}" "$f"; fi
+  done < <(find "$DEST/Aether.app/Contents/Resources/core" -type f \( -perm -u+x -o -name '*.node' -o -name '*.dylib' \))
+  "${SIGN[@]}" "${HARD[@]}" "$DEST/Aether.app"
+else
+  "${SIGN[@]}" --deep "$DEST/Aether.app"
+fi
 codesign --verify --deep "$DEST/Aether.app"
 echo "완료: $DEST/Aether.app"
 du -sh "$DEST/Aether.app" | sed 's/^/  /'

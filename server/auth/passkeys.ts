@@ -126,6 +126,12 @@ export function deletePasskey(id: string): boolean {
   return true;
 }
 
+/** 등록된 패스키를 전부 지운다(비밀번호 변경·초기화·전체 로그아웃). 파일이 깨져 있어도 지운다. 실패하면 throw. */
+export function deleteAllPasskeys(dir: string = config.dataDir): void {
+  fs.rmSync(path.join(dir, "auth-passkeys.json"), { force: true });
+  challenges.clear();
+}
+
 // ---------- challenge ----------
 type Kind = "register" | "login" | "reauth";
 type Challenge = { challenge: string; expiresAt: number; kind: Kind; rpId: string; origin: string; tokenId?: string; name?: string };

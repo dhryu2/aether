@@ -18,6 +18,7 @@ const { projectRouter } = await import("../routes/project");
 const { terminalRouter } = await import("../routes/terminal");
 const { providerCredentialsRouter } = await import("../routes/providerCredentials");
 const { presenceRouter } = await import("../routes/presence");
+const { sessionsRouter } = await import("../routes/sessions");
 
 let failed = 0;
 async function ok(name: string, fn: () => Promise<void> | void) {
@@ -32,6 +33,7 @@ app.use("/api/project", projectRouter);
 app.use("/api/sessions", terminalRouter);
 app.use("/api/provider-credentials", providerCredentialsRouter);
 app.use("/api/presence", presenceRouter);
+app.use("/api/sessions", sessionsRouter);
 const server = http.createServer(app);
 await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
 const port = (server.address() as { port: number }).port;
@@ -91,6 +93,33 @@ try {
       const r = await call(m, p, { body: {} });
       assert.notStrictEqual(r.json?.code, "reauth_required", `${m} ${p}`);
     }
+  });
+
+  // 사람 승인 없이 실행하는 권한 모드(자동·권한 무시)는 만들거나 바꿀 때 재확인이 필요하다. 수동·편집 자동 수락은 제외.
+  cfg.authMode = "password";
+  clearReauth();
+  await ok("자동·권한 무시 모드로 바꾸거나 만들려면 재확인이 필요하다", async () => {
+    for (const mode of ["auto", "full"]) {
+      const change = await call("POST", "/api/sessions/x/permissions", { body: { permissionMode: mode } });
+      assert.strictEqual(change.json?.code, "reauth_required", `변경 ${mode}`);
+      const create = await call("POST", "/api/sessions", { body: { cwd: "/repo/alpha", permissionMode: mode } });
+      assert.strictEqual(create.json?.code, "reauth_required", `생성 ${mode}`);
+    }
+    for (const mode of ["manual", "edits"]) {
+      const r = await call("POST", "/api/sessions/x/permissions", { body: { permissionMode: mode } });
+      assert.notStrictEqual(r.json?.code, "reauth_required", `수동·편집 ${mode}`);
+    }
+  });
+  grantReauth("t1");
+  await ok("재확인 뒤에는 자동·권한 무시 모드 변경이 재확인에 막히지 않는다", async () => {
+    const r = await call("POST", "/api/sessions/x/permissions", { body: { permissionMode: "full" } });
+    assert.notStrictEqual(r.json?.code, "reauth_required");
+  });
+  clearReauth();
+  cfg.authMode = "off";
+  await ok("off 모드는 권한 모드 변경에 재확인을 요구하지 않는다", async () => {
+    const r = await call("POST", "/api/sessions/x/permissions", { body: { permissionMode: "full" } });
+    assert.notStrictEqual(r.json?.code, "reauth_required");
   });
 
   cfg.remoteShellCommands = false;

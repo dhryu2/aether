@@ -90,6 +90,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:splitPane", file: path.join(TEST_DIR, "..", "..", "web", "test", "splitPane.test.ts") },
   { name: "web:clientMessageId", file: path.join(TEST_DIR, "..", "..", "web", "test", "clientMessageId.test.ts") },
   { name: "web:markdownHighlight", file: path.join(TEST_DIR, "..", "..", "web", "test", "markdownHighlight.test.ts") },
+  { name: "web:markdownLinks", file: path.join(TEST_DIR, "..", "..", "web", "test", "markdownLinks.test.ts") },
   { name: "web:composerBlocks", file: path.join(TEST_DIR, "..", "..", "web", "test", "composerBlocks.test.ts") },
   { name: "web:chatBasics", file: path.join(TEST_DIR, "..", "..", "web", "test", "chatBasics.test.ts") },
   { name: "web:staleGuard", file: path.join(TEST_DIR, "..", "..", "web", "test", "staleGuard.test.ts") },
@@ -134,6 +135,9 @@ for (const e of EXTRA_SUITES) {
   runs.push({ name: e.name, file: e.file, env: {} });
 }
 
+// 운영 앱이 물려준 AETHER_*(설정 파일 경로·인증 방식 등)가 시험에 새지 않게 뺀다.
+const cleanEnv = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("AETHER_")));
+
 const results: { name: string; ok: boolean; ms: number; out: string }[] = [];
 for (const run of runs) {
   // 스위트마다 새 임시 데이터 디렉터리 — 서로의 세션·검색 인덱스를 보지 않게(교차 오염 방지).
@@ -141,7 +145,7 @@ for (const run of runs) {
   const t0 = Date.now();
   const r = spawnSync(process.execPath, ["--import", "tsx", run.file], {
     encoding: "utf8",
-    env: { ...process.env, AETHER_DATA_DIR: dataDir, ...run.env },
+    env: { ...cleanEnv, AETHER_DATA_DIR: dataDir, ...run.env },
   });
   const ms = Date.now() - t0;
   const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;

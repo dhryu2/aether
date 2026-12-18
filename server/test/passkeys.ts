@@ -328,6 +328,30 @@ try {
     check(fs.readFileSync(passkeyFile, "utf8") === "{ not json", "깨진 파일을 덮어쓰지 않았다");
   }
 
+  console.log("\n[패스키 삭제] 비밀번호 변경·초기화·전체 로그아웃이면 등록된 패스키가 모두 지워진다");
+  {
+    const { savePasswordHash } = await import("../auth/passwordHash");
+    const restore = () => savePasswordHash(bcrypt.hashSync(PW, 4)); // 명령줄 초기화(--reset-password)가 부르는 저장 함수
+    const cases: [string, (h: Record<string, string>) => Promise<unknown>][] = [
+      ["비밀번호 변경", async (h) => { await call("POST", "/api/auth/password", h, { current: PW, next: "example-pass-N3" }); restore(); }],
+      ["비밀번호 초기화", async () => restore()],
+      ["다른 기기 모두 로그아웃", (h) => call("POST", "/api/auth/devices/sign-out-others", h)],
+    ];
+    for (const [label, act] of cases) {
+      fs.rmSync(passkeyFile, { force: true });
+      const h = await device();
+      const a = authenticator();
+      check((await register(h, a, "doomed")).ver.status === 200, `${label}: 패스키 등록`);
+      const opt = await call("POST", "/api/auth/passkey/login/options", {}, {}); // 삭제 전에 받아 둔 challenge
+      await act(h);
+      check(!fs.existsSync(passkeyFile), `${label}: 패스키 파일이 지워졌다`);
+      const stale = await call("POST", "/api/auth/passkey/login/verify", {}, { challengeId: opt.json.challengeId, credential: a.get(opt.json.options.challenge) });
+      check(stale.status === 401, `${label}: 받아 둔 challenge로 패스키 로그인은 거절`, String(stale.status));
+      check((await loginWith(a)).status === 401, `${label}: 새 패스키 로그인도 거절`);
+    }
+    check((await pwLogin()).status === 200, "비밀번호 로그인은 그대로 된다");
+  }
+
   console.log("\n[입구] 허용 로그인 밖이면 공개 경로 403 (12)");
   {
     cfg.allowedLogins = ["alice@example.com"];
@@ -339,6 +363,20 @@ try {
     ]);
     check(rs.every((r) => r.status === 403), "12 status·options·verify 모두 403", rs.map((r) => r.status).join(","));
     cfg.allowedLogins = [];
+  }
+
+  console.log("\n[옵션 요청 제한] 로그인 options를 분당 60번을 넘게 부르면 429 (맨 끝에서 시계를 옮겨 쓴다)");
+  {
+    const realNow = Date.now;
+    Date.now = () => realNow() + 10 * 60 * 1000; // 앞선 호출의 분당 창을 넘긴다
+    let last = await call("POST", "/api/auth/passkey/login/options", {}, {});
+    for (let i = 1; i < 60; i++) last = await call("POST", "/api/auth/passkey/login/options", {}, {});
+    check(last.status !== 429, "60번째까지는 제한에 걸리지 않는다", String(last.status));
+    const over = await call("POST", "/api/auth/passkey/login/options", {}, {});
+    check(over.status === 429, "61번째는 429", String(over.status));
+    Date.now = () => realNow() + 12 * 60 * 1000;
+    check((await call("POST", "/api/auth/passkey/login/options", {}, {})).status !== 429, "1분이 지나면 다시 받는다");
+    Date.now = realNow;
   }
 } finally {
   server.close();

@@ -18,6 +18,7 @@ import { config } from "../config";
 import { FailureTracker } from "../providers/failureTracking";
 import { closeAllLiveStreams, closeLiveStreamsFor } from "./liveStreams";
 import { clearReauth } from "./reauth";
+import { deleteAllPasskeys } from "./passkeys";
 
 const failures = new FailureTracker();
 const BCRYPT_SHAPE = /^\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}$/;
@@ -133,6 +134,7 @@ export function revokeTokenId(key: string, exp: number): void {
 
 /** 세대 값을 새로 만들어 모든 토큰을 무효로 한다(기기 기록도 비워진다). */
 export function revokeAllTokens(): void {
+  deleteAllPasskeys(); // 패스키는 비밀번호 없이 로그인하는 길이라 함께 지운다
   freshState();
   closeAllLiveStreams();
   clearReauth();
@@ -226,6 +228,7 @@ export function isValidNewPassword(v: unknown): v is string {
  * 반대 순서면 세대 쓰기 실패 뒤 파일 삭제로 옛 토큰이 살아날 길이 남는다.
  */
 export function savePasswordHash(hash: string, dir: string = config.dataDir): void {
+  deleteAllPasskeys(dir); // 패스키는 비밀번호 없이 로그인하는 길이라 함께 지운다(실패하면 비밀번호도 바꾸지 않는다)
   freshState(dir);
   atomicWrite(storeFile(dir), JSON.stringify({ hash }));
   closeAllLiveStreams();

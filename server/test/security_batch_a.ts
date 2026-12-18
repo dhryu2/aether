@@ -77,6 +77,17 @@ try {
     server.close();
   }
 
+  console.log("\n[발급] 서명 도중 비밀번호가 바뀌어도 새 키로 토큰이 나가지 않는다");
+  {
+    const { issueSession, rotateRefresh, verifySession } = await import("../auth/jwt");
+    const { savePasswordHash } = await import("../auth/passwordHash");
+    const pending = issueSession();
+    savePasswordHash(HASH_A); // 발급이 시작된 직후 비밀번호가 바뀐 경우를 흉내 낸다
+    const s = await pending;
+    check(!(await verifySession(s.access)), "옛 키로 서명한 액세스 토큰은 통과하지 못한다");
+    check((await rotateRefresh(s.refresh)).kind === "invalid", "리프레시 토큰도 새 키로 나가지 않아 회전되지 않는다");
+  }
+
   console.log("\n[지식툴 창구] 인증·출처 검사가 본문 읽기보다 먼저다");
   {
     const { openKnowledgeBridge } = await import("../providers/knowledgeBridge");

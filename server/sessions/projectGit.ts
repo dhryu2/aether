@@ -64,7 +64,7 @@ export async function readProjectGitStatus(cwd: string): Promise<GitStatus> {
     soft(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--relative", "--"]),
     soft(["branch", "--show-current"]),
     soft(["rev-list", "--left-right", "--count", "@{u}...HEAD"]),
-    soft(["log", "-n", "10", "--format=%H%x1f%h%x1f%s%x1f%ct%x1f%an"]),
+    soft(["log", "--no-show-signature", "-n", "10", "--format=%H%x1f%h%x1f%s%x1f%ct%x1f%an"]),
   ]);
   const un = parseNumstat(numUnstaged ?? "");
   const st = parseNumstat(numStaged ?? "");

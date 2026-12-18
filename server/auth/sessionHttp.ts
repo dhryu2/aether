@@ -31,8 +31,12 @@ export function clearSessionCookies(req: Request, res: Response): void {
   res.clearCookie(REFRESH_COOKIE, refresh);
 }
 
-/** 로그인·변경 응답에 토큰을 싣기를 요청했는가. 기본은 쿠키만 굽는다(스크립트가 토큰을 읽을 일이 없다). */
-export const wantsToken = (req: Request): boolean => req.get(TOKEN_RESPONSE_HEADER) === "1";
+/**
+ * 로그인·변경 응답에 토큰을 싣기를 요청했는가. 기본은 쿠키만 굽는다(스크립트가 토큰을 읽을 일이 없다).
+ * 브라우저가 보낸 요청(Origin·Sec-Fetch-Site 머리글)이나 리프레시 쿠키가 실린 요청에는 머리글이 있어도 싣지 않는다 — 페이지 스크립트가 토큰을 얻는 길을 막는다.
+ */
+export const wantsToken = (req: Request): boolean =>
+  req.get(TOKEN_RESPONSE_HEADER) === "1" && !req.get("origin") && !req.get("sec-fetch-site") && !req.cookies?.[REFRESH_COOKIE];
 
 export function tokenBody(req: Request, tokens: { access: string; refresh?: string }): ChangePasswordResponse {
   return wantsToken(req) ? { ok: true, token: tokens.access, ...(tokens.refresh ? { refreshToken: tokens.refresh } : {}) } : { ok: true };

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- 번들 node(V8)가 실행 중에 코드를 만든다 -->
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <!-- 서명이 다른 node-pty 네이티브 애드온(.node)을 불러온다 -->
+  <key>com.apple.security.cs.disable-library-validation</key>
+  <true/>
+  <!-- DYLD_* 환경 변수 주입을 막는 것이 목적이므로 allow-dyld-environment-variables는 넣지 않는다 -->
+</dict>
+</plist>

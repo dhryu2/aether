@@ -109,17 +109,18 @@ try {
 
   console.log("\n[유예창] 방금 쓴 리프레시 토큰의 재요청");
   const g = await refresh(jar(undefined, r1));
-  check(g.status === 200 && !!cookie(g, "aether_session") && !!cookie(g, "aether_refresh"), "3 직전 토큰 재요청은 200, 액세스와 현재 리프레시 쿠키를 준다");
-  check(valueOf(g, "aether_refresh") !== r1 && (await tokenClaims(valueOf(g, "aether_refresh")))?.jti === (await tokenClaims(r2))?.jti, "3 유예가 준 리프레시는 현재 세대 토큰과 같은 번호다");
+  check(g.status === 200 && !!cookie(g, "aether_session") && !cookie(g, "aether_refresh"), "3 직전 토큰 재요청은 200, 액세스 쿠키만 주고 리프레시 쿠키는 주지 않는다");
   const gh = await refresh({ "X-Aether-Refresh-Token": r1, "X-Aether-Token-Response": "1" });
-  check(gh.status === 200 && typeof gh.json?.refreshToken === "string", "3 유예 응답 본문에도 refreshToken이 있다");
+  check(gh.status === 200 && typeof gh.json?.token === "string" && gh.json?.refreshToken === undefined, "3 유예 응답 본문에는 token만 있고 refreshToken은 없다");
+  const viaCookie = await refresh({ ...jar(undefined, r2), "X-Aether-Token-Response": "1" });
+  check(viaCookie.status === 200 && viaCookie.json?.token === undefined && viaCookie.json?.refreshToken === undefined, "3 리프레시 쿠키로 온 요청은 토큰 머리글이 있어도 본문에 토큰을 싣지 않는다");
   check((await protectedStatus(jar(valueOf(g, "aether_session")))) === 200, "3 유예로 받은 액세스도 통과");
   const l2 = await login();
   const ra = valueOf(l2, "aether_refresh");
   const [p1, p2] = await Promise.all([refresh(jar(undefined, ra)), refresh(jar(undefined, ra))]);
-  const jtis = await Promise.all([p1, p2].map(async (x) => (await tokenClaims(valueOf(x, "aether_refresh")))?.jti));
-  check(p1.status === 200 && p2.status === 200 && !!jtis[0] && jtis[0] === jtis[1] && stateOf().sessions[tokenKey((await tokenClaims(ra))!.sid)]?.gen === 2, "3 같은 토큰의 동시 요청 둘은 모두 200, 같은 현재 리프레시를 받고 회전은 한 번뿐", `${p1.status},${p2.status}`);
-  const winner = valueOf(p1, "aether_refresh");
+  const withRefresh = [p1, p2].filter((x) => !!cookie(x, "aether_refresh"));
+  check(p1.status === 200 && p2.status === 200 && withRefresh.length === 1 && stateOf().sessions[tokenKey((await tokenClaims(ra))!.sid)]?.gen === 2, "3 같은 토큰의 동시 요청 둘은 모두 200, 리프레시는 회전한 쪽만 받고 회전은 한 번뿐", `${p1.status},${p2.status}`);
+  const winner = valueOf(withRefresh[0]!, "aether_refresh");
   check((await refresh(jar(undefined, winner))).status === 200, "3 동시 요청 뒤 새 리프레시 토큰은 계속 쓸 수 있다");
 
   console.log("\n[재사용] 유예가 지난 옛 리프레시 토큰");
@@ -153,23 +154,20 @@ try {
   check(late.status === 401 && late.json?.code === "refresh_reuse", "4 유예 시간이 지난 직전 토큰은 재사용");
   check((await protectedStatus(jar(valueOf(rotC, "aether_session")))) === 401 && (await refresh(jar(undefined, valueOf(rotC, "aether_refresh")))).status === 401, "4 그 기기의 최신 액세스·리프레시도 모두 거부");
 
-  console.log("\n[응답 유실] 회전 응답을 못 받아도 유예가 현재 토큰을 다시 준다");
+  console.log("\n[응답 유실] 유예는 액세스 토큰만 준다 — 현재 리프레시 토큰은 다시 주지 않는다");
   {
     const lx = await login();
     const keyX = tokenKey((await tokenClaims(valueOf(lx, "aether_session")))!.sid);
     const x0 = valueOf(lx, "aether_refresh");
     await refresh(jar(undefined, x0)); // 이 회전 응답은 버린다(gen 2)
-    const gx = await refresh(jar(undefined, x0)); // 유예: 현재(gen 2) 토큰을 다시 받는다
-    const x2 = valueOf(gx, "aether_refresh");
-    check(gx.status === 200 && !!x2, "12 유예 재요청이 리프레시 쿠키를 준다");
+    const gx = await refresh(jar(undefined, x0)); // 유예: 액세스만 받는다
+    check(gx.status === 200 && !!cookie(gx, "aether_session") && !cookie(gx, "aether_refresh"), "12 유예 재요청은 액세스 쿠키만 준다");
+    check((await protectedStatus(jar(valueOf(gx, "aether_session")))) === 200, "12 유예로 받은 액세스가 통과한다");
     const stx = JSON.parse(fs.readFileSync(stateFile, "utf8"));
     stx.sessions[keyX].prevUntil = Math.floor(Date.now() / 1000) - 1; // 유예 시간이 지난 것으로 만든다
     fs.writeFileSync(stateFile, JSON.stringify(stx));
-    const nx = await refresh(jar(undefined, x2));
-    check(nx.status === 200 && stateOf().sessions[keyX]?.gen === 3, "12 유예가 준 토큰으로 유예 뒤에 갱신해도 200이고 기기는 살아 있다");
-    check((await protectedStatus(jar(valueOf(nx, "aether_session")))) === 200, "12 그 기기의 액세스가 통과한다");
     const oldX = await refresh(jar(undefined, x0));
-    check(oldX.status === 401 && oldX.json?.code === "refresh_reuse", "12 유예창 밖 진짜 옛 토큰은 여전히 refresh_reuse");
+    check(oldX.status === 401 && oldX.json?.code === "refresh_reuse", "12 유예가 지난 옛 토큰은 refresh_reuse");
   }
 
   console.log("\n[업그레이드] 옛 형식 토큰·기록");

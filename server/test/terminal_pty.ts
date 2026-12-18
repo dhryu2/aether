@@ -370,6 +370,11 @@ const mirrorOf = (run: unknown) => (run as { term: any }).term;
   h.sent.length = 0;
   emit(big);
   check(!h.sent.some((r) => r.op === "pause"), "거울 압력: 입력 뒤 2초는 다시 멈추지 않는다");
+  for (let i = 0; i < 3; i++) emit(big); // 쌓인 양이 절대 상한(16M)을 넘는다
+  check(h.sent.some((r) => r.op === "pause"), "거울 압력: 입력 직후여도 절대 상한을 넘으면 pause");
+  h.sent.length = 0;
+  run.input("v1", 2, "q", false);
+  check(!h.sent.some((r) => r.op === "resume"), "거울 압력: 절대 상한을 넘은 동안은 입력이 와도 resume하지 않는다");
 }
 {
   // 입력 순번

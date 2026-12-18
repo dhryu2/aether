@@ -94,6 +94,8 @@ check(!verifySignature(sample, "!!!", pub) && !verifySignature(sample, "", "not-
   const st = await settled(m.inst);
   check(st.phase === "installing" && st.version === "0.0.3", "설치 단계까지 간다", st);
   check(fs.readFileSync(path.join(m.updatesDir, "Aether-update.exe")).equals(payload), "받은 파일 내용이 같다");
+  const sumFile = path.join(m.updatesDir, "Aether-update.exe.sha256");
+  check(fs.readFileSync(sumFile, "utf8") === sha(payload) && (fs.statSync(sumFile).mode & 0o777) === 0o600, "서명 검증한 해시를 0600 파일로 남긴다");
   check(m.handoffs[0] === "Aether-update.exe:0.0.3:true", "검사가 끝난 고정 이름 파일을 넘긴다", m.handoffs);
   check(m.inst.cancel() === false, "설치 단계에서는 취소할 수 없다");
   await new Promise((r) => setTimeout(r, 900));
@@ -255,17 +257,19 @@ if (process.platform === "darwin") {
   await handoffMac(ok.dmg, "0.0.9", ok.conf, ok.core);
   for (const k of Object.keys(leaked)) delete process.env[k];
   check(fs.existsSync(path.join(ok.conf, "update", "Aether.app", "Contents", "MacOS", "Aether")), "맥: 대기 폴더에 새 앱이 복사된다");
-  check(fs.existsSync(ok.record) && fs.readFileSync(ok.record, "utf8").trim() === `--detach|${ok.conf}|0.0.9|Aether.app`, "맥: 교체 스크립트에 인자·설정 폴더·버전을 넘긴다", fs.existsSync(ok.record) && fs.readFileSync(ok.record, "utf8"));
+  check(fs.existsSync(ok.record) && fs.readFileSync(ok.record, "utf8").trim() === `--detach|${ok.conf}|0.0.9|Aether.app\nAether.app.cdhash`, "맥: 교체 스크립트에 인자·설정 폴더·버전을 넘긴다", fs.existsSync(ok.record) && fs.readFileSync(ok.record, "utf8"));
   const names = fs.readFileSync(`${ok.record}.env`, "utf8").split("\n").map((l) => l.split("=")[0]);
   check(!names.some((k) => k.startsWith("AETHER_UPDATE_") && k !== "AETHER_UPDATE_VERSION") && names.includes("AETHER_APP_BASE"), "맥: 교체 스크립트 환경에 시험용 재정의 변수가 없다", names);
   check(fs.readFileSync(`${ok.record}.path`, "utf8").trim() === "/usr/bin:/bin:/usr/sbin:/sbin", "맥: 교체 스크립트의 PATH는 시스템 경로로 고정된다");
+  const cdFile = path.join(ok.conf, "update", "Aether.app.cdhash");
+  check(/^[0-9a-f]{40,}$/.test(fs.readFileSync(cdFile, "utf8")) && (fs.statSync(cdFile).mode & 0o777) === 0o600, "맥: 대기 앱의 CDHash를 0600 파일로 남긴다");
   check((fs.statSync(path.join(ok.conf, "update")).mode & 0o777) === 0o700, "맥: 대기 폴더는 이 사용자만 쓴다");
   check(mounts() === before, "맥: dmg 마운트가 남지 않는다");
 
   const bad = scenario("mac-bad", true);
   let err = false;
   await handoffMac(bad.dmg, "0.0.9", bad.conf, bad.core).catch(() => { err = true; });
-  check(err && !fs.existsSync(bad.record) && !fs.existsSync(path.join(bad.conf, "update", "Aether.app")), "맥: 서명이 망가진 앱이면 교체 스크립트를 부르지 않고 실패한다");
+  check(err && !fs.existsSync(bad.record) && !fs.existsSync(path.join(bad.conf, "update", "Aether.app")) && !fs.existsSync(path.join(bad.conf, "update", "Aether.app.cdhash")), "맥: 서명이 망가진 앱이면 교체 스크립트를 부르지 않고 실패한다");
   check(mounts() === before, "맥: 실패해도 마운트가 남지 않는다");
 }
 

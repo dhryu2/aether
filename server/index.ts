@@ -130,6 +130,11 @@ const staticAddon = createStaticAddon({ enabled: config.serveStatic, rootDir: ()
 if (config.helmet) app.use(helmet(staticAddon.helmetOptions()));
 if (config.compression) app.use(sseSafeCompression()); // 기본 ON, SSE는 자동 제외
 app.use(cookieParser());
+// /api 응답은 기본 캐시 금지. 검사·인증이 돌려보내는 401·403에도 붙도록 가장 앞에 둔다. 첨부 이미지(sessions)와 SSE(stream)는 뒤에서 자기 값으로 덮어쓴다.
+app.use("/api", (_req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  next();
+});
 // 브라우저 요청 검사. 인증·파서 앞에서 한다. 모든 모드에서 Host 이름과 Origin을 본다(별도 도메인은 AETHER_ALLOWED_HOSTS).
 app.use("/api", browserRequestGuard({ checkHost: true, extraHosts: config.allowedHosts }));
 // 큰 본문 파싱은 인증 뒤에서만 한다(인증 없는 요청이 40MB 파서나 압축 해제를 돌리지 못하게). 게이트는 파서 앞에 한 번만 둔다.
@@ -158,11 +163,6 @@ if (config.authMode === "password") {
 // ── 공개 엔드포인트(게이트 앞) ──
 // liveness만 반환(경로/화이트리스트 경계 미노출 — 운영자는 부팅 로그로 확인).
 // database 칸은 Express 생존(HTTP 200)과 DB 생존을 분리한다.
-// /api 응답은 기본 캐시 금지. 첨부 이미지(sessions)와 SSE(stream)는 뒤에서 자기 값으로 덮어쓴다.
-app.use("/api", (_req, res, next) => {
-  res.setHeader("Cache-Control", "no-store");
-  next();
-});
 app.get("/api/health", (_req, res) => {
   const database = probeDatabase();
   res.json({ ok: true, version: pkg.aetherReleaseVersion, serverVersion: pkg.version, database, auth: config.authMode });

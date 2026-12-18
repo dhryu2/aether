@@ -9,6 +9,7 @@ dependencies = [
  "getrandom 0.3.4",
  "objc2-service-management",
  "serde_json",
+ "sha2 0.10.9",
  "sys-locale",
  "tauri",
  "tauri-build",

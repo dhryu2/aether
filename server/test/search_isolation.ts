@@ -55,6 +55,14 @@ try {
   check((await hits(iso.id)) === 0, "격리 세션은 재생성이 색인에 넣지 않는다");
 
   console.log("\n=== 이미 색인에 남은 격리 세션 ===");
+  // 재생성은 격리 세션을 건너뛰기만 하지 않고 남은 글자를 지운다.
+  const leftover = (id: string) => letter.replaceSessionLetter(id, [{ seq: 1, part: 0, role: "user", ts: 1001, content: `${WORD} leftover` }], [], {
+    displayName: null, cwd: ROOT, model: null, createdAt: 1, lineageId: id,
+  });
+  await leftover(iso.id);
+  await rebuildSessionLetters();
+  check((await hits(iso.id)) === 0, "재생성이 격리 세션의 남은 글자를 지운다");
+
   await letter.replaceSessionLetter(iso.id, [{ seq: 1, part: 0, role: "user", ts: 1001, content: `${WORD} leftover` }], [], {
     displayName: null, cwd: ROOT, model: null, createdAt: 1, lineageId: iso.id,
   });
@@ -67,6 +75,11 @@ try {
   check(!found.includes(iso.id), "session_search 검색 결과에 격리 세션이 없다", found.slice(0, 200));
   check(!(await text({ session_id: iso.id })).includes("leftover"), "원문 탐색으로도 격리 세션을 읽을 수 없다");
   check(!(await text({ session_id: iso.id, around_id: 1 })).includes("leftover"), "스크롤로도 격리 세션을 읽을 수 없다");
+
+  console.log("\n=== 격리 세션 삭제 ===");
+  await leftover(iso.id);
+  sessionManager.delete(iso.id);
+  check((await hits(iso.id)) === 0 && !(await letter.hasLetterSession(iso.id)), "격리 세션을 지우면 검색 글자도 지워진다");
 } finally {
   unregister();
   fs.rmSync(tmp, { recursive: true, force: true });

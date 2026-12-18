@@ -193,7 +193,7 @@ observe();
 const unknownTool = await runCodexDistillObserved("@@weirdtool@@ 낯선 도구", CWD);
 check(unknownTool.toolAttempts.includes("dynamicToolCall"), "⑨ 처음 보는 항목 종류도 도구 시도로 잡는다", unknownTool.toolAttempts);
 
-// ⑨b 알려진 도구 종류가 관측되면 그 실행의 글은 버리고 오류로 알린다. 모르는 종류는 경고만 하고 글을 돌려준다.
+// ⑨b 알려진 도구 종류가 관측되면 그 실행의 글은 버리고 오류로 알린다. 모르는 종류도 허용 목록 밖이면 같은 오류로 끝난다.
 {
   const { st } = await import("../i18n");
   observe();
@@ -205,8 +205,9 @@ check(unknownTool.toolAttempts.includes("dynamicToolCall"), "⑨ 처음 보는 �
   }
   check(broken === st("notice.distill.isolationBroken"), "⑨b 알려진 도구 종류가 관측되면 결과를 버리고 격리 위반 오류를 던진다", broken);
   observe();
-  const kept = await runCodexDistill("@@newkind@@ 새 항목", CWD);
-  check(kept.includes("새 항목"), "⑨b 모르는 항목 종류는 경고만 하고 결과를 돌려준다", kept);
+  let kept = "";
+  try { kept = await runCodexDistill("@@newkind@@ 새 항목", CWD); } catch (e) { kept = String((e as Error)?.message ?? e); }
+  check(kept === st("notice.distill.isolationBroken"), "⑨b 모르는 항목 종류도 결과를 버리고 격리 위반 오류를 던진다", kept);
   observe();
   let collab = "";
   try { await runCodexDistill("@@collab@@ 하위 에이전트", CWD); } catch (e) { collab = String((e as Error)?.message ?? e); }

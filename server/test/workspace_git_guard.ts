@@ -197,5 +197,24 @@ console.log("옛 git");
   } finally { process.env.PATH = oldPath; }
 }
 
+console.log("O 서명 검증 프로그램");
+{
+  const r = repo("o");
+  // gpg 프로그램은 자기 인자로 불리므로, 접두어를 고정해 표식을 남기는 래퍼를 쓴다.
+  const sign = path.join(T, "sign.sh");
+  fs.writeFileSync(sign, `#!/bin/sh\n${MARK} O:sign\nexit 1\n`, { mode: 0o755 });
+  cfg(r, `[log]\n\tshowSignature = true\n[gpg]\n\tprogram = ${sign}\n[gpg "ssh"]\n\tprogram = ${sign}\n[gpg "x509"]\n\tprogram = ${sign}\n`);
+  // gpg 없이 gpgsig 헤더가 달린 커밋을 직접 만든다.
+  const tree = g(["rev-parse", "HEAD^{tree}"], r); const parent = g(["rev-parse", "HEAD"], r);
+  const body = `tree ${tree}\nparent ${parent}\nauthor t <t@example.invalid> 1700000000 +0000\ncommitter t <t@example.invalid> 1700000000 +0000\ngpgsig -----BEGIN PGP SIGNATURE-----\n \n abc\n -----END PGP SIGNATURE-----\n\nsigned\n`;
+  const sha = execFileSync("git", ["hash-object", "-w", "-t", "commit", "--stdin"], { cwd: r, input: body, encoding: "utf8" }).trim();
+  g(["update-ref", "HEAD", sha], r);
+  const run = await ws.guardedGitRunner(r);
+  await run(["log", "--no-show-signature", "-n", "10", "--format=%H"]);
+  check(marks().filter((m) => m.startsWith("O:")).length === 0, "서명 커밋 log에서 gpg 프로그램이 돌지 않는다");
+  await run(["log", "-n", "10", "--format=%H"]); // --no-show-signature 없이도 보호 설정만으로 막혀야 한다
+  check(marks().filter((m) => m.startsWith("O:")).length === 0, "보호 설정만으로도 gpg 프로그램이 돌지 않는다");
+}
+
 console.log(`\n${pass} 통과, ${fail} 실패`);
 process.exit(fail ? 1 : 0);

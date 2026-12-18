@@ -78,6 +78,11 @@ const GUARD_PAIRS: [string, string][] = [
   ["core.alternateRefsCommand", ""],
   ["core.editor", "true"], // 빈 값은 편집기를 못 찾아 커밋이 실패하므로, 아무것도 안 하고 성공하는 명령으로 바꾼다.
   ["core.pager", "cat"],
+  // 서명 검증은 gpg 프로그램을 실행하므로 끄고, 프로그램 경로도 실행할 수 없는 값으로 덮는다.
+  ["log.showSignature", "false"],
+  ["gpg.program", "/dev/null"],
+  ["gpg.ssh.program", "/dev/null"],
+  ["gpg.x509.program", "/dev/null"],
 ];
 
 /** 허브 비밀을 뺀 환경에 보호 설정을 실어 돌려준다. git -c는 이름에 =가 든 필터를 못 비우므로 환경변수 쌍(git 2.31 이상)을 쓴다. */

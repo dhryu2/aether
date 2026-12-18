@@ -4,15 +4,22 @@
 # 사용: apply-update.sh [--detach]   --detach는 새 세션에서 따로 돌려 바로 반환한다(호출한 프로세스가 앱 종료와 함께 죽어도 끝까지 간다).
 # 환경(시험용 재정의): AETHER_APP_BASE, AETHER_UPDATE_APP, AETHER_UPDATE_PORT, AETHER_UPDATE_BACKUP,
 #   AETHER_UPDATE_VERSION(서버가 건 업데이트의 버전, 되돌릴 때 rolled-back에 적는다),
-#   AETHER_UPDATE_SKIP_VERIFY=1(서명 검사 생략), AETHER_UPDATE_OPEN(앱을 여는 명령), AETHER_UPDATE_HEALTH_WAIT(초, 기본 60)
-#   호출하는 쪽(관리 앱, 서버)은 환경을 비우고 AETHER_APP_BASE, AETHER_UPDATE_VERSION만 넘기므로 운영에서는 위 재정의가 들어오지 않는다.
+#   AETHER_UPDATE_SKIP_VERIFY=1(서명·앱 식별 해시 검사 생략), AETHER_UPDATE_OPEN(앱을 여는 명령), AETHER_UPDATE_HEALTH_WAIT(초, 기본 60),
+#   AETHER_UPDATE_CODESIGN(codesign 실행 파일 경로)
+#   호출하는 쪽(관리 앱, 서버, 빌드 스크립트)은 환경을 비우고 AETHER_APP_BASE, AETHER_UPDATE_VERSION만 넘기므로 운영에서는 위 재정의가 들어오지 않는다.
+# 대기 앱은 서버(또는 빌드 스크립트)가 서명 검사 뒤 <설정 폴더>/update/Aether.app.cdhash에 적어 둔 앱 식별 해시(CDHash)와 같을 때만 설치한다. 파일이 없으면 거절한다.
+# 호출한 쪽의 PATH를 믿지 않도록 시스템 경로로 고정한다(같은 이름의 가짜 명령이 앞서 실행되는 것을 막는다).
+PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+export PATH
 CONF="${AETHER_APP_BASE:-$HOME/Library/Application Support/Aether}"
 APP="${AETHER_UPDATE_APP:-/Applications/Aether.app}"
 BACKUP="${AETHER_UPDATE_BACKUP:-$HOME/Library/Caches/Aether-previous-app}"
 STAGED="$CONF/update/Aether.app"
 LOG="$CONF/update.log"
-OPEN="${AETHER_UPDATE_OPEN:-open}"
-PORT="${AETHER_UPDATE_PORT:-$(plutil -extract port raw -o - "$CONF/config.json" 2>/dev/null)}"
+OPEN="${AETHER_UPDATE_OPEN:-/usr/bin/open}"
+CODESIGN="${AETHER_UPDATE_CODESIGN:-/usr/bin/codesign}"
+META="$CONF/update/Aether.app.cdhash"
+PORT="${AETHER_UPDATE_PORT:-$(/usr/bin/plutil -extract port raw -o - "$CONF/config.json" 2>/dev/null)}"
 PORT="${PORT:-8787}"
 # 숫자가 아닌 값은 쓰지 않는다(산술 확장으로 명령이 실행되지 않게).
 [[ "$PORT" =~ ^[0-9]+$ ]] || PORT=8787
@@ -39,14 +46,14 @@ LOCKED="" MOVED=""
 cleanup() { [ -n "$LOCKED" ] && rm -rf "$CONF/update.lock"; [ -n "${AETHER_UPDATE_DETACHED:-}" ] && rm -f "$AETHER_UPDATE_DETACHED"; }
 trap cleanup EXIT
 
-app_running() { pgrep -f "$APP/Contents/(MacOS|Resources/core)/" >/dev/null; }
+app_running() { /usr/bin/pgrep -f "$APP/Contents/(MacOS|Resources/core)/" >/dev/null; }
 quit_app() {
-  pkill -TERM -f "$APP/Contents/MacOS/Aether" 2>/dev/null
+  /usr/bin/pkill -TERM -f "$APP/Contents/MacOS/Aether" 2>/dev/null
   for _ in $(seq 1 60); do app_running || return 0; sleep 0.5; done
-  pkill -KILL -f "$APP/Contents/" 2>/dev/null
+  /usr/bin/pkill -KILL -f "$APP/Contents/" 2>/dev/null
   sleep 1
 }
-healthy() { curl -s -m 2 "http://127.0.0.1:$PORT/api/health" | grep -q '"ok":true'; }
+healthy() { /usr/bin/curl -s -m 2 "http://127.0.0.1:$PORT/api/health" | grep -q '"ok":true'; }
 
 fail() {
   if [ -n "$MOVED" ]; then
@@ -82,10 +89,14 @@ log "업데이트 시작"
 [ -d "$STAGED" ] || fail "대기 중인 앱이 없습니다($STAGED)"
 # 지금 설치된 앱이 고정 인증서로 서명돼 있으면 그 요구 조건을 새 앱 검사에 묶는다(임시 서명은 cdhash가 들어 있어 묶지 않는다).
 REQ=()
+cdhash_of() { "$CODESIGN" -dv --verbose=4 "$1" 2>&1 | sed -n 's/^CDHash=//p'; }
 if [ "${AETHER_UPDATE_SKIP_VERIFY:-}" != 1 ]; then
-  DREQ="$(codesign -d -r- "$APP" 2>/dev/null | sed -n 's/^designated => //p')"
+  # 임시 서명 앱은 아무 앱이나 서명 검사를 통과하므로, 받을 때 기록해 둔 앱 식별 해시와 같은 앱만 설치한다.
+  WANT="$(cat "$META" 2>/dev/null)"
+  [[ "$WANT" =~ ^[0-9a-f]+$ ]] || fail "대기 앱의 식별 해시 기록이 없거나 올바르지 않습니다"
+  DREQ="$("$CODESIGN" -d -r- "$APP" 2>/dev/null | sed -n 's/^designated => //p')"
   case "$DREQ" in ""|*cdhash*) ;; *) REQ=(-R "=$DREQ") ;; esac
-  codesign --verify --deep --strict ${REQ[@]+"${REQ[@]}"} "$STAGED" 2>>"$LOG" || fail "새 앱의 서명 검사에 실패했습니다"
+  "$CODESIGN" --verify --deep --strict ${REQ[@]+"${REQ[@]}"} "$STAGED" 2>>"$LOG" || fail "새 앱의 서명 검사에 실패했습니다"
   log "서명 검사 통과"
 fi
 
@@ -100,9 +111,11 @@ if [ -d "$APP" ]; then
 elif [ -d "$BACKUP" ]; then
   MOVED=1  # 앱이 없으면 기존 백업을 지우지 않고 되돌림 대상으로 쓴다
 fi
-ditto "$STAGED" "$APP" 2>>"$LOG" || fail "새 앱을 복사하지 못했습니다"
+# 복사 직전에 대기 앱이 기록된 앱 그대로인지 다시 확인한다(MOVED가 선 뒤라 실패하면 이전 앱으로 되돌아간다).
+[ "${AETHER_UPDATE_SKIP_VERIFY:-}" = 1 ] || [ "$(cdhash_of "$STAGED")" = "$WANT" ] || fail "대기 앱이 받은 앱과 다릅니다"
+/usr/bin/ditto "$STAGED" "$APP" 2>>"$LOG" || fail "새 앱을 복사하지 못했습니다"
 # 검사한 뒤 대기 앱이 바뀌었을 수 있으니, 실제로 설치된 앱을 다시 검사한다.
-if [ "${AETHER_UPDATE_SKIP_VERIFY:-}" != 1 ] && ! codesign --verify --deep --strict ${REQ[@]+"${REQ[@]}"} "$APP" 2>>"$LOG"; then
+if [ "${AETHER_UPDATE_SKIP_VERIFY:-}" != 1 ] && { ! "$CODESIGN" --verify --deep --strict ${REQ[@]+"${REQ[@]}"} "$APP" 2>>"$LOG" || [ "$(cdhash_of "$APP")" != "$WANT" ]; }; then
   [ -n "$MOVED" ] || rm -rf "$APP"
   fail "설치한 앱의 서명 검사에 실패했습니다"
 fi
@@ -114,5 +127,5 @@ for _ in $(seq 1 "$(( HEALTH_WAIT * 2 ))"); do
   sleep 0.5
 done
 healthy || fail "서버가 응답하지 않습니다"
-rm -rf "$STAGED"
+rm -rf "$STAGED" "$META"
 log "업데이트 완료"

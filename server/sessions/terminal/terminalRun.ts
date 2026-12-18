@@ -17,6 +17,7 @@ export const TERMINAL_LIMITS = {
   ackMs: 250, // ackChars·ackMs는 화면 쪽 값이다. 서버와 화면이 같은 값을 보도록 여기 둔다.
   pendingMaxChars: 4 * 1024 * 1024,
   mirrorPauseChars: 4 * 1024 * 1024,
+  mirrorHardMaxChars: 16 * 1024 * 1024, // 입력을 계속 보내도 이 이상 쌓이면 일시정지한다
   mirrorResumeChars: 1024 * 1024,
   inputUnpauseMs: 2000,
   batchMs: 48,
@@ -61,6 +62,7 @@ export class TerminalRun {
   private readonly lastSeq = new Map<string, number>();
   private readonly exitFns: (() => void)[] = [];
   private readonly unsub: () => void;
+  private readonly participants = new Set<string>();
   private _owner: string | undefined;
   private _pid: number | undefined;
   private _token: string | undefined;
@@ -151,7 +153,7 @@ export class TerminalRun {
   private onData(d: string) {
     const len = d.length;
     this.mirrorPending += len;
-    if (!this.paused && this.mirrorPending > TERMINAL_LIMITS.mirrorPauseChars && Date.now() >= this.noPauseUntil) {
+    if (!this.paused && this.mirrorPending > TERMINAL_LIMITS.mirrorPauseChars && (Date.now() >= this.noPauseUntil || this.mirrorPending > TERMINAL_LIMITS.mirrorHardMaxChars)) {
       this.paused = true;
       this.host.send({ op: "pause", id: this.id });
     }
@@ -247,6 +249,16 @@ export class TerminalRun {
     };
   }
 
+  /** 재확인을 통과해 터미널을 연 기기를 참여자로 적는다. 기기 식별자가 없으면(로컬 전용 모드) 적지 않는다. */
+  join(deviceId: string | undefined): void {
+    if (deviceId) this.participants.add(deviceId);
+  }
+
+  /** 기기 식별자가 없으면 기존처럼 허용하고, 있으면 참여자만 허용한다. */
+  allows(deviceId: string | undefined): boolean {
+    return !deviceId || this.participants.has(deviceId);
+  }
+
   ack(clientId: string, chars: number): void {
     if (!Number.isInteger(chars) || chars < 0) throw new RangeError("ack 길이가 올바르지 않다");
     for (const vs of this.viewers) {
@@ -267,7 +279,7 @@ export class TerminalRun {
     if (this.lastSeq.size > TERMINAL_LIMITS.maxSeqClients) this.lastSeq.delete(this.lastSeq.keys().next().value!);
     this.lastInputAt = Date.now();
     if (claim) this.setOwner(clientId, this.cols, this.rows);
-    if (this.paused) {
+    if (this.paused && this.mirrorPending <= TERMINAL_LIMITS.mirrorHardMaxChars) {
       this.noPauseUntil = Date.now() + TERMINAL_LIMITS.inputUnpauseMs;
       this.resumeMirror();
     }

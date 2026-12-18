@@ -327,7 +327,11 @@ class SessionManager {
   applyWorkspace(id: string): void {
     const target = this.workspaceTarget(id);
     if (!target) throw new Error(st("notice.workspace.missing"));
-    applyIsolatedWorkspace(target.cwd, target.workspaceSource);
+    // 반영 전에 복사본이 관리 경계 안에 있는지, 원 폴더가 허용된 작업 폴더인지 다시 확인한다(메타가 바뀌었어도 경계 밖은 쓰지 않는다).
+    let realCwd: string;
+    try { realCwd = fs.realpathSync(target.cwd); } catch { throw new Error(st("notice.workspace.missing")); }
+    if (!isManagedWorkspacePath(realCwd)) throw new Error(st("notice.workspace.missing"));
+    applyIsolatedWorkspace(realCwd, resolveWorkFolder(target.workspaceSource, { existing: true }));
   }
 
   discardWorkspace(id: string, force = false): void {
@@ -896,10 +900,12 @@ class SessionManager {
     this.handoffWatch.get(id)?.();
     this.handoffWatch.delete(id);
     const purge = opts?.purge === true;
+    // 격리 세션은 검색에 보이면 안 되므로 지울 때 검색 글자까지 항상 지운다.
+    const dropLetters = purge || !!restoreIsolation((this.disk.get(id)?.meta ?? store.loadMeta(id))?.isolation);
     // 기록만 남기고 지우려면 원본을 지우기 전에 검색 글자가 원본과 같은지 본다. 모자라면 채우고, 못 채우면 원본을 남긴다.
     const meta = this.disk.get(id)?.meta ?? store.loadMeta(id);
     let keepEvents = false;
-    if (!purge) {
+    if (!dropLetters) {
       try {
         keepEvents = !ensureLettersBeforeDelete(id, (meta as SessionMeta | undefined) ?? null);
       } catch (e) {
@@ -920,7 +926,7 @@ class SessionManager {
     // 폴더를 지운 뒤에만 DB 기록을 지운다. 기본은 사건 원본만 지우고 검색 글자는 남겨 과거 검색에 계속 나온다.
     //   완전 삭제(purge)는 실패를 사용자에게 던진다. 다시 요청하면 남은 것이 지워진다.
     try {
-      store.purgeSessionRecord(id, purge, !keepEvents);
+      store.purgeSessionRecord(id, dropLetters, !keepEvents);
     } catch (e) {
       void reportError(e, { component: "session", operation: "session.record.purge", session_id: id });
       if (purge) throw new Error(st("routes.sessions.purgeFailed"));

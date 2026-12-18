@@ -273,6 +273,9 @@ async function smokeTests() {
     try { authOff = JSON.parse(healthOff.body)?.auth; } catch { authOff = undefined; }
     check(authOff === "off", "A3 off: health.auth===off");
     check((await req("POST", "/api/auth/password", { headers: { "content-type": "application/json" }, body: JSON.stringify({ current: "a", next: "bbbbbbbb" }) })).status === 404, "off: POST /api/auth/password 404");
+    const loginOff = await req("POST", "/api/auth/login", { headers: { "content-type": "application/json" }, body: JSON.stringify({ password: "x" }) });
+    check(loginOff.status === 404, "M3 off: 비밀번호 모드가 아니면 POST /api/auth/login 404");
+    check(/no-store/.test(String(loginOff.headers["cache-control"])), "M2 off: /api 404 응답도 Cache-Control no-store");
     check((await req("POST", "/api/auth/logout", { headers: { Cookie: "aether_session=stale-example" } })).status === 200, "off: 묵은 쿠키로 로그아웃해도 200");
     await stopServer(child);
   }
@@ -283,7 +286,11 @@ async function smokeTests() {
     const { child } = startServer({ AETHER_AUTH_MODE: "password", AETHER_JWT_SECRET: SECRET, AETHER_PASSWORD_HASH: TEST_HASH });
     const up = await waitHealthy();
     check(up, "password: 부팅 성공(시크릿 충족)");
-    check((await req("GET", "/api/sessions")).status === 401, "C4 쿠키 없이 보호라우트 → 401");
+    const noCookie = await req("GET", "/api/sessions");
+    check(noCookie.status === 401, "C4 쿠키 없이 보호라우트 → 401");
+    check(/no-store/.test(String(noCookie.headers["cache-control"])), "M2 인증 게이트의 401 응답도 Cache-Control no-store");
+    const badHost = await req("GET", "/api/sessions", { headers: { Host: "evil.example" } });
+    check(badHost.status === 403 && /no-store/.test(String(badHost.headers["cache-control"])), "M2 Host 검사의 403 응답도 Cache-Control no-store", `status=${badHost.status}`);
     const healthPw = await req("GET", "/api/health");
     check(healthPw.status === 200, "health는 게이트 우회 공개");
     let authPw: unknown;

@@ -98,18 +98,21 @@ fn accepts_announce(state: State) -> bool {
     state == State::Starting
 }
 
-/// 설정 폴더: AETHER_APP_BASE가 있으면 그 폴더, 없으면 ~/Library/Application Support/Aether
-/// (윈도우는 %APPDATA%\Aether. server/setup/paths.ts와 같은 규칙이다)
+/// 설정 폴더: 개발 빌드에서만 AETHER_APP_BASE가 있으면 그 폴더, 아니면 ~/Library/Application Support/Aether
+/// (윈도우는 %APPDATA%\Aether). 배포 빌드는 환경 변수로 설정 폴더를 바꿀 수 없다.
 pub fn config_dir() -> PathBuf {
-    match std::env::var_os("AETHER_APP_BASE") {
-        Some(b) => PathBuf::from(b),
+    #[cfg(debug_assertions)]
+    if let Some(b) = std::env::var_os("AETHER_APP_BASE") {
+        return PathBuf::from(b);
+    }
+    {
         #[cfg(not(windows))]
-        None => PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Aether"),
+        { PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join("Library/Application Support/Aether") }
         #[cfg(windows)]
-        None => match std::env::var_os("APPDATA").filter(|a| !a.is_empty()) {
+        match std::env::var_os("APPDATA").filter(|a| !a.is_empty()) {
             Some(a) => PathBuf::from(a).join("Aether"),
             None => PathBuf::from(std::env::var_os("USERPROFILE").unwrap_or_default()).join("AppData\\Roaming\\Aether"),
-        },
+        }
     }
 }
 
@@ -138,12 +141,34 @@ fn installer_args(dir: &std::path::Path) -> String {
     format!("/S /UPDATE /D={}", dir.display())
 }
 
+/// 파일의 SHA-256(소문자 16진수).
+#[cfg_attr(not(windows), allow(dead_code))]
+fn sha256_hex(path: &std::path::Path) -> Option<String> {
+    use sha2::{Digest, Sha256};
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut h = Sha256::new();
+    std::io::copy(&mut f, &mut h).ok()?;
+    Some(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// 서버가 서명된 정보로 확인해 적어 둔 해시(`<설치 파일>.sha256`)와 실제 파일의 해시가 같을 때만 true. 기록이 없거나 다르면 false.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn installer_hash_matches(exe: &std::path::Path) -> bool {
+    let mut name = exe.as_os_str().to_owned();
+    name.push(".sha256");
+    let Ok(want) = std::fs::read_to_string(std::path::PathBuf::from(name)) else { return false };
+    let want = want.trim().to_ascii_lowercase();
+    !want.is_empty() && sha256_hex(exe).is_some_and(|got| got == want)
+}
+
 /// 받아 둔 설치 파일을 띄운다. 띄웠으면 true. 작업 폴더를 updates로 두어 server 폴더가 잠기지 않게 한다.
+/// 서버가 확인한 해시와 다른 파일은 실행하지 않는다(받은 뒤 바꿔치기 방지).
 #[cfg(windows)]
 fn run_installer() -> bool {
     let dir = config_dir().join("updates");
     let exe = dir.join("Aether-update.exe");
     exe.is_file()
+        && installer_hash_matches(&exe)
         && std::os::windows::process::CommandExt::raw_arg(Command::new(&exe).current_dir(&dir), installer_args(&core_dir())).spawn().is_ok()
 }
 
@@ -226,6 +251,9 @@ impl Worker {
         cmd.arg(core.join("server/index.mjs")).current_dir(core.join("server"));
         #[cfg(not(windows))]
         cmd.env("PATH", format!("{}:{home}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin", login_shell_path()).trim_start_matches(':')).env("TMPDIR", &tmp);
+        // 배포 빌드의 설정 폴더는 고정이다. 서버도 물려받은 AETHER_APP_BASE로 다른 폴더를 쓰지 못하게 지운다.
+        #[cfg(not(debug_assertions))]
+        cmd.env_remove("AETHER_APP_BASE");
         #[cfg(unix)]
         cmd.process_group(0); // 자식 서버를 독립 프로세스 그룹으로 묶어 강제 종료 시 손자 CLI 고아를 막는다
         #[cfg(windows)]
@@ -408,6 +436,22 @@ mod tests {
         // 10분이 지난 뒤에는 옛 실패가 빠져 처음부터 다시 센다
         assert_eq!(next_action(secs(t0, 700), Some(1), &mut f), Next::Restart(Duration::from_secs(1)));
         assert_eq!(f.len(), 1);
+    }
+    #[test]
+    fn 설치_파일은_기록된_해시와_같을_때만_통과한다() {
+        let dir = std::env::temp_dir().join(format!("aether-hash-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("Aether-update.exe");
+        std::fs::write(&exe, "abc").unwrap();
+        let sum = dir.join("Aether-update.exe.sha256");
+        assert!(!installer_hash_matches(&exe), "기록이 없으면 거절");
+        std::fs::write(&sum, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n").unwrap();
+        assert!(installer_hash_matches(&exe), "해시가 같으면 통과");
+        std::fs::write(&exe, "abd").unwrap();
+        assert!(!installer_hash_matches(&exe), "파일이 바뀌면 거절");
+        std::fs::write(&sum, "").unwrap();
+        assert!(!installer_hash_matches(&exe), "빈 기록은 거절");
+        let _ = std::fs::remove_dir_all(&dir);
     }
     #[test]
     fn 코드_0은_중지됨() {

@@ -109,6 +109,19 @@ check(reasonOf(() => resolveWorkFolder(path.join(home, ".claude"))) === "denied"
   fs.mkdirSync(copy, { recursive: true });
   check(!isSensitivePath(copy) && reasonOf(() => resolveWorkFolder(copy)) === null, "C 격리 작업 복사본은 작업 폴더로 열린다");
   check(reasonOf(() => resolveWorkFolder(path.dirname(copy))) === "denied", "C 복사본 루트 자체는 denied");
+  // 보호 폴더를 표기 변형과 심볼릭 링크로 가리켜도 막힌다.
+  const ssh = path.join(home, ".ssh", "k");
+  const variants: [string, string][] = [
+    ["/./ 끼움", path.join(home, ".", ".ssh", ".", "k")],
+    ["중복 슬래시", `${home}//.ssh//k`],
+    ["상위 경유(..)", path.join(home, "work", "..", ".ssh", "k")],
+  ];
+  if (fs.existsSync(path.join(home, ".SSH"))) variants.push(["대소문자 다른 표기", path.join(home, ".SSH", "k")]); // 대소문자를 무시하는 볼륨에서만
+  for (const [name, p] of variants) check(reasonOf(() => resolveWorkFolder(p, { existing: true })) === "denied", `C 보호 폴더 ${name} 표기도 denied`);
+  fs.symlinkSync(ssh, path.join(outside, "to-ssh"));
+  check(reasonOf(() => resolveWorkFolder(path.join(outside, "to-ssh"), { existing: true })) === "denied", "C 보호 폴더를 가리키는 링크도 denied");
+  fs.symlinkSync(path.join(outside, "to-ssh"), path.join(outside, "to-ssh2"));
+  check(reasonOf(() => resolveWorkFolder(path.join(outside, "to-ssh2"), { existing: true })) === "denied", "C 링크의 링크도 denied");
 }
 const secret = [".gitconfig", "a/.git-credentials", "x/oauth_creds.json", ".yarnrc.yml", ".pypirc", ".vault-token", ".rclone.conf", ".my.cnf", ".zsh_history", ".bash_history", "secrets.yaml", "config/secret.json", "a.kdbx", "k.ppk", "data/aether.sqlite", "aether.sqlite-wal", "id_ed25519_sk.pub", "C:\\u\\.gitconfig"];
 for (const p of secret) check(isSecretPath(p), `C 비밀 일치 ${p}`);

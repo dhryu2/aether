@@ -107,7 +107,7 @@ authRouter.post("/refresh", async (req, res) => {
     return;
   }
   const r = await rotateRefresh(token);
-  if (r.kind === "rotated" || r.kind === "grace") { // 유예도 현재 세대 리프레시를 다시 줘서 유실된 회전 응답을 메운다
+  if (r.kind === "rotated" || r.kind === "grace") { // 유예는 액세스 토큰만 준다(refresh가 없어 쿠키·본문 모두 리프레시를 싣지 않는다)
     setSessionCookies(req, res, r);
     res.json(tokenBody(req, r));
   } else if (r.kind === "reuse") {

@@ -396,6 +396,20 @@ export const api = {
   terminalAck: (id: string, clientId: string, chars: number) =>
     req<void>(`/api/sessions/${id}/terminal/ack`, { method: 'POST', body: JSON.stringify({ clientId, chars }) }),
 
+  // 출력 스트림이 참여자 아님(403 not_participant)으로 거절됐는지 확인한다. EventSource는 상태 코드를 못 읽어 따로 묻는다.
+  terminalStreamDenied: async (id: string, clientId: string): Promise<boolean> => {
+    const ctrl = new AbortController()
+    try {
+      const res = await fetch(`/api/sessions/${id}/terminal/stream?clientId=${encodeURIComponent(clientId)}`, { headers: authHeaders(), credentials: 'same-origin', signal: ctrl.signal })
+      if (res.status !== 403) return false
+      return ((await res.json()) as { code?: string }).code === 'not_participant'
+    } catch {
+      return false
+    } finally {
+      ctrl.abort() // 열렸다면 바로 닫는다
+    }
+  },
+
   terminalStreamUrl: (id: string, clientId: string) => `/api/sessions/${id}/terminal/stream?clientId=${encodeURIComponent(clientId)}`,
 
   interrupt: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/interrupt`, { method: 'POST' }),

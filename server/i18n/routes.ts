@@ -345,6 +345,7 @@ export const routes: Dict = {
   "routes.terminal.terminal_inactive": { ko: "터미널이 열려 있지 않아요.", en: "The terminal is not open." },
   "routes.terminal.input_gap": { ko: "입력 순서가 맞지 않아요. 터미널을 다시 연결하세요.", en: "Input arrived out of order. Reconnect to the terminal." },
   "routes.terminal.badRequest": { ko: "요청 값이 올바르지 않아요", en: "Invalid request" },
+  "routes.terminal.not_participant": { ko: "이 기기는 터미널에 다시 연결해야 해요", en: "This device must reconnect to the terminal" },
   "routes.terminal.inputTooLarge": { ko: "한 번에 보낼 수 있는 입력이 너무 커요", en: "The input is too large to send at once" },
   "routes.terminal.failed": { ko: "터미널 요청을 처리하지 못했어요", en: "Could not handle the terminal request" },
 };

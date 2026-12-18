@@ -58,6 +58,7 @@ let revoked = false;
 app.use("/api/sessions", createAuthMiddleware({
   authenticate: async (req: express.Request) => {
     const a = req.get("authorization");
+    if (a === "devA" || a === "devB") return { login: "test", via: "off", tokenId: a };
     if (a === "ok") return { login: "test", via: "off" };
     if (a === "revokable") return { login: "test", via: "off", stillValid: async () => !revoked };
     return null;
@@ -242,6 +243,24 @@ try {
     check(await waitUntil(() => s.msgs.some((m) => m.t === "size" && m.cols === 100 && m.rows === 30 && m.owner === CID2)), "크기와 주인이 화면에 알려진다");
     check((await call("POST", `/${id}/terminal/resize`, { clientId: CID2, cols: 10, rows: 30 })).status === 400, "범위 밖 크기는 400");
     s.abort();
+    await call("DELETE", `/${id}/terminal`);
+    sessionManager.delete(id);
+  }
+
+  console.log("\n=== 참여 기기 ===");
+  {
+    const id = await sleepingSession();
+    check((await call("POST", `/${id}/terminal`, { clientId: CID, cols: 80, rows: 24 }, "devA")).status === 200, "기기 A가 연다");
+    track(id);
+    const inp = (auth: string, seq = 1) => call("POST", `/${id}/terminal/input`, { clientId: CID2, seq, data: "a", claim: false }, auth);
+    const denied = await inp("devB");
+    check(denied.status === 403 && denied.json?.code === "not_participant", "참여하지 않은 기기 B의 입력은 403 not_participant", denied);
+    check((await call("POST", `/${id}/terminal/resize`, { clientId: CID2, cols: 90, rows: 30 }, "devB")).status === 403, "기기 B의 크기 변경은 403");
+    check((await openStream(id, CID2, "devB")).status === 403, "기기 B의 출력 스트림은 403");
+    check((await inp("devA")).status === 204, "참여한 기기 A의 입력은 204");
+    check((await call("POST", `/${id}/terminal`, { clientId: CID2, cols: 80, rows: 24 }, "devB")).json?.already === true, "기기 B가 다시 열면 참여한다");
+    check((await inp("devB", 2)).status === 204, "참여 뒤 기기 B의 입력은 204");
+    check((await inp("ok", 3)).status === 204, "기기 식별자가 없는 인증은 기존대로 허용");
     await call("DELETE", `/${id}/terminal`);
     sessionManager.delete(id);
   }

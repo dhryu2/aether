@@ -5,9 +5,9 @@ export const notify: Dict = {
   // 보안 사건 알림(새 기기 로그인·비밀번호 변경 등). 제목은 공통, 본문은 사건별.
   "notify.security.title": { ko: "Aether · 보안 알림", en: "Aether · Security alert" },
   "notify.security.login": { ko: "새 기기에서 로그인했어요 ({device})", en: "New sign-in from {device}" },
-  "notify.security.passwordChanged": { ko: "비밀번호가 바뀌었어요. 모든 기기에서 다시 로그인해야 해요", en: "Your password was changed. All devices must sign in again" },
+  "notify.security.passwordChanged": { ko: "비밀번호가 바뀌었어요. 모든 기기에서 다시 로그인해야 하고, 등록된 패스키도 모두 삭제됐어요", en: "Your password was changed. All devices must sign in again, and all registered passkeys were deleted" },
   "notify.security.deviceSignedOut": { ko: "로그인한 기기 하나를 원격으로 로그아웃했어요", en: "A signed-in device was signed out remotely" },
-  "notify.security.othersSignedOut": { ko: "다른 모든 기기를 로그아웃했어요", en: "All other devices were signed out" },
+  "notify.security.othersSignedOut": { ko: "다른 모든 기기를 로그아웃했고, 등록된 패스키도 모두 삭제됐어요", en: "All other devices were signed out, and all registered passkeys were deleted" },
   "notify.security.tokenReuse": { ko: "탈취가 의심되는 로그인 토큰 재사용이 감지되어 그 기기의 연결을 끊었어요", en: "Reuse of a sign-in token was detected, so that device was disconnected" },
   "notify.security.remoteAccessOn": { ko: "원격 접속을 켰어요", en: "Remote access was turned on" },
   "notify.security.remoteAccessOff": { ko: "원격 접속을 껐어요", en: "Remote access was turned off" },

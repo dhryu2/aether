@@ -55,9 +55,37 @@ passkeyRouter.get("/passkey/status", passwordOnly, entry, (req, res) => {
   res.json(body);
 });
 
+// 로그인 옵션 요청은 challenge 저장 칸(256개)을 채워 정상 challenge를 밀어내지 못하게 접속 주소별로 분당 횟수를 센다.
+const OPTIONS_PER_MIN = 60;
+const OPTIONS_TOTAL_PER_MIN = 120; // 모든 주소 합계 상한. challenge 저장 칸(256)보다 작게 둔다.
+const optionHits = new Map<string, { n: number; resetAt: number }>();
+let optionTotal = { n: 0, resetAt: 0 };
+/** 요청해도 되면 0, 아니면 다시 시도까지 남은 초. */
+function optionsWait(peer: string): number {
+  const now = Date.now();
+  if (optionHits.size >= 1000) for (const [k, v] of optionHits) if (v.resetAt <= now) optionHits.delete(k);
+  if (optionTotal.resetAt <= now) optionTotal = { n: 0, resetAt: now + 60_000 };
+  if (optionTotal.n >= OPTIONS_TOTAL_PER_MIN) return Math.ceil((optionTotal.resetAt - now) / 1000);
+  let h = optionHits.get(peer);
+  if (!h || h.resetAt <= now) {
+    if (optionHits.size >= 1000) return Math.ceil((optionTotal.resetAt - now) / 1000); // 기록 칸이 가득 차면 새 주소는 만료를 기다린다
+    optionHits.set(peer, (h = { n: 0, resetAt: now + 60_000 }));
+  }
+  if (h.n >= OPTIONS_PER_MIN) return Math.ceil((h.resetAt - now) / 1000);
+  h.n += 1;
+  optionTotal.n += 1;
+  return 0;
+}
+
 passkeyRouter.post("/passkey/login/options", passwordOnly, entry, async (req, res) => {
   const rp = rpOr400(req, res);
   if (!rp) return;
+  const wait = optionsWait(req.ip ?? "");
+  if (wait) {
+    res.set("Retry-After", String(wait));
+    res.status(429).json({ error: st("routes.auth.tooMany") });
+    return;
+  }
   const out = await startAuthentication("login", rp);
   if (!out) return failed(res);
   res.json(out);

@@ -37,7 +37,7 @@ const REFRESH_TTL_SEC = 30 * 24 * 60 * 60;
 
 type Typ = "access" | "refresh";
 
-async function sign(typ: Typ, sid: string, jti: string, exp: string | number, extra: Record<string, unknown> = {}): Promise<string> {
+async function sign(typ: Typ, sid: string, jti: string, exp: string | number, extra: Record<string, unknown> = {}, key: Uint8Array = secret()): Promise<string> {
   const { SignJWT } = await import("jose"); // 비밀번호 모드에서만 불러온다
   return new SignJWT({ sub: "owner", typ, sid, ...extra })
     .setProtectedHeader({ alg: "HS256" })
@@ -46,7 +46,7 @@ async function sign(typ: Typ, sid: string, jti: string, exp: string | number, ex
     .setIssuedAt()
     .setJti(jti)
     .setExpirationTime(exp)
-    .sign(secret());
+    .sign(key);
 }
 
 /**
@@ -54,10 +54,13 @@ async function sign(typ: Typ, sid: string, jti: string, exp: string | number, ex
  * 기록을 적지 못하면 throw(로그인 실패). 옵션은 시험이 과거 만료 토큰을 만들 때 쓴다(jose 형식 문자열 또는 절대 만료 unix초).
  */
 export async function issueSession(opts: { accessExp?: string | number; refreshExp?: string | number } = {}): Promise<{ access: string; refresh: string; key: string }> {
-  const { decodeJwt } = await import("jose");
+  // 서명 키와 리프레시 번호는 await 전에 한 번만 잡는다 — 서명 도중 비밀번호가 바뀌어도 두 토큰이 새 키로 나가지 않게(나가면 옛 로그인이 30일 토큰을 얻는다).
+  const signKey = secret();
   const sid = randomUUID();
-  const access = await sign("access", sid, randomUUID(), opts.accessExp ?? ACCESS_TTL);
-  const refresh = await sign("refresh", sid, refreshJti(sid, 1), opts.refreshExp ?? REFRESH_TTL, { gen: 1 });
+  const refreshId = refreshJti(sid, 1);
+  const { decodeJwt } = await import("jose");
+  const access = await sign("access", sid, randomUUID(), opts.accessExp ?? ACCESS_TTL, {}, signKey);
+  const refresh = await sign("refresh", sid, refreshId, opts.refreshExp ?? REFRESH_TTL, { gen: 1 }, signKey);
   const { jti, iat, exp } = decodeJwt(refresh);
   const key = tokenKey(sid);
   noteTokenIssued(key, iat!, exp!, tokenKey(jti!));
@@ -112,13 +115,13 @@ export const sessionStillValid = (token: string): Promise<boolean> => accessAliv
 
 export type RefreshResult =
   | { kind: "rotated"; access: string; refresh: string; key: string }
-  | { kind: "grace"; access: string; refresh: string; key: string }
+  | { kind: "grace"; access: string; key: string }
   | { kind: "reuse"; key: string }
   | { kind: "invalid" };
 
 /**
  * 리프레시 토큰을 새 액세스 토큰으로 바꾼다. 현재 토큰이면 새 리프레시 토큰으로 회전하고(rotated),
- * 방금 회전된 직전 토큰이 유예 안에 다시 오면 새 액세스와 현재 세대 리프레시 토큰을 다시 준다(grace — 앞선 회전 응답이 유실됐어도 클라이언트가 현재 토큰을 갖게 된다). 유예가 지난 옛 토큰은 탈취로 보고 기기를 폐기한다(reuse).
+ * 방금 회전된 직전 토큰이 유예 안에 다시 오면 새 액세스 토큰만 준다(grace — 리프레시 토큰은 주지 않는다). 유예가 지난 옛 토큰은 탈취로 보고 기기를 폐기한다(reuse).
  * 비교·기록은 서명 검증 뒤 await 없이 한 번에 하고, 서명은 그 뒤에 한다.
  */
 export async function rotateRefresh(token: string): Promise<RefreshResult> {
@@ -130,7 +133,7 @@ export async function rotateRefresh(token: string): Promise<RefreshResult> {
   if (r.kind === "invalid") return { kind: "invalid" };
   if (r.kind === "reuse") return { kind: "reuse", key };
   const access = await sign("access", claims.sid, randomUUID(), ACCESS_TTL);
-  if (r.kind === "grace") return { kind: "grace", access, refresh: await sign("refresh", claims.sid, refreshJti(claims.sid, r.gen), r.exp, { gen: r.gen }), key };
+  if (r.kind === "grace") return { kind: "grace", access, key }; // 새 리프레시 토큰은 주지 않는다 — 직전 토큰을 낸 쪽에 현재 토큰을 넘기지 않게(이미 회전한 쪽이 쿠키로 받았다)
   return { kind: "rotated", access, refresh: await sign("refresh", claims.sid, refreshJti(claims.sid, r.gen), nextExp, { gen: r.gen }), key };
 }
 

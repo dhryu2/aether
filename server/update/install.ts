@@ -152,6 +152,7 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
     try {
       ensurePrivateDir(opts.updatesDir);
       fs.rmSync(staged, { force: true });
+      fs.rmSync(`${staged}.sha256`, { force: true });
       fs.rmSync(part, { force: true });
       fs.rmSync(path.join(opts.updatesDir, ROLLED_BACK), { force: true });
       const signed = await fetchSigned(ctrl.signal, expected);
@@ -162,6 +163,8 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
       abort = undefined; // 여기부터는 취소할 수 없다
       state = { phase: "installing", version };
       fs.renameSync(part, staged);
+      // 서명된 정보로 확인한 해시를 남긴다. 윈도우 트레이 앱이 실행 직전에 실제 파일과 비교한다.
+      fs.writeFileSync(`${staged}.sha256`, signed.file.sha256, { mode: 0o600 });
       await opts.beforeHandoff().catch(() => { throw new InstallError("backup"); });
       const code = await opts.handoff(staged, version).catch((e: unknown) => {
         warn(`[aether update] 설치를 시작하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`);
@@ -180,6 +183,7 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
       try {
         fs.rmSync(part, { force: true });
         fs.rmSync(staged, { force: true });
+        fs.rmSync(`${staged}.sha256`, { force: true });
       } catch {
         // 백신 등이 잡고 있으면 다음 시도나 정리 때 지운다. 여기서 던지면 서버 전체가 내려간다.
       }
@@ -252,7 +256,9 @@ const execFileAsync = promisify(execFile);
 export async function handoffMac(dmg: string, version: string, configDir: string, programDir: string): Promise<void> {
   const staged = path.join(configDir, "update", "Aether.app");
   const mnt = fs.mkdtempSync(path.join(os.tmpdir(), "aether-dmg-"));
+  const meta = `${staged}.cdhash`;
   fs.rmSync(staged, { recursive: true, force: true });
+  fs.rmSync(meta, { force: true });
   ensurePrivateDir(path.dirname(staged));
   const sysEnv = { env: modelEnv() };
   try {
@@ -264,8 +270,14 @@ export async function handoffMac(dmg: string, version: string, configDir: string
       try { fs.rmdirSync(mnt); } catch { /* 붙어 있던 볼륨이 아직 남았으면 비어 있지 않을 수 있다. 임시 폴더라 둬도 된다. */ }
     }
     await execFileAsync("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged], sysEnv);
+    // 교체 스크립트가 복사 전후에 대기 앱이 이 앱 그대로인지 확인하도록 앱 식별 해시(CDHash)를 남긴다.
+    const { stderr } = await execFileAsync("/usr/bin/codesign", ["-dv", "--verbose=4", staged], sysEnv);
+    const cdhash = /^CDHash=([0-9a-f]+)$/m.exec(stderr)?.[1];
+    if (!cdhash) throw new Error("앱 식별 해시를 읽지 못했습니다");
+    fs.writeFileSync(meta, cdhash, { mode: 0o600 });
   } catch (e) {
     fs.rmSync(staged, { recursive: true, force: true });
+    fs.rmSync(meta, { force: true });
     throw e;
   }
   await execFileAsync("/bin/bash", [path.join(programDir, "..", "apply-update.sh"), "--detach"], {

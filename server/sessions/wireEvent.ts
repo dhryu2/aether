@@ -24,6 +24,7 @@ const CONTROL_KINDS = new Set<string>([
   "notice",
   "ctx",
   "questionnaire",
+  "questionnaire_skipped",
 ]);
 
 /** 공통 문으로 나가는 봉투. 모양은 shared/http.ts의 클라이언트 봉투와 같다. provider 원본 `msg`는 없다. */

@@ -2265,6 +2265,19 @@ export const actions = {
     }
   },
 
+  // 브리프 질문지를 건너뛴다. AI에게는 아무것도 가지 않고 서버가 닫힘 사건만 남긴다. 실패하면 false.
+  async skipQuestionnaire(execId: string, questionnaireId: string): Promise<boolean> {
+    if (!execId) return false
+    try {
+      if (isSessionAsleep(state.sessions, execId)) await actions.wakeSession(execId)
+      await api.skipQuestionnaire(execId, questionnaireId)
+      actions.refreshSessions()
+      return true
+    } catch {
+      return false
+    }
+  },
+
   // 턴 진행 중 입력한 후속 메시지를 큐에 추가(idle 전환 시 자동 전송). Composer가 busy일 때 호출.
   enqueue(
     text: string,

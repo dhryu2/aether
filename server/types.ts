@@ -78,7 +78,9 @@ export type AetherEventBody =
   | { kind: "ctx"; totalTokens: number; maxTokens: number } // 매 턴 후 getContextUsage로 갱신하는 현재 컨텍스트 점유량
   /** 브리프 턴 끝의 질문지. 실패면 questions 없이 invalid와 error만 있다. */
   | { kind: "questionnaire"; id: string; sourceSeq: number; sourcePart: number; questions: QuestionnaireQuestion[] }
-  | { kind: "questionnaire"; id: string; sourceSeq: number; sourcePart: number; invalid: true; error: string };
+  | { kind: "questionnaire"; id: string; sourceSeq: number; sourcePart: number; invalid: true; error: string }
+  /** 사용자가 AI에게 아무것도 보내지 않고 질문지를 닫았다. id는 닫은 질문지의 id다. */
+  | { kind: "questionnaire_skipped"; id: string };
 
 /** 영속/SSE 이벤트 = 본문 + ingest 시점에 부여되는 seq/ts. (AetherEventBody 유니온에 자동 분배됨) */
 export type AetherEvent = AetherEventBody & { seq: number; ts: number };
@@ -96,7 +98,8 @@ export type AetherControlKind =
   | "notice"
   | "ctx"
   | "todo_list"
-  | "questionnaire";
+  | "questionnaire"
+  | "questionnaire_skipped";
 
 /**
  * 제어 사건으로 좁힌다. 원본 봉투의 `kind`는 열린 문자열이라 `===`만으로는 제어 필드를 못 본다.

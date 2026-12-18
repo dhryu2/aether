@@ -548,6 +548,27 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
  * 여기서 하는 일은 `getOrResume` 한 번이 전부다. 프로세스만 뜨고 턴은 소비되지 않으므로 토큰이 0이고,
  * 대화에도 아무것도 안 쌓인다(이어가기 안내 notice는 기존 resume 경로가 원래 남기던 것 그대로).
  * 이미 깨어 있으면 아무것도 하지 않고 성공으로 답한다(멱등).
+// 질문지 카드의 「건너뛰기」 — AI에게 아무것도 보내지 않고 열린 질문지만 닫는다.
+sessionsRouter.post("/:id/questionnaire/:questionnaireId/skip", async (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  if (sessionManager.isArchived(id)) return res.status(409).json({ error: st("routes.sessions.archivedReadOnly") });
+  let s;
+  try {
+    await sessionManager.settledSleep(id);
+    s = sessionManager.getOrResume(id);
+  } catch (err) {
+    return replyResumeFailure(res, "message", err, id);
+  }
+  try {
+    const outcome = await s.skipQuestionnaire(String(req.params.questionnaireId));
+    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
+    res.json({ ok: true });
+  } catch (err) {
+    if (err instanceof RewindError) return res.status(409).json({ error: st(`routes.sessions.rewind.${err.code}`) });
+    throw err;
+  }
+});
+
  */
 sessionsRouter.post("/:id/wake", async (req: Request, res: Response) => {
   const id = String(req.params.id);

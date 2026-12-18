@@ -168,10 +168,14 @@ export function QuestionnaireCard({
   const [failed, setFailed] = useState(false)
   // 서버 사건이 오기 전에 보내기가 성공했으면 읽기 전용으로 먼저 바꾼다. 되돌리기로 다시 열리면 푼다.
   const [sentOk, setSentOk] = useState(false)
+  const [skipOk, setSkipOk] = useState(false)
   const [prevStatus, setPrevStatus] = useState(state.status)
   if (prevStatus !== state.status) {
     setPrevStatus(state.status)
-    if (state.status === 'open') setSentOk(false)
+    if (state.status === 'open') {
+      setSentOk(false)
+      setSkipOk(false)
+    }
   }
   const groupRef = useRef<HTMLDivElement>(null)
   const focusOnOpen = useRef(false)
@@ -182,13 +186,15 @@ export function QuestionnaireCard({
     groupRef.current?.focus()
   }, [expanded])
 
-  const readOnly = state.status !== 'open' || sentOk
+  const readOnly = state.status !== 'open' || sentOk || skipOk
   const shown: Drafts =
     state.status === 'answered'
       ? Object.fromEntries(questions.map((q) => [q.id, draftFromAnswer(state.answers[q.id])]))
       : drafts
   const view = cardView(questions, shown)
   const continued = state.status === 'continued'
+  const skippedAll = state.status === 'skipped' || skipOk
+  const hideAnswers = continued || skippedAll
 
   function change(qid: string, next: Draft) {
     const all = { ...drafts, [qid]: next }
@@ -210,6 +216,16 @@ export function QuestionnaireCard({
     const ok = await actions.sendQuestionnaireAnswer(sessionId, id, answers, sent.id)
     setBusy(false)
     if (ok) setSentOk(true)
+    else setFailed(true)
+  }
+
+  async function skip() {
+    if (busy || readOnly) return
+    setBusy(true)
+    setFailed(false)
+    const ok = await actions.skipQuestionnaire(sessionId, id)
+    setBusy(false)
+    if (ok) setSkipOk(true)
     else setFailed(true)
   }
 
@@ -245,7 +261,7 @@ export function QuestionnaireCard({
     <ActionCard pending={!readOnly} result="answer">
       <ActionCardHeader pending={!readOnly} icon={<ClipboardList size={16} />}>
         <ActionCardTitle title={t('session.questionnaire.title', { n: view.total })} />
-        {!continued && (
+        {!hideAnswers && (
           <span style={{ fontSize: 13, color: C.label2, flexShrink: 0 }}>
             {t('session.questionnaire.progress', { done: view.answered, total: view.total })}
           </span>
@@ -256,8 +272,8 @@ export function QuestionnaireCard({
         {view.rows.map((row, i) => {
           const open = !readOnly && expanded === row.q.id
           const panelId = `qn-${id}-${row.q.id}`
-          const answerText = continued ? '' : row.shown || t('session.questionnaire.skipped')
-          const showTag = !continued && !(readOnly && row.status === 'needed')
+          const answerText = hideAnswers ? '' : row.shown || t('session.questionnaire.skipped')
+          const showTag = !hideAnswers && !(readOnly && row.status === 'needed')
           const head = (
             <>
               <span aria-hidden style={{ width: 22, flexShrink: 0, fontSize: 13.5, fontWeight: 600, color: C.label3, marginTop: 1 }}>
@@ -267,7 +283,7 @@ export function QuestionnaireCard({
                 <span style={{ display: 'block', fontSize: 15, fontWeight: 500, lineHeight: 1.45, color: C.label, overflowWrap: 'anywhere' }}>
                   {row.q.text}
                 </span>
-                {!continued && (
+                {!hideAnswers && (
                   <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, marginTop: 2 }}>
                     <span style={{ fontSize: 14, color: row.status === 'needed' ? C.label3 : C.label2, overflowWrap: 'anywhere' }}>
                       {/* 펼친 동안은 아래 입력란이 답을 보여 주므로 같은 글을 위에 또 그리지 않는다(길어지면 입력란이 밀려 내려간다). */}
@@ -340,8 +356,8 @@ export function QuestionnaireCard({
       </div>
 
       {readOnly ? (
-        <ActionCardFooter color={continued ? C.label3 : C.tint}>
-          {continued ? t('session.questionnaire.continued') : t('session.questionnaire.sent')}
+        <ActionCardFooter color={hideAnswers ? C.label3 : C.tint}>
+          {skippedAll ? t('session.questionnaire.skipped') : continued ? t('session.questionnaire.continued') : t('session.questionnaire.sent')}
         </ActionCardFooter>
       ) : (
         // 아래 줄 — 카드 좌우·하단 끝까지 채우는 구분 푸터. 화면 밖으로 밀리면 입력창 위 퀵바가 대신 보낸다.
@@ -352,21 +368,33 @@ export function QuestionnaireCard({
             </div>
           )}
           <span style={{ fontSize: 13, fontWeight: 500, color: C.label2, minWidth: 0 }}>{statusText}</span>
-          <Button
-            tone="primary"
-            height={narrow ? 48 : 44}
-            paddingX={20}
-            fontSize={15}
-            disabled={busy}
-            aria-busy={busy}
-            onClick={submit}
-          >
-            {busy
-              ? t('session.questionnaire.sending')
-              : view.asIs
-                ? t('session.questionnaire.sendAsIs')
-                : t('session.questionnaire.sendRecommended')}
-          </Button>
+          <div className="flex" style={{ gap: 10 }}>
+            <Button
+              tone="gray"
+              height={narrow ? 48 : 44}
+              paddingX={20}
+              fontSize={15}
+              disabled={busy}
+              onClick={skip}
+            >
+              {t('session.questionnaire.skip')}
+            </Button>
+            <Button
+              tone="primary"
+              height={narrow ? 48 : 44}
+              paddingX={20}
+              fontSize={15}
+              disabled={busy}
+              aria-busy={busy}
+              onClick={submit}
+            >
+              {busy
+                ? t('session.questionnaire.sending')
+                : view.asIs
+                  ? t('session.questionnaire.sendAsIs')
+                  : t('session.questionnaire.sendRecommended')}
+            </Button>
+          </div>
         </div>
       )}
     </ActionCard>

@@ -22,6 +22,7 @@ export type QuestionnaireState =
   | { status: 'open' }
   | { status: 'answered'; answers: QuestionnaireAnswers }
   | { status: 'continued' }
+  | { status: 'skipped' }
 
 const FENCE = '```aether-questions'
 
@@ -38,6 +39,12 @@ export function questionnaireStates(items: readonly ConvoItem[]): Map<string, Qu
   for (const it of items) {
     if (isCardQuestionnaire(it)) {
       pending.push(it)
+    } else if (it.kind === 'questionnaire_skipped') {
+      // 건너뜀은 해당 질문지만 닫는다. 이미 다른 글로 닫힌 질문지는 건드리지 않는다.
+      if (pending.some((q) => q.id === it.id)) {
+        out.set(it.id, { status: 'skipped' })
+        pending = pending.filter((q) => q.id !== it.id)
+      }
     } else if (it.kind === 'user_msg') {
       for (const q of pending) {
         const answer = it.questionnaireAnswer
@@ -58,7 +65,7 @@ export function pendingQuestionnaire(items: readonly ConvoItem[] | undefined): C
   if (!items) return null
   for (let i = items.length - 1; i >= 0; i--) {
     const it = items[i]
-    if (it.kind === 'user_msg') return null
+    if (it.kind === 'user_msg' || it.kind === 'questionnaire_skipped') return null
     if (it.kind === 'questionnaire') return isCardQuestionnaire(it) ? it : null
   }
   return null

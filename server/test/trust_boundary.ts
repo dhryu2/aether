@@ -83,6 +83,7 @@ const INPUT_TABLE: Record<string, Record<string, InputClass>> = {
     brief: "C", // 이번 글만 브리프. 불리언 true만 인정한다
     questionnaire: "B", // 질문지 카드 답. id는 열린 질문지와 대조하고 답은 그 질문지의 선택지·길이 규칙으로 검사한다
     images: "A", // 첨부(MIME·개수·용량 화이트리스트)
+    questionnaireId: "id", // 질문지 건너뛰기 경로의 질문지 id. 열린 질문지와 대조하고 다르면 409다
     documents: "A", // 첨부(PDF만)
     texts: "A", // 글자 파일 첨부(개수·개당 길이 상한, 이름 길이 자름)
     ref: "B", // 첨부 참조. 내용 해시와 확장자 정규식에 맞고, 이 세션 폴더에 실제 파일이 있어야 한다

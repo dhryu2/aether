@@ -755,6 +755,21 @@ async function main(): Promise<void> {
       check(logs.some((l) => l.includes("계획 수정 글 전달 실패")) && users(r).some((u) => u.clientMessageId === "plan-next") && r.rec.pushes.includes("뒤따르는 글"), tag("resolvePlan 안의 push 실패는 로그로 처리되고 다음 입력이 막히지 않는다"), logs);
     }
 
+    // ── 건너뛰기 ──
+    {
+      const { r, q } = await withQuestionnaire("건너뜀");
+      const pushesBefore = r.rec.pushes.length;
+      const wrong = await r.s.skipQuestionnaire("다른-id");
+      check(!wrong.ok && wrong.status === 409 && (await r.s.openQuestionnaire())?.id === q.id, tag("건너뛰기: 다른 id는 409이고 질문지는 열린 채다"), wrong);
+      const ok = await r.s.skipQuestionnaire(q.id);
+      check(ok.ok === true && (await r.s.openQuestionnaire()) === null, tag("건너뛰기: 열린 질문지가 닫힌다"), ok);
+      check(r.rec.pushes.length === pushesBefore && users(r).length === 1, tag("건너뛰기: runtime에 아무것도 보내지 않고 user_msg도 만들지 않는다"), r.rec.pushes);
+      const again = await r.s.skipQuestionnaire(q.id);
+      check(again.ok === true, tag("건너뛰기: 같은 질문지 재시도는 성공이다"), again);
+      const late = await r.s.submitQuestionnaireAnswer({ questionnaireId: q.id, answers: ANS, clientMessageId: "after-skip", resendOnDuplicate: true });
+      check(!late.ok && late.status === 409, tag("건너뛴 질문지에는 카드 답을 보낼 수 없다"), late);
+    }
+
     // ── 경로 ──
     {
       const { r, q } = await withQuestionnaire("경로");

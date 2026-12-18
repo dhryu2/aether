@@ -564,6 +564,7 @@ export type AetherEvent =
       error?: string;
       events?: AgentEvent[];
     }
+  | { seq: number; ts: number; kind: "questionnaire_skipped"; id: string; events?: AgentEvent[] }
   | { seq: number; ts: number; kind: "permission_request"; req: PermissionRequest; events?: AgentEvent[] }
   | { seq: number; ts: number; kind: "permission_resolved"; id: string; decision: "allow" | "deny"; events?: AgentEvent[] }
   | { seq: number; ts: number; kind: "question_request"; req: QuestionRequest; events?: AgentEvent[] }

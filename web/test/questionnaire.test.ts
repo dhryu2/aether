@@ -121,6 +121,11 @@ async function main() {
     eq('pendingQuestionnaire: 실패 사건이면 없다', pendingQuestionnaire([u, m, failedQuestionnaire('qn-x', m.seq), end]), null)
     eq('pendingQuestionnaire: 임시 말은 닫지 않는다', pendingQuestionnaire([u, m, q, end, local])?.id, 'qn-a')
     eq('pendingQuestionnaire: 목록이 없으면 없다', pendingQuestionnaire(undefined), null)
+
+    const skip = (id: string) => own({ kind: 'questionnaire_skipped', id } as never) as ConvoItem
+    eq('건너뜀 사건은 그 질문지를 skipped로 닫는다', questionnaireStates([u, m, q, end, skip('qn-a')]).get('qn-a'), { status: 'skipped' })
+    eq('pendingQuestionnaire: 건너뛰면 없다', pendingQuestionnaire([u, m, q, end, skip('qn-a')]), null)
+    eq('다른 id의 건너뜀은 닫지 않는다', questionnaireStates([u, m, q, end, skip('qn-zzz')]).get('qn-a'), { status: 'open' })
   }
 
   console.log('\n──────── 상자 처리(순수) ────────')

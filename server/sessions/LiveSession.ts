@@ -759,6 +759,29 @@ export class LiveSession {
   }
 
   /**
+   * 열린 질문지를 AI에게 아무것도 보내지 않고 닫는다. 입력 문 안에서 열린 질문지 id를 확인한 뒤 사건만 남긴다.
+   * 같은 질문지를 이미 건너뛴 상태에서 다시 부르면 성공으로 본다(재시도 안전).
+   */
+  skipQuestionnaire(questionnaireId: string): Promise<{ ok: true } | { ok: false; status: 409; error: string }> {
+    return Promise.resolve(
+      this.serialInput(async () => {
+        if (this.rewinding) throw new RewindError("busy");
+        const open = await this.openQuestionnaire();
+        if (!open || open.id !== questionnaireId || this.questionnaireDismissed) {
+          if (this.lastSkippedQuestionnaire === questionnaireId) return { ok: true as const };
+          return { ok: false as const, status: 409 as const, error: st("routes.sessions.questionnaire.notOpen") };
+        }
+        this.ingest({ kind: "questionnaire_skipped", id: questionnaireId });
+        this.lastSkippedQuestionnaire = questionnaireId;
+        return { ok: true as const };
+      }),
+    );
+  }
+
+  /** 마지막으로 건너뛴 질문지 id. 재시도가 닫힌 뒤에 와도 성공으로 답하려는 메모리 값이다. */
+  private lastSkippedQuestionnaire: string | null = null;
+
+  /**
    * 열린 질문지. 보이는 사건(되돌리기로 숨긴 것 제외)을 최신부터 거꾸로 읽어
    * user_msg를 먼저 만나면 없고, questionnaire를 먼저 만나면 그것이다(실패 질문지는 없음).
    * 버퍼에 답이 없으면 기록에서 이전 쪽을 더 읽는다.
@@ -767,6 +790,7 @@ export class LiveSession {
     const judge = (ev: AetherEvent): { id: string; questions: QuestionnaireQuestion[] } | null | undefined => {
       if (isHiddenSeq(ev.seq, this.hiddenRanges)) return undefined;
       if (ev.kind === "user_msg") return null;
+      if (ev.kind === "questionnaire_skipped") return null;
       if (ev.kind !== "questionnaire") return undefined;
       const body = ev as { id: string; questions?: QuestionnaireQuestion[]; invalid?: true };
       return body.invalid || !body.questions ? null : { id: body.id, questions: body.questions };

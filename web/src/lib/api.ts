@@ -361,6 +361,10 @@ export const api = {
       }),
     }),
 
+  // 브리프 질문지 건너뛰기 — AI에게 아무것도 보내지 않고 열린 질문지만 닫는다.
+  skipQuestionnaire: (id: string, questionnaireId: string) =>
+    req<{ ok: true }>(`/api/sessions/${id}/questionnaire/${encodeURIComponent(questionnaireId)}/skip`, { method: 'POST' }),
+
   // 잠든 세션 깨우기 — 모델에게 아무것도 묻지 않고 프로세스만 띄운다(토큰 0, 대화 기록 없음).
   //   깨어나야 모델 목록·슬래시 명령·승인 정책을 물을 수 있다. 이미 깨어 있으면 서버가 그냥 성공으로 답한다.
   //   spawn이 30초를 넘길 수 있어 타임아웃만 늘린다.

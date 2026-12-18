@@ -3,7 +3,7 @@
  * 비번 칸은 health.auth==="password" 이고 보호 REST가 401일 때만.
  */
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { ArrowBigUp, Eye, EyeOff, KeyRound, Lock, Network } from 'lucide-react'
+import { ArrowBigUp, Check, Copy, Eye, EyeOff, KeyRound, Lock, Network } from 'lucide-react'
 import { api, classifyTransportError, reportApiResponseError } from '../../lib/api'
 import { reportClientError } from '../../lib/errorReporting'
 import { nextAuthPhase, type AuthPhase } from '../../lib/authGate'
@@ -12,15 +12,71 @@ import { onAuthExpired, refreshSessionOnce } from '../../lib/sessionRefresh'
 import { usePasskeyAvailable } from '../../lib/usePasskeyAvailable'
 import { getPasskey, isPasskeyCancel } from '../../lib/webauthn'
 import { t } from '../../lib/i18n'
-import { useDelayedFlag, useMediaQuery } from '../../lib/hooks'
+import { useCopy, useDelayedFlag, useMediaQuery } from '../../lib/hooks'
+import { bcp47 } from '../../lib/format'
 import { actions } from '../../lib/store'
-import { C, R } from '../../design/tokens'
+import { C, FONT, R } from '../../design/tokens'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
 import { Button, IconButton } from '../ui'
 import { SetupScreen } from '../setup/SetupScreen'
 
 type Props = { children: ReactNode }
+
+// 비밀번호 재설정 명령. 설치 위치가 고정이라 번역하지 않는다.
+const RESET_MAC = '/Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password'
+const RESET_WINDOWS = '%LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd'
+
+/** 남은 초를 "14분 32초"처럼 읽기 쉬운 글로 바꾼다. */
+export function fmtLeft(sec: number): string {
+  const m = Math.floor(sec / 60)
+  const s = sec % 60
+  return m > 0 ? t('nav.auth.minSec', { m, s }) : t('nav.auth.sec', { s })
+}
+
+/** 운영체제 하나의 재설정 명령. 제목, 안내, 명령 상자, 복사 버튼. */
+function ResetCommand({ os, hint, command, height }: { os: string; hint: string; command: string; height: number }) {
+  const { copied, copy } = useCopy()
+  const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard
+  return (
+    <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+      <div className="flex items-center" style={{ justifyContent: 'space-between', gap: 8 }}>
+        <h2 style={{ margin: 0, fontSize: 14, fontWeight: 600, color: C.label }}>{os}</h2>
+        {canCopy && (
+          <Button
+            type="button"
+            tone="gray"
+            height={height}
+            fontSize={13}
+            aria-label={t('nav.auth.copyCommandLabel', { os })}
+            onClick={() => copy(command)}
+            style={{ minWidth: 72, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: copied ? C.ok : undefined }}
+          >
+            {copied ? <Check size={14} aria-hidden style={{ marginRight: 4 }} /> : <Copy size={14} aria-hidden style={{ marginRight: 4 }} />}
+            <span aria-live="polite">{copied ? t('nav.auth.copied') : t('nav.auth.copyCommand')}</span>
+          </Button>
+        )}
+      </div>
+      <p style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: C.label2 }}>{hint}</p>
+      <code
+        style={{
+          display: 'block',
+          padding: '10px 12px',
+          borderRadius: R.field,
+          background: C.fill,
+          color: C.label,
+          fontFamily: FONT.mono,
+          fontSize: 12.5,
+          lineHeight: 1.55,
+          overflowWrap: 'anywhere',
+          userSelect: 'all',
+        }}
+      >
+        {command}
+      </code>
+    </section>
+  )
+}
 
 function originHost(): string {
   try {
@@ -59,6 +115,9 @@ export function AuthGate({ children }: Props) {
   // Caps Lock 안내는 브라우저 대신 앱이 칸 아래에 직접 띄운다(index.css .auth-password 주석).
   const [capsOn, setCapsOn] = useState(false)
   const [busy, setBusy] = useState(false)
+  // 로그인이 잠겼다 풀리는 시각(ms). 0이면 잠기지 않았다. 1초마다 now를 새로 읽어 남은 시간을 줄인다.
+  const [lockUntil, setLockUntil] = useState(0)
+  const [now, setNow] = useState(() => Date.now())
   const initOnce = useRef(false)
   const healthAuthRef = useRef<'off' | 'tailscale' | 'password' | undefined>(undefined)
   const passwordId = useId()
@@ -69,6 +128,29 @@ export function AuthGate({ children }: Props) {
   const bootReady = useDelayedFlag(phase === 'booting', 700)
   const bootH = 88
   const passkeyOk = usePasskeyAvailable(phase === 'login')
+
+  useEffect(() => {
+    if (!lockUntil) return
+    const id = setInterval(() => {
+      const n = Date.now()
+      setNow(n)
+      if (n >= lockUntil) setLockUntil(0)
+    }, 1000)
+    return () => clearInterval(id)
+  }, [lockUntil])
+  const lockLeft = lockUntil ? Math.max(0, Math.ceil((lockUntil - now) / 1000)) : 0
+
+  // 429면 서버가 준 대기 초로 잠금을 건다. 1초짜리는 다른 기기의 확인이 겹친 것이라 잠금 대신 안내만 한다.
+  function showLoginError(err: unknown, fallbackKey: string) {
+    const e = err as { status?: number; retryAfter?: number } | null
+    if (e?.status !== 429) return setLoginError(t(fallbackKey))
+    const wait = e.retryAfter ?? 60
+    if (wait <= 1) return setLoginError(t('nav.auth.busyElsewhere'))
+    const n = Date.now()
+    setNow(n)
+    setLockUntil(n + wait * 1000)
+    setLoginError('')
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -148,13 +230,13 @@ export function AuthGate({ children }: Props) {
       setPhase('ready')
     } else {
       reportApiResponseError(new Error(`${res.status} ${res.statusText}`), res)
-      setLoginError(t('nav.auth.loginFailed'))
+      setLoginError(t('nav.auth.loginCheckFailed'))
     }
   }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (busy || !password) return
+    if (busy || !password || lockLeft) return
     setBusy(true)
     setLoginError('')
     try {
@@ -162,15 +244,14 @@ export function AuthGate({ children }: Props) {
       await finishLogin()
     } catch (err) {
       reportClientError(classifyTransportError(err), { component: 'auth', operation: 'web.auth.login' })
-      const locked = (err as { status?: number } | null)?.status === 429
-      setLoginError(t(locked ? 'nav.auth.tooManyAttempts' : 'nav.auth.loginFailed'))
+      showLoginError(err, 'nav.auth.loginFailed')
     } finally {
       setBusy(false)
     }
   }
 
   async function onPasskey() {
-    if (busy) return
+    if (busy || lockLeft) return
     setBusy(true)
     setLoginError('')
     try {
@@ -181,8 +262,7 @@ export function AuthGate({ children }: Props) {
     } catch (err) {
       if (!isPasskeyCancel(err)) {
         reportClientError(classifyTransportError(err), { component: 'auth', operation: 'web.auth.passkey' })
-        const locked = (err as { status?: number } | null)?.status === 429
-        setLoginError(t(locked ? 'nav.auth.tooManyAttempts' : 'nav.auth.passkeyFailed'))
+        showLoginError(err, 'nav.auth.passkeyFailed')
       }
     } finally {
       setBusy(false)
@@ -253,7 +333,7 @@ export function AuthGate({ children }: Props) {
     const fieldH = desktop ? 44 : 50
     return (
       <GateScreen phase="login">
-        <ChamdingMascot state={loginError ? 'error' : 'idle'} size={88} />
+        <ChamdingMascot state={loginError || lockLeft ? 'error' : 'idle'} size={88} />
         <h1 style={{ margin: '16px 0 0', fontSize: 28, fontWeight: 700, color: C.label, textAlign: 'center' }}>Aether</h1>
         <p style={{ margin: '8px 0 0', width: '100%', fontSize: 15, lineHeight: 1.45, color: C.label2, textAlign: 'center' }}>
           {t('nav.auth.loginBody')}
@@ -275,7 +355,7 @@ export function AuthGate({ children }: Props) {
               value={password}
               // 폰에서는 화면이 뜨자마자 키보드가 올라오지 않게, 컴퓨터에서만 초점을 준다.
               autoFocus={desktop}
-              aria-describedby={[capsOn && capsId, loginError && errorId].filter(Boolean).join(' ') || undefined}
+              aria-describedby={[capsOn && capsId, (loginError || lockLeft) && errorId].filter(Boolean).join(' ') || undefined}
               onChange={(ev) => setPassword(ev.target.value)}
               // 키를 누르고 뗄 때마다 Caps Lock 상태를 다시 읽는다. 칸을 떠나면 안내를 거둔다.
               onKeyDown={(ev) => setCapsOn(ev.getModifierState('CapsLock'))}
@@ -313,8 +393,18 @@ export function AuthGate({ children }: Props) {
               {t('nav.auth.capsLock')}
             </p>
           )}
-          {loginError && (
-            <p id={errorId} role="alert" data-auth-error style={{ margin: 0, fontSize: 13, color: C.del }}>
+          {lockLeft > 0 ? (
+            <div id={errorId} data-auth-error style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 13, lineHeight: 1.5, color: C.del }}>
+              {/* 화면 낭독기는 잠긴 사실을 한 번만 읽는다. 줄어드는 숫자는 매초 다시 읽지 않는다. */}
+              <p role="alert" style={{ margin: 0 }}>
+                {t('nav.auth.locked', { clock: new Date(lockUntil).toLocaleTimeString(bcp47(), { hour: 'numeric', minute: '2-digit' }) })}
+              </p>
+              <p data-auth-lock-left style={{ margin: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                {t('nav.auth.lockedLeft', { left: fmtLeft(lockLeft) })}
+              </p>
+            </div>
+          ) : loginError && (
+            <p id={errorId} role="alert" data-auth-error style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: C.del }}>
               {loginError}
             </p>
           )}
@@ -325,12 +415,12 @@ export function AuthGate({ children }: Props) {
             height={fieldH}
             fontSize={15}
             data-auth-submit
-            disabled={!password || busy}
+            disabled={!password || busy || lockLeft > 0}
           >
-            {busy ? t('nav.auth.loginBusy') : t('nav.auth.loginSubmit')}
+            {lockLeft > 0 ? t('nav.auth.loginLocked') : busy ? t('nav.auth.loginBusy') : t('nav.auth.loginSubmit')}
           </Button>
           {passkeyOk && (
-            <Button type="button" tone="gray" fullWidth height={fieldH} fontSize={15} disabled={busy} onClick={() => void onPasskey()}>
+            <Button type="button" tone="gray" fullWidth height={fieldH} fontSize={15} disabled={busy || lockLeft > 0} onClick={() => void onPasskey()}>
               <KeyRound size={16} aria-hidden style={{ marginRight: 6 }} />
               {t('nav.auth.passkeyLogin')}
             </Button>
@@ -338,7 +428,11 @@ export function AuthGate({ children }: Props) {
         </form>
         <details style={{ width: '100%', marginTop: 12, fontSize: 13, color: C.label2 }}>
           <summary style={{ minHeight: 44, display: 'flex', alignItems: 'center', cursor: 'pointer', color: C.tint }}>{t('nav.auth.forgot')}</summary>
-          <p style={{ margin: 0, lineHeight: 1.45, whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{t('nav.auth.forgotHelp')}</p>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 16, paddingTop: 4 }}>
+            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.5, color: C.label }}>{t('nav.auth.forgotIntro')}</p>
+            <ResetCommand os="macOS" hint={t('nav.auth.forgotMacHint')} command={RESET_MAC} height={desktop ? 32 : 44} />
+            <ResetCommand os="Windows" hint={t('nav.auth.forgotWindowsHint')} command={RESET_WINDOWS} height={desktop ? 32 : 44} />
+          </div>
         </details>
       </GateScreen>
     )

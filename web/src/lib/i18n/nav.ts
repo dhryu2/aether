@@ -237,36 +237,59 @@ export const nav: Dict = {
 
   // AuthGate. 앱에 들어가기 전의 전체 화면
   'nav.auth.loginBody': {
-    ko: 'Aether에 로그인하려면 비밀번호를 입력하세요.',
+    ko: '비밀번호를 입력하면 Aether를 열 수 있어요.',
     en: 'Enter your password to open Aether.',
   },
   'nav.auth.passwordLabel': { ko: '비밀번호', en: 'Password' },
   'nav.auth.showPassword': { ko: '비밀번호 보이기', en: 'Show password' },
   'nav.auth.hidePassword': { ko: '비밀번호 숨기기', en: 'Hide password' },
-  'nav.auth.forgot': { ko: '비밀번호를 잊었어요', en: 'Forgot your password?' },
-  'nav.auth.forgotHelp': {
-    ko: 'Aether를 설치한 컴퓨터에서 아래 명령으로 새 비밀번호를 설정하세요.\n맥: 터미널에서 /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\n윈도우: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
-    en: 'On the computer where Aether is installed, use the steps below to set a new password.\nMac: in Terminal, run /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\nWindows: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
+  'nav.auth.forgot': { ko: '비밀번호를 잊으셨나요?', en: 'Forgot your password?' },
+  'nav.auth.forgotIntro': {
+    ko: 'Aether를 설치한 컴퓨터에서 아래 명령을 실행하면 새 비밀번호를 정할 수 있어요.',
+    en: 'Run the command below on the computer where Aether is installed to set a new password.',
   },
+  'nav.auth.forgotMacHint': { ko: '터미널 앱에 붙여 넣고 Return 키를 누르세요.', en: 'Paste it into Terminal and press Return.' },
+  'nav.auth.forgotWindowsHint': {
+    ko: '명령 프롬프트나 실행 창(Windows 키 + R)에 붙여 넣고 Enter 키를 누르세요.',
+    en: 'Paste it into Command Prompt or the Run box (Windows key + R) and press Enter.',
+  },
+  'nav.auth.copyCommand': { ko: '복사', en: 'Copy' },
+  'nav.auth.copyCommandLabel': { ko: '{os} 명령 복사', en: 'Copy the {os} command' },
+  'nav.auth.copied': { ko: '복사했어요', en: 'Copied' },
   'nav.auth.loginSubmit': { ko: '로그인', en: 'Continue' },
-  'nav.auth.loginBusy': { ko: '확인 중', en: 'Checking' },
-  'nav.auth.loginFailed': { ko: '비밀번호가 맞지 않아요.', en: 'That password is not right.' },
+  'nav.auth.loginBusy': { ko: '확인하는 중…', en: 'Checking…' },
+  'nav.auth.loginLocked': { ko: '잠시 기다려 주세요', en: 'Please wait' },
+  'nav.auth.loginFailed': { ko: '비밀번호가 맞지 않아요. 다시 확인해 주세요.', en: 'That password is not right. Please check it and try again.' },
+  'nav.auth.loginCheckFailed': {
+    ko: '로그인은 됐지만 서버와 연결을 확인하지 못했어요. 잠시 후 다시 시도해 주세요.',
+    en: 'You signed in, but the connection to the server could not be confirmed. Please try again in a moment.',
+  },
   'nav.auth.capsLock': { ko: 'Caps Lock이 켜져 있어요.', en: 'Caps Lock is on.' },
-  'nav.auth.tooManyAttempts': {
-    ko: '시도 횟수를 초과했어요. 잠시 후 다시 시도해 주세요.',
-    en: 'Too many tries. Please wait a while and try again.',
+  'nav.auth.locked': {
+    ko: '비밀번호를 여러 번 틀려서 로그인을 잠시 막아 두었어요. {clock}부터 다시 시도할 수 있어요.',
+    en: 'Sign-in is paused after several wrong passwords. You can try again at {clock}.',
+  },
+  'nav.auth.lockedLeft': { ko: '남은 시간 {left}', en: '{left} left' },
+  'nav.auth.minSec': { ko: '{m}분 {s}초', en: '{m} min {s} s' },
+  'nav.auth.sec': { ko: '{s}초', en: '{s} s' },
+  'nav.auth.busyElsewhere': {
+    ko: '다른 기기의 로그인을 확인하고 있어요. 잠시 후 다시 눌러 주세요.',
+    en: 'Another sign-in is being checked. Please try again in a moment.',
   },
   'nav.auth.passkeyLogin': { ko: '패스키로 로그인', en: 'Sign in with a passkey' },
-  'nav.auth.passkeyFailed': { ko: '패스키로 로그인하지 못했어요. 다시 시도하거나 비밀번호를 입력해 주세요.', en: 'Could not sign in with the passkey. Try again or enter your password.' },
-  'nav.auth.needTailnetTitle': { ko: 'Tailscale에 연결한 뒤 열어 주세요', en: 'Open on your Tailscale network' },
-  'nav.auth.needTailnetBody': {
-    ko: '이 서버는 Tailscale로 연결한 기기에서만 열려요.',
-    en: 'This server opens only on a device connected through Tailscale.',
+  'nav.auth.passkeyFailed': {
+    ko: '패스키로 로그인하지 못했어요. 다시 시도하거나 비밀번호로 로그인해 주세요.',
+    en: 'Could not sign in with the passkey. Try again or sign in with your password.',
   },
-  'nav.auth.blockedTitle': { ko: '접속할 수 없어요', en: 'You cannot get in' },
+  'nav.auth.needTailnetTitle': { ko: 'Tailscale에 연결해 주세요', en: 'Connect to Tailscale first' },
+  'nav.auth.needTailnetBody': {
+    ko: '이 서버는 Tailscale에 연결된 기기에서만 열 수 있어요. 이 기기에서 Tailscale을 켜고 같은 계정으로 로그인한 뒤 「다시 확인」을 눌러 주세요.',
+    en: 'This server opens only on devices connected to Tailscale. Turn on Tailscale on this device, sign in with the same account, then choose Check again.',
+  },
+  'nav.auth.blockedTitle': { ko: '지금은 Aether를 열 수 없어요', en: 'Aether cannot be opened right now' },
   'nav.auth.blockedBody': {
-    ko: '서버가 접속을 거부했어요.',
-    en: 'This server refused entry.',
+    ko: '서버가 이 기기의 접속을 받아 주지 않았어요. 서버에 잠깐 문제가 있거나 이 기기가 접속 허용 목록에 없을 수 있어요. 잠시 뒤 「다시 확인」을 눌러 보고, 계속 이러면 Aether를 설치한 컴퓨터의 설정을 확인해 주세요.',
+    en: 'The server did not let this device in. The server may have a brief problem, or this device may not be on the allowed list. Choose Check again in a moment, and if it keeps happening, check the settings on the computer where Aether is installed.',
   },
   'nav.auth.retry': { ko: '다시 확인', en: 'Check again' },
 

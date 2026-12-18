@@ -9,7 +9,7 @@ import { waitAge } from './attention'
  * 원래 Agent Brain과 세션 상태 화면이 `'ko-KR'`을 그대로 박아 놨다. 앱은 영어도 지원하므로
  * 영어로 바꿔도 시각이 "오후 3:04"처럼 한국어로 나오던 자리다.
  */
-function bcp47(): string {
+export function bcp47(): string {
   return getState().locale === 'en' ? 'en-US' : 'ko-KR'
 }
 

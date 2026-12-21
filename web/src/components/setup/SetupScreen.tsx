@@ -235,7 +235,7 @@ export function SetupScreen() {
   const browseBtn = (
     <Button
       id={browseBtnId} type="button" tone="gray" height={h} paddingX={14} fontSize={14} disabled={picking} aria-busy={picking} onClick={() => void browseFolder()}
-      style={{ flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+      style={{ flexShrink: 0 }}
     >
       {picking ? <Spinner size={16} thickness={2} /> : <Folder size={16} aria-hidden />}{t('setup.browse')}
     </Button>

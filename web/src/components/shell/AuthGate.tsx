@@ -18,7 +18,7 @@ import { actions } from '../../lib/store'
 import { C, FONT, R } from '../../design/tokens'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
-import { Button, IconButton } from '../ui'
+import { Button, IconButton, Spinner } from '../ui'
 import { SetupScreen } from '../setup/SetupScreen'
 
 type Props = { children: ReactNode }
@@ -50,9 +50,9 @@ function ResetCommand({ os, hint, command, height }: { os: string; hint: string;
             fontSize={13}
             aria-label={t('nav.auth.copyCommandLabel', { os })}
             onClick={() => copy(command)}
-            style={{ minWidth: 72, display: 'inline-flex', alignItems: 'center', justifyContent: 'center', color: copied ? C.ok : undefined }}
+            style={{ minWidth: 72, gap: 4, color: copied ? C.ok : undefined }}
           >
-            {copied ? <Check size={14} aria-hidden style={{ marginRight: 4 }} /> : <Copy size={14} aria-hidden style={{ marginRight: 4 }} />}
+            {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
             <span aria-live="polite">{copied ? t('nav.auth.copied') : t('nav.auth.copyCommand')}</span>
           </Button>
         )}
@@ -114,7 +114,7 @@ export function AuthGate({ children }: Props) {
   const [loginError, setLoginError] = useState('')
   // Caps Lock 안내는 브라우저 대신 앱이 칸 아래에 직접 띄운다(index.css .auth-password 주석).
   const [capsOn, setCapsOn] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<null | 'password' | 'passkey'>(null)
   // 로그인이 잠겼다 풀리는 시각(ms). 0이면 잠기지 않았다. 1초마다 now를 새로 읽어 남은 시간을 줄인다.
   const [lockUntil, setLockUntil] = useState(0)
   const [now, setNow] = useState(() => Date.now())
@@ -237,7 +237,7 @@ export function AuthGate({ children }: Props) {
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
     if (busy || !password || lockLeft) return
-    setBusy(true)
+    setBusy('password')
     setLoginError('')
     try {
       await api.login(password)
@@ -246,13 +246,13 @@ export function AuthGate({ children }: Props) {
       reportClientError(classifyTransportError(err), { component: 'auth', operation: 'web.auth.login' })
       showLoginError(err, 'nav.auth.loginFailed')
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
   async function onPasskey() {
     if (busy || lockLeft) return
-    setBusy(true)
+    setBusy('passkey')
     setLoginError('')
     try {
       const { challengeId, options } = await api.passkeyLoginOptions()
@@ -265,7 +265,7 @@ export function AuthGate({ children }: Props) {
         showLoginError(err, 'nav.auth.passkeyFailed')
       }
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -415,13 +415,13 @@ export function AuthGate({ children }: Props) {
             height={fieldH}
             fontSize={15}
             data-auth-submit
-            disabled={!password || busy || lockLeft > 0}
+            disabled={!password || !!busy || lockLeft > 0}
           >
-            {lockLeft > 0 ? t('nav.auth.loginLocked') : busy ? t('nav.auth.loginBusy') : t('nav.auth.loginSubmit')}
+            {lockLeft > 0 ? t('nav.auth.loginLocked') : busy === 'password' ? t('nav.auth.loginBusy') : t('nav.auth.loginSubmit')}
           </Button>
           {passkeyOk && (
-            <Button type="button" tone="gray" fullWidth height={fieldH} fontSize={15} disabled={busy || lockLeft > 0} onClick={() => void onPasskey()}>
-              <KeyRound size={16} aria-hidden style={{ marginRight: 6 }} />
+            <Button type="button" tone="tintSoft" fullWidth height={fieldH} fontSize={15} disabled={!!busy || lockLeft > 0} onClick={() => void onPasskey()}>
+              {busy === 'passkey' ? <Spinner size={16} thickness={2} color={C.tint} /> : <KeyRound size={16} aria-hidden style={{ flexShrink: 0 }} />}
               {t('nav.auth.passkeyLogin')}
             </Button>
           )}

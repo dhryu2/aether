@@ -9,6 +9,7 @@ import { useT } from '../../lib/i18n'
 import { actions } from '../../lib/store'
 import { createPasskey, isPasskeyCancel, passkeySupported } from '../../lib/webauthn'
 import { C } from '../../design/tokens'
+import { KeyRound } from 'lucide-react'
 import { Button, Notice, NOTICE_TONE, Spinner } from '../ui'
 import { fieldStyle } from '../newSession/fieldStyle'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows } from './parts'
@@ -105,6 +106,7 @@ export function PasskeysSection() {
             <div key={p.id}>
               {i > 0 && <Sep />}
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '8px 16px' }}>
+                <KeyRound size={16} aria-hidden style={{ color: C.label2, flexShrink: 0 }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ fontSize: 15, color: C.label, overflowWrap: 'anywhere' }}>{p.name}</div>
                   <div style={{ marginTop: 2, fontSize: 13, color: C.label2 }}>
@@ -122,7 +124,7 @@ export function PasskeysSection() {
       <GroupNote>{passkeys.length === 0 ? t('settings.passkeys.empty') : t('settings.passkeys.note')}</GroupNote>
       {canAdd ? (
         <div style={{ padding: '16px 16px 0', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <label style={{ fontSize: 13, color: C.label2 }}>
+          <label style={{ display: 'block', fontSize: 13, color: C.label2 }}>
             {t('settings.passkeys.nameLabel')}
             <input
               className="sheet-field"
@@ -137,7 +139,8 @@ export function PasskeysSection() {
           </label>
           {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.del }}>{error}</p>}
           <Button type="button" tone="primary" fullWidth height={44} disabled={busy} onClick={() => void add()}>
-            {busy ? <Spinner size={16} thickness={2} /> : t('settings.passkeys.add')}
+            {busy ? <Spinner size={16} thickness={2} color={C.onTint} /> : <KeyRound size={16} aria-hidden style={{ flexShrink: 0 }} />}
+            {t('settings.passkeys.add')}
           </Button>
         </div>
       ) : (

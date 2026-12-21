@@ -6,13 +6,15 @@ import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react'
 import { C, R } from '../../design/tokens'
 
 /** 버튼의 의미. 색이 여기서 결정된다. */
-export type ButtonTone = 'primary' | 'gray' | 'danger' | 'warn'
+export type ButtonTone = 'primary' | 'tintSoft' | 'gray' | 'danger' | 'warn'
 
 type ToneStyle = { background: string; color: string; border: string }
 
 const TONE: Record<ButtonTone, ToneStyle> = {
   /** 파랑 채움 = 실행·주요 행동. 한 화면에 하나. */
   primary: { background: C.tintFill, color: C.onTint, border: 'none' },
+  /** 연한 파랑 + 테두리 = 보조 긍정 행동(패스키 같은 다른 방법). 주요 행동 곁에서 위계를 낮춘다. */
+  tintSoft: { background: C.tintSoft, color: C.tint, border: `1px solid ${C.tintBorder}` },
   /** 회색 채움 = 거부·취소·부차 행동. */
   gray: { background: C.fill, color: C.label, border: 'none' },
   /** 삭제처럼 되돌릴 수 없는 행동. */
@@ -71,6 +73,11 @@ export function Button({
       aria-disabled={looksDisabled || undefined}
       className={cls}
       style={{
+        // 아이콘·스피너(svg는 block)가 글자와 같은 줄에서 가운데 정렬되게 한다.
+        display: fullWidth ? 'flex' : 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 6,
         height,
         borderRadius: radius,
         fontSize,

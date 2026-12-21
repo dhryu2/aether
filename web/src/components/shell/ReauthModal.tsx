@@ -36,14 +36,14 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
   const hintId = useId()
   const errId = useId()
   const [password, setPassword] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<null | 'password' | 'passkey'>(null)
   const [error, setError] = useState('')
   const passkeyOk = usePasskeyAvailable()
 
   async function submit(e?: FormEvent) {
     e?.preventDefault()
     if (busy || !password) return
-    setBusy(true)
+    setBusy('password')
     setError('')
     try {
       await api.reauth(password)
@@ -58,13 +58,13 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
       )
       setPassword('')
     }
-    setBusy(false)
+    setBusy(null)
     inputRef.current?.focus()
   }
 
   async function submitPasskey() {
     if (busy) return
-    setBusy(true)
+    setBusy('passkey')
     setError('')
     try {
       const { challengeId, options } = await api.reauthPasskeyOptions()
@@ -78,7 +78,7 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
         setError(status === 429 ? t('reauth.tooMany', { n: retryAfter ?? 60 }) : t('reauth.passkeyFailed'))
       }
     }
-    setBusy(false)
+    setBusy(null)
   }
 
   return (
@@ -95,7 +95,7 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
           type="password"
           autoComplete="current-password"
           value={password}
-          disabled={busy}
+          disabled={!!busy}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${hintId} ${errId}` : hintId}
           onChange={(e) => setPassword(e.target.value)}
@@ -106,15 +106,15 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
       </label>
       {error && <p id={errId} role="alert" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.4, color: C.del }}>{error}</p>}
       {passkeyOk && (
-        <Button type="button" tone="gray" fullWidth height={44} fontSize={15} disabled={busy} style={{ marginTop: 14 }} onClick={() => void submitPasskey()}>
-          <KeyRound size={16} aria-hidden style={{ marginRight: 6 }} />
+        <Button type="button" tone="tintSoft" fullWidth height={44} fontSize={15} disabled={!!busy} style={{ marginTop: 14 }} onClick={() => void submitPasskey()}>
+          {busy === 'passkey' ? <Spinner size={16} thickness={2} color={C.tint} /> : <KeyRound size={16} aria-hidden style={{ flexShrink: 0 }} />}
           {t('reauth.passkeyConfirm')}
         </Button>
       )}
-      <div className="flex" style={{ gap: 10, marginTop: passkeyOk ? 10 : 18 }}>
+      <div className="flex" style={{ gap: 10, marginTop: 18 }}>
         <Button type="button" tone="gray" grow height={44} fontSize={15} onClick={() => resolveReauth(false)}>{t('common.cancel')}</Button>
-        <Button type="submit" tone="primary" grow height={44} fontSize={15} disabled={busy || !password}>
-          {busy ? <Spinner size={16} thickness={2} /> : t('common.confirm')}
+        <Button type="submit" tone="primary" grow height={44} fontSize={15} disabled={!!busy || !password}>
+          {busy === 'password' ? <Spinner size={16} thickness={2} color={C.onTint} /> : t('common.confirm')}
         </Button>
       </div>
     </form>

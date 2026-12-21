@@ -399,6 +399,7 @@ function ResultWindow({ sessionId }: { sessionId: string }) {
             <textarea
               ref={boxRef}
               readOnly
+              className="sheet-field"
               aria-label={t('handoff.result.label')}
               value={result.text}
               rows={12}

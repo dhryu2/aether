@@ -68,7 +68,7 @@ export function TextField(p: {
               height: p.height,
               borderRadius: R.field,
               background: C.cell,
-              border: `1px solid ${p.error ? C.del : 'transparent'}`,
+              border: `1px solid ${p.error ? C.del : C.sep}`,
               padding: p.inside ? '0 48px 0 14px' : '0 14px',
               fontSize: 15,
               fontFamily: p.mono ? 'var(--font-mono)' : 'inherit',

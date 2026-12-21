@@ -7,7 +7,7 @@ import { THEME_PREFS, setTheme, useThemePref } from '../../lib/theme'
 import { api } from '../../lib/api'
 import { errMsg } from '../../lib/errors'
 import { t, useT, LOCALES, LOCALE_LABELS } from '../../lib/i18n'
-import { C } from '../../design/tokens'
+import { C, R } from '../../design/tokens'
 import { SegmentedControl, Switch } from '../ui'
 import type { AutoResumeSettings } from '@shared/http'
 import { Group, GroupNote, GroupTitle, Sep, TextRow } from './parts'
@@ -222,13 +222,14 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
           <span style={{ flexShrink: 0, width: narrow ? 90 : 110, fontSize: 15, color: C.label }}>{t('settings.autoResume.text')}</span>
           <input
             type="text"
+            className="group-field"
             maxLength={2000}
             disabled={!usable}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onBlur={() => cfg && text.trim() !== cfg.text && void save({ text: text.trim() })}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-            style={{ flex: 1, minWidth: 0, height: 36, border: 'none', background: 'transparent', fontSize: 15, fontFamily: 'inherit', color: C.label, textAlign: 'right' }}
+            style={{ flex: 1, minWidth: 0, height: 36, boxSizing: 'border-box', padding: '0 10px', border: `1px solid ${C.sep}`, borderRadius: R.field, background: C.cell2, fontSize: 15, fontFamily: 'inherit', color: C.label, textAlign: 'right' }}
           />
         </label>
       </Group>

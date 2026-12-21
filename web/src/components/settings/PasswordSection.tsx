@@ -110,6 +110,7 @@ export function PasswordSection() {
                   <span style={{ flexShrink: 0, width: narrow ? 120 : 140, fontSize: 15, color: C.label }}>{t(label)}</span>
                   <input
                     ref={(el) => { refs.current[field] = el }}
+                    className="group-field"
                     type="password"
                     name={field === 'current' ? 'current-password' : 'new-password'}
                     autoComplete={autoComplete}
@@ -117,7 +118,7 @@ export function PasswordSection() {
                     onChange={(ev) => setValues((v) => ({ ...v, [field]: ev.target.value }))}
                     aria-invalid={invalid || undefined}
                     aria-describedby={[field === 'next' && `${id}-note`, invalid && `${id}-error`].filter(Boolean).join(' ') || undefined}
-                    style={{ flex: 1, minWidth: 0, height: 36, border: 'none', borderRadius: R.field, background: 'transparent', fontSize: 15, fontFamily: 'inherit', color: C.label, textAlign: 'right' }}
+                    style={{ flex: 1, minWidth: 0, height: 36, boxSizing: 'border-box', padding: '0 10px', border: `1px solid ${invalid ? C.del : C.sep}`, borderRadius: R.field, background: C.cell2, fontSize: 15, fontFamily: 'inherit', color: C.label, textAlign: 'right' }}
                   />
                 </label>
               </div>

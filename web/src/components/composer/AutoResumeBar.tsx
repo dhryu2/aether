@@ -35,9 +35,10 @@ const btn: CSSProperties = {
 
 const field: CSSProperties = {
   height: 36,
+  boxSizing: 'border-box',
   minWidth: 0,
   padding: '0 10px',
-  border: 'none',
+  border: `1px solid ${C.sep}`,
   borderRadius: R.field,
   background: C.fill,
   color: C.label,
@@ -142,6 +143,7 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
             {t('composer.autoResume.timeLabel')}
             <input
               id={`${uid}-time`}
+              className="sheet-field"
               type="time"
               step={STEP_SECONDS}
               autoFocus
@@ -156,7 +158,7 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
           {sentence !== null && (
             <label className="flex flex-col" style={{ gap: 3, flex: '1 1 200px', minWidth: 0, fontSize: 12, color: C.label2 }}>
               {t('composer.autoResume.textLabel')}
-              <input id={`${uid}-text`} type="text" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} style={field} />
+              <input id={`${uid}-text`} className="sheet-field" type="text" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} style={field} />
             </label>
           )}
           <span className="flex items-center" style={{ gap: 6 }}>

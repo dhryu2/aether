@@ -345,7 +345,7 @@ export function AuthGate({ children }: Props) {
           <label htmlFor={passwordId} style={{ fontSize: 13, fontWeight: 600, color: C.label }}>
             {t('nav.auth.passwordLabel')}
           </label>
-          <div className="auth-password" style={{ position: 'relative', width: '100%', borderRadius: R.field }}>
+          <div className="auth-password" style={{ position: 'relative', width: '100%', borderRadius: R.field, border: `1px solid ${C.sep}`, background: C.cell, boxSizing: 'border-box' }}>
             <input
               id={passwordId}
               type={shown ? 'text' : 'password'}
@@ -367,7 +367,7 @@ export function AuthGate({ children }: Props) {
                 height: fieldH,
                 border: 'none',
                 borderRadius: R.field,
-                background: C.cell,
+                background: 'transparent',
                 padding: '0 48px 0 14px',
                 fontSize: 15,
                 fontFamily: 'inherit',

@@ -96,6 +96,7 @@ export function ProviderCredentialPanel({ providerId, name, state, onChange }: {
             <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
               <input
                 type="password"
+                className="sheet-field"
                 name="provider-api-key"
                 autoComplete="off"
                 spellCheck={false}

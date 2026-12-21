@@ -64,10 +64,10 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
             onChange={(e) => setNote(e.target.value)}
             placeholder={t('session.plan.revisePlaceholder')}
             rows={3}
-            className="choice-other"
+            className="choice-other sheet-field"
             style={{
               width: '100%',
-              border: 'none',
+              border: `1px solid ${C.sep}`,
               background: C.cell2,
               color: C.label,
               borderRadius: R.field,

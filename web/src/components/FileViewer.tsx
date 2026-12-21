@@ -80,12 +80,13 @@ function FileSearch({ sessionId, inputRef, onPick }: { sessionId: string; inputR
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
       <input
         ref={inputRef}
+        className="sheet-field"
         value={query}
         onChange={(e) => { setQuery(e.target.value); setSel(0) }}
         onKeyDown={onKeyDown}
         placeholder={t('fileViewer.search')}
         aria-label={t('fileViewer.search')}
-        style={{ ...fieldStyle(), height: narrow ? 44 : 38, padding: '0 12px', outline: 'none' }}
+        style={{ ...fieldStyle(), height: narrow ? 44 : 38, padding: '0 12px' }}
       />
       {failed && <FailNote text={t('fileViewer.failed')} onRetry={() => { setFailed(false); setTries((n) => n + 1) }} narrow={narrow} />}
       {!list && !failed && <Loading />}

@@ -5,7 +5,7 @@ export function fieldStyle(): CSSProperties {
   return {
     width: '100%',
     boxSizing: 'border-box',
-    border: 'none',
+    border: `1px solid ${C.sep}`,
     borderRadius: 12,
     fontSize: 15,
     fontFamily: 'inherit',

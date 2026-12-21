@@ -1812,17 +1812,17 @@ a,
 /* 등에 달린 태엽 손잡이가 도는 동작.
    진짜 태엽처럼 8자 판이 원뿔 축 줄기를 중심으로 문짝처럼 돈다(3D). 그림 평면 위에서 바람개비처럼
    돌리면 축과 상관없이 도는 것으로 보인다 — 조립 계약이 "실제 축을 중심으로" 돌리라고 정했다.
-   축은 세로에서 오른쪽으로 18° 기운 선이고, 그림 위의 한 점(71.8%, 33.4%)을 지난다. 둘 다 정지 그림의
-   원뿔 윗면에 태엽 줄기를 맞춰 붙인 위치에서 잰 값이다(ChamdingMascot.tsx의 KEY_AXIS_TILT_DEG와 같아야 한다).
-   축 방향으로 도는 법: 축을 세로로 눕히고(rotate -18°) → 세로축으로 돌리고(rotateY) → 다시 세운다(rotate 18°).
+   축은 세로에서 오른쪽으로 27.8° 기운 선이고, 그림 위의 한 점(74.4%, 27.7%)을 지난다. 둘 다 정지 그림의
+   태엽 두 고리 한가운데와 원뿔 축을 지나는 대칭선에서 잰 값이다(ChamdingMascot.tsx의 KEY_AXIS_TILT_DEG와 같아야 한다).
+   축 방향으로 도는 법: 축을 세로로 눕히고(rotate -27.8°) → 세로축으로 돌리고(rotateY) → 다시 세운다(rotate 27.8°).
    판은 앞면·뒷면 두 장이다(ChamdingMascot.tsx). 뒷면은 미리 뒤집어 둔 같은 그림이라
    반 바퀴 돌면 처음과 똑같아 보인다 — 그래서 반 바퀴(180°)가 한 주기다.
    반 바퀴 1.7초 = 초당 약 106도. 브랜드 규칙이 정한 범위(작업 중 90~110도/초) 안이다.
    멈출 때는 돌던 반 바퀴를 마저 돌고 정면에서 선다(ChamdingMascot.tsx). 아무 데서나 세우면 판이
    모로 선 채 거의 안 보이게 멈출 수 있다. */
 .chamding-key {
-  transform: rotate(18deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-18deg);
-  transform-origin: 71.8% 33.4%;
+  transform: rotate(27.8deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-27.8deg);
+  transform-origin: 74.4% 27.7%;
   transform-style: preserve-3d;
   will-change: transform;
 }
@@ -1830,33 +1830,33 @@ a,
 /* 로딩(M12)은 살펴보는 일이 아니다. 같은 반 바퀴를 1.6초에 돌려 초당 약 112도. */
 .chamding-key.is-loading { animation: chamding-key-spin 1.6s linear infinite; }
 @keyframes chamding-key-spin {
-  from { transform: rotate(18deg) rotateY(0deg) rotate(-18deg); }
-  to { transform: rotate(18deg) rotateY(180deg) rotate(-18deg); }
+  from { transform: rotate(27.8deg) rotateY(0deg) rotate(-27.8deg); }
+  to { transform: rotate(27.8deg) rotateY(180deg) rotate(-27.8deg); }
 }
 /* 일을 시작할 때 현재 각도에서 120°씩 세 번 감는다(약 1초). 끝 각도에서 연속 회전을 잇는다.
    각 박자 사이에 짧게 멈추는 이유는 세 번이 한 번의 스르륵으로 뭉개지지 않게 하려는 것이다. */
 .chamding-key.is-windup { animation: chamding-key-windup 1s linear both; }
 @keyframes chamding-key-windup {
-  0% { transform: rotate(18deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-18deg); }
-  28%, 34% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) + 120deg)) rotate(-18deg); }
-  62%, 68% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) + 240deg)) rotate(-18deg); }
-  100% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) + 360deg)) rotate(-18deg); }
+  0% { transform: rotate(27.8deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-27.8deg); }
+  28%, 34% { transform: rotate(27.8deg) rotateY(calc(var(--chamding-key-from, 0deg) + 120deg)) rotate(-27.8deg); }
+  62%, 68% { transform: rotate(27.8deg) rotateY(calc(var(--chamding-key-from, 0deg) + 240deg)) rotate(-27.8deg); }
+  100% { transform: rotate(27.8deg) rotateY(calc(var(--chamding-key-from, 0deg) + 360deg)) rotate(-27.8deg); }
 }
 /* 실패하면 현재 각도에서 급정지하고 뒤로 60° 미끄러진다. 끝 각도는 클래스가 없어져도 유지한다. */
 .chamding-key.is-slip { animation: chamding-key-slip 0.5s ease-out both; }
 @keyframes chamding-key-slip {
-  0% { transform: rotate(18deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-18deg); }
-  40%, 100% { transform: rotate(18deg) rotateY(calc(var(--chamding-key-from, 0deg) - 60deg)) rotate(-18deg); }
+  0% { transform: rotate(27.8deg) rotateY(var(--chamding-key-from, 0deg)) rotate(-27.8deg); }
+  40%, 100% { transform: rotate(27.8deg) rotateY(calc(var(--chamding-key-from, 0deg) - 60deg)) rotate(-27.8deg); }
 }
 .chamding-key > img { position: absolute; inset: 0; width: 100%; height: 100%; }
 .chamding-key-front { backface-visibility: hidden; }
 .chamding-key-back {
-  transform-origin: 71.8% 33.4%;
-  transform: rotate(18deg) rotateY(180deg) rotate(-18deg);
+  transform-origin: 74.4% 27.7%;
+  transform: rotate(27.8deg) rotateY(180deg) rotate(-27.8deg);
   backface-visibility: hidden;
 }
 /* 원근의 기준점도 축 위에 둔다. 다른 곳에 두면 판이 돌 때 한쪽으로 쏠려 보인다. */
-.chamding-key-stage { perspective-origin: 71.8% 33.4%; }
+.chamding-key-stage { perspective-origin: 74.4% 27.7%; }
 
 /* 등장 — 로딩 화면은 0.7초를 넘긴 뒤에야 참딩을 띄운다. 그때 툭 나타나면 화면이 튄다. */
 @keyframes chamding-in {

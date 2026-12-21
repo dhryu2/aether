@@ -30,7 +30,7 @@ const TILT_MAX_PX = 1
 /** 태엽 판을 3D로 돌릴 때 쓰는 원근 거리(상자 높이의 배수). 작을수록 가까이서 본 것처럼 원근이 세다. */
 const KEY_PERSPECTIVE = 1.6
 /** 태엽 축이 세로에서 오른쪽으로 기운 각도. index.css의 .chamding-key가 쓰는 값과 같아야 한다. */
-const KEY_AXIS_TILT_DEG = 18
+const KEY_AXIS_TILT_DEG = 27.8
 /** 일하는 중이 이만큼 끊기지 않고 이어지면 지친 몸짓을 한 번 걸고 다시 잰다(M09 Tired). */
 const TIRED_MS = 100_000
 /** 1회성 몸짓이 끝나지 않아도 이 시간이 지나면 클래스를 뗀다. 가장 긴 몸짓(tired 2.1초)보다 길다. */

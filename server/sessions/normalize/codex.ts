@@ -325,7 +325,7 @@ function normalizeNotification(notification: ServerNotification): AgentEventCont
 }
 
 /** 이용 한도·요청 한도 초과를 가리키는 codexErrorInfo인가. 문자열 값이거나, 내부 httpStatusCode가 429인 객체 값이다. */
-function isRateLimitInfo(info: unknown): boolean {
+export function isRateLimitInfo(info: unknown): boolean {
   if (info === "usageLimitExceeded" || info === "rateLimitExceeded") return true;
   if (info && typeof info === "object") {
     const inner = Object.values(info)[0] as { httpStatusCode?: number | null } | undefined;

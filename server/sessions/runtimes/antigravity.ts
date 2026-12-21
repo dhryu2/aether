@@ -27,7 +27,7 @@ import {
   type AntigravityNotification,
   type AntigravityServerRequest,
 } from "../../providers/antigravity/transport";
-import { readAntigravityAccountUsage } from "../../providers/antigravity/usage";
+import { antigravityLimitResetsAt, isAntigravityRateLimit, readAntigravityAccountUsage } from "../../providers/antigravity/usage";
 import { MCP_SERVER_NAME, openKnowledgeBridge, type KnowledgeBridge } from "../../providers/knowledgeBridge";
 
 import { AttachmentStore, type MaterializedAttachment } from "../attachments";
@@ -444,6 +444,7 @@ export class AntigravityRuntime implements AgentRuntime {
         this.emitMsg({ method: "session/prompt_started", params: { sessionId: this.sessionId } });
         let stopReason = "end_turn";
         let error: string | undefined;
+        let limit: { errorStatus?: number; resetsAt?: number } = {};
         try {
           await this.syncMode();
           // 모드를 맞추는 사이에 중단이 오면 프롬프트를 보내지 않고 취소로 끝낸다.
@@ -459,10 +460,11 @@ export class AntigravityRuntime implements AgentRuntime {
           void reportError(e, { component: "session", operation: "session.turn", session_id: this.opts.sessionId, model: this.opts.model, provider: "antigravity" });
           stopReason = "failed";
           error = String((e as Error)?.message ?? e);
+          limit = await this.rateLimitInfo(e, error);
         }
         this.promptSent = false;
         this.flushBuffers();
-        this.emitMsg({ method: "session/prompt_result", params: { stopReason, ...(error ? { error } : {}) } });
+        this.emitMsg({ method: "session/prompt_result", params: { stopReason, ...(error ? { error } : {}), ...limit } });
         this.finishTurn();
         resume = true;
       }
@@ -470,7 +472,8 @@ export class AntigravityRuntime implements AgentRuntime {
       void reportError(e, { component: "session", operation: "session.turn.start", session_id: this.opts.sessionId, model: this.opts.model, provider: "antigravity" });
       this.finishTurn();
       this.emitMsg({ method: "error", params: { message: st("notice.antigravity.turnFailed", { error: String((e as Error)?.message ?? e) }) } });
-      this.emitMsg({ method: "session/prompt_result", params: { stopReason: "failed", error: String((e as Error)?.message ?? e) } });
+      const message = String((e as Error)?.message ?? e);
+      this.emitMsg({ method: "session/prompt_result", params: { stopReason: "failed", error: message, ...(await this.rateLimitInfo(e, message)) } });
       resume = true;
     } finally {
       this.prompting = false;
@@ -478,6 +481,23 @@ export class AntigravityRuntime implements AgentRuntime {
       this.pumping = false;
     }
     if (resume && !this.disposed) void this.pump();
+  }
+
+  /**
+   * 실패한 턴이 한도 오류면 상태 숫자와 풀리는 시각을 prompt_result에 싣는다(정규화가 중립 한도 알림으로 바꾼다).
+   * 시각은 계정 한도 조회(5초 제한)로 구하고, 조회가 실패하거나 시간을 넘겨도 시각 없이 턴을 끝낸다.
+   */
+  private async rateLimitInfo(e: unknown, message: string): Promise<{ errorStatus?: number; resetsAt?: number }> {
+    const data = e instanceof AntigravityRpcError && e.data && typeof e.data === "object" ? (e.data as Record<string, unknown>) : undefined;
+    const errorStatus = [data?.status, data?.statusCode, data?.code].find((v): v is number => typeof v === "number");
+    if (!isAntigravityRateLimit(message, errorStatus)) return {};
+    let resetsAt: number | undefined;
+    try {
+      resetsAt = antigravityLimitResetsAt((await readAntigravityAccountUsage(5000)).windows, this.model);
+    } catch {
+      /* 시각을 못 구하면 간격 규칙으로 간다 */
+    }
+    return { ...(errorStatus !== undefined ? { errorStatus } : {}), ...(resetsAt !== undefined ? { resetsAt } : {}) };
   }
 
   /** 준비에 실패한 런타임을 마감한다 — 흐름을 오류로 끝내고 정리한다(공통 계층이 다음 입력에 되살린다). */

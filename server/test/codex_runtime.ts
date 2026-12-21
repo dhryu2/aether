@@ -405,6 +405,69 @@ async function main() {
     await h.rt.dispose();
   }
 
+  // ── ④r 한도 오류에는 풀리는 시각이 없다 — 한도 조회로 보완하고, 보완 알림이 턴 종료보다 앞선다 ──
+  {
+    const BLOCKED = {
+      rateLimits: { limitId: "codex", limitName: null, primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: null, credits: null, individualLimit: null, spendControlReached: null, planType: "plus", rateLimitReachedType: null },
+      rateLimitsByLimitId: null,
+      rateLimitResetCredits: null,
+    };
+    const readsOf = async (h: Harness) => (await h.calls()).filter((c) => c.method === "account/rateLimits/read").length;
+    const noticeOf = (h: Harness) =>
+      h.events.flatMap((e) => normalizeCodex(e as never)).filter((a): a is Extract<typeof a, { type: "provider_notice" }> => a.type === "provider_notice" && a.kind === "rate_limit" && a.severity === "blocked");
+    const setLimits = (h: Harness, value: unknown) => (h.rt as unknown as { server: { request: (m: string, p?: unknown) => Promise<unknown> } }).server.request("test/setRateLimits", { value });
+    {
+      const h = start();
+      await h.rt.handshake();
+      await setLimits(h, BLOCKED);
+      h.rt.push({ text: "@@limitturn@@" });
+      check(await until(() => turnsDone(h) === 1), "④r 한도 오류로 실패한 턴이 끝난다");
+      const methods = h.methodsOf(h.events);
+      check(methods.indexOf("error") < methods.indexOf("account/rateLimits/updated") && methods.indexOf("account/rateLimits/updated") < methods.indexOf("turn/completed"), "④r 보완 알림이 오류 뒤·턴 종료 앞에 온다", methods);
+      const notices = noticeOf(h);
+      check(notices.length === 2 && notices[0].resetsAt === undefined && notices[1].resetsAt === 4102444800, "④r 막힘 알림에 풀리는 시각(초)이 붙는다", notices);
+      check((await readsOf(h)) === 1, "④r 한도 조회는 한 번만 한다");
+      await h.rt.dispose();
+    }
+    {
+      const h = start();
+      await h.rt.handshake();
+      h.rt.push({ text: "@@limitturn@@" });
+      check(await until(() => turnsDone(h) === 1), "④r 조회 결과에 100% 창이 없어도 턴이 끝난다");
+      check(!h.methodsOf(h.events).includes("account/rateLimits/updated") && noticeOf(h).length === 1 && noticeOf(h)[0].resetsAt === undefined, "④r 막힌 창이 없으면 시각을 지어내지 않는다", noticeOf(h));
+      await h.rt.dispose();
+    }
+    {
+      const h = start();
+      await h.rt.handshake();
+      const server = (h.rt as unknown as { server: { request: (m: string, p?: unknown, t?: number) => Promise<unknown> } }).server;
+      const orig = server.request.bind(server);
+      server.request = (m, p, t) => (m === "account/rateLimits/read" ? Promise.reject(new Error("조회 실패(시험대)")) : orig(m, p, t));
+      h.rt.push({ text: "@@limitturn@@" });
+      check(await until(() => turnsDone(h) === 1), "④r 조회가 실패해도 턴 종료가 유실되지 않는다");
+      await h.rt.dispose();
+    }
+    {
+      const h = start();
+      await h.rt.handshake();
+      await setLimits(h, BLOCKED);
+      h.rt.push({ text: "@@limitknown@@" });
+      check(await until(() => turnsDone(h) === 1), "④r 이미 시각을 받은 턴이 끝난다");
+      check((await readsOf(h)) === 0, "④r 미래 시각을 이미 받았으면 한도 조회를 하지 않는다");
+      await h.rt.dispose();
+    }
+    {
+      const h = start();
+      await h.rt.handshake();
+      (h.rt as unknown as { capabilities: { usage: boolean } }).capabilities = { usage: false } as never;
+      await setLimits(h, BLOCKED);
+      h.rt.push({ text: "@@limitturn@@" });
+      check(await until(() => turnsDone(h) === 1), "④r 한도 조회가 없는 공급처에서도 턴이 끝난다");
+      check((await readsOf(h)) === 0 && !h.methodsOf(h.events).includes("account/rateLimits/updated"), "④r 한도 조회가 없는 공급처는 account/rateLimits/read를 부르지 않는다");
+      await h.rt.dispose();
+    }
+  }
+
   // ── ④d 구독 한도 조회(8h) — Codex 응답을 중립 스키마로 옮긴다 ──
   //   Codex는 창에 이름을 안 주고 길이(분)만 준다. 이름 자리에 내부 키를 넣고 끝내면 화면에
   //   `codex_primary` 같은 글자가 나가므로, 길이를 함께 실어 화면이 스스로 라벨을 만들게 한다.

@@ -248,6 +248,16 @@ function main() {
       // 어떤 알려진 도구 종류도 아닌 처음 보는 항목 종류 — 무해한 새 항목이 생겼을 때를 흉내 낸다.
       send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item: { type: "brandNewKind", id: "it-new", status: "inProgress" } } });
     }
+    if (text.includes("@@limitturn@@") || text.includes("@@limitknown@@")) {
+      // 한도 오류(재시도 없음) 직후 턴이 실패로 끝난다. limitknown은 오류 전에 이미 풀리는 시각이 담긴 막힘 알림을 보낸다.
+      if (text.includes("@@limitknown@@")) {
+        send({ jsonrpc: "2.0", method: "account/rateLimits/updated", params: { rateLimits: { limitId: "codex", limitName: null, primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: 4102444800 }, secondary: null, credits: null, individualLimit: null, spendControlReached: null, planType: "plus", rateLimitReachedType: "rate_limit_reached" } } });
+      }
+      send({ jsonrpc: "2.0", method: "error", params: { error: { message: "usage limit reached", codexErrorInfo: "usageLimitExceeded", additionalDetails: null }, willRetry: false, threadId, turnId } });
+      activeTurn = null;
+      send({ jsonrpc: "2.0", method: "turn/completed", params: { threadId, turn: { id: turnId, items: [], itemsView: "full", status: "failed", error: { message: "usage limit reached" }, startedAt: 1, completedAt: 2, durationMs: 3 } } });
+      return;
+    }
     if (text.includes("@@failturn@@")) {
       // 턴이 실패로 끝난다 — "끝났다"를 "됐다"로 읽으면 안 되는 경우다.
       activeTurn = null;

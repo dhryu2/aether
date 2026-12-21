@@ -60,3 +60,41 @@ export async function readAntigravityAccountUsage(timeoutMs: number): Promise<Pr
   if (r.code !== 0) throw new Error(`agy 사용량 조회가 실패했다(종료 코드 ${r.code ?? "-"})`);
   return usageFromAntigravity(JSON.parse(r.stdout));
 }
+
+/**
+ * 한도 초과 오류 문구. 영어 문구만 오므로 대소문자는 가리지 않는다.
+ * 문장 속 숫자 429("line 429 failed")는 한도가 아니다. 429는 HTTP·상태 표기가 붙었거나 구조화 상태코드일 때만 인정한다.
+ */
+const RATE_LIMIT_RE =
+  /\b(?:http|status|error)(?: code)?[ :=_-]*429\b|\b429 too many|quota exceeded|rate[ _-]?limit|resource[ _]exhausted|too many requests|limit reached|exhausted.*capacity|out of.*quota|quota.*reset|usage limit/i;
+
+/** 한도 초과 오류인가. 오류 문구 또는 구조화된 HTTP 상태코드(429)로 판별한다. */
+export function isAntigravityRateLimit(message: string, status?: number): boolean {
+  return status === 429 || RATE_LIMIT_RE.test(message);
+}
+
+/** 모델 이름과 그룹 이름을 영숫자만 남겨 견준다(예: "gemini-3-pro" ↔ "Gemini 3 Pro"). */
+const GENERIC_WORDS = new Set(["model", "models", "and"]);
+const squash = (v: string) => v.toLowerCase().replace(/[^a-z0-9]/g, "");
+
+/**
+ * 한도가 풀리는 시각(ms)을 고른다. 풀린 줄 알고 일찍 깨어 다시 막히지 않도록 확실할 때만 값을 낸다.
+ * 현재 모델과 이름이 겹치는 그룹이 있으면 그 그룹 창만 본다.
+ * 100% 창이 있으면 그중 가장 늦게 풀리는 시각, 없고 그룹이 정해졌으면 그 그룹의 가장 이른 미래 시각, 그 밖에는 undefined다.
+ */
+export function antigravityLimitResetsAt(windows: UsageWindow[], model: string | undefined, now = Date.now()): number | undefined {
+  const m = model ? squash(model) : "";
+  // 실제 그룹 이름은 "Gemini Models"·"Claude and GPT models"처럼 일반어가 섞여 있어, 의미 있는 단어가 모델 ID에 들어 있는지로 본다.
+  const hit = (group: string) => {
+    const g = squash(group);
+    return !!g && (m.includes(g) || g.includes(m) || group.toLowerCase().split(/[^a-z0-9]+/).some((t) => t.length >= 2 && !GENERIC_WORDS.has(t) && m.includes(t)));
+  };
+  const matched = m ? windows.filter((w) => w.group && hit(w.group)) : [];
+  const future = (matched.length ? matched : windows).flatMap((w) => {
+    const t = w.resetsAt ? Date.parse(w.resetsAt) : NaN;
+    return Number.isFinite(t) && t > now ? [{ t, full: (w.utilization ?? 0) >= 100 }] : [];
+  });
+  const full = future.filter((w) => w.full).map((w) => w.t);
+  if (full.length) return Math.max(...full);
+  return matched.length && future.length ? Math.min(...future.map((w) => w.t)) : undefined;
+}

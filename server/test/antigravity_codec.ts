@@ -105,6 +105,40 @@ const plainErr = norm({ method: "error", params: { message: "connection reset" }
 check(plainErr.length === 1 && plainErr[0].type === "provider_notice" && plainErr[0].kind === "error", "한도가 아닌 오류는 그대로 error 알림이다", plainErr);
 check(norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "boom" } }).length === 1, "한도가 아닌 실패 턴에는 알림을 덧붙이지 않는다");
 
+// 확대한 한도 문구와 구조화 상태코드, 그리고 오탐 방지
+for (const text of ["Too many requests, slow down", "Usage limit reached for gemini", "Model capacity exhausted: no capacity", "You are out of your daily quota", "Quota will reset in 3 hours", "HTTP 429 from upstream", "status code: 429"]) {
+  const out = norm({ method: "session/prompt_result", params: { stopReason: "failed", error: text } });
+  check(out.length === 2 && out[0].type === "provider_notice" && out[0].kind === "rate_limit", `한도 문구로 본다: ${text}`, out);
+}
+const byStatus = norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "request failed", errorStatus: 429, resetsAt: 1_800_000_000_000 } });
+check(byStatus.length === 2 && byStatus[0].type === "provider_notice" && byStatus[0].kind === "rate_limit" && byStatus[0].resetsAt === 1_800_000_000_000, "문구가 평범해도 구조화 상태코드 429면 한도 알림이고 시각을 싣는다", byStatus);
+check(norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "line 429 failed" } }).length === 1, "문장 속 숫자 429는 한도가 아니다");
+check(norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "request failed", errorStatus: 500 } }).length === 1, "429가 아닌 상태코드는 한도가 아니다");
+
+// ── 풀리는 시각 고르기 ──
+{
+  const { antigravityLimitResetsAt } = await import("../providers/antigravity/usage");
+  const NOW = Date.parse("2026-12-01T00:00:00Z");
+  const iso = (d: string) => new Date(Date.parse(d)).toISOString();
+  const w = (group: string, utilization: number, resetsAt: string | null) => ({ key: `${group}-${utilization}`, group, utilization, resetsAt: resetsAt ? iso(resetsAt) : null });
+  const at = (ws: ReturnType<typeof w>[], model?: string) => antigravityLimitResetsAt(ws, model, NOW);
+  check(at([w("Gemini", 100, "2026-12-05T00:00:00Z"), w("Gemini", 100, "2026-12-03T00:00:00Z")], "gemini-3-pro") === Date.parse("2026-12-05T00:00:00Z"), "100% 창이 여럿이면 가장 늦게 풀리는 시각");
+  check(at([w("Gemini", 100, "2026-12-05T00:00:00Z"), w("Claude", 100, "2026-12-09T00:00:00Z")], "Claude Sonnet 4") === Date.parse("2026-12-09T00:00:00Z"), "현재 모델과 이름이 겹치는 그룹을 우선한다");
+  check(at([w("Gemini", 100, "2026-11-30T00:00:00Z")], "gemini-3-pro") === undefined, "이미 지난 시각은 쓰지 않는다");
+  check(at([w("Gemini", 40, "2026-12-04T00:00:00Z"), w("Gemini", 60, "2026-12-02T00:00:00Z"), w("Claude", 100, "2026-12-09T00:00:00Z")], "gemini-3-pro") === Date.parse("2026-12-02T00:00:00Z"), "그룹이 정해졌고 100% 창이 없으면 그 그룹의 가장 이른 미래 시각");
+  check(at([w("Gemini", 40, "2026-12-04T00:00:00Z")], undefined) === undefined, "그룹을 모르는데 100% 창도 없으면 시각을 지어내지 않는다");
+  check(at([w("Gemini", 100, "2026-12-05T00:00:00Z")], undefined) === Date.parse("2026-12-05T00:00:00Z"), "그룹을 몰라도 100% 창이 있으면 그 시각을 쓴다");
+  // 실측한 그룹 이름("Gemini Models", "Claude and GPT models")과 실제 모델 ID 형태
+  const real = [w("Gemini Models", 100, "2026-12-05T00:00:00Z"), w("Claude and GPT models", 100, "2026-12-09T00:00:00Z")];
+  const T_GEMINI = Date.parse("2026-12-05T00:00:00Z");
+  const T_3P = Date.parse("2026-12-09T00:00:00Z");
+  check(at(real, "gemini-3.1-pro") === T_GEMINI && at(real, "gemini-neon-medium") === T_GEMINI, "Gemini 모델 ID는 Gemini Models 그룹의 시각을 고른다");
+  check(at(real, "claude-sonnet-5-5") === T_3P && at(real, "gpt-oss-120b") === T_3P, "Claude·GPT 모델 ID는 Claude and GPT models 그룹의 시각을 고른다");
+  check(at([w("Gemini Models", 100, "2026-12-05T00:00:00Z"), w("Claude and GPT models", 30, "2026-12-03T00:00:00Z")], "claude-sonnet-5-5") === Date.parse("2026-12-03T00:00:00Z"), "자기 그룹이 100%가 아니면 다른 그룹의 100%를 따라가지 않는다");
+  check(at([w("Gemini Models", 100, "2026-12-05T00:00:00Z")], "mystery-model") === T_GEMINI, "어느 그룹에도 안 맞으면 전체 창에서 100% 창을 쓴다");
+  check(at([], "gemini") === undefined && at([w("Gemini", 100, null)], "gemini") === undefined, "창이 없거나 시각이 없으면 undefined");
+}
+
 // ── 파일 변경 조각 ──
 const WRITE = { toolCallId: "w1", name: "write_file", kind: "edit", args: { Path: "/repo/alpha/a.txt", Content: "hello" }, rawInput: { Path: "/repo/alpha/a.txt", Content: "hello" } };
 const edits = (u: Record<string, unknown>) => antigravityCodec.fileEdits(up({ sessionUpdate: "tool_call_update", ...u }));

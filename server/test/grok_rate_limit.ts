@@ -43,7 +43,11 @@ for (const status of [429, 402]) {
 }
 check(JSON.stringify(types(result("Some other failure"))) === JSON.stringify(["turn_completed:failed"]), "다른 문장은 막힘 알림이 없다");
 check(JSON.stringify(types(result("line 429 failed"))) === JSON.stringify(["turn_completed:failed"]), "문장 속 숫자 429는 한도가 아니다");
-check(grokRateLimitKind("you hit your weekly limit.", undefined) === undefined, "대소문자가 다르면 판별하지 않는다");
+check(grokRateLimitKind("you hit your weekly limit.", undefined) === "weekly", "대소문자가 달라도 알려진 문구는 판별한다");
+for (const [msg, kind] of [["Rate limit exceeded", "plan"], ["Quota exceeded for this model", "plan"], ["Too many requests", "plan"], ["You're out of usage credits.", "credits"]] as const) {
+  check(grokRateLimitKind(msg, undefined) === kind, `일반 한도 문구: ${msg} -> ${kind}`, grokRateLimitKind(msg, undefined));
+}
+check(grokRateLimitKind("line 429 failed", undefined) === undefined && grokRateLimitKind("Some other failure", undefined) === undefined, "오탐은 판별하지 않는다");
 {
   const notice = normalizeGrok(result("You hit your weekly limit.", { resetsAt: 1_800_000_000_000 })).find((a) => a.type === "provider_notice");
   check(notice?.type === "provider_notice" && notice.resetsAt === 1_800_000_000_000 && notice.severity === "blocked" && notice.kind === "rate_limit", "resetsAt이 그대로 옮겨진다", notice);

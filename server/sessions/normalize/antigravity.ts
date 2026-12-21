@@ -1,4 +1,5 @@
 import { FailureTracker } from "../../providers/failureTracking";
+import { isAntigravityRateLimit } from "../../providers/antigravity/usage";
 /**
  * Antigravity 정규화 — ACP session/update → AgentEvent[].
  *
@@ -187,12 +188,11 @@ function normalizeUpdate(update: Record<string, unknown>): AgentEventContent[] {
   }
 }
 
-/** 한도 초과 오류 문구(HTTP 429·quota·rate limit·resource exhausted). 영어 문구만 오므로 대소문자는 가리지 않는다. */
-const RATE_LIMIT_RE = /\b429\b|quota exceeded|rate[ _-]?limit|resource[ _]exhausted/i;
+const statusOf = (params: Record<string, unknown> | null) => (typeof params?.errorStatus === "number" ? params.errorStatus : undefined);
 
 /** 한도 오류면 막힘 알림을, 아니면 일반 오류 알림을 만든다. 리셋 시각은 params에 숫자로 있을 때만 싣는다. */
 function errorNotice(text: string, params: Record<string, unknown> | null): AgentEventContent {
-  if (!RATE_LIMIT_RE.test(text)) return { type: "provider_notice", kind: "error", severity: "blocked", detail: text };
+  if (!isAntigravityRateLimit(text, statusOf(params))) return { type: "provider_notice", kind: "error", severity: "blocked", detail: text };
   const resetsAt = typeof params?.resetsAt === "number" ? params.resetsAt : undefined;
   return { type: "provider_notice", kind: "rate_limit", severity: "blocked", detail: text, ...(resetsAt ? { resetsAt } : {}) };
 }
@@ -205,7 +205,7 @@ function normalizeMsg(msg: AgyMsg): AgentEventContent[] {
     const error = status === "failed" && typeof params?.error === "string" ? params.error : undefined;
     const completed: AgentEventContent = { type: "turn_completed", status, ...(error ? { error } : {}) };
     // 한도 오류로 실패했으면 막힘 알림을 실패보다 앞에 낸다(한 사건 안에서 배열 순서가 곧 도착 순서다).
-    return error && RATE_LIMIT_RE.test(error) ? [errorNotice(error, params), completed] : [completed];
+    return error && isAntigravityRateLimit(error, statusOf(params)) ? [errorNotice(error, params), completed] : [completed];
   }
   if (msg.method === "error") {
     const params = asRecord(msg.params);

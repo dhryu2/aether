@@ -28,14 +28,14 @@ export type GrokRateLimitKind = "plan" | "weekly" | "free" | "credits";
 
 /**
  * Grok 한도 오류인가, 어떤 종류인가. 종류에 따라 풀리는 시각을 정하는 방법이 다르다(plan은 시각 없음).
- * shortcut: 실제 Grok 한도 오류 표본 없이 1.0.50 문구로 판별한다. 실제 표본이 생기면 오는 모양을 대조해 고친다.
  */
 export function grokRateLimitKind(message: string | undefined, status: number | undefined): GrokRateLimitKind | undefined {
   if (message) {
-    // shortcut: 문구는 대소문자까지 그대로 들어 있을 때만 한도로 본다. 버전이 문구를 바꾸면 판별되지 않고 지금처럼 실패로만 보인다.
-    if (message.includes("You hit your weekly limit.")) return "weekly";
-    if (message.includes("You hit your free usage limit.")) return "free";
-    if (message.includes("You've hit the rate limit for your plan.")) return "plan";
+    // shortcut: 실제 표본이 없어 알려진 문구와 흔한 한도 문구만 본다(대소문자 무시). 문구가 바뀌면 판별되지 않고 지금처럼 실패로만 보인다.
+    if (/you hit your weekly limit\./i.test(message)) return "weekly";
+    if (/you hit your free usage limit\./i.test(message)) return "free";
+    if (/out of usage credits/i.test(message)) return "credits";
+    if (/hit the rate limit|rate[ _-]?limit|quota exceeded|too many requests/i.test(message)) return "plan";
   }
   if (status === 429) return "plan";
   if (status === 402) return "credits";

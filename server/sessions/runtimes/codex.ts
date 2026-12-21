@@ -64,7 +64,8 @@ import type { CommandExecutionRequestApprovalParams } from "../../codex/protocol
 import type { FileChangeRequestApprovalParams } from "../../codex/protocol/v2/FileChangeRequestApprovalParams";
 import type { ToolRequestUserInputParams } from "../../codex/protocol/v2/ToolRequestUserInputParams";
 import type { ConfigReadResponse } from "../../codex/protocol/v2/ConfigReadResponse";
-import { usageFromCodexRateLimits } from "../../providers/codex/usage";
+import { isRateLimitInfo } from "../normalize/codex";
+import { blockedRateLimitUpdate, usageFromCodexRateLimits } from "../../providers/codex/usage";
 import type { GetAccountRateLimitsResponse } from "../../codex/protocol/v2/GetAccountRateLimitsResponse";
 import type { ModelListResponse } from "../../codex/protocol/v2/ModelListResponse";
 import type { ReviewStartResponse } from "../../codex/protocol/v2/ReviewStartResponse";
@@ -974,8 +975,49 @@ export class CodexRuntime implements AgentRuntime {
     this.wake = null;
   }
 
+  /** 한도 오류 뒤 풀리는 시각을 조회하는 동안 도착한 알림. null이면 붙잡지 않는다. 조회가 끝나면 순서대로 처리한다. */
+  private held: CodexNotification[] | null = null;
+  /** 이번 턴에 알림으로 받은 막힘의 풀리는 시각(초). 이게 미래면 따로 조회하지 않는다. */
+  private blockedResetsAtSec = 0;
+
   private onNotification(n: CodexNotification) {
+    if (this.held) {
+      this.held.push(n);
+      return;
+    }
+    this.processNotification(n);
+    if (this.capabilities.usage && n.method === "error" && this.isNonRetryRateLimit(n.params) && this.blockedResetsAtSec <= Date.now() / 1000) void this.supplementResetsAt();
+  }
+
+  /**
+   * 한도 오류 알림에는 풀리는 시각이 없어, 한도 조회로 보완한다(5초 제한). 조회하는 동안 뒤따르는 알림(턴 종료 등)은 붙잡았다가
+   * 보완 알림 뒤에 순서대로 처리한다 — 공통 계층이 턴 종료 시점에 시각을 확정하기 때문이다. 실패해도 붙잡은 알림은 반드시 풀어 준다.
+   */
+  private async supplementResetsAt() {
+    this.held = [];
+    try {
+      const update = blockedRateLimitUpdate(await this.server.request<GetAccountRateLimitsResponse>("account/rateLimits/read", undefined, 5000));
+      if (update) this.processNotification(update);
+    } catch {
+      /* 시각을 못 구하면 간격 규칙으로 간다 */
+    }
+    const held = this.held ?? [];
+    this.held = null;
+    for (const n of held) this.processNotification(n);
+  }
+
+  private isNonRetryRateLimit(params: unknown): boolean {
+    const p = params as { willRetry?: boolean; error?: { codexErrorInfo?: unknown } };
+    return !p.willRetry && isRateLimitInfo(p.error?.codexErrorInfo);
+  }
+
+  private processNotification(n: CodexNotification) {
     if (this.disposed) return;
+    if (n.method === "turn/started") this.blockedResetsAtSec = 0;
+    if (n.method === "account/rateLimits/updated") {
+      const r = (n.params as { rateLimits?: { primary?: { resetsAt?: number | null } | null; rateLimitReachedType?: unknown } }).rateLimits;
+      if (r?.rateLimitReachedType != null && typeof r.primary?.resetsAt === "number") this.blockedResetsAtSec = r.primary.resetsAt;
+    }
     // 스킬 변경은 대화가 아니라 무효화 신호다(생성 타입 주석) — 목록만 다시 읽고 이벤트로는 안 내보낸다.
     if (n.method === "skills/changed") this.onSkillsChanged();
     if (this.commandOperation && (isContextCompactionCompleted(n) || n.method === "thread/compacted")) {

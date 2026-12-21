@@ -409,6 +409,38 @@ async function main() {
     await h.rt.dispose();
   }
 
+  // ⑬b 한도 초과로 실패한 턴은 계정 한도 조회로 풀리는 시각을 싣는다(조회 실패·시간 초과여도 턴은 끝난다)
+  {
+    const resultOf = (h: Harness) => (h.events.filter((e) => (e.msg as { method?: string }).method === "session/prompt_result").pop()?.msg as { params?: Record<string, unknown> }).params ?? {};
+    const FUTURE = Date.parse("2099-01-01T00:00:00Z");
+    process.env.FAKE_AGY_USAGE = "full";
+    for (const [mark, status] of [["@@limit@@", undefined], ["@@limit429@@", 429]] as const) {
+      const h = start();
+      h.rt.push({ text: `${mark} 한도` });
+      check(await until(() => turnsDone(h) === 1), `⑬b ${mark} 턴이 끝난다`);
+      const p = resultOf(h);
+      check(p.stopReason === "failed" && p.resetsAt === FUTURE && p.errorStatus === status, `⑬b ${mark} 풀리는 시각${status ? "과 상태코드" : ""}이 prompt_result에 실린다`, p);
+      check(antigravityCodec.normalize(h.events.filter((e) => (e.msg as { method?: string }).method === "session/prompt_result").pop() as never).some((a) => a.type === "provider_notice" && a.kind === "rate_limit" && a.severity === "blocked" && a.resetsAt === FUTURE), `⑬b ${mark} 정규화가 시각 있는 막힘 알림을 낸다`);
+      await h.rt.dispose();
+    }
+    process.env.FAKE_AGY_USAGE = "fail";
+    {
+      const h = start();
+      h.rt.push({ text: "@@limit@@ 조회 실패" });
+      check(await until(() => turnsDone(h) === 1), "⑬b 조회가 실패해도 턴은 끝난다");
+      check(resultOf(h).resetsAt === undefined && resultOf(h).stopReason === "failed", "⑬b 조회가 실패하면 시각 없이 끝난다", resultOf(h));
+      await h.rt.dispose();
+    }
+    {
+      const h = start();
+      h.rt.push({ text: "@@fail@@ 일반 실패" });
+      await until(() => turnsDone(h) === 1);
+      check(resultOf(h).resetsAt === undefined && resultOf(h).errorStatus === undefined, "⑬b 한도가 아닌 실패는 조회하지 않고 시각도 없다", resultOf(h));
+      await h.rt.dispose();
+    }
+    delete process.env.FAKE_AGY_USAGE;
+  }
+
   // ⑭ set_mode가 실패한 뒤에는 다음 턴이 같은 값이라도 다시 맞춘다
   {
     resetCalls();

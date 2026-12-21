@@ -100,6 +100,8 @@ function runUsage() {
     process.stderr.write("usage failed\n");
     process.exit(1);
   }
+  // full: 주간 창이 100%이고 먼 미래에 풀린다(한도 초과 뒤 풀리는 시각 조회 시험용)
+  const full = process.env.FAKE_AGY_USAGE === "full";
   process.stdout.write(
     JSON.stringify({
       command: {
@@ -108,7 +110,7 @@ function runUsage() {
             {
               name: "Gemini",
               buckets: [
-                { id: "gemini-weekly", name: "Gemini weekly", window: "weekly", remaining_fraction: 0.75, reset_time: "2026-12-10T00:00:00Z" },
+                { id: "gemini-weekly", name: "Gemini weekly", window: "weekly", remaining_fraction: full ? 0 : 0.75, reset_time: full ? "2099-01-01T00:00:00Z" : "2026-12-10T00:00:00Z" },
               ],
             },
           ],
@@ -224,7 +226,7 @@ function runAcp(argv: string[]) {
   let buf = "";
   const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
   const ok = (id: unknown, result: unknown) => send({ jsonrpc: "2.0", id, result });
-  const fail = (id: unknown, message: string, code = -32601) => send({ jsonrpc: "2.0", id, error: { code, message } });
+  const fail = (id: unknown, message: string, code = -32601, data?: Json) => send({ jsonrpc: "2.0", id, error: { code, message, ...(data ? { data } : {}) } });
   const update = (u: Json) => send({ jsonrpc: "2.0", method: "session/update", params: { sessionId, update: u } });
 
   async function askClient(label: string, method: string, params: Json) {
@@ -305,6 +307,9 @@ function runAcp(argv: string[]) {
     }
     if (cancelRequested) return ok(id, { stopReason: "cancelled" });
     if (text.includes("@@fail@@")) return fail(id, "turn exploded", -32603);
+    // 한도 초과 실패: 문구로 알리는 쪽과, 문구는 평범하고 구조화 상태코드(429)만 있는 쪽
+    if (text.includes("@@limit@@")) return fail(id, "RESOURCE_EXHAUSTED: Quota exceeded for requests", -32603);
+    if (text.includes("@@limit429@@")) return fail(id, "request failed", -32603, { status: 429 });
     update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
     update({ sessionUpdate: "session_info_update", title: "fake" });
     update({ sessionUpdate: "usage_update", used: 1200, size: 1048576 });

@@ -28,3 +28,24 @@ export function usageFromCodexRateLimits(res: GetAccountRateLimitsResponse): Pro
   }
   return { ...(plan ? { subscriptionType: plan } : {}), windowsAvailable: windows.length > 0, windows };
 }
+
+/**
+ * 한도 오류 직후 `account/rateLimits/read` 응답에서 막힌 창을 골라 `account/rateLimits/updated` 알림으로 만든다.
+ * 100% 창 중 미래 시각이 있는 것만 본다(여럿이면 가장 늦게 풀리는 창). 없으면 시각을 지어내지 않고 undefined다.
+ * 응답이 막힘 종류를 안 알려 줘도, 방금 한도 오류가 났으므로 막힘으로 표시한다.
+ */
+export function blockedRateLimitUpdate(res: GetAccountRateLimitsResponse, nowSec = Date.now() / 1000): { method: string; params: unknown } | undefined {
+  const snaps = Object.keys(res.rateLimitsByLimitId ?? {}).length ? Object.values(res.rateLimitsByLimitId ?? {}) : [res.rateLimits];
+  let best: { snap: NonNullable<(typeof snaps)[number]>; win: NonNullable<GetAccountRateLimitsResponse["rateLimits"]["primary"]> } | undefined;
+  for (const snap of snaps) {
+    for (const win of [snap?.primary, snap?.secondary]) {
+      if (snap && win && win.usedPercent >= 100 && typeof win.resetsAt === "number" && win.resetsAt > nowSec && (!best || win.resetsAt > best.win.resetsAt!)) best = { snap, win };
+    }
+  }
+  if (!best) return undefined;
+  const { snap, win } = best;
+  return {
+    method: "account/rateLimits/updated",
+    params: { rateLimits: { ...snap, primary: win, secondary: null, rateLimitReachedType: snap.rateLimitReachedType ?? "rate_limit_reached" } },
+  };
+}

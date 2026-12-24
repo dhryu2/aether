@@ -21,7 +21,7 @@ export class ProjectGitError extends Error {
   }
 }
 
-type GitStatus = Pick<ProjectChangesResponse, "isGit" | "branch" | "ahead" | "behind" | "staged" | "unstaged" | "untracked" | "recentCommits">;
+type GitStatus = Pick<ProjectChangesResponse, "isGit" | "branch" | "ahead" | "behind" | "staged" | "unstaged" | "untracked" | "recentCommits" | "hasCommitHooks">;
 
 export const isHomeFolder = (cwd: string): boolean => canonPath(cwd) === canonPath(os.homedir());
 
@@ -52,19 +52,51 @@ function checkedRel(cwd: string, rel: unknown): string {
   return rel;
 }
 
+/**
+ * `config --null --show-scope --get-all` 출력과 공통 git 폴더에서 실제 훅 폴더를 고른다.
+ * command 범위는 보호 환경이 얹은 값이라 버리고, 남은 것 중 마지막 값이 이긴다. 상대 경로의 기준은 작업 트리 최상위다.
+ */
+export function hooksDirFrom(configOut: string, commonDir: string, top: string): string | null {
+  const parts = configOut.split("\0");
+  let set: string | undefined;
+  for (let i = 0; i + 1 < parts.length; i += 2) if (parts[i] !== "command") set = parts[i + 1];
+  if (set === undefined) return path.join(commonDir, "hooks");
+  return set ? path.resolve(top, set) : null;
+}
+
+/** 화면 커밋에서 생략되는 커밋 훅이 있는지. 훅은 실행하지 않고 파일 정보만 본다. 못 읽으면 false. */
+async function hasCommitHooks(cwd: string, run: Awaited<ReturnType<typeof guardedGitRunner>>): Promise<boolean> {
+  try {
+    const [conf, common, top] = await Promise.all([
+      run(["config", "--null", "--show-scope", "--type=path", "--get-all", "core.hooksPath"]),
+      run(["rev-parse", "--git-common-dir"]),
+      run(["rev-parse", "--show-toplevel"]),
+    ]);
+    const dir = hooksDirFrom(conf, path.resolve(fs.realpathSync.native(cwd), common.replace(/\r?\n$/, "")), top.replace(/\r?\n$/, ""));
+    return dir !== null && ["pre-commit", "commit-msg"].some((name) => {
+      const stat = fs.statSync(path.join(dir, name), { throwIfNoEntry: false });
+      // 윈도우에는 실행 비트가 없다.
+      return !!stat?.isFile() && (process.platform === "win32" || (stat.mode & 0o111) !== 0);
+    });
+  } catch {
+    return false;
+  }
+}
+
 export async function readProjectGitStatus(cwd: string): Promise<GitStatus> {
   if (!(await isGitRepoAsync(cwd))) return { isGit: false, staged: [], unstaged: [], untracked: [], recentCommits: [] };
   const run = await guardedGitRunner(cwd);
   const soft = (args: string[]) => run(args).catch(() => null);
   // status·diff 경로는 저장소 루트 기준이라, 하위 폴더가 작업 폴더면 그 접두를 걷어 낸다. 작업 폴더 밖 변경은 목록에서 뺀다.
   const prefix = (await run(["rev-parse", "--show-prefix"])).trim();
-  const [status, numUnstaged, numStaged, branch, counts, log] = await Promise.all([
+  const [status, numUnstaged, numStaged, branch, counts, log, hooks] = await Promise.all([
     run(["status", "--porcelain=v1", "-z", "-uall", "--", "."]),
     soft(["diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--relative", "--"]),
     soft(["diff", "--cached", "--no-ext-diff", "--no-textconv", "--numstat", "-z", "--relative", "--"]),
     soft(["branch", "--show-current"]),
     soft(["rev-list", "--left-right", "--count", "@{u}...HEAD"]),
     soft(["log", "--no-show-signature", "-n", "10", "--format=%H%x1f%h%x1f%s%x1f%ct%x1f%an"]),
+    hasCommitHooks(cwd, run),
   ]);
   const un = parseNumstat(numUnstaged ?? "");
   const st = parseNumstat(numStaged ?? "");
@@ -94,7 +126,7 @@ export async function readProjectGitStatus(cwd: string): Promise<GitStatus> {
   });
   const [behind, ahead] = (counts ?? "").trim().split(/\s+/).map(Number);
   const name = (branch ?? "").trim();
-  return { isGit: true, ...(name ? { branch: name } : {}), ...(Number.isFinite(ahead) ? { ahead, behind } : {}), staged, unstaged, untracked, recentCommits };
+  return { isGit: true, ...(name ? { branch: name } : {}), ...(Number.isFinite(ahead) ? { ahead, behind } : {}), staged, unstaged, untracked, recentCommits, ...(hooks ? { hasCommitHooks: true } : {}) };
 }
 
 /** 파일 하나의 변경 내용. 변경이 없으면 null이고, 비밀 파일은 내용을 가린다. 경계를 벗어나면 400. */

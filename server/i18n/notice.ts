@@ -91,6 +91,10 @@ export const notice: Dict = {
     en: "The original folder has other changes, so apply was refused.",
   },
   "notice.workspace.applyFailed": { ko: "원본 폴더에 적용하지 못했어요.", en: "Failed to apply changes to the original folder." },
+  "notice.workspace.applyConflict": {
+    ko: "원본 폴더와 복사본이 같은 파일을 서로 다르게 바꿔서 적용하지 않았어요. 원본 폴더는 그대로예요. 복사본에 원본의 최신 커밋을 합친 뒤 다시 적용하세요. 겹친 파일",
+    en: "The original folder and the copy changed the same files differently, so nothing was applied. The original folder is unchanged. Merge its latest commit into the copy, then apply again. Conflicting files",
+  },
   "notice.workspace.discardDirty": {
     ko: "복사본에 반영하지 않은 변경이 있어 버리지 않아요.",
     en: "The copy has unapplied changes, so discard was refused.",

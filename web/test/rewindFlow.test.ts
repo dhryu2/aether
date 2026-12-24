@@ -53,6 +53,12 @@ async function main() {
   __caughtUpForTest(sid, { hiddenRanges: [] })
   eq('caught_up이 준 값으로 교체된다', getState().rewound[sid], [])
 
+  // 기록 없는 변경만 있어도 경고는 보인다.
+  api.rewindPreview = async () => ({ restore: [], skipped: [], unbacked: ['c.ts', 'd.ts'] })
+  await actions.requestRewind(sid, 1, { text: 'A 검토해줘' })
+  eq('기록 없는 파일 변경 수를 알린다', getState().dialog?.message.includes('기록되지 않은 파일 변경 2개'), true)
+  actions.closeDialog()
+
   // 복원할 파일이 없으면 하나만 묻고 파일은 건드리지 않는다.
   api.rewindPreview = async () => ({ restore: [], skipped: [] })
   drafts.set(sid, '')

@@ -155,6 +155,7 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
                 onMessage={setMessage}
                 stagedCount={data.staged.length}
                 committing={committing}
+                hasCommitHooks={data.hasCommitHooks}
                 onCommit={() => void commit()}
                 quickStage={suggestStageAll(data) && (
                   <Button
@@ -231,11 +232,12 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
   )
 }
 
-function CommitBox({ message, onMessage, stagedCount, committing, onCommit, quickStage }: {
+function CommitBox({ message, onMessage, stagedCount, committing, hasCommitHooks, onCommit, quickStage }: {
   message: string
   onMessage: (v: string) => void
   stagedCount: number
   committing: boolean
+  hasCommitHooks?: boolean
   onCommit: () => void
   quickStage: ReactNode
 }) {
@@ -246,7 +248,7 @@ function CommitBox({ message, onMessage, stagedCount, committing, onCommit, quic
       <div className="flex items-center" style={{ gap: 8 }}>
         <input
           aria-label={t('project.commit.label')}
-          aria-describedby={stagedCount === 0 ? 'project-commit-hint' : undefined}
+          aria-describedby={[stagedCount === 0 && 'project-commit-hint', hasCommitHooks && 'project-commit-hooks'].filter(Boolean).join(' ') || undefined}
           placeholder={t('project.commit.placeholder')}
           value={message}
           disabled={committing}
@@ -266,6 +268,9 @@ function CommitBox({ message, onMessage, stagedCount, committing, onCommit, quic
       </div>
       {stagedCount === 0 && (
         <div id="project-commit-hint" style={{ ...note, fontSize: 12.5, color: C.label3 }}>{t('project.commit.needStage')}</div>
+      )}
+      {hasCommitHooks && (
+        <div id="project-commit-hooks" style={{ ...note, fontSize: 12.5, color: C.label2 }}>{t('project.commit.hooksSkipped')}</div>
       )}
       {quickStage && <div style={{ display: 'flex' }}>{quickStage}</div>}
     </div>

@@ -195,6 +195,10 @@ export const session: Dict = {
     en: 'Hides this message and everything after it, and replaces what you were typing with its text.',
   },
   'session.rewind.skippedCount': { ko: ' (못 되돌리는 파일 {n}개)', en: ' ({n} files cannot be restored)' },
+  'session.rewind.unbackedCount': {
+    ko: ' 자동 승인 등으로 기록되지 않은 파일 변경 {n}개는 되돌릴 수 없어요.',
+    en: ' {n} file changes that were not recorded (for example, auto-approved) cannot be restored.',
+  },
   'session.rewind.filesKept': { ko: '파일은 그대로 남아요.', en: 'Files stay as they are.' },
   'session.rewind.filesNote': { ko: '되돌릴 수 있는 파일: {files}', en: 'Files that can be restored: {files}' },
   'session.rewind.skippedNote': { ko: '되돌릴 수 없는 파일: {files}', en: 'Files that cannot be restored: {files}' },

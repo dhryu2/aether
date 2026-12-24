@@ -88,6 +88,20 @@ console.log("B fsmonitor");
 { const r = repo("b"); cfg(r, `[core]\n\tfsmonitor = ${MARK} B:fs\n`); await zero("B", "fsmonitor가 돌지 않는다", r); }
 console.log("C 필터");
 { const r = repo("c"); cfg(r, flt("evil", "C")); attr(r, "evil"); const o = await zero("C", "필터가 돌지 않는다", r); check(o.created, "필터가 있어도 복사본은 만들어진다"); }
+console.log("C2 반영과 합치기");
+{
+  const r = repo("c2"); fs.writeFileSync(path.join(r, "a.txt"), "1\n2\n3\n4\n5\n"); g(["commit", "-qam", "l"], r);
+  const d = ws.prepareIsolatedWorkspace(r, "sess-c2").cwd;
+  fs.writeFileSync(path.join(d, "a.txt"), "copy\n2\n3\n4\n5\n"); fs.writeFileSync(path.join(d, "n.txt"), "n\n");
+  fs.writeFileSync(path.join(r, "a.txt"), "1\n2\n3\n4\nsource\n"); g(["commit", "-qam", "s"], r);
+  cfg(r, flt("evil", "C2") + `[core]\n\tfsmonitor = ${MARK} C2:fs\n[merge "evil"]\n\tdriver = ${MARK} C2:merge\n[diff "evil"]\n\ttextconv = ${MARK} C2:textconv\n`);
+  fs.writeFileSync(path.join(r, ".git", "info", "attributes"), "* filter=evil merge=evil diff=evil\n");
+  for (const n of ["post-index-change", "reference-transaction"]) fs.writeFileSync(path.join(r, ".git", "hooks", n), `#!/bin/sh\n${MARK} C2:${n}\n`, { mode: 0o755 });
+  await ws.workspaceCopyState(d, r); ws.applyIsolatedWorkspace(d, r);
+  check(fs.readFileSync(path.join(r, "a.txt"), "utf8") === "copy\n2\n3\n4\nsource\n" && fs.existsSync(path.join(r, "n.txt")), "필터가 있는 저장소에서도 합쳐서 반영한다");
+  const ran = marks().filter((m) => m.startsWith("C2:"));
+  check(ran.length === 0, "반영과 합치기에서 필터, 병합 프로그램, 훅이 돌지 않는다", ran);
+}
 console.log("D 이름에 =");
 { const r = repo("d"); cfg(r, flt("a=b", "D")); attr(r, "a=b"); await zero("D", "이름에 =가 든 필터가 돌지 않는다", r); }
 console.log("F include");

@@ -13,7 +13,7 @@ import { config } from "../config";
 import { deleteLetterRanges } from "../db/sessionLetter";
 import { reportError } from "../observability/report";
 import type { HiddenRangeSummary } from "../../shared/http";
-import type { AetherEvent, MutationPreview, SessionMeta, TextAttachment } from "../types";
+import { isControlEvent, type AetherEvent, type MutationPreview, type SessionMeta, type TextAttachment } from "../types";
 import { appendTexts } from "./textAttachments";
 import { readBefore } from "./mutationPreview";
 import * as store from "./persistence";
@@ -211,10 +211,21 @@ export function rewindTarget(
 
 const RESEED_CAP = 16_000;
 
+/** 되돌리기가 보는 중립 사건의 칸들. */
+type Normalize = (event: AetherEvent) => readonly {
+  type: string;
+  text?: string;
+  subtaskOf?: string;
+  toolId?: string;
+  toolKind?: string;
+  paths?: string[];
+  isError?: boolean;
+}[];
+
 export function linesForReseed(
   events: readonly AetherEvent[],
   ranges: readonly HiddenRange[],
-  normalize: (event: AetherEvent) => readonly { type: string; text?: string; subtaskOf?: string }[],
+  normalize: Normalize,
 ): { role: "user" | "assistant"; text: string }[] {
   const lines: { role: "user" | "assistant"; text: string }[] = [];
   for (const event of events) {
@@ -249,24 +260,128 @@ export type RewindOutcome = {
   idleSeq?: number;
 };
 
+/** 없는 파일도 비교할 수 있게, 있는 조상까지만 링크를 풀고 나머지는 붙인다. */
+function realOf(abs: string): string {
+  try {
+    return fs.realpathSync.native(abs);
+  } catch {
+    const parent = path.dirname(abs);
+    return parent === abs ? abs : path.join(realOf(parent), path.basename(abs));
+  }
+}
+
+/**
+ * 숨길 구간의 파일 변경 가운데 승인 기록으로 되돌릴 수 없는 것. 셸 명령이 바꾼 파일은 기록에 없어 찾지 못한다.
+ * unknownPath는 경로를 알 수 없는 변경이, ranCommand는 셸 명령이 있었다는 뜻이다.
+ * 이미 숨겨진 구간의 사건도 planRewind처럼 범위 안이면 함께 본다. 그 변경이 디스크에 남아 있을 수 있다.
+ */
+function findUnbacked(
+  events: readonly AetherEvent[],
+  notes: readonly CheckpointNote[],
+  after: number,
+  until: number,
+  cwd: string,
+  normalize: Normalize,
+): { unbacked: string[]; unknownPath: boolean; ranCommand: boolean } {
+  const base = realOf(path.resolve(cwd));
+  const keyOf = (p: string) => realOf(path.resolve(base, p));
+  const approvals = new Map<number, string>(); // 승인 요청 순번 → 도구 호출 id
+  const requests = new Map<string, string>(); // 승인 요청 id → 도구 호출 id
+  const denied = new Set<string>();
+  const failed = new Set<string>();
+  let ranCommand = false;
+  const calls: { seq: number; toolId: string; paths: string[] }[] = [];
+  for (const event of events) {
+    if (event.seq <= after || event.seq > until) continue;
+    if (isControlEvent(event, "permission_request")) {
+      approvals.set(event.seq, event.req.toolUseID);
+      requests.set(event.req.id, event.req.toolUseID);
+    } else if (isControlEvent(event, "permission_resolved")) {
+      // 거절한 뒤 중단되면 실패 결과가 남지 않는다. 같은 호출을 다시 물어 허용했으면 마지막 답을 따른다.
+      const toolId = requests.get(event.id);
+      if (toolId && event.decision === "deny") denied.add(toolId);
+      else if (toolId) denied.delete(toolId);
+    }
+    for (const piece of normalize(event)) {
+      if (piece.type === "tool_call" && piece.toolKind === "bash") ranCommand = true;
+      if (!piece.toolId) continue;
+      if (piece.type === "tool_result" && piece.isError) failed.add(piece.toolId);
+      else if (piece.type === "tool_call" && piece.toolKind === "file_change") calls.push({ seq: event.seq, toolId: piece.toolId, paths: piece.paths ?? [] });
+    }
+  }
+  const firstNote = new Map<string, number>(); // 경로 → 가장 이른 기록 순번
+  const backed = new Set<string>(); // 기록이 있는 (도구 호출, 경로)
+  const approved = new Set<string>();
+  for (const note of notes) {
+    if (note.seq <= after || note.seq > until) continue;
+    const key = keyOf(note.path);
+    firstNote.set(key, Math.min(note.seq, firstNote.get(key) ?? note.seq));
+    const toolId = approvals.get(note.seq);
+    if (toolId === undefined) continue;
+    approved.add(toolId);
+    backed.add(`${toolId}\0${key}`);
+  }
+  const unbacked = new Set<string>();
+  let unknownPath = false;
+  for (const call of calls) {
+    if (failed.has(call.toolId) || denied.has(call.toolId)) continue;
+    if (!call.paths.length && !approved.has(call.toolId)) unknownPath = true;
+    for (const p of call.paths) {
+      const key = keyOf(p);
+      const first = firstNote.get(key);
+      // 기록이 있어도 그보다 앞선 무기록 수정은 복원해도 남는다. 승인한 호출은 id로 가려 순번 선후에 기대지 않는다.
+      if (first !== undefined && (backed.has(`${call.toolId}\0${key}`) || call.seq >= first)) continue;
+      const rel = path.relative(base, key);
+      unbacked.add(rel && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel) ? rel : key);
+    }
+  }
+  return { unbacked: [...unbacked].sort(), unknownPath, ranCommand };
+}
+
+export type FileRestore = "none" | "all" | "partial" | "unchanged";
+
+/** 깨어 있는 세션과 잠든 세션이 같은 기준으로 파일을 되돌리고 결과 상태를 정한다. */
+export function rewindFiles(
+  id: string,
+  cwd: string,
+  events: readonly AetherEvent[],
+  after: number,
+  until: number,
+  restoreFiles: boolean,
+  normalize: Normalize,
+): { restored: string[]; skipped: { path: string; reason: SkipReason }[]; fileRestore: FileRestore; ranCommand: boolean } {
+  if (!restoreFiles) return { restored: [], skipped: [], fileRestore: "none", ranCommand: false };
+  const notes = loadCheckpoints(id);
+  // 복원이 파일을 지우면 경로 비교가 달라질 수 있어 먼저 찾는다.
+  const { unbacked, unknownPath, ranCommand } = findUnbacked(events, notes, after, until, cwd, normalize);
+  const plan = planRewind(notes, after, until);
+  const applied = applyRestore(cwd, plan.restore);
+  const skipped = [...plan.skipped, ...applied.failed];
+  const fileRestore = skipped.length || unbacked.length || unknownPath ? "partial" : applied.restored.length ? "all" : "unchanged";
+  return { restored: applied.restored, skipped, fileRestore, ranCommand };
+}
+
 /** 되돌리기 전에 복원할 수 있는 파일과 없는 파일을 알려 준다. 아무것도 바꾸지 않는다. */
 export function previewRewind(
-  meta: Pick<SessionMeta, "id" | "hiddenRanges">,
+  meta: Pick<SessionMeta, "id" | "hiddenRanges"> & Partial<Pick<SessionMeta, "cwd">>,
   seq: number,
-): { restore: string[]; skipped: { path: string; reason: SkipReason }[] } {
+  normalize: Normalize = () => [],
+): { restore: string[]; skipped: { path: string; reason: SkipReason }[]; unbacked: string[] } {
   const events = store.readEventsSince(meta.id, 0);
   const target = rewindTarget(events, seq, parseHiddenRanges(meta.hiddenRanges));
   let until = target.until;
   for (const event of events) if (event.seq > until) until = event.seq;
-  const plan = planRewind(loadCheckpoints(meta.id), target.after, until);
-  return { restore: plan.restore.map((note) => note.path), skipped: plan.skipped };
+  const notes = loadCheckpoints(meta.id);
+  const plan = planRewind(notes, target.after, until);
+  const unbacked = meta.cwd ? findUnbacked(events, notes, target.after, until, meta.cwd, normalize).unbacked : [];
+  return { restore: plan.restore.map((note) => note.path), skipped: plan.skipped, unbacked };
 }
 
 /** 잠든 세션. 실행기를 깨우지 않고 기록과 파일만 되돌린다. */
 export function rewindDisk(
   meta: SessionMeta,
   seq: number,
-  normalize: (event: AetherEvent) => readonly { type: string; text?: string }[],
+  normalize: Normalize,
   restoreFiles = true,
 ): RewindOutcome {
   if (!meta.cwd) throw new RewindError("missing");
@@ -275,18 +390,17 @@ export function rewindDisk(
   const target = rewindTarget(events, seq, ranges);
   let until = target.until;
   for (const event of events) if (event.seq > until) until = event.seq;
-  const plan = planRewind(loadCheckpoints(meta.id), target.after, until);
-  const applied = restoreFiles ? applyRestore(meta.cwd, plan.restore) : { restored: [], failed: [] };
+  const files = rewindFiles(meta.id, meta.cwd, events, target.after, until, restoreFiles, normalize);
   const hiddenRanges = [...ranges, { after: target.after, until }];
-  const reseedText = buildReseed(linesForReseed(events, hiddenRanges, normalize));
+  const reseedText = buildReseed(linesForReseed(events, hiddenRanges, normalize), files);
   // 고른 말 뒤의 완료 사건은 숨는다. 그대로 두면 화면이 그 말을 아직 진행 중인 턴으로 본다.
   // 숨김 범위 밖에 조용한 완료를 붙여, 새로고침 뒤에도 쉰 상태로 읽히게 한다.
   const idleSeq = until + 1;
   store.appendEvent(meta.id, { seq: idleSeq, ts: Date.now(), kind: "status", status: "completed" });
   store.saveMeta({ ...meta, resumeKey: undefined, hiddenRanges, reseedText, rewound: true });
   return {
-    restored: applied.restored,
-    skipped: restoreFiles ? [...plan.skipped, ...applied.failed] : [],
+    restored: files.restored,
+    skipped: files.skipped,
     after: target.after,
     until,
     idleSeq,
@@ -306,14 +420,25 @@ export async function forgetRewoundLetters(id: string, range: { after: number; u
   }
 }
 
+const RESEED_FILE_NOTE: Record<FileRestore | "unspecified", string> = {
+  none: "대화만 중간으로 되돌려졌다. 디스크의 파일 변경은 되돌리지 않고 그대로 두었다.",
+  all: "이 대화는 중간으로 되돌려졌다. 그 뒤에 오간 말과 그때 바뀐 파일은 되돌렸다.",
+  partial:
+    "이 대화는 중간으로 되돌려졌다. 일부 파일 변경은 되돌리지 못해 디스크에 남아 있을 수 있다. 파일을 수정하기 전에 현재 내용을 다시 확인하라.",
+  unchanged: "대화만 중간으로 되돌려졌다. 그 뒤에 오간 말은 취소됐다.",
+  unspecified: "이 대화는 중간으로 되돌려졌다. 그 뒤에 오간 말은 취소됐다. 파일을 수정하기 전에 현재 내용을 다시 확인하라.",
+};
+
 export function buildReseed(
   lines: readonly { role: "user" | "assistant"; text: string }[],
-  cap = RESEED_CAP,
+  opts: number | { cap?: number; fileRestore?: FileRestore; ranCommand?: boolean } = {},
 ): string {
+  const { cap = RESEED_CAP, fileRestore, ranCommand } = typeof opts === "number" ? { cap: opts } : opts;
   // 첫 말을 되돌리면 남은 대화가 없다. 안내만 심으면 모델이 없는 대화를 찾는다.
   if (!lines.length) return "";
-  const header =
-    "이 대화는 중간으로 되돌려졌다. 그 뒤에 오간 말과, 그때 승인했던 파일 변경은 취소됐다. 아래는 남겨 둔 대화다. 각 말의 이어지는 줄은 두 칸 들여 썼다. 이 내용만 이어서 답하라.";
+  // 셸 명령이 무엇을 바꿨는지는 기록에 없다. 다 되돌렸다고 읽히지 않게 덧붙인다.
+  const commandNote = ranCommand && (fileRestore === "all" || fileRestore === "unchanged") ? " 단, 그 사이 셸 명령이 바꾼 것은 디스크에 남아 있을 수 있다." : "";
+  const header = `${RESEED_FILE_NOTE[fileRestore ?? "unspecified"]}${commandNote} 아래는 남겨 둔 대화다. 각 말의 이어지는 줄은 두 칸 들여 썼다. 이 내용만 이어서 답하라.`;
   const body = lines
     .map((line) => `${line.role === "user" ? "사용자" : "도우미"}: ${line.text.trim().replace(/\r?\n/g, "\n  ")}`)
     .filter((line) => !line.endsWith(":"))

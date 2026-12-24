@@ -813,7 +813,8 @@ class SessionManager {
     if (!UUID_RE.test(id)) throw new RewindError("missing");
     const meta = store.loadMeta(id);
     if (!meta) throw new RewindError("missing");
-    return previewRewind(meta, seq);
+    const codec = providerEntry(storedProviderId(meta.provider)).codec;
+    return previewRewind(meta, seq, (event) => codec.normalize(event));
   }
 
   /** 고른 사용자 말부터 대화를 숨기고, restoreFiles면 저장해 둔 파일도 되돌린다. 진행 중이면 거절한다. */

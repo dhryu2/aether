@@ -256,6 +256,201 @@ check(!leftover.trim(), "폐기 후 aether/ 브랜치도 지운다", leftover);
   fs.rmSync(outside, { recursive: true, force: true });
 }
 
+// 복사본이 실제로 바꾼 것만 옮긴다 — 병렬 작업, 충돌, 삭제, 복사본 안의 커밋
+{
+  let n = 0;
+  const write = (dir: string, rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
+  const read = (dir: string, rel: string) => fs.readFileSync(path.join(dir, rel), "utf8");
+  const commit = (dir: string) => { git(["add", "-A"], dir); git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "c"], dir); };
+  const lines = (...changed: [number, string][]) => Array.from({ length: 9 }, (_, i) => `${changed.find(([at]) => at === i)?.[1] ?? `line ${i}`}\n`).join("");
+  const repo = () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-iso-merge-")));
+    git(["init", "-q", "-b", "main"], dir);
+    write(dir, "a.txt", lines()); write(dir, "b.txt", lines()); write(dir, "dir/only.txt", "ONLY\n");
+    commit(dir);
+    return dir;
+  };
+  const copy = (src: string) => prepareIsolatedWorkspace(src, `merge-${++n}`).cwd;
+  const apply = (cwd: string, src: string) => { try { applyIsolatedWorkspace(cwd, src); return ""; } catch (e) { return (e as Error).message; } };
+  const needs = async (cwd: string, src: string) => (await workspaceCopyState(cwd, src)).needsApply;
+  const conflict = st("notice.workspace.applyConflict");
+  const repos: string[] = [];
+  const fresh = () => { const r = repo(); repos.push(r); return r; };
+
+  {
+    const src = fresh(); const A = copy(src); const B = copy(src);
+    write(A, "a.txt", lines([0, "A"])); write(B, "b.txt", lines([0, "B"]));
+    check(apply(A, src) === "", "복사본 A를 반영한다"); commit(src);
+    check(apply(B, src) === "", "이어서 복사본 B를 반영한다");
+    check(read(src, "a.txt") === lines([0, "A"]) && read(src, "b.txt") === lines([0, "B"]), "다른 파일을 고친 A와 B가 모두 남는다");
+    check(git(["status", "--porcelain"], src) === "M b.txt", "B가 바꾸지 않은 파일은 건드리지 않는다", git(["status", "--porcelain"], src));
+  }
+  {
+    const src = fresh(); const A = copy(src); const B = copy(src);
+    write(A, "a.txt", lines([0, "A"])); write(B, "a.txt", lines([8, "B"]));
+    apply(A, src); commit(src);
+    check(apply(B, src) === "" && read(src, "a.txt") === lines([0, "A"], [8, "B"]), "같은 파일의 다른 줄은 합친다", read(src, "a.txt"));
+    check(!(await needs(B, src)), "합쳐서 반영한 직후에는 반영할 것이 없다");
+    commit(src);
+    check(!(await needs(B, src)), "합친 내용을 커밋한 뒤에도 반영할 것이 없다");
+    write(B, "a.txt", lines([8, "B2"]));
+    check(apply(B, src) === "" && read(src, "a.txt") === lines([0, "A"], [8, "B2"]), "합친 뒤 같은 줄을 또 고쳐도 충돌로 오해하지 않는다", read(src, "a.txt"));
+  }
+  {
+    const src = fresh(); const A = copy(src); const B = copy(src);
+    write(A, "a.txt", lines([0, "A"])); write(B, "a.txt", lines([0, "B"])); write(B, "0-new.txt", "NEW"); fs.rmSync(path.join(B, "dir/only.txt"));
+    apply(A, src); commit(src);
+    const error = apply(B, src);
+    check(error.startsWith(conflict) && error.includes("a.txt"), "같은 줄을 다르게 고치면 충돌 오류로 거절한다", error);
+    check(git(["status", "--porcelain"], src) === "" && read(src, "a.txt") === lines([0, "A"]) && !fs.existsSync(path.join(src, "0-new.txt")), "충돌하면 다른 파일도 옮기지 않고 A 상태 그대로다");
+    check(await needs(B, src), "거절된 뒤에도 반영 필요로 남는다");
+  }
+  {
+    const src = fresh(); const d = copy(src);
+    fs.rmSync(path.join(d, "dir/only.txt"));
+    check(await needs(d, src), "지운 것도 반영할 변경이다");
+    check(apply(d, src) === "" && !fs.existsSync(path.join(src, "dir")) && fs.existsSync(path.join(src, "a.txt")), "복사본에서 지운 파일은 원 폴더에서도 지운다");
+  }
+  {
+    const src = fresh(); const d = copy(src);
+    fs.rmSync(path.join(d, "a.txt")); write(d, "0-new.txt", "NEW");
+    write(src, "a.txt", lines([3, "SRC"])); commit(src);
+    check(apply(d, src).startsWith(conflict) && read(src, "a.txt") === lines([3, "SRC"]) && git(["status", "--porcelain"], src) === "", "지운 파일을 원 폴더가 고쳤으면 아무것도 바꾸지 않고 거절한다");
+  }
+  {
+    const src = fresh(); const d = copy(src);
+    write(d, "a.txt", lines([0, "C"])); write(d, "committed.txt", "C"); fs.rmSync(path.join(d, "b.txt")); commit(d);
+    check(git(["status", "--porcelain"], d) === "" && await needs(d, src), "복사본 안에서 커밋한 변경도 반영 필요로 센다");
+    let refused = "";
+    try { discardIsolatedWorkspace(d, src); } catch (e) { refused = (e as Error).message; }
+    check(refused === st("notice.workspace.discardDirty") && fs.existsSync(d), "반영하지 않은 커밋이 있으면 확인 없는 버리기를 거절한다", refused);
+    write(d, "later.txt", "L");
+    check(apply(d, src) === "" && read(src, "a.txt") === lines([0, "C"]) && read(src, "committed.txt") === "C" && read(src, "later.txt") === "L" && !fs.existsSync(path.join(src, "b.txt")), "커밋한 변경과 안 한 변경을 함께 반영한다");
+    check(!(await needs(d, src)), "반영한 직후에는 반영할 것이 없다");
+  }
+  {
+    const src = fresh(); const d = copy(src);
+    write(d, "a.txt", lines([0, "1"])); write(d, "extra.txt", "E"); apply(d, src); commit(src);
+    write(d, "a.txt", lines([0, "2"]));
+    check(apply(d, src) === "" && read(src, "a.txt") === lines([0, "2"]), "반영하고 커밋한 뒤 같은 줄을 다시 고쳐도 반영된다"); commit(src);
+    write(d, "a.txt", lines()); fs.rmSync(path.join(d, "extra.txt"));
+    check(apply(d, src) === "" && read(src, "a.txt") === lines() && !fs.existsSync(path.join(src, "extra.txt")), "반영했던 변경을 복사본에서 되돌리면 원 폴더도 되돌린다");
+  }
+  {
+    const src = fresh(); const d = copy(src);
+    write(d, "a.txt", lines([0, "1"])); apply(d, src); git(["checkout", "--", "."], src);
+    check(await needs(d, src), "원 폴더에서 반영을 버리면 다시 반영 필요다");
+    write(src, "a.txt", lines([0, "SRC"])); commit(src);
+    write(d, "b.txt", lines([0, "1"]));
+    check(apply(d, src).startsWith(conflict) && read(src, "a.txt") === lines([0, "SRC"]) && read(src, "b.txt") === lines(), "버린 뒤 원 폴더가 같은 줄을 고쳤으면 덮지 않고 거절한다");
+    commit(d); try { git(["-c", "user.email=t@t", "-c", "user.name=t", "merge", "-q", "main"], d); } catch { /* 충돌이 나는 것이 맞다 */ }
+    write(d, "a.txt", lines([0, "BOTH"])); commit(d);
+    check(apply(d, src) === "" && read(src, "a.txt") === lines([0, "BOTH"]) && read(src, "b.txt") === lines([0, "1"]), "안내대로 복사본에 원본의 최신 커밋을 합치면 반영된다");
+  }
+  if (fs.existsSync(path.join(source, "SEED.TXT"))) { // 대소문자를 가리지 않는 디스크
+    const src = fresh(); const d = copy(src);
+    git(["mv", "a.txt", "A.txt"], d); commit(d);
+    write(src, "a.txt", lines([3, "SRC"])); commit(src);
+    check(apply(d, src).startsWith(conflict) && read(src, "a.txt") === lines([3, "SRC"]), "대소문자만 바꾼 이름이어도 원 폴더의 수정을 덮지 않는다");
+    const src2 = fresh(); const d2 = copy(src2);
+    git(["mv", "a.txt", "A.txt"], d2);
+    check(apply(d2, src2) === "" && fs.readdirSync(src2).includes("A.txt") && read(src2, "A.txt") === lines() && !(await needs(d2, src2)), "대소문자만 바꾼 이름을 반영한다", fs.readdirSync(src2));
+    const src3 = fresh(); const d3 = copy(src3);
+    write(d3, "Readme.md", "copy\n"); write(src3, "README.md", "source\n"); commit(src3);
+    check(apply(d3, src3).startsWith(conflict) && read(src3, "README.md") === "source\n", "대소문자만 다른 새 파일이 원 폴더에 있으면 덮지 않는다");
+    const src4 = fresh(); const d4 = copy(src4);
+    fs.renameSync(path.join(d4, "a.txt"), path.join(d4, "A.txt")); write(d4, "b.txt", "B\n");
+    check(apply(d4, src4) === "" && read(src4, "a.txt") === lines(), "git에 알리지 않고 이름의 대소문자만 바꿔도 파일이 사라지지 않는다");
+  }
+  if (process.platform !== "win32") {
+    const src = fresh(); const d = copy(src);
+    write(d, "run.sh", "#!/bin/sh\n"); write(d, "a.txt", lines([0, "1"])); apply(d, src); commit(src);
+    fs.chmodSync(path.join(d, "run.sh"), 0o755); fs.chmodSync(path.join(d, "a.txt"), 0o755);
+    check(await needs(d, src), "반영한 뒤 실행 권한만 바꿔도 반영 필요다");
+    check(apply(d, src) === "" && ["run.sh", "a.txt"].every((f) => (fs.statSync(path.join(src, f)).mode & 0o111) !== 0) && !(await needs(d, src)), "실행 권한 변경을 반영한다");
+  }
+  {
+    const src = fresh(); write(src, "last.txt", "L"); write(src, "stay.txt", "S"); commit(src); const d = copy(src);
+    fs.rmSync(path.join(d, "last.txt")); git(["add", "-A"], d);
+    git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--amend", "-m", "amended"], d);
+    check(await needs(d, src) && apply(d, src) === "" && !fs.existsSync(path.join(src, "last.txt")), "복사본이 출발 커밋을 고쳐 써도 지운 파일을 놓치지 않는다");
+  }
+  {
+    const src = fresh(); const d = copy(src);
+    write(src, "from-main.txt", "M"); write(src, "a.txt", lines([0, "SRC"])); commit(src);
+    git(["merge", "-q", "--ff-only", "main"], d); write(d, "a.txt", lines([0, "COPY"]));
+    check(apply(d, src) === "" && read(src, "a.txt") === lines([0, "COPY"]) && read(src, "from-main.txt") === "M", "복사본이 원 폴더의 최신 커밋을 합친 뒤 고치면 충돌 없이 반영된다");
+  }
+  {
+    const src = fresh(); write(src, ".gitignore", "data/\n"); commit(src); const d = copy(src);
+    write(d, "data/x.txt", "X"); check(!(await needs(d, src)), "무시 파일은 반영할 변경으로 세지 않는다");
+    git(["add", "-f", "data/x.txt"], d); commit(d);
+    check(apply(d, src) === "" && !fs.existsSync(path.join(src, "data")) && await needs(d, src), "원 폴더가 무시하는 경로를 복사본이 커밋했으면 옮기지 않고 남았다고 알린다");
+    let refused = false; try { discardIsolatedWorkspace(d, src); } catch { refused = true; }
+    check(refused, "그런 커밋이 있으면 확인 없는 버리기를 거절한다");
+  }
+  {
+    // 줄바꿈 변환을 켠 저장소: 원 폴더는 CRLF, 복사본은 LF로 다시 쓴 상태
+    const src = fresh(); write(src, ".gitattributes", "a.txt text eol=crlf\n"); fs.rmSync(path.join(src, "a.txt")); git(["checkout", "--", "a.txt"], src); commit(src);
+    const d = copy(src);
+    write(src, "a.txt", lines([8, "SRC"]).replace(/\n/g, "\r\n")); commit(src);
+    write(d, "a.txt", lines([0, "COPY"]));
+    check(apply(d, src) === "" && read(src, "a.txt") === lines([0, "COPY"], [8, "SRC"]).replace(/\n/g, "\r\n"), "줄바꿈 모양이 달라도 겹치지 않는 수정은 합친다", read(src, "a.txt"));
+  }
+  {
+    // CRLF로 커밋한 뒤 줄바꿈 변환을 켠 저장소
+    const crlf = (text: string) => text.replace(/\n/g, "\r\n");
+    const src = fresh(); write(src, "a.txt", crlf(lines())); write(src, "b.txt", crlf(lines())); commit(src);
+    write(src, ".gitattributes", "* text=auto\n"); git(["add", ".gitattributes"], src); git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "c"], src);
+    const d = copy(src);
+    write(d, "a.txt", crlf(lines([0, "COPY"]))); write(d, "b.txt", crlf(lines([0, "COPY"])));
+    write(src, "b.txt", crlf(lines([8, "SRC"]))); git(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "c", "b.txt"], src);
+    const error = apply(d, src);
+    check(error === "" && read(src, "a.txt") === crlf(lines([0, "COPY"])) && read(src, "b.txt") === crlf(lines([0, "COPY"], [8, "SRC"])), "CRLF로 커밋된 파일도 거짓 충돌 없이 반영하고 합친다", error);
+    check(!(await needs(d, src)), "CRLF 파일을 반영한 직후에는 반영할 것이 없다");
+  }
+  {
+    const src = fresh(); git(["checkout", "-q", "-b", "pr"], src); write(src, "pr.txt", "PR"); commit(src); git(["checkout", "-q", "main"], src);
+    write(src, "main-only.txt", "M"); write(src, "a.txt", lines([0, "MAIN"])); commit(src);
+    const d = copy(src); git(["checkout", "-q", "pr"], d);
+    check(apply(d, src) === "" && read(src, "main-only.txt") === "M" && read(src, "a.txt") === lines([0, "MAIN"]) && read(src, "pr.txt") === "PR", "복사본이 옛 갈래의 브랜치로 옮겨 가도 원 폴더의 최신 내용을 되돌리지 않는다");
+  }
+  for (const flag of ["--skip-worktree", "--assume-unchanged"]) {
+    const src = fresh(); const d = copy(src);
+    git(["update-index", flag, "a.txt"], src); write(src, "a.txt", lines([0, "LOCAL"])); write(d, "a.txt", lines([0, "COPY"]));
+    check(apply(d, src).startsWith(conflict) && read(src, "a.txt") === lines([0, "LOCAL"]), `git이 숨긴 원 폴더의 수정(${flag})을 덮지 않는다`);
+  }
+  {
+    // 원 폴더가 복사본보다 오래된 브랜치로 옮겨 가도, 그 사이 커밋을 복사본의 변경으로 세지 않는다.
+    const src = fresh(); git(["branch", "old"], src); write(src, "newer.txt", "N"); commit(src);
+    const d = copy(src); git(["checkout", "-q", "old"], src);
+    check(!(await needs(d, src)), "원 폴더가 다른 브랜치로 옮겨 가도 고치지 않은 복사본은 반영할 것이 없다");
+    write(d, "b.txt", lines([0, "B"]));
+    check(apply(d, src) === "" && !fs.existsSync(path.join(src, "newer.txt")) && read(src, "b.txt") === lines([0, "B"]), "복사본이 고친 것만 옮긴다");
+  }
+  {
+    const src = fresh(); const sub = path.join(src, "dir"); const d = copy(sub);
+    write(d, "dir/only.txt", "EDIT\n");
+    check(apply(d, sub) === "" && read(src, "dir/only.txt") === "EDIT\n" && !fs.existsSync(path.join(sub, "dir")), "저장소의 하위 폴더를 열었어도 제자리에 반영한다"); commit(src);
+    write(d, "a.txt", "OUT"); write(d, "dir/in.txt", "IN");
+    check(apply(d, sub) !== "" && git(["status", "--porcelain"], src) === "", "연 폴더 밖의 변경이 있으면 아무것도 쓰지 않고 거절한다");
+  }
+  {
+    const src = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-iso-empty-"))); repos.push(src); git(["init", "-q", "-b", "main"], src);
+    const d = copy(src);
+    check(!(await needs(d, src)), "커밋 없는 저장소의 새 복사본은 반영할 것이 없다");
+    write(d, "first.txt", "F"); write(d, "줄\n바꿈 \"x\".txt", "Q"); commit(d);
+    check(await needs(d, src) && apply(d, src) === "" && read(src, "first.txt") === "F" && read(src, "줄\n바꿈 \"x\".txt") === "Q", "커밋 없는 저장소에도 복사본의 커밋을 반영한다");
+  }
+  check(fs.readdirSync(WORK).filter((f) => f.includes("merge-1.")).length === 1, "기록 파일은 복사본 옆에 둔다");
+  for (let i = 1; i <= n; i++) {
+    const cwd = path.join(fs.realpathSync(WORK), `merge-${i}`);
+    discardIsolatedWorkspace(cwd, repos.find((r) => git(["worktree", "list"], r).includes(`${cwd} `)) ?? cwd, { force: true });
+  }
+  check(!fs.readdirSync(WORK).some((f) => f.startsWith("merge-")), "버리면 복사본과 기록 파일이 모두 사라진다", fs.readdirSync(WORK));
+  for (const r of repos) fs.rmSync(r, { recursive: true, force: true });
+}
+
 // git 프로그램이 없는 컴퓨터 — PATH를 빈 폴더로 바꿔 흉내 낸다. 끝나면 반드시 되돌린다.
 {
   const kept = prepareIsolatedWorkspace(source, "sess-iso-nogit", "git없음");

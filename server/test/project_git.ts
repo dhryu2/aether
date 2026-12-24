@@ -186,6 +186,36 @@ console.log("\n=== 커밋 ===");
   check(!fs.existsSync(path.join(ROOT, "hook-ran")), "pre-commit 훅이 실행되지 않는다");
 }
 
+console.log("\n=== 커밋 훅 고지 ===");
+{
+  const hooked = newRepo("delta");
+  const has = async (dir: string) => (await pg.readProjectGitStatus(dir)).hasCommitHooks === true;
+  const hook = path.join(hooked, ".git", "hooks", "pre-commit");
+  const marker = path.join(ROOT, "status-hook-ran");
+  const script = `#!/bin/sh\ntouch "${marker}"\n`;
+  check(!(await has(hooked)), ".sample만 있으면 알리지 않는다");
+  fs.writeFileSync(hook, script, { mode: 0o644 });
+  if (process.platform !== "win32") check(!(await has(hooked)), "실행할 수 없는 파일은 세지 않는다");
+  fs.chmodSync(hook, 0o755);
+  check(await has(hooked), "실행 가능한 pre-commit");
+  check(!fs.existsSync(marker), "상태를 읽어도 훅은 실행되지 않는다");
+  fs.mkdirSync(path.join(hooked, "sub"));
+  check(await has(path.join(hooked, "sub")), "하위 폴더를 연 경우");
+  const linked = path.join(ROOT, "delta-linked");
+  git(["worktree", "add", "-q", linked], hooked);
+  check(await has(linked), "linked worktree");
+  fs.renameSync(hook, path.join(hooked, ".git", "hooks", "commit-msg"));
+  check(await has(hooked), "commit-msg");
+
+  // 설정값 해석은 git 설정을 바꾸지 않고 출력 모양으로 본다.
+  const dir = (...pairs: string[]) => pg.hooksDirFrom(pairs.map((p) => `${p}\0`).join(""), "/repo/alpha/.git", "/repo/alpha");
+  const def = path.join("/repo/alpha/.git", "hooks");
+  eq("보호 환경의 값만 있으면 기본 폴더", dir("command", "/dev/null"), def);
+  eq("상대 경로는 작업 트리 최상위 기준", dir("local", ".husky", "command", "/dev/null"), path.resolve("/repo/alpha", ".husky"));
+  eq("저장소 설정이 전역 설정을 이긴다", dir("global", "/repo/global", "local", "/repo/local", "command", "/dev/null"), path.resolve("/repo/local"));
+  eq("빈 값이면 훅 폴더가 없다", dir("local", "", "command", "/dev/null"), null);
+}
+
 console.log("\n=== 첫 커밋 전 저장소 ===");
 {
   const fresh = newRepo("beta", false);

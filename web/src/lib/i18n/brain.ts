@@ -187,6 +187,7 @@ export const brain: Dict = {
   'project.commit.placeholder': { ko: '커밋 메시지 한 줄', en: 'One-line commit message' },
   'project.commit.button': { ko: '커밋', en: 'Commit' },
   'project.commit.needStage': { ko: '커밋하려면 먼저 파일을 스테이징해 주세요', en: 'Stage some files before committing' },
+  'project.commit.hooksSkipped': { ko: '이 저장소에는 커밋 훅이 있지만, 보안상 화면 커밋에서는 실행되지 않아요', en: "This repository has commit hooks, but for security they don't run when you commit from this screen" },
   'project.commit.stageAllQuick': { ko: '모두 스테이징', en: 'Stage all' },
   'project.commit.done': { ko: '커밋했어요', en: 'Committed' },
 

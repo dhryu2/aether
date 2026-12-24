@@ -28,14 +28,12 @@ import { isAuthError } from "../auth/loginParse";
 import { isControlEvent, stripMutationForPersist, type AetherEvent, type AetherEventBody, type ImageRef, type DocRef, type TextAttachment, type PermissionRequest, type PlanRequest, type QuestionRequest, type SessionMeta, type SessionEffort } from "../types";
 import {
   appendCheckpoint,
-  applyRestore,
   buildReseed,
   checkpointsForApproval,
   isHiddenSeq,
   linesForReseed,
-  loadCheckpoints,
+  rewindFiles,
   parseHiddenRanges,
-  planRewind,
   RewindError,
   rewindTarget,
   type HiddenRange,
@@ -2012,10 +2010,9 @@ export class LiveSession {
       const events = store.readEventsSince(this.id, 0);
       let until = target.until;
       for (const event of events) if (event.seq > until) until = event.seq;
-      const plan = planRewind(loadCheckpoints(this.id), target.after, until);
-      const applied = restoreFiles ? applyRestore(this.cwd, plan.restore) : { restored: [], failed: [] };
+      const files = rewindFiles(this.id, this.cwd, events, target.after, until, restoreFiles, (event) => this.codec.normalize(event));
       this.hiddenRanges = [...this.hiddenRanges, { after: target.after, until }];
-      this.reseedText = buildReseed(linesForReseed(events, this.hiddenRanges, (event) => this.codec.normalize(event)));
+      this.reseedText = buildReseed(linesForReseed(events, this.hiddenRanges, (event) => this.codec.normalize(event)), files);
       this.rewound = true;
       this.resumeKey = undefined;
       // 고른 말 뒤의 완료 사건은 숨김 범위에 들어간다. 그 사건을 다시 보이면 중단 배너가 될 수 있다.
@@ -2033,8 +2030,8 @@ export class LiveSession {
       }
       this.persistMeta("되돌리기");
       return {
-        restored: applied.restored,
-        skipped: restoreFiles ? [...plan.skipped, ...applied.failed] : [],
+        restored: files.restored,
+        skipped: files.skipped,
         after: target.after,
         until,
         ...(idleSeq ? { idleSeq } : {}),

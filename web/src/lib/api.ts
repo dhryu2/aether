@@ -419,7 +419,7 @@ export const api = {
     req<{ ok: true }>(`/api/sessions/${id}/background-tasks/${encodeURIComponent(taskId)}/stop`, { method: 'POST' }),
 
   rewindPreview: (id: string, seq: number) =>
-    req<{ restore: string[]; skipped: { path: string; reason: string }[] }>(`/api/sessions/${id}/rewind-preview?seq=${seq}`),
+    req<{ restore: string[]; skipped: { path: string; reason: string }[]; unbacked?: string[] }>(`/api/sessions/${id}/rewind-preview?seq=${seq}`),
 
   rewind: (id: string, seq: number, restoreFiles = false) =>
     req<{ restored: string[]; skipped: { path: string; reason: string }[]; after: number; until: number; idleSeq?: number; hiddenRanges?: HiddenRangeSummary[] }>(

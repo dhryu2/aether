@@ -45,6 +45,8 @@ export type ProjectChangesResponse = {
   unstaged: ProjectGitFile[];
   untracked: ProjectGitFile[];
   recentCommits: ProjectGitCommit[];
+  /** 저장소에 커밋 훅이 있는 경우. 화면 커밋은 훅을 실행하지 않는다. */
+  hasCommitHooks?: boolean;
   /** 이 세션이 고친 파일(세션 기록 기준). */
   sessionFiles: { path: string; seq: number }[];
 };

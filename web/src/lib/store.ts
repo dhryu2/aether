@@ -3184,7 +3184,10 @@ export const actions = {
       : skippedPaths.length
         ? t('session.rewind.skippedNote', { files: fileList(skippedPaths) })
         : t('session.rewind.filesKept')
-    const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine]
+    // 옛 서버 응답에는 unbacked가 없다.
+    const unbackedCount = preview.unbacked?.length ?? 0
+    const unbackedLine = unbackedCount ? t('session.rewind.unbackedCount', { n: unbackedCount }) : ''
+    const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine + unbackedLine]
     const run = (restoreFiles: boolean) => {
       void actions.rewind(execId, seq, restoreFiles, message)
     }

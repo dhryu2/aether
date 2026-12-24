@@ -15,6 +15,7 @@ import * as store from "../sessions/persistence";
 import {
   appendCheckpoint,
   previewRewind,
+  rewindFiles,
   applyRestore,
   buildReseed,
   checkpointFromMutation,
@@ -349,9 +350,111 @@ try {
   check(oldOutcome.skipped.some((s) => s.path === "f.ts" && s.reason === "unknown"), "옛 내용 기록은 unknown으로 알린다", oldOutcome.skipped);
   check(!fs.existsSync(path.join(oldCwd, "made.ts")) && oldOutcome.restored.includes("made.ts"), "옛 새 파일 기록은 그대로 지운다");
   fs.rmSync(oldCwd, { recursive: true, force: true });
+
+  await checkFileNotes();
 } finally {
   config.dataDir = previousData;
   fs.rmSync(diskData, { recursive: true, force: true });
+}
+
+// AI에게 심는 파일 안내는 실제 복원 결과를 따르고, 기록 없는 변경은 미리보기가 알린다.
+async function checkFileNotes(): Promise<void> {
+  const one = [{ role: "user" as const, text: "남김" }];
+  const kept = "디스크의 파일 변경은 되돌리지 않고 그대로 두었다";
+  const all = "그때 바뀐 파일은 되돌렸다";
+  const some = "일부 파일 변경은 되돌리지 못해";
+  check(buildReseed(one, { fileRestore: "none" }).includes(kept), "파일을 남기면 그대로 두었다고 적는다");
+  check(buildReseed(one, { fileRestore: "all" }).includes(all), "전부 복원하면 되돌렸다고 적는다");
+  check(buildReseed(one, { fileRestore: "partial" }).includes(some), "일부만 복원하면 남아 있을 수 있다고 적는다");
+  const unchanged = buildReseed(one, { fileRestore: "unchanged" });
+  check(!unchanged.includes("파일"), "파일 변경이 없으면 파일 이야기를 하지 않는다", unchanged);
+  check(!buildReseed(one).includes("파일 변경은 취소"), "옵션이 없어도 취소됐다고 단언하지 않는다");
+
+  const command = "셸 명령이 바꾼 것은 디스크에 남아 있을 수 있다";
+  check(buildReseed(one, { fileRestore: "all", ranCommand: true }).includes(command) && !buildReseed(one, { fileRestore: "all" }).includes(command), "셸 명령이 있었으면 그 변경은 남을 수 있다고 덧붙인다");
+
+  const { normalizeClaude } = await import("../sessions/normalize/claude");
+  const { normalizeCodex } = await import("../sessions/normalize/codex");
+  const claudeCall = (toolId: string, file: string) => ({ kind: "sdk", msg: { type: "assistant", message: { content: [{ type: "tool_use", id: toolId, name: "Edit", input: { file_path: file } }] } } });
+  const claudeFail = (toolId: string) => ({ kind: "sdk", msg: { type: "user", message: { content: [{ type: "tool_result", tool_use_id: toolId, is_error: true, content: "거절" }] } } });
+  const codexCall = (toolId: string, file: string, moved?: string) => ({
+    kind: "codex",
+    msg: { method: "item/started", params: { item: { type: "fileChange", id: toolId, status: "inProgress", changes: [{ path: file, kind: { type: "update", move_path: moved ?? null }, diff: "" }] } } },
+  });
+
+  for (const [label, normalize, call] of [
+    ["claude", normalizeClaude, claudeCall],
+    ["codex", normalizeCodex, codexCall],
+  ] as const) {
+    // 링크를 지나는 작업 폴더. 도구 호출은 링크 쪽 절대 경로, 기록은 상대 경로다.
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-rewind-unbacked-")));
+    fs.mkdirSync(path.join(root, "real"));
+    fs.symlinkSync(path.join(root, "real"), path.join(root, "link"));
+    const work = path.join(root, "link");
+    const id = randomUUID();
+    store.ensureSessionDir(id);
+    let seq = 0;
+    const add = (body: object) => store.appendEvent(id, { seq: ++seq, ts: seq, ...body } as never);
+    add({ kind: "user_msg", text: "남겨" });
+    add({ kind: "user_msg", text: "고쳐" });
+    add(call("auto-early", path.join(work, "early.ts")));
+    // 승인 요청이 도구 호출보다 먼저 저장돼도, 나중에 저장돼도 승인한 호출은 미백업이 아니다.
+    add({ kind: "permission_request", req: { id: "p1", toolUseID: "ok-1" } });
+    appendCheckpoint(id, { seq, path: "backed.ts", before: "then", isCreate: false, ok: true, wholeFile: true });
+    add(call("ok-1", path.join(work, "backed.ts")));
+    add(call("ok-2", path.join(work, "early.ts")));
+    add({ kind: "permission_request", req: { id: "p2", toolUseID: "ok-2" } });
+    appendCheckpoint(id, { seq, path: "early.ts", before: "then", isCreate: false, ok: true, wholeFile: true });
+    add(call("auto-late", path.join(work, "backed.ts")));
+    add(call("auto-new", "new.ts"));
+    add(call("auto-new-again", path.join(work, "new.ts")));
+    if (label === "claude") {
+      add(call("denied", path.join(work, "denied.ts")));
+      add(claudeFail("denied"));
+    } else {
+      add(codexCall("move", "backed.ts", "moved.ts"));
+    }
+    // 거절한 뒤 중단돼 실패 결과가 없는 호출
+    add(call("refused", path.join(work, "refused.ts")));
+    add({ kind: "permission_request", req: { id: "p3", toolUseID: "refused" } });
+    add({ kind: "permission_resolved", id: "p3", decision: "deny" });
+    // 거절한 뒤 같은 호출을 다시 물어 허용했다
+    add(call("reasked", path.join(work, "reasked.ts")));
+    for (const [reqId, decision] of [["p4", "deny"], ["p5", "allow"]]) {
+      add({ kind: "permission_request", req: { id: reqId, toolUseID: "reasked" } });
+      add({ kind: "permission_resolved", id: reqId, decision });
+    }
+    fs.writeFileSync(path.join(work, "backed.ts"), "now");
+    const meta = { id, cwd: work, createdAt: 1 };
+    store.saveMeta(meta);
+    const preview = previewRewind(meta, 2, normalize);
+    const expected = label === "claude" ? "early.ts,new.ts,reasked.ts" : "early.ts,moved.ts,new.ts,reasked.ts";
+    check(preview.unbacked.join() === expected, `${label}: 기록 없는 변경만 중복 없이 알린다`, preview);
+    const outcome = rewindDisk(meta, 2, normalize);
+    check(outcome.restored.includes("backed.ts") && !!store.loadMeta(id)?.reseedText?.includes(some), `${label}: 미백업 변경이 있으면 저장하는 안내가 일부 복원이다`, store.loadMeta(id)?.reseedText);
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+
+  // 저장되는 안내 문구와 복원 상태
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "aether-rewind-state-"));
+  const id = randomUUID();
+  store.ensureSessionDir(id);
+  store.appendEvent(id, { seq: 1, ts: 1, kind: "user_msg", text: "남겨" });
+  store.appendEvent(id, { seq: 2, ts: 2, kind: "user_msg", text: "고쳐" });
+  const events = store.readEventsSince(id, 0);
+  check(rewindFiles(id, work, events, 1, 2, true, () => []).fileRestore === "unchanged", "파일 변경이 없으면 unchanged");
+  check(rewindFiles(id, work, events, 1, 2, true, () => [{ type: "tool_call", toolKind: "bash", toolId: "sh" }]).ranCommand, "구간의 셸 명령을 알아챈다");
+  appendCheckpoint(id, { seq: 2, path: "a.ts", before: "then", isCreate: false, ok: true, wholeFile: true });
+  const meta = { id, cwd: work, createdAt: 1 };
+  rewindDisk(meta, 2, () => [], false);
+  check(!!store.loadMeta(id)?.reseedText?.includes(kept), "대화만 되돌리면 저장하는 안내도 그대로 두었다고 적는다", store.loadMeta(id)?.reseedText);
+  const second = randomUUID();
+  store.ensureSessionDir(second);
+  for (const event of events) store.appendEvent(second, event);
+  appendCheckpoint(second, { seq: 2, path: "a.ts", before: "then", isCreate: false, ok: true, wholeFile: true });
+  rewindDisk({ ...meta, id: second }, 2, () => []);
+  check(!!store.loadMeta(second)?.reseedText?.includes(all), "전부 복원하면 저장하는 안내가 되돌렸다고 적는다", store.loadMeta(second)?.reseedText);
+  fs.rmSync(work, { recursive: true, force: true });
 }
 
 void liveRewindChecks();

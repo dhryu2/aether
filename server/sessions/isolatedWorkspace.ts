@@ -9,7 +9,9 @@ import { classifyError } from "../observability/event";
  * 경로는 원 저장소 밖이어야 한다. 저장소 안에 만들면 git이 거절한다.
  */
 import { execFile, execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
 import { config } from "../config";
@@ -125,7 +127,7 @@ function gitEnv(cwd: string): NodeJS.ProcessEnv {
 }
 
 /** 바이트 그대로 받는 git 실행. 실행 자체의 실패(없음·시간 초과·버퍼 초과)는 던진다. */
-function gitBytes(args: string[], cwd: string, env: NodeJS.ProcessEnv, opts: { input?: string; maxBuffer?: number; timeout?: number } = {}) {
+function gitBytes(args: string[], cwd: string, env: NodeJS.ProcessEnv, opts: { input?: string | Buffer; maxBuffer?: number; timeout?: number } = {}) {
   const r = spawnSync(gitBin(), args, { cwd, env, input: opts.input, maxBuffer: opts.maxBuffer, timeout: opts.timeout ?? 60_000 });
   if (r.error) throw r.error;
   return r;
@@ -416,12 +418,21 @@ function samePath(a: string, b: string): boolean {
   }
 }
 
-/** 복사본·원 폴더에 아직 반영하지 않은 변경이 있는지. git 명령 이름은 밖으로 나가지 않는다. */
+/** 복사본에 원 폴더로 아직 옮기지 않은 변경(커밋한 것 포함)이 있는지. git 명령 이름은 밖으로 나가지 않는다. */
 export async function workspaceCopyState(cwd: string, workspaceSource: string): Promise<{ needsApply: boolean; applyBlocked: boolean }> {
   const copyReady = isolatedWorkspaceExists(cwd) && isLinkedWorktree(cwd) && !samePath(cwd, workspaceSource);
+  let needsApply = copyReady;
+  if (copyReady) {
+    try {
+      needsApply = (await runStepsAsync(planApply(cwd, workspaceSource))).todo.length > 0;
+      failures.clear(`plan:${cwd}`);
+    } catch (error) {
+      // 상태를 모르면 변경이 있다고 본다. 모르면 막는 쪽이 안전하다.
+      failures.report(error, { component: "session", operation: "session.workspace.inspect", severity: "warning" }, `plan:${cwd}`);
+    }
+  }
   return {
-    // 상태를 모르면(null) 변경이 있다고 본다. 모르면 막는 쪽이 안전하다.
-    needsApply: copyReady && ((await porcelainAsync(cwd))?.length ?? 1) > 0,
+    needsApply,
     applyBlocked: fs.existsSync(workspaceSource) && ((await porcelainAsync(workspaceSource))?.length ?? 1) > 0,
   };
 }
@@ -457,6 +468,7 @@ export function prepareIsolatedWorkspace(sourceCwd: string, sessionId: string, n
     } else {
       git(["worktree", "add", "-b", branch, dest], sourceCwd); // 커밋이 없으면 --no-checkout과 --orphan이 충돌한다. 체크아웃할 파일도 없다.
     }
+    writeCopyMemo(dest, { created: folderHeadCommit(dest) });
   } catch (e) {
     try { git(["worktree", "remove", "--force", dest], sourceCwd); git(["branch", "-D", branch], sourceCwd); } catch { /* 첫 명령이 실패했으면 치울 것이 없다 */ }
     throw new Error(st("notice.workspace.createFailed") + `: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
@@ -488,83 +500,395 @@ function assertPlainPath(root: string, rel: string, gitStat?: fs.Stats | undefin
 }
 
 /**
- * 복사본에서 원 폴더로 옮길 항목(원본, 대상, 검사 때 본 링크 값 또는 파일 식별자)을 모두 검사한 뒤 돌려준다. 하나라도 어긋나면 아무것도 쓰기 전에 던진다.
- * 후보는 복사본의 git 목록(추적+미추적, 무시 제외)이고, 무시 판정은 원 폴더 기준이다.
- * 복사본의 .gitignore·색인은 복사본 안의 모델이 바꿀 수 있어 판정에 쓰지 않는다.
+ * 복사본 옆(복사본 밖)에 두는 기록. created는 복사본을 만든 시점의 커밋이다.
+ * applied는 마지막 반영 때의 지문 [복사본 내용, 원 폴더에 들어간 내용]이다. 합친 파일은 둘이 다르다.
+ * 이것이 있어야 반영하고 커밋한 뒤 같은 줄을 또 고쳐도 충돌로 오해하지 않는다.
  */
-type ApplyItem = { from: string; to: string; rel: string; link?: string; dev?: number; ino?: number };
-function collectApplyTargets(cwd: string, workspaceSource: string): ApplyItem[] {
-  const listing = gitBytes(["ls-files", "-z", "-c", "-o", "--exclude-standard"], cwd, gitEnv(cwd), { maxBuffer: APPLY_LIST_MAX });
-  if (listing.status !== 0) throw new Error("git ls-files failed");
-  const listed = utf8.decode(listing.stdout).split("\0").filter(Boolean).filter((rel) => {
-    const segs = splitListedPath(rel);
-    if (segs.includes("..")) throw new Error(rel); // 복사본 .git이 가짜 gitdir로 바뀌었으면 색인 내용도 믿을 수 없다
-    return !segs.some((seg) => seg.toLowerCase() === ".git");
-  });
-  const checked = gitBytes(["check-ignore", "-z", "--stdin"], workspaceSource, gitEnv(workspaceSource), { input: listed.map((r) => r + "\0").join(""), maxBuffer: APPLY_LIST_MAX });
-  if (checked.status !== 0 && checked.status !== 1) throw new Error(`git check-ignore failed: ${checked.stderr.toString().trim().slice(0, 80)}`);
-  const ignored = new Set(utf8.decode(checked.stdout).split("\0").filter(Boolean));
-  const gitStat = fs.lstatSync(path.join(workspaceSource, ".git"), { throwIfNoEntry: false });
-  const todo: ApplyItem[] = [];
-  for (const rel of listed) {
-    if (ignored.has(rel)) continue;
-    assertPlainPath(cwd, rel);
-    assertPlainPath(workspaceSource, rel, gitStat);
-    const from = path.join(cwd, rel);
-    const to = path.join(workspaceSource, rel);
-    const f = fs.lstatSync(from, { throwIfNoEntry: false });
-    if (!f) continue; // 복사본에서 지운 파일
-    if (f.isDirectory()) { // 서브모듈 자리: 복사본은 비운 채 만들어지므로 비어 있어야 정상이다
-      if (fs.readdirSync(from).length) throw new Error(rel);
-      continue;
-    }
-    const t = fs.lstatSync(to, { throwIfNoEntry: false });
-    let link: string | undefined; // 검사 때 읽은 값을 복사에 그대로 쓴다
-    if (f.isSymbolicLink()) {
-      link = fs.readlinkSync(from);
-      if (t?.isSymbolicLink() && fs.readlinkSync(to) === link) continue; // 그대로인 링크
-      const r = path.relative(workspaceSource, path.resolve(path.dirname(to), link));
-      if (r === ".." || r.startsWith(`..${path.sep}`) || path.isAbsolute(r) || hasGitSegment(r)) throw new Error(rel);
-    } else if (!f.isFile()) throw new Error(rel); // FIFO 같은 특수 파일을 읽다 멈추지 않게
-    if (f.isSymbolicLink() && t) throw new Error(rel); // 값이 다른 링크로 바꾼 추적 파일: 복사 때 EEXIST로 실패해 앞선 파일만 쓰이는 것을 막는다
-    if (t && (t.isSymbolicLink() || t.isDirectory())) throw new Error(rel);
-    todo.push(link !== undefined ? { from, to, rel, link } : { from, to, rel, dev: f.dev, ino: f.ino });
-  }
-  return todo;
+type CopyMemo = { created?: string; applied?: Record<string, [string, string]> };
+const copyMemoFile = (cwd: string) => `${path.resolve(cwd)}.aether-copy.json`;
+
+function writeCopyMemo(cwd: string, memo: CopyMemo): void {
+  const file = copyMemoFile(cwd);
+  fs.rmSync(file, { force: true });
+  fs.writeFileSync(file, JSON.stringify(memo), { flag: "wx", mode: 0o600 });
 }
 
+/** 기록이 없거나(옛 복사본) 깨졌으면 빈 기록이다. 그때는 두 폴더의 공통 조상 커밋만으로 비교한다. */
+function readCopyMemo(cwd: string): CopyMemo {
+  try {
+    const raw = JSON.parse(fs.readFileSync(copyMemoFile(cwd), "utf8")) as CopyMemo;
+    const applied = Object.entries(raw.applied ?? {}).filter(([, v]) => Array.isArray(v) && v.length === 2 && v.every((k) => /^(-|[flx][0-9a-f]{40,64})$/.test(k)));
+    return { created: /^[0-9a-f]{40,64}$/.test(raw.created ?? "") ? raw.created : undefined, applied: Object.fromEntries(applied) };
+  } catch {
+    return {};
+  }
+}
+
+/** 목록(비동기)과 반영(동기)이 같은 판단을 쓰도록, 계산은 git 호출을 내놓는 제너레이터로 한 번만 적는다. */
+type GitCall = { args: string[]; cwd: string; env: NodeJS.ProcessEnv; input?: string | Buffer };
+type GitSteps<T> = Generator<GitCall, T, { status: number | null; stdout: Buffer }>;
+
+function runStepsSync<T>(steps: GitSteps<T>): T {
+  let r = steps.next();
+  while (!r.done) r = steps.next(gitBytes(r.value.args, r.value.cwd, r.value.env, { input: r.value.input, maxBuffer: APPLY_LIST_MAX }));
+  return r.value;
+}
+
+async function runStepsAsync<T>(steps: GitSteps<T>): Promise<T> {
+  let r = steps.next();
+  while (!r.done) {
+    const { args, cwd, env, input } = r.value;
+    r = steps.next(await new Promise((resolve, reject) => {
+      const child = execFile(gitBin(), args, { cwd, env, encoding: "buffer", timeout: 60_000, maxBuffer: APPLY_LIST_MAX }, (error, stdout) => {
+        const code = (error as { code?: unknown } | null)?.code;
+        if (!error) resolve({ status: 0, stdout });
+        else if (typeof code === "number") resolve({ status: code, stdout });
+        else reject(error);
+      });
+      child.stdin?.on("error", () => { /* 실패는 콜백이 알린다 */ });
+      child.stdin?.end(input ?? "");
+    }));
+  }
+  return r.value;
+}
+
+function* step(call: GitCall, ok: number[] = [0]): GitSteps<{ status: number | null; text: string }> {
+  const r = yield call;
+  if (r.status === null || !ok.includes(r.status)) throw new Error(`git ${call.args[0]} failed`);
+  return { status: r.status, text: utf8.decode(r.stdout) };
+}
+
+function* envSteps(cwd: string): GitSteps<NodeJS.ProcessEnv> {
+  const listed = yield { args: FILTER_LIST_ARGS, cwd, env: guardEnv() };
+  if (listed.status !== 0) throw new Error("git config failed");
+  return guardedEnvFrom(listed.stdout);
+}
+
+/** 파일 하나의 상태. mode가 ""이면 실행 권한을 모른다(실행 비트가 없는 파일 시스템). oid가 ""이면 폴더나 특수 파일이라 옮길 수 없다. */
+type FileState = { mode: string; oid: string };
+type FileChange = { base: FileState | null; now: FileState | null; /** git이 추적하는 파일인가. */ tracked?: boolean };
+const isLink = (s: FileState) => s.mode === "120000";
+const isRegular = (s: FileState | null): s is FileState => !!s && !!s.oid && !isLink(s) && s.mode !== "160000";
+const stateKey = (s: FileState | null) => (s ? (isLink(s) ? "l" : s.mode === "100755" ? "x" : "f") + s.oid : "-");
+const fromKey = (key: string): FileState | null => (key === "-" ? null : { mode: { l: "120000", x: "100755", f: "100644" }[key[0]]!, oid: key.slice(1) });
+
+function sameState(a: FileState | null, b: FileState | null): boolean {
+  if (!a || !b) return a === b;
+  return a.oid !== "" && a.oid === b.oid && isLink(a) === isLink(b) && (a.mode === b.mode || !a.mode || !b.mode);
+}
+
+const hashed = new Map<string, { sig: string; oid: string }>(); // 목록을 새로 고칠 때마다 큰 파일을 다시 읽지 않게 한다
+
+/**
+ * 작업 트리(root)가 base와 다른 경로들. 커밋한 것, 안 한 것, 추적 안 된 새 파일을 모두 본다.
+ * only가 있으면 그 경로만 보고, others(상대쪽 변경)의 경로는 git이 바뀌지 않았다고 해도 디스크를 직접 읽는다. git이 숨긴 수정(skip-worktree 등)을 덮지 않기 위해서다.
+ */
+function* changesSince(root: string, cwd: string, env: NodeJS.ProcessEnv, base: string, only?: Set<string>, others?: Map<string, FileChange>): GitSteps<Map<string, FileChange>> {
+  const out = new Map<string, FileChange>();
+  const wanted = (rel: string) => {
+    const segs = splitListedPath(rel);
+    if (segs.includes("..")) throw new Error(rel); // 복사본 .git이 가짜 gitdir로 바뀌었으면 색인 내용도 믿을 수 없다
+    return !segs.some((seg) => seg.toLowerCase() === ".git") && (!only || only.has(rel));
+  };
+  // git diff와 달리 diff-index는 파일 내용을 열지 않아, 추적 파일이 FIFO로 바뀌어 있어도 멈추지 않는다.
+  const raw = (yield* step({ args: ["diff-index", "--raw", "-z", "--no-renames", "--no-abbrev", "--ignore-submodules=dirty", base, "--"], cwd, env })).text.split("\0");
+  for (let i = 0; i + 1 < raw.length; i += 2) {
+    const [baseMode, mode, baseOid, oid, status] = raw[i].slice(1).split(" ");
+    if (!wanted(raw[i + 1]) || (status === "U" && out.has(raw[i + 1]))) continue;
+    out.set(raw[i + 1], { base: /^0+$/.test(baseMode) ? null : { mode: baseMode, oid: baseOid }, now: { mode: /^0+$/.test(mode) ? "" : mode, oid: /^0+$/.test(oid) ? "" : oid }, tracked: !/^0+$/.test(mode) });
+  }
+  const untracked = (yield* step({ args: ["ls-files", "-z", "-o", "--exclude-standard", "--full-name"], cwd, env })).text.split("\0");
+  for (const rel of untracked) if (rel && wanted(rel) && !out.has(rel)) out.set(rel, { base: null, now: { mode: "", oid: "" } });
+
+  for (const [rel, { base: before }] of others ?? []) if (!out.has(rel)) out.set(rel, { base: before, now: { mode: before?.mode ?? "", oid: "" } });
+
+  const realRoot = out.size ? fs.realpathSync.native(root) : root;
+  let fileMode: boolean | undefined;
+  const toHash: { rel: string; before: FileState | null; now: FileState; sig: string }[] = [];
+  for (const [rel, change] of out) {
+    let s: fs.Stats | undefined;
+    try { assertPlainPath(root, rel); s = fs.lstatSync(path.join(root, rel), { throwIfNoEntry: false }); } catch { /* 중간이 링크나 파일로 바뀌었으면 이 경로의 파일은 없는 것이다 */ }
+    const now = change.now as FileState;
+    if (s?.isFile()) {
+      // 대소문자를 가리지 않는 디스크에서 a.txt를 A.txt로 바꾸면 옛 이름으로도 파일이 열린다. 새 이름이 따로 잡혔으면 옛 이름은 없는 것이다.
+      const real = path.relative(realRoot, fs.realpathSync.native(path.join(root, rel))).split(path.sep).join("/").normalize("NFC");
+      if (real !== rel.normalize("NFC") && out.has(real)) s = undefined;
+    }
+    if (!s) change.now = null;
+    else if (s.isSymbolicLink()) {
+      const target = Buffer.from(fs.readlinkSync(path.join(root, rel)));
+      change.now = { mode: "120000", oid: createHash(base.length === 64 ? "sha256" : "sha1").update(`blob ${target.length}\0`).update(target).digest("hex") };
+    } else if (!s.isFile()) change.now = { mode: "", oid: "" };
+    else {
+      if (!now.mode.startsWith("100")) {
+        fileMode ??= process.platform !== "win32" && (yield* step({ args: ["config", "--type=bool", "--get", "core.fileMode"], cwd, env }, [0, 1])).text.trim() !== "false";
+        Object.assign(now, { mode: !fileMode ? "" : s.mode & 0o100 ? "100755" : "100644", oid: "" });
+      }
+      const sig = `${s.dev}:${s.ino}:${s.size}:${s.mtimeMs}:${s.ctimeMs}:${change.base?.oid}`;
+      const known = hashed.get(path.join(root, rel));
+      if (!now.oid && known?.sig === sig) now.oid = known.oid;
+      if (!now.oid) toHash.push({ rel, before: change.base, now, sig });
+    }
+  }
+  if (toHash.length) {
+    // 이름에 줄바꿈이 있어도 되게 git의 따옴표 표기로 넘긴다.
+    const hash = function* (files: typeof toHash, ...opts: string[]): GitSteps<string[]> {
+      const input = files.map(({ rel }) => `"${rel.replace(/["\\]/g, "\\$&").replace(/\n/g, "\\n")}"\n`).join("");
+      return (yield* step({ args: ["hash-object", ...opts, "--stdin-paths"], cwd: root, env, input })).text.split("\n");
+    };
+    const oids = yield* hash(toHash);
+    // CRLF로 커밋된 파일은 줄바꿈 변환을 켜도 git이 변환하지 않는데 hash-object는 변환한다. 그런 파일은 변환 없이 센다.
+    const changed = toHash.flatMap((f, i) => (isRegular(f.before) && f.before.oid !== oids[i] ? [{ ...f, i }] : []));
+    const raws = changed.length ? yield* hash(changed, "--no-filters") : [];
+    for (const [n, { before, i }] of changed.entries()) {
+      if (raws[n] === oids[i]) continue;
+      const blob = yield { args: ["cat-file", "blob", before!.oid], cwd: root, env };
+      if (blob.status === 0 && blob.stdout.includes("\r\n")) oids[i] = raws[n];
+    }
+    if (hashed.size > 50_000) hashed.clear(); // 오래 켜진 서버에서 끝없이 커지지 않게 한다
+    toHash.forEach(({ rel, now, sig }, i) => {
+      now.oid = oids[i];
+      hashed.set(path.join(root, rel), { sig, oid: oids[i] });
+    });
+  }
+  for (const [rel, { base: before, now }] of out) if (sameState(before, now)) out.delete(rel);
+  return out;
+}
+
+/** merge가 있으면 원 폴더도 바꾼 파일이라 합쳐야 한다. merge.base는 갈라지기 전 상태다. blocked는 원 폴더가 무시하는 경로라 옮기지 않는 파일이다. undo는 반영했던 변경을 복사본에서 되돌린 것이라, 복사본을 버려도 잃는 내용이 없다. */
+type PlannedChange = { rel: string; undo: boolean; blocked?: boolean; now: FileState | null; merge?: { base: FileState | null; ours: FileState | null } };
+type ApplyPlan = { root: string; /** root 기준으로 연 폴더의 위치. 연 폴더가 저장소 맨 위면 "". */ prefix: string; env: NodeJS.ProcessEnv; todo: PlannedChange[]; memo: CopyMemo };
+
+/** 복사본이 실제로 바꾼 것 중 원 폴더에 아직 없는 것만 고른다. 아무것도 쓰지 않는다. */
+function* planApply(cwd: string, workspaceSource: string): GitSteps<ApplyPlan> {
+  const plain = guardEnv();
+  const { created, applied = {} } = readCopyMemo(cwd);
+  // 원 폴더가 저장소의 하위 폴더이면 git 경로는 저장소 맨 위 기준이다.
+  const [prefix, up] = (yield* step({ args: ["rev-parse", "--show-prefix", "--show-cdup"], cwd: workspaceSource, env: plain })).text.split("\n");
+  const root = up ? path.resolve(fs.realpathSync(workspaceSource), up) : workspaceSource;
+  const heads: string[] = [];
+  for (const dir of [cwd, workspaceSource]) heads.push((yield* step({ args: ["rev-parse", "--verify", "-q", "HEAD^{commit}"], cwd: dir, env: plain }, [0, 1])).text.trim());
+  const [copyHead, sourceHead] = heads;
+  let base = created ?? "";
+  if (copyHead && sourceHead) {
+    const mergeBase = function* (...commits: string[]): GitSteps<string> {
+      return (yield* step({ args: ["merge-base", ...commits], cwd: workspaceSource, env: plain }, [0, 1])).text.trim();
+    };
+    const shared = yield* mergeBase(copyHead, sourceHead, ...(created ? [created] : []));
+    // 만든 시점의 커밋과 비교한다. 복사본이 원 폴더의 더 새로운 커밋을 합쳤을 때만 그 커밋으로 옮긴다.
+    if (!created || (shared && shared !== created && (yield* mergeBase(shared, created)) !== shared)) base = shared;
+    else if (shared !== created) {
+      // 공통 조상이 더 옛것이다. 자기 브랜치에서 출발 커밋을 고쳐 썼으면(amend) 만든 시점과 비교해야 지운 파일을 놓치지 않는다.
+      // 복사본이 다른 브랜치로 옮겨 갔으면 그 브랜치에 없는 원 폴더의 커밋을 되돌리지 않게 공통 조상과 비교한다.
+      const branch = (yield* step({ args: ["symbolic-ref", "-q", "HEAD"], cwd, env: plain }, [0, 1])).text;
+      if (!branch.startsWith("refs/heads/aether/")) base = shared;
+    }
+  }
+  const hasBase = base !== "";
+  if (!hasBase) base = (yield* step({ args: ["hash-object", "-t", "tree", "--stdin"], cwd: workspaceSource, env: plain, input: "" })).text.trim(); // 커밋 없이 시작했으면 빈 트리와 비교한다
+
+  const copy = yield* changesSince(cwd, cwd, yield* envSteps(cwd), base);
+  const plan: ApplyPlan = { root, prefix, env: plain, todo: [], memo: { created, applied: {} } };
+  const rels = [...new Set([...copy.keys(), ...Object.keys(applied)])];
+  if (!rels.length) return plan;
+  const env = plan.env = yield* envSteps(workspaceSource);
+  // 무시 판정은 원 폴더 기준이다. 복사본의 .gitignore와 색인은 복사본 안의 모델이 바꿀 수 있어 쓰지 않는다.
+  const ignored = new Set((yield* step({ args: ["check-ignore", "-z", "--stdin"], cwd: root, env, input: [...copy.keys()].map((r) => r + "\0").join("") }, [0, 1])).text.split("\0"));
+  const source = yield* changesSince(root, workspaceSource, env, base, new Set(rels), copy);
+  // 지난번에 반영한 내용이 원 폴더의 커밋 기록에 들어갔는지 찾는다. 필요할 때 한 번만 읽는다.
+  let history: Set<string> | undefined;
+  const sourceHad = function* (rel: string, key: string): GitSteps<boolean> {
+    if (!sourceHead) return false;
+    if (!history) {
+      history = new Set();
+      const log = (yield* step({ args: ["log", "--format=", "--raw", "-z", "--no-abbrev", "--no-renames", "-m", hasBase ? `${base}..${sourceHead}` : sourceHead], cwd: root, env })).text.split("\0");
+      for (let i = 0; i + 1 < log.length; i++) {
+        const m = /^\n?:\d+ (\d+) [0-9a-f]+ ([0-9a-f]+) /.exec(log[i]);
+        if (m) history.add(`${stateKey(/^0+$/.test(m[1]) ? null : { mode: m[1], oid: m[2] })} ${log[++i]}`);
+      }
+    }
+    return history.has(`${key} ${rel}`);
+  };
+
+  for (const rel of rels) {
+    const ours = source.get(rel);
+    const mine = copy.get(rel);
+    if (ignored.has(rel)) {
+      // 복사본이 일부러 추적한 파일이면 빠졌다는 사실을 남긴다.
+      if (mine?.now && mine.tracked && !(ours && sameState(ours.now, mine.now))) plan.todo.push({ rel, undo: false, blocked: true, now: mine.now });
+      continue;
+    }
+    if (!mine && !ours) continue;
+    const before = (ours ?? mine)!.base;
+    const now = mine ? mine.now : before; // 반영한 뒤 복사본에서 되돌린 파일은 기준점의 내용이다
+    const [last, landed] = applied[rel] ?? [];
+    // 지난번에 반영한 내용이 원 폴더에 남아 있는가. 사용자가 버렸으면 반영하지 않은 것으로 보고 기준점부터 다시 비교한다.
+    const had = !!last && !!landed && !!ours && (stateKey(ours.now) === landed || (yield* sourceHad(rel, landed)));
+    if (mine) plan.memo.applied![rel] = had && stateKey(now) === last ? [last, landed] : [stateKey(now), stateKey(now)];
+    const change = { rel, undo: !mine, now };
+    if (!ours) plan.todo.push(change);
+    else if (sameState(ours.now, now) || (had && stateKey(now) === last)) continue;
+    else if (had && stateKey(ours.now) === last) plan.todo.push(change);
+    else if (mine || had) plan.todo.push({ ...change, merge: { base: had ? fromKey(last) : before, ours: ours.now } });
+  }
+  return plan;
+}
+
+/** 검사 때 본 파일이 맞는지 확인하며 연다. 링크 따라가기를 막고(NOFOLLOW), 바꿔치기된 FIFO에서 멈추지 않게(NONBLOCK) 한다. 윈도우에는 두 플래그가 없어 0이고 dev·ino 대조가 같은 일을 한다. */
+function openChecked(file: string, seen: fs.Stats, rel: string): number {
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
+  const o = fs.fstatSync(fd);
+  if (o.isFile() && o.dev === seen.dev && o.ino === seen.ino) return fd;
+  fs.closeSync(fd);
+  throw new Error(rel); // 검사 뒤 다른 파일로 바뀜
+}
+
+/** 저장소에 넣고 번호를 받는다. path가 있으면 작업 폴더 모양(줄바꿈 변환 등)을 git 저장 모양으로 바꿔 넣는다. */
+const storeBlob = (plan: ApplyPlan, data: Buffer, rel?: string): string =>
+  runStepsSync(step({ args: ["hash-object", "-w", "--stdin", ...(rel === undefined ? ["--no-filters"] : [`--path=${rel}`])], cwd: plan.root, env: plan.env, input: data })).text.trim();
+
+/** 세 내용을 줄 단위로 합친 결과의 번호. 겹치거나 이진 파일이면 null이다. 줄바꿈 차이가 충돌이 되지 않게 git 저장 모양끼리 비교한다. */
+function mergeBlobs(plan: ApplyPlan, oids: [ours: string, base: string, theirs: string]): string | null {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aether-merge-"));
+  try {
+    const files: string[] = [];
+    for (const [i, oid] of oids.entries()) {
+      const blob = gitBytes(["cat-file", "blob", oid], plan.root, plan.env, { maxBuffer: APPLY_LIST_MAX });
+      if (blob.status !== 0) return null; // 지난 반영의 내용이 git 정리로 사라졌거나, 원 폴더의 수정이 커밋된 적이 없다
+      files.push(path.join(dir, String(i)));
+      fs.writeFileSync(files[i], blob.stdout, { mode: 0o600 });
+    }
+    const merged = gitBytes(["merge-file", "-p", ...files], plan.root, plan.env, { maxBuffer: APPLY_LIST_MAX });
+    return merged.status === 0 ? storeBlob(plan, merged.stdout) : null;
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+/**
+ * 복사본에서 원 폴더로 옮길 항목을 모두 검사한 뒤 돌려준다. 하나라도 어긋나거나 충돌하면 아무것도 쓰기 전에 던진다.
+ * seen은 검사 때 본 원본 파일, link는 검사 때 읽은 링크 값, data는 합친 내용이다. 셋 다 없으면 지울 파일이다.
+ */
+type ApplyItem = { from: string; to: string; rel: string; link?: string; seen?: fs.Stats; data?: Buffer; mode?: number };
+function collectApplyTargets(cwd: string, plan: ApplyPlan): { items: ApplyItem[]; conflicts: string[] } {
+  // 서브모듈 자리: 복사본은 비운 채 만들어지므로 비어 있어야 정상이다. 안의 파일은 변경 목록에 나오지 않아 따로 본다.
+  for (const row of runStepsSync(step({ args: ["ls-files", "-z", "-s"], cwd, env: guardEnv() })).text.split("\0")) {
+    if (!row.startsWith("160000 ")) continue;
+    const rel = row.slice(row.indexOf("\t") + 1);
+    if (splitListedPath(rel).includes("..")) throw new Error(rel);
+    assertPlainPath(cwd, rel);
+    const dir = path.join(cwd, rel);
+    if (fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() && fs.readdirSync(dir).length) throw new Error(rel);
+  }
+  const gitStat = fs.lstatSync(path.join(plan.root, ".git"), { throwIfNoEntry: false });
+  const items: ApplyItem[] = [];
+  const conflicts: string[] = [];
+  for (const { rel, blocked, now, merge } of plan.todo) {
+    if (blocked) continue;
+    if (!rel.startsWith(plan.prefix)) throw new Error(rel); // 연 폴더 밖(저장소의 다른 폴더)에는 쓰지 않는다
+    assertPlainPath(plan.root, rel, gitStat);
+    const from = path.join(cwd, rel);
+    const to = path.join(plan.root, rel);
+    const t = fs.lstatSync(to, { throwIfNoEntry: false });
+    if (merge && !(isRegular(now) && isRegular(merge.ours) && isRegular(merge.base))) { conflicts.push(rel); continue; }
+    if (!now) {
+      if (t?.isDirectory()) throw new Error(rel);
+      if (t) items.push({ from, to, rel });
+      continue;
+    }
+    assertPlainPath(cwd, rel);
+    const f = fs.lstatSync(from, { throwIfNoEntry: false });
+    if (!f) throw new Error(rel); // 계산한 뒤 사라짐
+    if (f.isDirectory()) throw new Error(rel); // 새 내장 저장소나 바뀐 서브모듈
+    if (f.isSymbolicLink()) {
+      const link = fs.readlinkSync(from);
+      const r = path.relative(path.resolve(plan.root, plan.prefix), path.resolve(path.dirname(to), link));
+      if (r === ".." || r.startsWith(`..${path.sep}`) || path.isAbsolute(r) || hasGitSegment(r)) throw new Error(rel);
+      if (t) throw new Error(rel); // 값이 다른 링크로 바꾼 추적 파일: 복사 때 EEXIST로 실패해 앞선 파일만 쓰이는 것을 막는다
+      items.push({ from, to, rel, link });
+      continue;
+    }
+    if (!f.isFile()) throw new Error(rel); // FIFO 같은 특수 파일을 읽다 멈추지 않게
+    if (t && !t.isFile()) throw new Error(rel);
+    if (!merge) { items.push({ from, to, rel, seen: f }); continue; }
+    if (!t) throw new Error(rel);
+    const fd = openChecked(from, f, rel);
+    let theirs: Buffer;
+    try { theirs = fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+    let mine = storeBlob(plan, theirs, rel); // 다음 반영의 기준이 될 내용인데 어느 커밋에도 없을 수 있어 저장소에 넣어 둔다
+    if (mine !== now.oid) mine = storeBlob(plan, theirs); // 줄바꿈을 변환하지 않는 파일
+    const merged = mergeBlobs(plan, [merge.ours!.oid, merge.base!.oid, mine]);
+    if (!merged) { conflicts.push(rel); continue; }
+    const out = gitBytes(["cat-file", "--filters", `--path=${rel}`, merged], plan.root, plan.env, { maxBuffer: APPLY_LIST_MAX });
+    if (out.status !== 0) throw new Error("git cat-file failed");
+    const newMode = now.mode && now.mode !== merge.base!.mode;
+    plan.memo.applied![rel] = [stateKey({ ...now, oid: mine }), stateKey({ mode: newMode ? now.mode : merge.ours!.mode, oid: merged })];
+    items.push({ from, to, rel, data: out.stdout, mode: newMode ? f.mode : t.mode });
+  }
+  return { items, conflicts };
+}
+
+const fileId = (file: string) => { const s = fs.lstatSync(file, { throwIfNoEntry: false }); return s ? `${s.dev}:${s.ino}` : ""; };
+
+/** 임시 이름에 쓴 뒤 이름을 바꿔 넣는다. 중간에 실패해도 원 폴더에 반쯤 쓴 파일이 남지 않는다. */
+function replaceFile(to: string, mode: number, write: (out: number) => void): void {
+  const tmp = `${to}.aether-apply-${process.pid}`;
+  const out = fs.openSync(tmp, "wx");
+  try {
+    try {
+      write(out);
+      fs.fchmodSync(out, mode & 0o777); // umask에 깎인 권한을 되돌린다
+    } finally { fs.closeSync(out); }
+    fs.rmSync(to, { force: true }); // 대상을 지우고 새로 넣어 읽기 전용·실행 권한이 그대로 동작한다
+    fs.renameSync(tmp, to);
+  } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
+}
+
+/** 복사본이 바꾼 것만 원 폴더에 옮긴다. 원 폴더도 바꾼 파일은 합치고, 하나라도 충돌하면 아무것도 쓰지 않는다. */
 export function applyIsolatedWorkspace(cwd: string, workspaceSource: string): void {
   if (!fs.existsSync(cwd) || !fs.statSync(cwd).isDirectory()) throw new Error(st("notice.workspace.missing"));
   if (!fs.existsSync(workspaceSource)) throw new Error(st("notice.workspace.missing"));
   const sourceStatus = porcelain(workspaceSource);
   if (sourceStatus === null) throw new Error(st("notice.workspace.gitCheckFailed"));
   if (sourceStatus.length) throw new Error(st("notice.workspace.sourceDirty"));
+  let conflicts: string[];
   try {
-    for (const { from, to, rel, link, dev, ino } of collectApplyTargets(cwd, workspaceSource)) {
-      fs.mkdirSync(path.dirname(to), { recursive: true });
-      if (link !== undefined) { fs.symlinkSync(link, to); continue; } // 경로를 다시 읽지 않고 검사 때 본 값으로 만든다
-      // 링크 따라가기를 막고(NOFOLLOW), 바꿔치기된 FIFO에서 멈추지 않게(NONBLOCK) 연다. 윈도우에는 두 플래그가 없어 0이고 dev·ino 대조가 같은 일을 한다.
-      const fd = fs.openSync(from, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0));
-      try {
-        const o = fs.fstatSync(fd);
-        if (!o.isFile() || o.dev !== dev || o.ino !== ino) throw new Error(rel); // 검사 뒤 다른 파일로 바뀜
-        // 임시 이름에 조각으로 쓴 뒤 이름을 바꿔 넣는다. 중간에 실패해도 원 폴더에 반쯤 쓴 파일이 남지 않는다.
-        const tmp = `${to}.aether-apply-${process.pid}`;
-        const out = fs.openSync(tmp, "wx");
-        try {
+    const plan = runStepsSync(planApply(cwd, workspaceSource));
+    const collected = collectApplyTargets(cwd, plan);
+    conflicts = collected.conflicts;
+    if (!conflicts.length) {
+      const written = new Set<string>();
+      const removed = collected.items.filter((i) => !i.seen && !i.data && i.link === undefined);
+      for (const { from, to, rel, link, seen, data, mode } of collected.items) {
+        if (!seen && !data && link === undefined) continue;
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        if (link !== undefined) { fs.symlinkSync(link, to); continue; } // 경로를 다시 읽지 않고 검사 때 본 값으로 만든다
+        if (data) replaceFile(to, mode!, (out) => fs.writeFileSync(out, data));
+        else {
+          const fd = openChecked(from, seen!, rel);
           try {
-            const buf = Buffer.allocUnsafe(1 << 20);
-            for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) fs.writeSync(out, buf, 0, n);
-            fs.fchmodSync(out, o.mode & 0o777); // umask에 깎인 권한을 되돌린다
-          } finally { fs.closeSync(out); }
-          fs.rmSync(to, { force: true }); // 대상을 지우고 새로 넣어 읽기 전용·실행 권한이 그대로 동작한다
-          fs.renameSync(tmp, to);
-        } catch (e) { fs.rmSync(tmp, { force: true }); throw e; }
-      } finally { fs.closeSync(fd); }
+            replaceFile(to, fs.fstatSync(fd).mode, (out) => {
+              const buf = Buffer.allocUnsafe(1 << 20);
+              for (let n; (n = fs.readSync(fd, buf, 0, buf.length, null)) > 0;) fs.writeSync(out, buf, 0, n);
+            });
+          } finally { fs.closeSync(fd); }
+        }
+        written.add(fileId(to));
+      }
+      const top = path.resolve(plan.root, plan.prefix) + path.sep;
+      for (const { to } of removed) {
+        if (written.has(fileId(to))) continue; // 대소문자만 바꾼 이름이면 옛 이름이 방금 쓴 파일을 가리킨다
+        fs.rmSync(to, { force: true });
+        // git처럼 비게 된 상위 폴더도 치운다. 비어 있지 않으면 rmdir이 실패해 멈춘다.
+        try { for (let dir = path.dirname(to); dir.startsWith(top); dir = path.dirname(dir)) fs.rmdirSync(dir); } catch { /* 남은 파일이 있다 */ }
+      }
+      try { writeCopyMemo(cwd, plan.memo); } catch (error) {
+        // 반영은 끝났다. 기록이 없으면 다음 반영에서 충돌로 멈출 수 있을 뿐 덮어쓰지는 않는다.
+        failures.report(error, { component: "session", operation: "session.workspace.apply", severity: "warning" }, `memo:${cwd}`);
+      }
     }
   } catch (e) {
     throw new Error(st("notice.workspace.applyFailed") + `: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
   }
+  if (conflicts.length) throw new Error(`${st("notice.workspace.applyConflict")}: ${conflicts.slice(0, 5).join(", ")}${conflicts.length > 5 ? ` (+${conflicts.length - 5})` : ""}`);
 }
 
 /**
@@ -579,6 +903,14 @@ export function discardIsolatedWorkspace(cwd: string, workspaceSource: string, o
     const copyStatus = porcelain(cwd);
     if (copyStatus === null) throw new Error(st("notice.workspace.gitCheckFailed"));
     if (copyStatus.length) throw new Error(st("notice.workspace.discardDirty"));
+    let pending: boolean;
+    try {
+      pending = runStepsSync(planApply(cwd, workspaceSource)).todo.some((c) => !c.undo); // 복사본 안에서 커밋한 변경은 status에 안 보인다
+    } catch (error) {
+      failures.report(error, { component: "session", operation: "session.workspace.inspect", severity: "warning" }, `plan:${cwd}`);
+      throw new Error(st("notice.workspace.gitCheckFailed"));
+    }
+    if (pending) throw new Error(st("notice.workspace.discardDirty"));
   }
   let branch = "";
   try {
@@ -594,6 +926,7 @@ export function discardIsolatedWorkspace(cwd: string, workspaceSource: string, o
   } catch (e) {
     throw new Error(st("notice.workspace.discardFailed") + `: ${String((e as Error)?.message ?? e).slice(0, 200)}`);
   }
+  fs.rmSync(copyMemoFile(cwd), { force: true });
   if (branch && branch !== "HEAD" && branch.startsWith("aether/")) {
     try {
       // 확인 없는 폐기는 아직 합쳐지지 않은 브랜치를 남긴다. 확인된 폐기는 그 브랜치도 지운다.

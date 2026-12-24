@@ -2,7 +2,7 @@
 //   입력이 비면 최근 세션, 입력하면 검색 결과. 위아래 키로 행을 옮기고 Enter로 연다.
 //   세션 목록 머리의 검색 아이콘과 Cmd/Ctrl+K로 연다.
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKey, type RefObject } from 'react'
-import { ChevronDown, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Search, SearchX, SlidersHorizontal, X } from 'lucide-react'
 import { C, R, Z } from '../../design/tokens'
 import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -13,8 +13,8 @@ import { actions, useStore } from '../../lib/store'
 import type { WorkspaceRoom } from '../../lib/types'
 import { IconButton, ModalCard, ModalShell, SegmentedControl, Skeleton } from '../ui'
 import { useModalFrame } from '../ui/useModalFrame'
-import { closeWithZoom } from '../../lib/zoomTransition'
 import { DeletedSessionView } from './DeletedSessionView'
+import { PanelFailed, PanelState } from './Bits'
 import { SearchHits } from './SearchHits'
 import { projName } from './helpers'
 
@@ -75,7 +75,7 @@ function PaletteWindow() {
 function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null> }) {
   const s = useStore()
   const t = useT()
-  const { titleId, boxRef, skipGhost } = useModalFrame()
+  const { titleId } = useModalFrame()
   const narrow = s.isNarrow
   const { query, sort, results, status } = s.kSearch
   const [period, setPeriod] = useState<Period>(chosenPeriod)
@@ -209,7 +209,7 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
                   placeholder={t('brain.search.placeholder')}
                   onChange={(e) => actions.runSearch(e.target.value)}
                   onKeyDown={onKeyDown}
-                  style={{ width: '100%', height: narrow ? 44 : 40, border: 'none', borderRadius: R.full, background: C.fill, color: C.label, fontSize: 15, padding: '0 44px 0 40px' }}
+                  style={{ width: '100%', height: narrow ? 44 : 40, border: 'none', borderRadius: R.field, background: C.fill, color: C.label, fontSize: 15, padding: '0 44px 0 40px' }}
                 />
                 {query && (
                   <button
@@ -224,7 +224,7 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
                 )}
               </div>
               {narrow && (
-                <IconButton type="button" label={t('common.close')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => closeWithZoom(boxRef.current, '[data-zoom-trigger="search"]', actions.closeSearch, skipGhost)}>
+                <IconButton type="button" label={t('common.close')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={actions.closeSearch}>
                   <X size={20} />
                 </IconButton>
               )}
@@ -247,7 +247,7 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
                 <SegmentedControl
                   size="compact"
                   fullWidth={narrow}
-                  itemHeight={narrow ? 44 : 28}
+                  itemHeight={narrow ? 34 : 28}
                   items={SORTS.map((it) => ({ value: it.value, label: t(it.key) }))}
                   value={sort}
                   onChange={(next) => actions.setSearchSort(next)}
@@ -270,7 +270,7 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
                   </div>
                 </>
               ) : (
-                <Idle title={t('brain.search.recentEmpty')} desc="" />
+                <PanelState Icon={Search} title={t('brain.search.recentEmpty')} />
               )
             )}
             {showSkeleton && (
@@ -292,20 +292,9 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
               </>
             )}
             {!showRecent && status === 'error' && (
-              <div className="flex flex-col items-center" style={{ gap: 10, padding: '32px 16px', textAlign: 'center' }}>
-                <div style={{ fontSize: 15, fontWeight: 600, color: C.del }}>{t('brain.search.errorTitle')}</div>
-                <div style={{ fontSize: 13, color: C.label3 }}>{t('brain.search.errorDesc')}</div>
-                <button
-                  type="button"
-                  onClick={() => actions.runSearch(query)}
-                  className="press"
-                  style={{ height: 34, padding: '0 14px', borderRadius: R.full, border: 'none', background: C.fill, color: C.label, fontSize: 13, fontWeight: 500, cursor: 'pointer' }}
-                >
-                  {t('brain.review.retry')}
-                </button>
-              </div>
+              <PanelFailed title={t('brain.search.errorTitle')} onRetry={() => actions.runSearch(query)} />
             )}
-            {!showRecent && status === 'empty' && <Idle title={t('brain.search.emptyTitle', { query })} desc={t('brain.search.emptyDesc')} />}
+            {!showRecent && status === 'empty' && <PanelState Icon={SearchX} title={t('brain.search.emptyTitle', { query })} desc={t('brain.search.emptyDesc')} />}
             {!showRecent && status === 'ok' && <SearchHits groups={groups} onOpenDeleted={setDeletedHit} activeId={flat[activeIdx]?.id} listboxId={LISTBOX_ID} />}
           </div>
         </>
@@ -324,7 +313,7 @@ function RecentRow({ room, active, onOpen }: { room: WorkspaceRoom; active: bool
       role="option"
       aria-selected={active}
       tabIndex={-1}
-      className="press-row"
+      className="press-row key-active"
       onClick={onOpen}
       style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 44, padding: '8px 12px', border: 'none', borderRadius: R.field, background: active ? C.fill : 'transparent', cursor: 'pointer', textAlign: 'left' }}
     >
@@ -334,15 +323,5 @@ function RecentRow({ room, active, onOpen }: { room: WorkspaceRoom; active: bool
       </div>
       <ChevronRight size={16} style={{ flexShrink: 0, color: C.label3 }} />
     </button>
-  )
-}
-
-function Idle({ title, desc }: { title: string; desc: string }) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', padding: '40px 12px', gap: 8 }}>
-      <Search size={40} style={{ color: C.label3 }} />
-      <div style={{ fontSize: 17, fontWeight: 600, color: C.label }}>{title}</div>
-      {desc && <div style={{ fontSize: 14, color: C.label2, lineHeight: 1.5, maxWidth: 420 }}>{desc}</div>}
-    </div>
   )
 }

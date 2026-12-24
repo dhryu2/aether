@@ -1,24 +1,33 @@
 // 모바일 상위 화면 '기다림' 탭 — 승인·질문·완료·실패 세션을 한곳에 모아 바로 확인·결정한다.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ShieldCheck } from 'lucide-react'
+import { Check, ChevronRight, CircleHelp, Clock, Hand, ShieldCheck, X, type LucideIcon } from 'lucide-react'
 import { actions, useStore } from '../../lib/store'
 import { inboxLabel, inboxRows, inlinePermissionOk, liveSelection, plainPreview, resolveInOrder } from '../../lib/activityInbox'
 import { executionId } from '../../lib/workspaceRooms'
 import { api } from '../../lib/api'
+import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
-import { AttentionDot, Button } from '../ui'
+import { Button } from '../ui'
 import { WaitAge } from '../WaitAge'
 import { InboxPermissions } from '../InboxPermissions'
-import { ConnectionIndicator } from '../ConnectionIndicator'
+import { titleFor } from '../PermissionCard'
 import { ChamdingMascot } from '../ChamdingMascot'
+import { HomeGlass } from './HomeHead'
+import { HOME_HEAD_H } from './homeLayout'
 import { PullRefreshIndicator } from './PullRefreshIndicator'
 import { usePullToRefresh } from './usePullToRefresh'
 import { useScrollCollapse } from './useScrollCollapse'
 import type { PermissionRequest, WorkspaceRoom } from '../../lib/types'
 
-// 유리 머리 막 높이(안전 영역 + 44). 스크롤 영역 위 여백과 같아야 큰 제목이 막 바로 아래에서 시작한다.
-const BAR_H = 'calc(env(safe-area-inset-top) + 44px)'
+/** 카드 앞의 상태 아이콘과 색. 아이콘은 세션 목록 줄과 같은 뜻으로 쓴다. */
+function lookOf(row: WorkspaceRoom): { Icon: LucideIcon; color: string; soft: string } {
+  if (row.attention === 'failed') return { Icon: X, color: C.del, soft: C.delSoft }
+  if (row.attention === 'done') return { Icon: Check, color: C.ok, soft: C.okSoft }
+  const kind = row.attentionKind
+  const Icon = kind === 'question' ? CircleHelp : kind === 'permission' ? ShieldCheck : kind === 'rate_limit' ? Clock : Hand
+  return { Icon, color: C.attn, soft: C.attnSoft }
+}
 
 export function MobileWaitingView() {
   const s = useStore()
@@ -102,31 +111,10 @@ export function MobileWaitingView() {
 
   return (
     <div ref={wrapRef} data-mobile-waiting="" className="relative flex min-h-0 flex-1 flex-col" style={{ background: C.bg }}>
-      {/* 스크롤하면 나타나는 유리 머리 막. 큰 제목이 위로 올라가면 같은 제목이 작게 이어서 보인다. */}
-      <div className="scroll-glass-bar" aria-hidden style={{ height: BAR_H }} />
-      <div
-        className="flex items-center justify-end"
-        style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3, height: BAR_H, padding: 'env(safe-area-inset-top) 16px 0', pointerEvents: 'none' }}
-      >
-        <span
-          aria-hidden
-          style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 44, lineHeight: '44px', textAlign: 'center', fontSize: 17, fontWeight: 600, color: C.label, opacity: 'clamp(0, calc((var(--scroll-p, 0) - 0.35) * 1.6), 1)' }}
-        >
-          {t('nav.mobile.tab.waiting')}
-          {items.length > 0 && <span style={{ marginLeft: 6, fontSize: 14, fontWeight: 600, color: C.attn }}>{items.length}</span>}
-        </span>
-        <span style={{ position: 'relative', pointerEvents: 'auto' }}>
-          <ConnectionIndicator state={s.conn} compact />
-        </span>
-      </div>
-
+      <HomeGlass />
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        <PullRefreshIndicator state={pull} topOffset={BAR_H} />
-        <div ref={setScroller} className="scroll-area flex flex-1 flex-col overflow-y-auto" style={{ padding: `${BAR_H} 14px calc(14px + var(--mobile-tabbar-h))` }}>
-        <h1 style={{ flexShrink: 0, fontSize: 27, fontWeight: 700, letterSpacing: '-0.02em', lineHeight: 1.2, color: C.label, margin: '4px 2px 14px', opacity: 'clamp(0, calc(1 - var(--scroll-p, 0) * 1.6), 1)' }}>
-          {t('nav.mobile.tab.waiting')}
-          {items.length > 0 && <span style={{ marginLeft: 8, fontSize: 19, fontWeight: 600, color: C.attn }}>{items.length}</span>}
-        </h1>
+        <PullRefreshIndicator state={pull} topOffset={HOME_HEAD_H} />
+        <div ref={setScroller} className="scroll-area flex flex-1 flex-col overflow-y-auto" style={{ padding: `calc(${HOME_HEAD_H} + 2px) 14px calc(14px + var(--mobile-tabbar-h))` }}>
         {items.length === 0 ? (
           <div className="flex flex-1 flex-col items-center justify-center text-center" style={{ gap: 14, padding: '40px 20px' }}>
             <ChamdingMascot state="success" size={68} interactive playOnMount priority={1} />
@@ -143,7 +131,7 @@ export function MobileWaitingView() {
             {picked.length > 0 && (
               <div className="flex items-center justify-between" style={{ padding: '8px 12px', borderRadius: R.field, background: C.cell, border: `0.5px solid ${C.sep}` }}>
                 <span style={{ fontSize: 13, color: C.label2 }}>{t('nav.inbox.selected', { n: picked.length })}</span>
-                <Button tone="primary" height={38} paddingX={14} fontSize={13} disabled={busy} onClick={allowPicked}>
+                <Button tone="primary" height={38} paddingX={14} fontSize={13} busy={busy} onClick={allowPicked}>
                   {t('nav.inbox.allowPicked', { n: picked.length })}
                 </Button>
               </div>
@@ -151,59 +139,47 @@ export function MobileWaitingView() {
             {items.map((row) => {
               const exec = executionId(row)
               const rowPerms = exec ? perms[exec] : undefined
-              const preview = plainPreview(row.attentionPreview ?? '')
+              // 바로 승인할 수 있는 요청만 카드 안에 펼친다. 나머지는 무엇인지 한 줄로 알리고 카드를 눌러 세션에서 본다.
+              const inline = !!rowPerms?.some(inlinePermissionOk)
+              const preview = rowPerms?.length
+                ? rowPerms.map((p) => [titleFor(p).title, p.mutation?.path].filter(Boolean).join(' ')).join(', ')
+                : plainPreview(row.attentionPreview ?? '')
+              const label = inboxLabel(row.attention, row.attentionKind)
+              const look = lookOf(row)
               return (
                 <article
                   key={row.id}
                   className="press-host"
-                  style={{
-                    background: C.cell,
-                    border: `0.5px solid ${row.attention === 'waiting' ? C.attnBorder : C.sep}`,
-                    borderRadius: 16,
-                    padding: 14,
-                    display: 'flex',
-                    flexDirection: 'column',
-                    gap: 10,
-                  }}
+                  style={{ background: C.cell, border: `0.5px solid ${C.sep}`, borderRadius: R.card, overflow: 'hidden' }}
                 >
                   <button
                     type="button"
                     onClick={() => openRoom(row)}
-                    className="press-target flex w-full items-start text-left"
-                    style={{ gap: 10, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    className="press-target flex w-full items-center text-left"
+                    style={{ gap: 12, minHeight: 64, padding: '11px 10px 11px 14px', border: 'none', background: 'transparent', cursor: 'pointer' }}
                   >
-                    <span style={{ marginTop: 6 }}>
-                      <AttentionDot
-                        attention={row.attention === 'failed' ? 'failed' : row.attention === 'done' ? 'done' : row.attention === 'running' ? 'running' : 'waiting'}
-                        size={8}
-                      />
+                    <span aria-hidden className="flex items-center justify-center" style={{ width: 32, height: 32, flexShrink: 0, borderRadius: R.full, background: look.soft, color: look.color }}>
+                      <look.Icon size={17} />
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-baseline justify-between" style={{ gap: 8 }}>
-                        <span className="truncate" style={{ fontSize: 15, fontWeight: 600, color: C.label }}>
+                      <span className="flex items-baseline" style={{ gap: 8 }}>
+                        <span className="min-w-0 flex-1 truncate" style={{ fontSize: 15.5, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.35, color: C.label }}>
                           {row.title || t('nav.session.untitled')}
                         </span>
-                        {row.attention === 'waiting' && row.attentionSince != null && <WaitAge since={row.attentionSince} />}
+                        {row.attention === 'waiting' && row.attentionSince != null
+                          ? <WaitAge since={row.attentionSince} />
+                          : row.lastActivityAt != null && <span style={{ flexShrink: 0, fontSize: 12.5, color: C.label3 }}>{relTime(row.lastActivityAt)}</span>}
                       </span>
-                      {inboxLabel(row.attention, row.attentionKind) && (
-                        <span
-                          style={{
-                            display: 'block',
-                            marginTop: 2,
-                            fontSize: 13,
-                            fontWeight: 500,
-                            color: row.attention === 'waiting' ? C.attn : row.attention === 'failed' ? C.del : row.attention === 'done' ? C.ok : C.label2,
-                          }}
-                        >
-                          {inboxLabel(row.attention, row.attentionKind)}
-                        </span>
-                      )}
-                      {preview && !rowPerms?.length && (
-                        <span style={{ display: 'block', marginTop: 4, fontSize: 13, color: C.label2, lineHeight: 1.45 }}>{preview}</span>
-                      )}
+                      <span className={inline ? 'block truncate' : 'line-clamp-2'} style={{ marginTop: 1, fontSize: 13.5, lineHeight: 1.4, color: C.label2 }}>
+                        <span style={{ fontWeight: 600, color: look.color }}>{label}</span>
+                        {preview && !inline && ` · ${preview}`}
+                      </span>
                     </span>
+                    <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: C.label4 }} />
                   </button>
-                  {exec && rowPerms && rowPerms.length > 0 && (
+                  {exec && rowPerms && inline && (
+                    // 승인 내용은 제목 글자에 맞춰 들여 쓴다. 여러 개를 고를 때는 그 자리에 고르기 칸이 온다.
+                    <div style={{ padding: `0 14px 14px ${showCheck ? 8 : 58}px` }}>
                     <InboxPermissions
                       requests={rowPerms}
                       narrow
@@ -220,6 +196,7 @@ export function MobileWaitingView() {
                       onResolve={(pid, decision) => { void resolveOne(exec, pid, decision) }}
                       onOpen={() => openRoom(row)}
                     />
+                    </div>
                   )}
                 </article>
               )

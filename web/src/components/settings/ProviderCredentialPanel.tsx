@@ -111,7 +111,7 @@ export function ProviderCredentialPanel({ providerId, name, state, onChange }: {
                 style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', height: btnH + 2, padding: '0 10px', border: `1px solid ${error ? C.del : C.sep}`, borderRadius: R.field, background: 'transparent', fontSize: 15, fontFamily: 'inherit', color: C.label }}
               />
               {editing && <Button type="button" height={btnH} onClick={reset}>{t('settings.cred.cancel')}</Button>}
-              <Button type="submit" tone="primary" height={btnH} disabled={!value.trim() || busy}>{busy ? t('settings.cred.saving') : t('settings.cred.save')}</Button>
+              <Button type="submit" tone="primary" height={btnH} disabled={!value.trim()} busy={busy}>{t('settings.cred.save')}</Button>
             </div>
             {error && <p id={`${id}-err`} role="alert" style={{ margin: '6px 0 0', fontSize: 13, color: C.del }}>{error}</p>}
           </form>

@@ -4,7 +4,7 @@
 //   뷰어   파일을 누르면 패널 안에서 코드를 읽는다. 머리의 뒤로 가기가 트리로 돌아온다.
 // 모든 읽기는 서버(/api/files)가 작업 폴더 안의 것만, 비밀 파일은 가려서 준다.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AtSign, ChevronRight, FileCode, FileText, Folder, FolderOpen, RefreshCw } from 'lucide-react'
+import { AtSign, ChevronRight, EyeOff, FileCode, FileText, Folder, FolderOpen, RefreshCw, SearchX } from 'lucide-react'
 import type { FileTraceResponse } from '@shared/brain'
 import type { WorkspaceFileResponse } from '@shared/http'
 import type { ProjectTreeEntry } from '@shared/project'
@@ -17,7 +17,8 @@ import { codeLanguage, formatBytes, modifiedDirSet, modifiedFileSet } from '../.
 import { mentionText, splitPath } from '../../lib/projectChanges'
 import { actions } from '../../lib/store'
 import { CodeBlock } from '../Markdown'
-import { Button, IconButton, Skeleton } from '../ui'
+import { IconButton, Skeleton } from '../ui'
+import { PanelFailed, PanelNoSession, PanelState, RowsSkeleton } from './Bits'
 import { useBrainChrome } from './useBrainChrome'
 import type { ProjectChanges } from './useProjectChanges'
 
@@ -44,7 +45,7 @@ export function ProjectFilesView({ pc, docked }: { pc: ProjectChanges; docked: b
       style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 8, paddingBottom: docked ? 4 : 96 }}
     >
       {!pc.execId ? (
-        <div style={{ ...note, padding: '24px 4px', textAlign: 'center' }}>{t('project.files.empty.noSession')}</div>
+        <PanelNoSession Icon={Folder} desc={t('project.files.empty.noSession')} />
       ) : viewPath ? (
         <CodeViewer execId={pc.execId} path={viewPath} roomId={pc.roomId} docked={docked} />
       ) : (
@@ -108,6 +109,7 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
   const files = modifiedFileSet(pc.data)
   const dirs = modifiedDirSet(files)
 
+  const root = cache['']
   const rows: Row[] = []
   const walk = (dir: string, depth: number) => {
     const node = cache[dir]
@@ -140,9 +142,9 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
       </div>
 
       {searching ? (
-        all === null ? <Loading />
-        : all === 'failed' ? <div style={note}>{t('project.files.treeFailed')}</div>
-        : hits.length === 0 ? <div style={{ ...note, color: C.label3, padding: '8px 4px' }}>{t('fileViewer.empty')}</div>
+        all === null ? <RowsSkeleton />
+        : all === 'failed' ? <PanelFailed title={t('project.files.treeFailed')} onRetry={() => setAll(null)} />
+        : hits.length === 0 ? <PanelState Icon={SearchX} title={t('fileViewer.empty')} desc={t('project.files.searchHint')} />
         : (
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>
             {hits.map((p) => {
@@ -162,7 +164,10 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
             })}
           </ul>
         )
-      ) : (
+      ) : root === undefined || root === 'loading' ? <RowsSkeleton />
+      : root === 'failed' ? <PanelFailed title={t('project.files.treeFailed')} onRetry={() => load('')} />
+      : root.entries.length === 0 ? <PanelState Icon={FolderOpen} title={t('project.files.folderEmpty')} desc={t('project.files.folderEmptyHint')} />
+      : (
         <div role="tree" style={{ background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>
           {rows.map((r) => {
             if (r.type === 'loading') return <div key={`l:${r.key}`} style={{ padding: `8px 12px 8px ${12 + r.depth * 14}px` }}><Skeleton width="60%" height={16} radius={6} /></div>
@@ -220,15 +225,6 @@ function Dot({ title, color }: { title: string; color: string }) {
   return <span role="img" aria-label={title} title={title} style={{ flexShrink: 0, width: 7, height: 7, borderRadius: '50%', background: color }} />
 }
 
-function Loading() {
-  return (
-    <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 4px' }}>
-      <Skeleton width="100%" height={18} radius={6} />
-      <Skeleton width="80%" height={18} radius={6} />
-    </div>
-  )
-}
-
 function CodeViewer({ execId, path, roomId, docked }: { execId: string; path: string; roomId: string | null; docked: boolean }) {
   const t = useT()
   const [res, setRes] = useState<WorkspaceFileResponse | null>(null)
@@ -246,17 +242,12 @@ function CodeViewer({ execId, path, roomId, docked }: { execId: string; path: st
 
   const text = res?.text ?? ''
   let body
-  if (error === 404) body = <div style={note}>{t('fileViewer.notFound')}</div>
+  if (error === 404) body = <PanelState Icon={FileText} title={t('fileViewer.notFound')} />
   else if (error) {
-    body = (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-        <div style={note}>{t('fileViewer.failed')}</div>
-        <Button tone="gray" height={44} onClick={() => { setError(null); setTries((n) => n + 1) }}>{t('fileViewer.retry')}</Button>
-      </div>
-    )
-  } else if (!res) body = <Loading />
-  else if (res.redacted) body = <div style={note}>{t('fileViewer.redacted')}</div>
-  else if (res.binary) body = <div style={note}>{t('fileViewer.binary')}</div>
+    body = <PanelFailed title={t('fileViewer.failed')} onRetry={() => { setError(null); setTries((n) => n + 1) }} />
+  } else if (!res) body = <Skeleton width="100%" height={280} radius={R.field} aria-label={t('brain.loading')} role="status" />
+  else if (res.redacted) body = <PanelState Icon={EyeOff} title={t('fileViewer.redacted')} />
+  else if (res.binary) body = <PanelState Icon={FileText} title={t('fileViewer.binary')} />
   else {
     body = (
       <>

@@ -116,12 +116,12 @@ function FormWindow({ sessionId }: { sessionId: string }) {
       paddingX={18}
       fontSize={15}
       fullWidth={narrow}
-      disabled={busy}
+      busy={busy}
       aria-describedby={error ? errorId : undefined}
       data-session-opt="handoff-submit"
       onClick={() => void submit()}
     >
-      {busy ? t('handoff.submitting') : t('handoff.submit')}
+      {t('handoff.submit')}
     </Button>
   )
   const cancelBtn = (
@@ -183,7 +183,7 @@ function FormWindow({ sessionId }: { sessionId: string }) {
                       fullWidth
                       scrollable
                       fontSize={13.5}
-                      itemHeight={narrow ? 44 : 32}
+                      itemHeight={narrow ? 36 : 32}
                     />
                   </div>
                 )}
@@ -199,7 +199,7 @@ function FormWindow({ sessionId }: { sessionId: string }) {
           </section>
         </div>
         <ModalFooter>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', alignItems: 'stretch', padding: error ? '8px 0' : undefined }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', alignItems: 'stretch' }}>
             {error && (
               <p id={errorId} role="alert" style={{ margin: 0, padding: '0 4px', fontSize: 13, lineHeight: 1.45, color: C.del, textAlign: 'left' }}>
                 {t('handoff.error', { error })}
@@ -275,8 +275,8 @@ function ReviewWindow({ sessionId }: { sessionId: string }) {
   }
 
   const submitBtn = (
-    <Button key="submit" tone="primary" height={narrow ? 50 : 40} paddingX={18} fontSize={15} fullWidth={narrow} disabled={busy || !chosen} aria-describedby={error ? errorId : undefined} data-session-opt="review-submit" onClick={() => void submit()}>
-      {busy ? t('handoff.review.submitting') : t('handoff.review.submit')}
+    <Button key="submit" tone="primary" height={narrow ? 50 : 40} paddingX={18} fontSize={15} fullWidth={narrow} busy={busy} disabled={!chosen} aria-describedby={error ? errorId : undefined} data-session-opt="review-submit" onClick={() => void submit()}>
+      {t('handoff.review.submit')}
     </Button>
   )
   const cancelBtn = (
@@ -299,13 +299,13 @@ function ReviewWindow({ sessionId }: { sessionId: string }) {
                 fullWidth
                 scrollable
                 fontSize={13.5}
-                itemHeight={narrow ? 44 : 32}
+                itemHeight={narrow ? 36 : 32}
               />
             </section>
             <p style={{ margin: 0, fontSize: 13, color: C.label2, lineHeight: 1.45 }}>{t('handoff.review.note')}</p>
           </div>
           <ModalFooter>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', alignItems: 'stretch', padding: error ? '8px 0' : undefined }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', alignItems: 'stretch' }}>
               {error && (
                 <p id={errorId} role="alert" style={{ margin: 0, padding: '0 4px', fontSize: 13, lineHeight: 1.45, color: C.del, textAlign: 'left' }}>
                   {t('handoff.review.error', { error })}

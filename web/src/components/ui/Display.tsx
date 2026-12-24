@@ -273,7 +273,7 @@ export function EmptyState({ icon, title, desc, padding = '24px 0', color = C.la
     >
       {icon}
       <div style={{ color, fontSize, lineHeight: 1.5 }}>{title}</div>
-      {desc && <div style={{ color: C.label4, fontSize: fontSize - 1, lineHeight: 1.5 }}>{desc}</div>}
+      {desc && <div style={{ color: C.label3, fontSize: fontSize - 1, lineHeight: 1.5 }}>{desc}</div>}
     </div>
   )
 }

@@ -166,11 +166,7 @@ function NewSessionWindow() {
   const folderReady = seeded || rootFailed
   const recents = recentFolders(s.sessions, RECENT_FOLDERS)
   const folderRows = !picked || recents.includes(picked) ? recents : [picked, ...recents].slice(0, RECENT_FOLDERS)
-  const startLabel = creating
-    ? t('session.newSession.creating')
-    : fanout
-      ? t('session.newSession.fanout.start', { count: selectedIds.length })
-      : t('session.newSession.start')
+  const startLabel = fanout ? t('session.newSession.fanout.start', { count: selectedIds.length }) : t('session.newSession.start')
 
   function openBrowser() {
     if (creating) return
@@ -410,7 +406,7 @@ function NewSessionWindow() {
           </ModalFooter>
         ) : (
           <ModalFooter>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', alignItems: 'stretch', padding: error ? '8px 0' : undefined }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8, width: '100%', alignItems: 'stretch' }}>
               {error && (
                 <p role="alert" style={{ margin: 0, width: '100%', padding: '0 16px', fontSize: 13, lineHeight: 1.45, color: C.del, textAlign: 'left' }}>
                   {error}
@@ -422,7 +418,8 @@ function NewSessionWindow() {
                 paddingX={18}
                 fontSize={15}
                 fullWidth={narrow}
-                disabled={creating || !folderReady || (fanout && selectedIds.length === 0) || (!fanout && !chosen)}
+                busy={creating}
+                disabled={!folderReady || (fanout && selectedIds.length === 0) || (!fanout && !chosen)}
                 data-session-opt="new-session-start"
                 data-fanout-ids={fanout ? selectedIds.join(',') : undefined}
                 onClick={() => void start()}

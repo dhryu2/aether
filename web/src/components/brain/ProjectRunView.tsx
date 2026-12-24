@@ -8,7 +8,8 @@ import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { addSavedCommand, buildErrorFixPrompt, formatDuration, isCommandSaved, MAX_COMMAND_CHARS, MAX_NAME_CHARS, removeSavedCommand, stripAnsi } from '../../lib/projectCommands'
 import { actions } from '../../lib/store'
-import { Button, IconButton, Skeleton, Spinner } from '../ui'
+import { Button, IconButton, Spinner } from '../ui'
+import { PanelFailed, PanelNoSession, RowsSkeleton } from './Bits'
 import { useBrainChrome } from './useBrainChrome'
 import type { ProjectChanges } from './useProjectChanges'
 
@@ -29,7 +30,7 @@ export function ProjectRunView({ pc, docked }: { pc: ProjectChanges; docked: boo
     >
       {pc.execId
         ? <Runner execId={pc.execId} roomId={pc.roomId} docked={docked} />
-        : <div style={{ ...note, padding: '24px 4px', textAlign: 'center' }}>{t('project.run.empty.noSession')}</div>}
+        : <PanelNoSession Icon={Play} desc={t('project.run.empty.noSession')} />}
     </div>
   )
 }
@@ -100,20 +101,10 @@ function Runner({ execId, roomId, docked }: { execId: string; roomId: string | n
   }
 
   if (loaded === 'loading') {
-    return (
-      <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 4px' }}>
-        <Skeleton width="100%" height={18} radius={6} />
-        <Skeleton width="80%" height={18} radius={6} />
-      </div>
-    )
+    return <RowsSkeleton field rows={3} />
   }
   if (loaded === 'failed' || !data) {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-        <div style={note}>{t('project.run.loadFailed')}</div>
-        <Button tone="gray" height={44} onClick={() => { setLoaded('loading'); setTries((n) => n + 1) }}>{t('project.retry')}</Button>
-      </div>
-    )
+    return <PanelFailed title={t('project.run.loadFailed')} onRetry={() => { setLoaded('loading'); setTries((n) => n + 1) }} />
   }
 
   const busy = running !== null

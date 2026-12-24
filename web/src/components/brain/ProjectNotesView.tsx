@@ -3,7 +3,7 @@
 //   체크리스트는 바뀔 때 바로, 메모 글은 입력이 600ms 멈추면 저장한다. 요청이 날아가는 중에 또 바뀌면 끝난 뒤 최신본을 한 번 더 보낸다.
 //   패널이 세션 id를 key로 다시 만들어지므로, 사라질 때 못 보낸 변경을 이전 세션 id로 보내고 새 세션 메모를 새로 읽는다.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Circle, CheckCircle2, CornerDownLeft, Trash2 } from 'lucide-react'
+import { Circle, CheckCircle2, CornerDownLeft, NotebookPen, Trash2 } from 'lucide-react'
 import type { ProjectTodoItem } from '@shared/project'
 import { C, R } from '../../design/tokens'
 import { api } from '../../lib/api'
@@ -11,7 +11,8 @@ import { useT } from '../../lib/i18n'
 import { addTodo, clearDoneTodos, MAX_TODOS, removeTodo, toggleTodo } from '../../lib/projectNotes'
 import { actions } from '../../lib/store'
 import { Markdown } from '../Markdown'
-import { Button, IconButton, SegmentedControl, Skeleton } from '../ui'
+import { Button, IconButton, SegmentedControl } from '../ui'
+import { PanelFailed, PanelNoSession, RowsSkeleton } from './Bits'
 import { useBrainChrome } from './useBrainChrome'
 import type { ProjectChanges } from './useProjectChanges'
 
@@ -33,7 +34,7 @@ export function ProjectNotesView({ pc, docked }: { pc: ProjectChanges; docked: b
     >
       {pc.execId
         ? <Notes key={pc.execId} execId={pc.execId} roomId={pc.roomId} rev={pc.rev} />
-        : <div style={{ ...note, padding: '24px 4px', textAlign: 'center' }}>{t('project.notes.empty.noSession')}</div>}
+        : <PanelNoSession Icon={NotebookPen} desc={t('project.notes.empty.noSession')} />}
     </div>
   )
 }
@@ -139,20 +140,10 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
   }
 
   if (loaded === 'loading') {
-    return (
-      <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '4px 4px' }}>
-        <Skeleton width="100%" height={18} radius={6} />
-        <Skeleton width="80%" height={18} radius={6} />
-      </div>
-    )
+    return <RowsSkeleton field rows={3} />
   }
   if (loaded === 'failed') {
-    return (
-      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
-        <div style={note}>{t('project.notes.loadFailed')}</div>
-        <Button tone="gray" height={44} onClick={() => { setLoaded('loading'); setTries((n) => n + 1) }}>{t('project.retry')}</Button>
-      </div>
-    )
+    return <PanelFailed title={t('project.notes.loadFailed')} onRetry={() => { setLoaded('loading'); setTries((n) => n + 1) }} />
   }
 
   const hasDone = todos.some((x) => x.done)

@@ -13,7 +13,6 @@ export const handoff: Dict = {
   'handoff.review.current': { ko: '현재 AI', en: 'current' },
   'handoff.review.note': { ko: '같은 작업 폴더에 수동 권한의 새 세션이 열려요. 검토 요청 메시지가 입력창에 채워지니 확인 후 보내세요.', en: 'A new session opens in the same working folder with manual permissions. The review request goes into the input box, so check it and send.' },
   'handoff.review.submit': { ko: '세션 만들기', en: 'Create Session' },
-  'handoff.review.submitting': { ko: '생성 중', en: 'Creating' },
   'handoff.review.error': { ko: '검토 요청을 만들지 못했어요: {error}', en: "Couldn't ask for a review: {error}" },
   'handoff.menu.inProgress': { ko: '이미 넘기는 중이에요', en: 'A handoff is already in progress' },
   'handoff.menu.cancel': { ko: '넘기기 취소', en: 'Cancel handoff' },
@@ -39,7 +38,6 @@ export const handoff: Dict = {
   },
   'handoff.cancel': { ko: '취소', en: 'Cancel' },
   'handoff.submit': { ko: '넘기기', en: 'Hand off' },
-  'handoff.submitting': { ko: '넘기는 중', en: 'Handing off' },
   'handoff.error': { ko: '넘기지 못했어요: {error}', en: 'Could not hand off: {error}' },
 
   // 한도 대기

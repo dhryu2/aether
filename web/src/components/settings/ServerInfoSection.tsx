@@ -11,7 +11,7 @@ import { errMsg } from '../../lib/errors'
 import { Button, Collapse, PopoverSurface, Switch } from '../ui'
 import { Check, ChevronRight, ChevronsUpDown, ExternalLink } from 'lucide-react'
 import { C } from '../../design/tokens'
-import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
+import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 import { ProviderCredentialPanel } from './ProviderCredentialPanel'
 
@@ -20,11 +20,12 @@ type Loaded<T> = T | 'loading' | 'failed'
 export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
   const t = useT()
   const [info, setInfo] = useState<Loaded<ServerInfoResponse>>('loading')
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let alive = true
     api.systemInfo().then((r) => alive && setInfo(r), () => alive && setInfo('failed'))
     return () => { alive = false }
-  }, [])
+  }, [attempt])
   // 새 버전 확인은 덤이다. 꺼져 있거나 실패하면 줄을 만들지 않는다.
   const [update, setUpdate] = useState<UpdateStatusResponse | null>(null)
   useEffect(() => {
@@ -77,7 +78,7 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
       {info === 'loading' ? (
         <SkeletonRows count={5} />
       ) : info === 'failed' ? (
-        <GroupNote>{t('settings.info.failed')}</GroupNote>
+        <LoadFailed text={t('settings.info.failed')} retryLabel={t('settings.devices.retry')} onRetry={() => { setInfo('loading'); setAttempt((n) => n + 1) }} />
       ) : (
         <Group>
           <ValueRow label={t('settings.info.version')} value={info.version} copy={info.version} />
@@ -449,11 +450,12 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
   const t = useT()
   const providers = useStore().providers ?? []
   const [availability, setAvailability] = useState<Loaded<Record<string, ProviderAvailability>>>('loading')
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let alive = true
     api.providerAvailability().then((r) => alive && setAvailability(r.availability), () => alive && setAvailability('failed'))
     return () => { alive = false }
-  }, [])
+  }, [attempt])
   // 인증 방식을 고르는 서비스만 응답에 있다. 못 받으면 선택 줄만 없다.
   const [creds, setCreds] = useState<Record<string, CredentialState>>({})
   useEffect(() => {
@@ -467,7 +469,7 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
     <section>
       {!hideTitle && <GroupTitle>{t('settings.llm.title')}</GroupTitle>}
       {availability === 'failed' ? (
-        <GroupNote>{t('settings.llm.failed')}</GroupNote>
+        <LoadFailed text={t('settings.llm.failed')} retryLabel={t('settings.devices.retry')} onRetry={() => { setAvailability('loading'); setAttempt((n) => n + 1) }} />
       ) : (
         <Group>
           {providers.map((p, i) => {

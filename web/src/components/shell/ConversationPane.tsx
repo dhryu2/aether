@@ -120,69 +120,65 @@ export function ConversationPane({
       style={{ gridColumn: place?.column, gridRow: place?.row }}
     >
       {showHead && (s.isNarrow ? (
-        // 폰은 한 줄에 제목·스위치·칩을 모두 넣으면 제목이 2~4글자로 잘리므로, 제목 줄과 칩 줄 둘로 나눈다.
+        // 폰은 한 줄이다: 뒤로 · 다른 세션의 대기 수 · 제목과 작은 상태 줄 · 보기 전환 · 더보기.
         <div
-          className="flex min-w-0 flex-col"
+          className="flex min-w-0 items-center"
           onContextMenu={onContextMenuFor(() => (
             <PaneMenuItems sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} close={actions.closeContextMenu} />
           ))}
           style={{
             flexShrink: 0,
+            height: 'calc(env(safe-area-inset-top) + 52px)',
             marginTop: top ? 'var(--bar-h, 0px)' : 0,
-            paddingTop: 'calc(env(safe-area-inset-top) + 2px)',
+            padding: 'env(safe-area-inset-top) 6px 0 2px',
             borderBottom: `0.5px solid ${C.sepSoft}`,
             background: C.cell,
           }}
         >
-          <div className="flex min-w-0 items-center" style={{ height: 42, gap: 6, padding: '0 8px 0 6px' }}>
+          <IconButton
+            type="button"
+            label={t('nav.mobile.back')}
+            onClick={() => actions.backToMobileTop()}
+            size={40}
+            color={C.tint}
+            lift={false}
+            className="press icon-ghost hit-44"
+            style={{ '--hit-w': '40px' } as CSSProperties}
+          >
+            <ChevronLeft size={26} />
+          </IconButton>
+          {mobileWaitingCount > 0 && (
             <button
               type="button"
-              aria-label={t('nav.mobile.back')}
-              onClick={() => actions.backToMobileTop()}
-              className="press hit-44 inline-flex items-center"
-              style={{ gap: 2, height: 36, padding: '0 6px 0 2px', border: 'none', background: 'transparent', color: C.tint, fontSize: 15, fontWeight: 600, cursor: 'pointer', flexShrink: 0 }}
+              data-mobile-others-waiting=""
+              aria-label={t('nav.mobile.waitingOthers', { n: mobileWaitingCount })}
+              onClick={() => actions.setMobileTopTab('waiting')}
+              className="press hit-44 tabular-nums"
+              style={{ flexShrink: 0, minWidth: 24, height: 24, marginLeft: -4, padding: '0 7px', border: 'none', borderRadius: R.full, background: C.attnSoft, color: C.attn, fontSize: 13, fontWeight: 600, cursor: 'pointer', '--hit-w': '32px' } as CSSProperties}
             >
-              <ChevronLeft size={20} aria-hidden />
+              {mobileWaitingCount > 99 ? '99+' : mobileWaitingCount}
             </button>
-            <div className="flex min-w-0 items-center" style={{ flex: 1, gap: 6 }}>
+          )}
+          <div className="min-w-0" style={{ flex: 1, margin: '0 8px' }}>
+            <div className="flex min-w-0 items-center" style={{ gap: 6 }}>
               {waiting && <AttentionDot attention="waiting" size={8} />}
-              <span
-                className="truncate"
-                title={headTitle}
-                style={{ minWidth: 0, fontSize: 15, fontWeight: 600, color: C.label }}
-              >
+              <span className="truncate" title={headTitle} style={{ minWidth: 0, fontSize: 15.5, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: '21px', color: C.label }}>
                 {title}
               </span>
+            </div>
+            <div className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 12, lineHeight: '17px', whiteSpace: 'nowrap', color: C.label3 }}>
               {s.conn !== 'connected' && <ConnectionIndicator state={s.conn} compact />}
-              {since != null && (
-                <span className="inline-flex" style={{ flexShrink: 0, gap: 4 }}>
-                  <WaitAge since={since} />
-                  <span style={{ fontSize: 12.5, color: C.label3 }}>{t('nav.split.waitingSuffix')}</span>
-                </span>
-              )}
+              {since != null && <WaitAge since={since} />}
+              {sess && showProviderTag(s) && <span className="truncate" data-provider-id={sess.provider} style={{ minWidth: 0 }}>{providerName(s, sess.provider)}</span>}
+              <AutoResumeChip plan={room?.autoResume} placement="sub" compact />
+              {exec && <TodoChip sessionId={exec} placement="sub" compact />}
               {sess?.isolated && <Tag opt="isolated" color={C.label2}>{t('nav.session.isolated')}</Tag>}
               {sess?.needsApply && <Tag opt="needs-apply" color={C.attn}>{t('nav.session.needsApply')}</Tag>}
               {sess?.applyBlocked && <Tag opt="apply-blocked" color={C.attn}>{t('nav.session.applyBlocked')}</Tag>}
             </div>
-            <PaneMenu sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} />
           </div>
-          <div className="flex min-w-0 flex-wrap items-center" style={{ gap: 6, padding: '0 10px 8px' }}>
-            {exec && <ViewSwitch sessionId={exec} phase={room?.terminal} placement="pane" />}
-            {mobileWaitingCount > 0 && (
-              <button
-                type="button"
-                data-mobile-others-waiting=""
-                onClick={() => actions.setMobileTopTab('waiting')}
-                className="press hit-44"
-                style={{ flexShrink: 0, height: 28, padding: '0 10px', border: 'none', borderRadius: R.full, background: C.attnSoft, color: C.attn, fontSize: 12, fontWeight: 600, cursor: 'pointer' }}
-              >
-                {t('nav.mobile.waitingOthers', { n: mobileWaitingCount })}
-              </button>
-            )}
-            <AutoResumeChip plan={room?.autoResume} placement="pane" compact />
-            {exec && <TodoChip sessionId={exec} placement="pane" compact />}
-            {exec && !room?.terminal && <TurnOutlinePopover roomId={sessionId} execId={exec} />}
-          </div>
+          {exec && <ViewSwitch sessionId={exec} phase={room?.terminal} placement="pane" />}
+          <PaneMenu sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} />
         </div>
       ) : (
         <div

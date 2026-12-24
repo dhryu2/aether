@@ -18,7 +18,7 @@ import { actions } from '../../lib/store'
 import { C, FONT, R } from '../../design/tokens'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
-import { Button, IconButton, IconSwap, Spinner } from '../ui'
+import { Button, Collapse, IconButton, IconSwap } from '../ui'
 import { SetupScreen } from '../setup/SetupScreen'
 
 type Props = { children: ReactNode }
@@ -393,21 +393,28 @@ export function AuthGate({ children }: Props) {
               {t('nav.auth.capsLock')}
             </p>
           )}
-          {lockLeft > 0 ? (
-            <div id={errorId} data-auth-error style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 13, lineHeight: 1.5, color: C.del }}>
-              {/* 화면 낭독기는 잠긴 사실을 한 번만 읽는다. 줄어드는 숫자는 매초 다시 읽지 않는다. */}
-              <p role="alert" style={{ margin: 0 }}>
-                {t('nav.auth.locked', { clock: new Date(lockUntil).toLocaleTimeString(bcp47(), { hour: 'numeric', minute: '2-digit' }) })}
-              </p>
-              <p data-auth-lock-left style={{ margin: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
-                {t('nav.auth.lockedLeft', { left: fmtLeft(lockLeft) })}
-              </p>
-            </div>
-          ) : loginError && (
-            <p id={errorId} role="alert" data-auth-error style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: C.del }}>
-              {loginError}
-            </p>
-          )}
+          {/* 가운데 놓인 화면이라 오류 줄이 한 번에 끼어들면 전체가 튄다. 줄 간격까지 함께 펼친다. */}
+          <div style={{ marginTop: -10 }}>
+            <Collapse open={lockLeft > 0 || !!loginError}>
+              <div style={{ paddingTop: 10 }}>
+                {lockLeft > 0 ? (
+                  <div id={errorId} data-auth-error style={{ display: 'flex', flexDirection: 'column', gap: 2, fontSize: 13, lineHeight: 1.5, color: C.del }}>
+                    {/* 화면 낭독기는 잠긴 사실을 한 번만 읽는다. 줄어드는 숫자는 매초 다시 읽지 않는다. */}
+                    <p role="alert" style={{ margin: 0 }}>
+                      {t('nav.auth.locked', { clock: new Date(lockUntil).toLocaleTimeString(bcp47(), { hour: 'numeric', minute: '2-digit' }) })}
+                    </p>
+                    <p data-auth-lock-left style={{ margin: 0, fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                      {t('nav.auth.lockedLeft', { left: fmtLeft(lockLeft) })}
+                    </p>
+                  </div>
+                ) : loginError && (
+                  <p id={errorId} role="alert" data-auth-error style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: C.del }}>
+                    {loginError}
+                  </p>
+                )}
+              </div>
+            </Collapse>
+          </div>
           <Button
             type="submit"
             tone="primary"
@@ -415,13 +422,14 @@ export function AuthGate({ children }: Props) {
             height={fieldH}
             fontSize={15}
             data-auth-submit
+            busy={busy === 'password'}
             disabled={!password || !!busy || lockLeft > 0}
           >
-            {lockLeft > 0 ? t('nav.auth.loginLocked') : busy === 'password' ? t('nav.auth.loginBusy') : t('nav.auth.loginSubmit')}
+            {lockLeft > 0 ? t('nav.auth.loginLocked') : t('nav.auth.loginSubmit')}
           </Button>
           {passkeyOk && (
-            <Button type="button" tone="tintSoft" fullWidth height={fieldH} fontSize={15} disabled={!!busy || lockLeft > 0} onClick={() => void onPasskey()}>
-              <IconSwap on={busy === 'passkey'} off={<KeyRound size={16} />}><Spinner size={16} thickness={2} color={C.tint} /></IconSwap>
+            <Button type="button" tone="tintSoft" fullWidth height={fieldH} fontSize={15} disabled={!!busy || lockLeft > 0} busy={busy === 'passkey'} onClick={() => void onPasskey()}>
+              <KeyRound size={16} />
               {t('nav.auth.passkeyLogin')}
             </Button>
           )}

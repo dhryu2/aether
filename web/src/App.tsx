@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react'
+import { HomeHead } from './components/shell/HomeHead'
 import { useEdgeBack, BACK_PARALLAX_PCT } from './components/shell/useEdgeBack'
 import { MOBILE_TOP_TABS, useHomeTabSwipe } from './components/shell/useHomeTabSwipe'
 import { actions, useStore, showLoadMask } from './lib/store'
@@ -199,6 +200,7 @@ export default function App() {
                   </div>
                 </div>
                 {mask.mounted && <LoadMask reconnecting={!s.booting} closing={mask.closing} />}
+                <HomeHead />
                 <MobileTabBar />
                 <div ref={dimRef} className="nav-dim" aria-hidden style={{ position: 'absolute', inset: 0, zIndex: 6, pointerEvents: 'none', background: alpha.ink(0.18), opacity: inChat ? 1 : 0 }} />
               </div>

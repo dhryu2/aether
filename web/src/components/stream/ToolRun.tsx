@@ -118,9 +118,9 @@ function LiveRun({ tools, errCount }: { tools: ToolEntry[]; errCount: number }) 
   return (
     <div className="self-start font-mono inline-flex items-center" style={{ fontSize: 12, color: C.label3, gap: 7, padding: '2px 2px' }} onContextMenu={onCopyMenu(lastPath, tNow('menu.copy'))}>
       <span style={{ width: 6, height: 6, borderRadius: '50%', background: C.tintFill, flexShrink: 0 }} />
-      <span style={{ color: C.label2, fontWeight: 600, flexShrink: 0 }}>{last.name}</span>
+      <span key={last.key} className="text-swap" style={{ color: C.label2, fontWeight: 600, flexShrink: 0 }}>{last.name}</span>
       {lastPath && (
-        <span className="truncate" style={{ maxWidth: 'min(320px, 52vw)' }} title={lastPath}>
+        <span key={`${last.key}-path`} className="text-swap truncate" style={{ maxWidth: 'min(320px, 52vw)' }} title={lastPath}>
           {lastPath}
         </span>
       )}

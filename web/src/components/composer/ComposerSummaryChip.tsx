@@ -82,7 +82,7 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
           <span className="inline-flex min-w-0 items-center" style={{ gap: 5, fontSize: 12.5, fontWeight: 500, color: C.label }}>
             {modelLabel && (
               <>
-                <span className="truncate" style={{ minWidth: 0, maxWidth: store.isNarrow ? 110 : 76 }}>{modelLabel}</span>
+                <span className="truncate" style={{ minWidth: 0, maxWidth: store.isNarrow ? undefined : 76 }}>{modelLabel}</span>
                 <span aria-hidden style={{ color: C.label3, flexShrink: 0 }}>·</span>
               </>
             )}

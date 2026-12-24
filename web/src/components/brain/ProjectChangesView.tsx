@@ -2,7 +2,7 @@
 //   변경 데이터는 부모가 useProjectChanges로 읽어 내려 준다(헤더와 한 번만 읽고 나눠 쓴다).
 //   세션이 바뀌면 부모가 key를 바꿔 펼침·입력 상태가 함께 초기화된다.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, FilePen, GitBranch, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { ProjectChangesResponse, ProjectGitFile } from '@shared/project'
 import { C, FONT, R } from '../../design/tokens'
 import { api } from '../../lib/api'
@@ -26,8 +26,8 @@ import {
   type ChangeGroupId,
 } from '../../lib/projectChanges'
 import { actions } from '../../lib/store'
-import { Button, Collapse, IconButton, IconSwap, Skeleton } from '../ui'
-import { RowLine } from './Bits'
+import { Button, Collapse, IconButton, IconSwap } from '../ui'
+import { PanelFailed, PanelNoSession, PanelState, RowLine, RowsSkeleton } from './Bits'
 import { ProjectDiff } from './ProjectDiff'
 import { useBrainChrome } from './useBrainChrome'
 import type { ProjectChanges } from './useProjectChanges'
@@ -53,19 +53,12 @@ export function ProjectChangesView({ pc, docked }: { pc: ProjectChanges; docked:
       style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 12, paddingBottom: docked ? 4 : 96 }}
     >
       {!pc.execId ? (
-        <div style={{ ...note, padding: '24px 4px', textAlign: 'center' }}>{t('project.empty.noSession')}</div>
+        <PanelNoSession Icon={GitBranch} desc={t('project.empty.noSession')} />
       ) : !data ? (
         pc.failed ? (
-          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8, padding: '8px 4px' }}>
-            <div style={note}>{t('project.loadFailed')}</div>
-            <Button tone="gray" height={44} onClick={() => void pc.reload()}>{t('project.retry')}</Button>
-          </div>
+          <PanelFailed title={t('project.loadFailed')} busy={pc.loading} onRetry={() => void pc.reload()} />
         ) : (
-          <div role="status" aria-label={t('brain.loading')} style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '4px 4px' }}>
-            <Skeleton width="60%" height={18} radius={6} />
-            <Skeleton width="100%" height={44} radius={R.field} />
-            <Skeleton width="100%" height={44} radius={R.field} />
-          </div>
+          <RowsSkeleton field />
         )
       ) : (
         <Loaded pc={pc} data={data} execId={pc.execId} />
@@ -135,8 +128,8 @@ function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChanges
           {data.isGit
             ? (data.ahead || data.behind)
               ? t('project.aheadBehind', { ahead: data.ahead ?? 0, behind: data.behind ?? 0 })
-              : t('project.changeCount', { n: total })
-            : t('project.nonGit.note')}
+              : total > 0 && t('project.changeCount', { n: total })
+            : data.sessionFiles.length > 0 && t('project.nonGit.note')}
         </div>
         <IconButton
           type="button"
@@ -211,12 +204,12 @@ function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChanges
               ))}
             </>
           ) : (
-            <div style={{ ...note, padding: '16px 4px', textAlign: 'center' }}>{t('project.empty.noChanges')}</div>
+            <PanelState Icon={Check} title={t('project.empty.noChanges')} desc={t('project.empty.noChangesHint')} />
           )}
           <RecentCommits commits={data.recentCommits} open={recentOpen} onToggle={() => setRecentOpen((v) => !v)} />
         </>
       ) : data.sessionFiles.length === 0 ? (
-        <div style={{ ...note, padding: '16px 4px', textAlign: 'center' }}>{t('project.nonGit.empty')}</div>
+        <PanelState Icon={FilePen} title={t('project.nonGit.empty')} desc={t('project.nonGit.note')} />
       ) : (
         <div style={{ background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>
           {data.sessionFiles.map((f, i) => (
@@ -267,8 +260,8 @@ function CommitBox({ message, onMessage, stagedCount, committing, onCommit, quic
           }}
           style={{ flex: 1, minWidth: 0, height: 44, padding: '0 12px', border: 'none', borderRadius: R.field, background: C.fill, color: C.label, fontSize: 15, fontFamily: 'inherit' }}
         />
-        <Button tone="primary" height={44} disabled={!ready} onClick={onCommit}>
-          {committing ? t('project.commit.running') : t('project.commit.button')}
+        <Button tone="primary" height={44} disabled={!ready} busy={committing} onClick={onCommit}>
+          {t('project.commit.button')}
         </Button>
       </div>
       {stagedCount === 0 && (

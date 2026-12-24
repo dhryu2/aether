@@ -5,7 +5,7 @@
 //  · 세션별 드래프트(⑤): 입력을 활성세션 키로 sessionStorage 보관 → 전환 시 분리·새로고침 생존.
 //  · 슬래시 메뉴(⑥): "/" 입력 시 명령 목록(필터·↑↓·Enter/Tab 채우기·Esc 닫기)으로 발견성 제공.
 //  화면 조각은 composer/ 아래로, 순수 로직은 lib/attachments.ts·lib/slashCommands.ts·lib/composerBlocks.ts로 분리했다.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Upload } from 'lucide-react'
 import { actions, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore } from '../../lib/store'
@@ -164,6 +164,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const messageText = plain ?? serializeBlocks(blocks)
   // busy 중에도 전송 허용 — idle이면 즉시 전송, busy면 큐에 추가(다음 턴 자동 발사). 단 로딩 중엔 비활성. 첨부만도 전송 가능.
   const canSend = (messageText.trim().length > 0 || attach.length > 0) && pending.length === 0 && !loading
+  const hasContent = messageText.trim().length > 0 || attach.length + pending.length > 0
+  const stoppable = busy && !loading
 
   // 칸이 바뀐 뒤에 커서를 옮긴다. 상자가 방금 붙었을 때는 그 칸이 그려진 다음에 포커스한다.
   const fieldRefs = useRef(new Map<string, HTMLTextAreaElement>())
@@ -896,8 +898,13 @@ export function Composer({ sessionId }: { sessionId: string }) {
                 style={{ marginLeft: 'auto', gap: s.coarsePointer ? 4 : s.isNarrow ? 8 : 2 }}
               >
                 <MicButton disabled={loading} size={btn} onText={appendSpoken} />
-                {busy && !loading && <InterruptButton sessionId={sessionId} size={btn} />}
-                <SendButton enabled={canSend} size={btn} sent={sent} onClick={submit} onSendBrief={submitBrief} />
+                {/* 전송과 중단은 한 자리를 나눠 쓴다. 일하는 중에는 중단만 있다가, 글을 적으면 중단이 왼쪽으로 비켜나고 전송이 나온다. */}
+                <div className="send-slot" data-stop={stoppable || undefined} data-send={!stoppable || hasContent || undefined} style={{ '--btn': `${btn}px` } as CSSProperties}>
+                  {stoppable && <span className="send-slot-stop"><InterruptButton sessionId={sessionId} size={btn} /></span>}
+                  <span className="send-slot-send" inert={stoppable && !hasContent}>
+                    <SendButton enabled={canSend} size={btn} sent={sent} onClick={submit} onSendBrief={submitBrief} />
+                  </span>
+                </div>
               </div>
             </div>
           </div>

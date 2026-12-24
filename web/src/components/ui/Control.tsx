@@ -249,7 +249,7 @@ export function SegmentedControl<T extends string>({
             onClick={() => { if (it.disabled) it.onDisabledClick?.(); else onChange(it.value) }}
             onMouseEnter={it.disabled && it.onDisabledHint ? () => it.onDisabledHint?.() : undefined}
             onFocus={it.disabled && it.onDisabledHint ? () => it.onDisabledHint?.() : undefined}
-            className="seg-item relative"
+            className="seg-item hit-44 relative"
             data-on={on || undefined}
             style={{
               flex: fullWidth ? 1 : undefined,

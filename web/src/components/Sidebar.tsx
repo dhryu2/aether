@@ -26,8 +26,8 @@ import { sessionContextMenu, sessionMenuProps } from './sessionMenu'
 import { onContextMenuFor, menuOf, copyItem } from './contextMenuFor'
 import { WaitAge } from './WaitAge'
 import { C, MS, R, alpha } from '../design/tokens'
-import { openWithZoom } from '../lib/zoomTransition'
-import { preloadSettings } from './shell/preloadSettings'
+import { HomeGlass } from './shell/HomeHead'
+import { HOME_HEAD_H } from './shell/homeLayout'
 import { useScrollCollapse } from './shell/useScrollCollapse'
 
 function statusPhrase(room: WorkspaceRoom, live: boolean, turn: TurnState): string {
@@ -209,6 +209,9 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
         : cardPreviewLine(room, '') || phrase
   // 터미널이 무엇을 기다리는지 모르므로 상태 색 없이 중립 색으로 둔다.
   const metaColor = tone && !room.terminal ? TONE_COLOR[tone] : C.label2
+  const when = room.lastActivityAt != null && (
+    <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 12.5, color: C.label3 }}>{relTime(room.lastActivityAt)}</span>
+  )
   // 보관된 줄은 상태 표시 없이 「폴더 · 보관 N일 전」 한 줄만 둔다.
   const archivedMeta = archived
     ? t('nav.sidebar.archivedMeta', { folder: folderName(normalizeFolder(room.cwd)), when: relTime(room.archivedAt ?? 0) })
@@ -250,12 +253,25 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
           if (getState().drawerOpen) actions.toggleDrawer(false)
         }}
       >
-        <span className="truncate" style={{ fontSize: 15, fontWeight: 500, color: archived ? C.label2 : C.label, lineHeight: 1.35 }}>
-          {title}
+        <span className="flex min-w-0 items-center" style={{ gap: 8 }}>
+          <span className="min-w-0 flex-1 truncate" style={{ fontSize: 15, fontWeight: 500, color: archived ? C.label2 : C.label, lineHeight: 1.35 }}>
+            {title}
+          </span>
+          {paneNo > 0 && (
+            <span
+              data-pane-no={paneNo}
+              aria-label={t('nav.sidebar.paneNo', { n: paneNo })}
+              title={t('nav.sidebar.paneNo', { n: paneNo })}
+              className="inline-flex items-center justify-center"
+              style={{ flexShrink: 0, minWidth: 18, height: 18, padding: '0 5px', borderRadius: R.full, background: C.fill, color: C.label2, fontSize: 11.5, fontWeight: 600 }}
+            >
+              {paneNo}
+            </span>
+          )}
         </span>
         {archived ? (
           <span className="truncate" style={{ fontSize: 13, color: C.label3, lineHeight: 1.35 }}>{archivedMeta}</span>
-        ) : (
+        ) : meta && (
         <span className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 13, lineHeight: 1.35 }}>
           <span className="flex min-w-0 items-center" style={{ gap: 4, color: metaColor, fontWeight: tone === 'attn' ? 500 : 400 }}>
             {room.terminal
@@ -264,28 +280,19 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
             <span className="truncate">{meta}</span>
           </span>
           {tone === 'attn' && room.attentionSince != null && <WaitAge since={room.attentionSince} prefix="· " />}
-          {room.lastActivityAt != null && (
-            <span style={{ marginLeft: 'auto', flexShrink: 0, fontSize: 12.5, color: C.label3 }}>{relTime(room.lastActivityAt)}</span>
-          )}
+          {when}
         </span>
         )}
-        {model && !archived && (
-          <span className="truncate" data-session-model={model} style={{ fontSize: 12.5, color: C.label3, lineHeight: 1.35 }}>
-            {model}
+        {!archived && (model || !meta) && (
+          <span className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 12.5, color: C.label3, lineHeight: 1.35 }}>
+            {model && <span className="truncate" data-session-model={model}>{model}</span>}
+            {/* 보여 줄 상태가 없는 줄은 시간만 든 빈 줄을 만들지 않고 모델 옆에 붙인다. */}
+            {!meta && when}
           </span>
         )}
       </button>
-      {paneNo > 0 && (
-        <span
-          data-pane-no={paneNo}
-          aria-label={t('nav.sidebar.paneNo', { n: paneNo })}
-          title={t('nav.sidebar.paneNo', { n: paneNo })}
-          className="inline-flex items-center justify-center"
-          style={{ flexShrink: 0, minWidth: 18, height: 18, padding: '0 5px', borderRadius: R.full, background: C.fill, color: C.label2, fontSize: 11.5, fontWeight: 600 }}
-        >
-          {paneNo}
-        </span>
-      )}
+      {/* 마우스 기기에서는 줄 오른쪽 끝의 시간 자리에 겹쳐 두고, 올렸을 때만 시간과 바뀐다(index.css). */}
+      <div className="row-actions flex items-center" style={{ gap: 4 }}>
       {canBeside && (
         <span onClick={(e) => e.stopPropagation()} style={{ flexShrink: 0 }}>
           <IconButton
@@ -306,6 +313,7 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
         </span>
       )}
       <WorkMenu size={st.coarsePointer ? 36 : 28} {...sessionMenuProps(room, archiveBlocked)} />
+      </div>
     </div>
   )
 }
@@ -483,26 +491,18 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   const leaveDrawer = () => {
     if (narrow) actions.toggleDrawer(false)
   }
-  // 모바일 전체 화면에서는 누른 버튼이 창으로 자라며 열린다. 서랍·데스크톱은 그대로 연다.
-  const zoomOr = (e: { currentTarget: HTMLElement }, windowName: string, open: () => void) => {
-    if (fullScreen) openWithZoom(e.currentTarget, windowName, open)
-    else open()
-  }
-  // 전체 화면 머리 높이 = 안전 영역 + 위 12 + 버튼 36 + 아래 10. 목록 위 여백과 막 높이가 같아야 한다.
-  const headH = 'calc(env(safe-area-inset-top) + 58px)'
-
   // label인 이유: 검색칸 둘레를 눌러도 검색칸이 켜진다. 목록 필터 아이콘으로 전체 검색과 구분한다.
   const filterBox = (
       <label
         className="side-search hit-44 hit-44-under flex items-center"
-        style={{ flexShrink: 0, gap: 8, height: 36, padding: '0 8px 0 12px', borderRadius: R.chip, background: C.fill, color: C.label3, marginBottom: fullScreen ? 10 : undefined }}
+        style={{ flexShrink: 0, gap: 8, height: fullScreen ? 40 : 36, padding: '0 8px 0 12px', borderRadius: fullScreen ? R.field : R.chip, background: C.fill, color: C.label3, marginBottom: fullScreen ? 10 : undefined }}
       >
-        <ListFilter size={15} style={{ flexShrink: 0 }} aria-hidden />
+        {fullScreen ? <Search size={17} style={{ flexShrink: 0 }} aria-hidden /> : <ListFilter size={15} style={{ flexShrink: 0 }} aria-hidden />}
         <input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('nav.sidebar.search')}
-          aria-label={t('nav.sidebar.search')}
+          placeholder={t(fullScreen ? 'nav.sidebar.searchAll' : 'nav.sidebar.search')}
+          aria-label={t(fullScreen ? 'nav.sidebar.searchAll' : 'nav.sidebar.search')}
           data-sidebar-search
           style={{ flex: 1, minWidth: 0, border: 'none', outline: 'none', background: 'transparent', color: C.label, fontSize: 15 }}
         />
@@ -626,17 +626,15 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
         </div>
       ) : (
       <div ref={fullScreen ? fadeRef : undefined} className="side-fade flex min-h-0 flex-1 flex-col" style={{ gap: 10, position: fullScreen ? 'relative' : undefined }}>
-      {fullScreen && <div className="scroll-glass-bar" aria-hidden style={{ height: headH }} />}
+      {fullScreen && <HomeGlass />}
       {/* 머리 버튼은 36, 사이 8 — 폰에서 누름 범위(index.css .hit-44)를 44로 넓혀도 이웃과 겹치지 않는다. */}
-      <div
+      {!fullScreen && <div
         className="flex items-center"
         style={{
           flexShrink: 0,
           gap: 6,
-          paddingLeft: fullScreen ? 2 : 6,
+          paddingLeft: 6,
           '--hit-w': '44px',
-          // 전체 화면은 머리 줄을 유리 막 위에 고정한다. 목록이 이 줄 뒤로 지나간다.
-          ...(fullScreen ? { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3, height: headH, padding: 'calc(env(safe-area-inset-top) + 12px) 14px 10px 16px' } : null),
         } as CSSProperties}
       >
         <span className="inline-flex min-w-0 items-center" style={{ flex: 1, gap: 8, fontSize: 19, fontWeight: 700, letterSpacing: '-0.025em', color: C.label }}>
@@ -645,7 +643,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           <ConnectionIndicator state={s.conn} compact />
         </span>
         {!narrow && <HandChip inSidebar />}
-        {!narrow && !fullScreen && (
+        {!narrow && (
           <IconButton
             type="button"
             ref={toggleRef}
@@ -665,8 +663,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           label={t('nav.sidebar.searchPast')}
           title={`${t('nav.sidebar.searchPast')} (${MOD}+K)`}
           data-search-open
-          data-zoom-trigger={fullScreen ? 'search' : undefined}
-          onClick={(e) => zoomOr(e, 'search', () => { leaveDrawer(); actions.openSearch() })}
+          onClick={() => { leaveDrawer(); actions.openSearch() }}
           className="hit-44 press icon-ghost"
           size={36}
           color={C.label2}
@@ -678,8 +675,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           type="button"
           label={t('nav.session.new')}
           data-session-opt="new-work"
-          data-zoom-trigger={fullScreen ? 'new-session' : undefined}
-          onClick={(e) => zoomOr(e, 'new-session', () => actions.openModal())}
+          onClick={() => actions.openModal()}
           className="hit-44 press icon-ghost"
           size={36}
           color={C.label2}
@@ -687,7 +683,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
         >
           <Plus size={20} />
         </IconButton>
-        {narrow && !fullScreen && chromeSessionId(s) && (
+        {narrow && chromeSessionId(s) && (
           <IconButton
             type="button"
             label={t('nav.topbar.findInSession')}
@@ -701,7 +697,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
             <TextSearch size={18} />
           </IconButton>
         )}
-        {narrow && !fullScreen && (
+        {narrow && (
           <IconButton
             type="button"
             label={t('nav.sidebar.closeList')}
@@ -714,23 +710,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
             <X size={18} />
           </IconButton>
         )}
-        {fullScreen && (
-          <IconButton
-            type="button"
-            label={t('nav.topbar.settings')}
-            title={t('nav.topbar.settings')}
-            data-zoom-trigger="settings"
-            onPointerDown={preloadSettings}
-            onClick={(e) => openWithZoom(e.currentTarget, 'settings', () => actions.openSettings())}
-            className="hit-44 press icon-ghost"
-            size={36}
-            color={C.label2}
-            lift={false}
-          >
-            <Settings size={19} />
-          </IconButton>
-        )}
-      </div>
+      </div>}
 
       {!fullScreen && filterBox}
 
@@ -742,10 +722,24 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
         style={{
           overflowX: 'hidden',
           // 전체 화면은 머리 막 높이만큼 위를 비워 두고 목록 필터를 그 안에 둔다. 스크롤하면 막 뒤로 흐려지며 들어간다.
-          ...(fullScreen ? { padding: `${headH} 14px var(--mobile-tabbar-h)`, scrollPaddingTop: headH } : null),
+          ...(fullScreen ? { padding: `calc(${HOME_HEAD_H} + 2px) 14px var(--mobile-tabbar-h)`, scrollPaddingTop: HOME_HEAD_H } : null),
         }}
       >
         {fullScreen && filterBox}
+        {/* 이름으로 못 찾으면 같은 낱말로 지난 대화 내용을 찾는다. 입력칸은 하나만 둔다. */}
+        {fullScreen && query.trim() !== '' && (
+          <button
+            type="button"
+            data-search-open
+            onClick={() => actions.openSearch(query)}
+            className="press-row flex w-full items-center text-left"
+            style={{ gap: 10, minHeight: 48, marginBottom: 6, padding: '0 10px', border: 'none', borderRadius: R.field, background: 'transparent', color: C.tint, fontSize: 15, cursor: 'pointer' }}
+          >
+            <Search size={17} aria-hidden style={{ flexShrink: 0 }} />
+            <span className="min-w-0 flex-1 truncate">{t('nav.sidebar.searchInChats', { q: query.trim() })}</span>
+            <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: C.label3 }} />
+          </button>
+        )}
         {/* 그룹이 닫혀 있어도 기다리는·작업 중인 세션을 바로 찾도록 맨 위에 모은다. */}
         {query.trim() === '' && waitingRooms.length > 0 && (
           <section data-active-strip="" style={{ marginBottom: 10 }}>

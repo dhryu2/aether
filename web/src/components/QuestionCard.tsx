@@ -15,6 +15,7 @@ import { Button } from './ui'
 import { Markdown } from './Markdown'
 import { AutoGrowInput } from './AutoGrowInput'
 import { ActionCard, ActionCardActions, ActionCardFooter, ActionCardHeader, ActionCardTitle } from './stream/ActionCard'
+import { useDecision } from './stream/useDecision'
 
 const OTHER = '__other__'
 
@@ -181,9 +182,10 @@ export function QuestionCard({
   const first = req.questions[0]
   const multiFirst = !!first?.multiSelect
   const locked = !!resolved
+  const { sent, run } = useDecision<'answer'>()
 
   function pick(qi: number, label: string) {
-    if (locked) return
+    if (locked || sent) return
     const q = req.questions[qi]
     setSel((prev) => {
       const cur = new Set(prev[qi] ?? [])
@@ -199,7 +201,7 @@ export function QuestionCard({
     if (!q.multiSelect) setOther((p) => ({ ...p, [qi]: '' })) // 단일선택: 옵션 고르면 기타 비움
   }
   function setOtherText(qi: number, v: string) {
-    if (locked) return
+    if (locked || sent) return
     const q = req.questions[qi]
     setOther((p) => ({ ...p, [qi]: v }))
     if (!q.multiSelect && v.trim()) setSel((p) => ({ ...p, [qi]: new Set([OTHER]) })) // 단일: 기타 입력 시 옵션 해제
@@ -215,7 +217,7 @@ export function QuestionCard({
 
   function submit() {
     if (resolved || !complete) return // 미완성이면 무시(버튼 disabled와 동일 게이트)
-    actions.resolveQuestion(req.id, chosenOf(), customOf())
+    void run('answer', () => actions.resolveQuestion(req.id, chosenOf(), customOf()))
   }
 
   return (
@@ -253,6 +255,7 @@ export function QuestionCard({
           <Button
             tone="primary"
             disabled={!complete}
+            busy={sent === 'answer'}
             onClick={submit}
             height={44}
             paddingX={20}

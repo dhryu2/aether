@@ -164,7 +164,7 @@ export function ModalCard({ variant, maxWidth = 420, split, children, style, ...
           minHeight: 0,
           boxSizing: 'border-box',
           paddingTop: alert ? 22 : head,
-          paddingBottom: alert ? 16 : hasFooter ? `var(--modal-foot, ${foot})` : 20,
+          paddingBottom: alert ? 16 : hasFooter ? `calc(var(--modal-foot, ${foot}) + 8px)` : 20,
           paddingLeft: alert ? 20 : narrow ? 16 : 20,
           paddingRight: alert ? 20 : narrow ? 16 : 20,
           scrollPaddingTop: alert ? undefined : head,
@@ -296,7 +296,7 @@ export function ModalFooter({ children }: { children: ReactNode }) {
         gap: 8,
         boxSizing: 'border-box',
         minHeight: footerBlock(narrow),
-        padding: narrow ? '0 16px env(safe-area-inset-bottom)' : '0 20px',
+        padding: narrow ? '7px 16px calc(7px + env(safe-area-inset-bottom))' : '7px 20px',
       }}
     >
       {children}

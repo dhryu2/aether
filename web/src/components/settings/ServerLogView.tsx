@@ -6,8 +6,8 @@ import { api } from '../../lib/api'
 import { fmtShortDateTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { C, FONT } from '../../design/tokens'
-import { Button, EmptyState, Notice, NOTICE_TONE, SegmentedControl, Skeleton } from '../ui'
-import { Group, GroupNote, Sep } from './parts'
+import { EmptyState, SegmentedControl, Skeleton } from '../ui'
+import { Group, GroupNote, LoadFailed, Sep } from './parts'
 import { onCopyMenu } from '../contextMenuFor'
 import { rowMin, useNarrow } from './settingsLayout'
 
@@ -34,7 +34,7 @@ export function ServerLogView() {
 
   const empty = state.phase === 'ready' && state.entries.length === 0
   const announce = state.phase === 'failed' ? t('settings.logs.failed') : empty ? t('settings.logs.empty') : ''
-  const itemHeight = narrow ? 44 : 28
+  const itemHeight = narrow ? 34 : 28
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 }}>
@@ -75,10 +75,7 @@ export function ServerLogView() {
       )}
 
       {state.phase === 'failed' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-          <Notice {...NOTICE_TONE.warn} fontSize={13} style={{ alignSelf: 'stretch' }}>{t('settings.logs.failed')}</Notice>
-          <Button onClick={() => setAttempt((n) => n + 1)}>{t('settings.logs.retry')}</Button>
-        </div>
+        <LoadFailed text={t('settings.logs.failed')} retryLabel={t('settings.logs.retry')} onRetry={() => setAttempt((n) => n + 1)} />
       )}
 
       {empty && <EmptyState title={t('settings.logs.empty')} color={C.label2} />}

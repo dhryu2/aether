@@ -1,7 +1,7 @@
 // 설정 창의 묶음 목록. iOS 설정처럼 제목, 둥근 면, 글 시작선부터 긋는 구분선.
 import type { ReactNode } from 'react'
 import { C, FONT } from '../../design/tokens'
-import { Skeleton } from '../ui'
+import { Button, Notice, NOTICE_TONE, Skeleton } from '../ui'
 import { t as tNow } from '../../lib/i18n'
 import { onCopyMenu } from '../contextMenuFor'
 import { rowMin, useNarrow } from './settingsLayout'
@@ -104,6 +104,17 @@ export function StackRow({ label, value, copy }: { label: string; value: ReactNo
     >
       <span style={{ color: C.label }}>{label}</span>
       <span style={{ fontFamily: FONT.mono, fontSize: 13, color: C.label2, overflowWrap: 'anywhere', userSelect: 'text' }}>{value}</span>
+    </div>
+  )
+}
+
+/** 불러오지 못했을 때 — 알림 띠와 다시 시도. */
+export function LoadFailed({ text, retryLabel, onRetry }: { text: string; retryLabel: string; onRetry: () => void }) {
+  const narrow = useNarrow()
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
+      <Notice {...NOTICE_TONE.warn} fontSize={13} style={{ alignSelf: 'stretch' }}>{text}</Notice>
+      <Button height={narrow ? 44 : 36} onClick={onRetry}>{retryLabel}</Button>
     </div>
   )
 }

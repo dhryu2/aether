@@ -3,6 +3,7 @@ import { C, R } from '../../design/tokens'
 import { actions } from '../../lib/store'
 import { useT } from '../../lib/i18n'
 import { Button } from '../ui'
+import { useDecision } from '../stream/useDecision'
 import type { PermissionRequest } from '../../lib/types'
 import { reviewPermCard, usePermButtonsVisible } from '../../lib/permButtonsVisibility'
 
@@ -11,6 +12,7 @@ import { reviewPermCard, usePermButtonsVisible } from '../../lib/permButtonsVisi
 export function PermissionQuickBar({ perm, isNarrow, seq, sessionId = null }: { perm: PermissionRequest; isNarrow: boolean; seq?: number; sessionId?: string | null }) {
   const t = useT()
   const cardVisible = usePermButtonsVisible(perm.id)
+  const { btn } = useDecision<'deny'>()
   if (cardVisible) return null
   const label = perm.mutation?.path || perm.displayName || perm.toolName
   const h = isNarrow ? 44 : 34 // 터치는 크게, 마우스는 작게
@@ -28,7 +30,7 @@ export function PermissionQuickBar({ perm, isNarrow, seq, sessionId = null }: { 
       </span>
       <Button
         tone="gray"
-        onClick={() => actions.resolvePermission(perm.id, 'deny')}
+        {...btn('deny', () => actions.resolvePermission(perm.id, 'deny'))}
         height={h}
         paddingX={14}
         fontSize={13}

@@ -10,6 +10,7 @@ import { IconButton, SegmentedControl } from '../ui'
 import { BRAIN_TABS } from './brainTabList'
 import { BrainChrome } from './BrainChrome'
 import { useBrainChrome } from './useBrainChrome'
+import { HOME_HEAD_H } from '../shell/homeLayout'
 import { useScrollCollapse } from '../shell/useScrollCollapse'
 import { ProjectChangesView } from './ProjectChangesView'
 import { ProjectFilesView } from './ProjectFilesView'
@@ -98,6 +99,8 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
       ref={asideRef}
       data-brain=""
       data-brain-docked={docked ? '1' : '0'}
+      // 상세(파일 보기)에서는 탭 밀기를 멈추고 홈 머리를 비켜 준다(useHomeTabSwipe, .home-head).
+      data-review-detail-open={!docked && back ? '1' : undefined}
       aria-label={t('brain.header.title')}
       className={docked ? 'side-anim flex min-h-0 flex-col' : 'flex min-h-0 flex-1 flex-col'}
       style={
@@ -124,34 +127,34 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
         style={{
           flexShrink: 0,
           gap: 10,
-          padding: docked ? '12px 12px 10px 16px' : 'calc(env(safe-area-inset-top) + 12px) 16px 10px',
+          padding: docked ? '12px 14px 10px' : back ? 'env(safe-area-inset-top) 16px 0 8px' : `${HOME_HEAD_H} 16px 10px`,
           background: docked ? C.cell : C.bg,
           borderBottom: docked ? `0.5px solid ${C.sep}` : undefined,
         }}
       >
-        <div className="flex items-center" style={{ gap: 8, minWidth: 0 }}>
+        {(docked || back || pc.data?.projectName) && <div className="flex items-center" style={{ gap: 8, minWidth: 0, ...(!docked && back && { height: 56 }) }}>
           {back ? (
             <button
               type="button"
               className="press hit-44 inline-flex items-center"
               onClick={back.onBack}
-              style={{ gap: 2, height: 32, padding: 0, border: 'none', background: 'transparent', color: C.tint, fontSize: 15, fontWeight: 600, cursor: 'pointer', flex: 1, minWidth: 0 }}
+              style={{ gap: 2, height: docked ? 32 : 44, padding: 0, border: 'none', background: 'transparent', color: C.tint, fontSize: docked ? 15 : 16, fontWeight: 600, cursor: 'pointer', flex: 1, minWidth: 0 }}
             >
-              <ChevronLeft size={18} />
+              <ChevronLeft size={docked ? 18 : 24} />
               <span className="truncate">{back.label}</span>
             </button>
           ) : (
             <div className="flex min-w-0 flex-1 items-center" style={{ gap: 8 }}>
-              <img src={markUrl} alt="" width={24} height={24} style={{ display: 'block', flexShrink: 0, borderRadius: 6 }} />
-              <div className="min-w-0 flex-1">
-                <div className="truncate" style={{ fontWeight: 700, color: C.label, fontSize: docked ? 15 : 18, letterSpacing: '-0.015em', lineHeight: 1.25 }}>
+              {docked && <img src={markUrl} alt="" width={24} height={24} style={{ display: 'block', flexShrink: 0, borderRadius: 6 }} />}
+              <div className={docked ? 'min-w-0 flex-1' : 'flex min-w-0 flex-1 items-center'} style={{ gap: 8 }}>
+                <div className="truncate" style={{ fontWeight: docked ? 700 : 600, color: docked ? C.label : C.label2, fontSize: 15, letterSpacing: '-0.015em', lineHeight: 1.25 }}>
                   {pc.data?.projectName || t('brain.header.title')}
                 </div>
                 {pc.data?.isGit && pc.data.branch && (
                   <span
                     className="inline-flex items-center"
                     aria-label={t('project.branchLabel', { name: pc.data.branch })}
-                    style={{ maxWidth: '100%', gap: 4, marginTop: 2, padding: '1px 8px', borderRadius: R.full, background: C.tintSoft, color: C.tint, fontSize: 11.5, fontWeight: 600 }}
+                    style={{ maxWidth: '100%', gap: 4, marginTop: docked ? 2 : 0, padding: '1px 8px', borderRadius: R.full, background: C.tintSoft, color: C.tint, fontSize: 11.5, fontWeight: 600 }}
                   >
                     <GitBranch size={12} aria-hidden style={{ flexShrink: 0 }} />
                     <span className="truncate">{pc.data.branch}</span>
@@ -173,7 +176,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
               <X size={16} />
             </IconButton>
           )}
-        </div>
+        </div>}
         {showTabs && !back && (
           <SegmentedControl
             items={tabItems}
@@ -192,7 +195,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
           flex: 1,
           minHeight: 0,
           overflow: 'hidden',
-          padding: docked ? '12px 14px 14px' : '12px 14px 0',
+          padding: docked ? '12px 14px 14px' : '12px 16px 0',
           display: 'flex',
           flexDirection: 'column',
           position: 'relative',

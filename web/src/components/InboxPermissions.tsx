@@ -27,7 +27,7 @@ export function InboxPermissions({
   const t = useT()
   const h = narrow ? 44 : 32
   return (
-    <div className="flex flex-col" data-inbox-permissions style={{ gap: 12, marginTop: 8, minWidth: 0 }}>
+    <div className="flex flex-col" data-inbox-permissions style={{ gap: 12, marginTop: narrow ? 0 : 8, minWidth: 0 }}>
       {requests.map((req) => {
         const { title } = titleFor(req)
         if (!inlinePermissionOk(req)) {
@@ -52,7 +52,7 @@ export function InboxPermissions({
           )
         }
         return (
-          <div key={req.id} data-inbox-permission={req.id} className="flex items-start" style={{ gap: 8, minWidth: 0 }}>
+          <div key={req.id} data-inbox-permission={req.id} className="flex items-start" style={{ gap: narrow ? 6 : 8, minWidth: 0 }}>
             {showCheck && (
               <label className="inline-flex items-center justify-center" style={{ width: narrow ? 44 : 28, height: narrow ? 44 : 28, flexShrink: 0, cursor: 'pointer' }}>
                 <input
@@ -60,7 +60,8 @@ export function InboxPermissions({
                   checked={selected.has(req.id)}
                   onChange={() => onToggle(req.id)}
                   aria-label={t('nav.inbox.select')}
-                  style={{ width: 18, height: 18, cursor: 'pointer' }}
+                  className="check"
+                  style={{ width: 20, height: 20 }}
                 />
               </label>
             )}

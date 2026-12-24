@@ -31,11 +31,10 @@ export function QuestionnaireQuickBar({ id, isNarrow }: { id: string; isNarrow: 
         height={isNarrow ? 44 : 34}
         paddingX={16}
         fontSize={13}
-        disabled={snap.busy}
-        aria-busy={snap.busy}
+        busy={snap.busy}
         style={{ flexShrink: 0 }}
       >
-        {snap.busy ? t('session.questionnaire.sending') : snap.asIs ? t('session.questionnaire.sendAsIs') : t('session.questionnaire.sendRecommended')}
+        {snap.asIs ? t('session.questionnaire.sendAsIs') : t('session.questionnaire.sendRecommended')}
       </Button>
     </div>
   )

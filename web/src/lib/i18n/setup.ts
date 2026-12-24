@@ -86,7 +86,6 @@ export const setup: Dict = {
 
   'setup.terms.needCheck': { ko: '동의 체크박스를 먼저 선택해 주세요.', en: 'Select the agreement checkbox first.' },
   'setup.submit': { ko: '시작하기', en: 'Get started' },
-  'setup.submitBusy': { ko: '저장 중', en: 'Saving' },
 
   'setup.error.tooShort': { ko: '비밀번호는 8자 이상이어야 합니다.', en: 'The password must be at least 8 characters.' },
   'setup.error.tooLong': { ko: '비밀번호가 너무 깁니다. 더 짧게 정해 주세요.', en: 'The password is too long. Please use a shorter one.' },

@@ -129,6 +129,8 @@ export const nav: Dict = {
   'nav.sidebar.compactedReadOnly': { ko: '읽기 전용 기록', en: 'Read-only record' },
   'nav.sidebar.archivedMeta': { ko: '{folder} · 보관 {when}', en: '{folder} · archived {when}' },
   'nav.sidebar.search': { ko: '세션 검색', en: 'Search work' },
+  'nav.sidebar.searchAll': { ko: '세션과 지난 대화 찾기', en: 'Search sessions and chats' },
+  'nav.sidebar.searchInChats': { ko: '지난 대화에서 “{q}” 찾기', en: 'Search chats for “{q}”' },
   'nav.sidebar.searchEmpty': { ko: '검색된 세션이 없어요.', en: 'No matching work found.' },
   'nav.sidebar.bucket.source': { ko: '원본 폴더', en: 'Original folder' },
   'nav.sidebar.bucket.copy': { ko: '복사본', en: 'Copies' },
@@ -257,7 +259,6 @@ export const nav: Dict = {
   'nav.auth.copyCommandLabel': { ko: '{os} 명령 복사', en: 'Copy the {os} command' },
   'nav.auth.copied': { ko: '복사했어요', en: 'Copied' },
   'nav.auth.loginSubmit': { ko: '로그인', en: 'Continue' },
-  'nav.auth.loginBusy': { ko: '확인하는 중…', en: 'Checking…' },
   'nav.auth.loginLocked': { ko: '잠시 기다려 주세요', en: 'Please wait' },
   'nav.auth.loginFailed': { ko: '비밀번호가 맞지 않아요. 다시 확인해 주세요.', en: 'That password is not right. Please check it and try again.' },
   'nav.auth.loginCheckFailed': {

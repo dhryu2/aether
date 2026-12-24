@@ -124,6 +124,12 @@ export const brain: Dict = {
   'project.notes.saveFailed': { ko: '저장 실패 — 다시 시도', en: 'Save failed — try again' },
 
   // 프로젝트 패널: 변경 탭
+  'project.noSession': { ko: '열린 세션이 없어요', en: 'No session is open' },
+  'project.pickSession': { ko: '세션 고르기', en: 'Choose a session' },
+  'project.failedHint': { ko: '연결을 확인하고 다시 시도해 주세요', en: 'Check your connection and try again' },
+  'project.empty.noChangesHint': { ko: '파일이 바뀌면 여기에 모아서 보여드려요', en: 'Files you change will be listed here' },
+  'project.files.folderEmptyHint': { ko: '파일이 생기면 여기에서 볼 수 있어요', en: 'New files will show up here' },
+  'project.files.searchHint': { ko: '다른 이름으로 찾아보세요', en: 'Try another name' },
   'project.retry': { ko: '다시 시도', en: 'Try again' },
   'project.refresh': { ko: '새로고침', en: 'Refresh' },
   'project.empty.noSession': { ko: '세션을 열면 변경 사항이 여기에 표시돼요', en: 'Open a session and its changes show up here' },
@@ -180,7 +186,6 @@ export const brain: Dict = {
   'project.commit.label': { ko: '커밋 메시지', en: 'Commit message' },
   'project.commit.placeholder': { ko: '커밋 메시지 한 줄', en: 'One-line commit message' },
   'project.commit.button': { ko: '커밋', en: 'Commit' },
-  'project.commit.running': { ko: '커밋하는 중', en: 'Committing' },
   'project.commit.needStage': { ko: '커밋하려면 먼저 파일을 스테이징해 주세요', en: 'Stage some files before committing' },
   'project.commit.stageAllQuick': { ko: '모두 스테이징', en: 'Stage all' },
   'project.commit.done': { ko: '커밋했어요', en: 'Committed' },

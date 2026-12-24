@@ -10,9 +10,9 @@ import { actions } from '../../lib/store'
 import { createPasskey, isPasskeyCancel, passkeySupported } from '../../lib/webauthn'
 import { C } from '../../design/tokens'
 import { KeyRound } from 'lucide-react'
-import { Button, IconSwap, Notice, NOTICE_TONE, Spinner } from '../ui'
+import { Button, Notice, NOTICE_TONE } from '../ui'
 import { fieldStyle } from '../newSession/fieldStyle'
-import { Group, GroupNote, GroupTitle, Sep, SkeletonRows } from './parts'
+import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
 const NAME_MAX = 60
@@ -55,10 +55,7 @@ export function PasskeysSection() {
     return (
       <section style={{ marginTop: 24 }}>
         <GroupTitle>{t('settings.passkeys.title')}</GroupTitle>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-          <Notice {...NOTICE_TONE.warn} fontSize={13} style={{ alignSelf: 'stretch' }}>{t('settings.passkeys.failed')}</Notice>
-          <Button height={44} onClick={() => { setView({ phase: 'loading' }); setAttempt((n) => n + 1) }}>{t('settings.passkeys.retry')}</Button>
-        </div>
+        <LoadFailed text={t('settings.passkeys.failed')} retryLabel={t('settings.passkeys.retry')} onRetry={() => { setView({ phase: 'loading' }); setAttempt((n) => n + 1) }} />
       </section>
     )
   }
@@ -138,8 +135,8 @@ export function PasskeysSection() {
             />
           </label>
           {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.del }}>{error}</p>}
-          <Button type="button" tone="primary" fullWidth height={44} disabled={busy} onClick={() => void add()}>
-            <IconSwap on={busy} off={<KeyRound size={16} />}><Spinner size={16} thickness={2} color="currentColor" track="transparent" /></IconSwap>
+          <Button type="button" tone="primary" fullWidth height={44} busy={busy} onClick={() => void add()}>
+            <KeyRound size={16} />
             {t('settings.passkeys.add')}
           </Button>
         </div>

@@ -39,10 +39,10 @@ export function TodoRow({ item }: { item: TodoItem }) {
 }
 
 /**
- * placement: 'pane' = 칸 머리(칸이 둘 이상일 때), 'island' = 상단 도구 섬(칸이 하나일 때).
+ * placement: 'pane' = 칸 머리(칸이 둘 이상일 때), 'island' = 상단 도구 섬(칸이 하나일 때), 'sub' = 폰 대화 제목 아래 줄(바탕 없음).
  * compact: 폰에서는 진행 표시를 "3/5"로 줄인다. "n개 남음"은 줄이지 않는다.
  */
-export function TodoChip({ sessionId, placement, compact }: { sessionId: string; placement: 'pane' | 'island'; compact?: boolean }) {
+export function TodoChip({ sessionId, placement, compact }: { sessionId: string; placement: 'pane' | 'island' | 'sub'; compact?: boolean }) {
   const s = useStore()
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -60,6 +60,7 @@ export function TodoChip({ sessionId, placement, compact }: { sessionId: string;
   const text = leftover ? t('nav.todo.left', { n: left }) : progress
   const doing = view.items.filter((i) => i.status === 'in_progress')
   const island = placement === 'island'
+  const sub = placement === 'sub'
   const narrow = s.isNarrow
 
   return (
@@ -74,20 +75,20 @@ export function TodoChip({ sessionId, placement, compact }: { sessionId: string;
         aria-label={`${text}. ${t('nav.todo.aria', { done, total })}`}
         onClick={() => setOpen((v) => !v)}
         style={{
-          gap: 5,
-          height: island ? (narrow ? 44 : 36) : 24,
-          padding: island ? '0 10px' : '0 8px',
+          gap: sub ? 4 : 5,
+          height: island ? (narrow ? 44 : 36) : sub ? 18 : 24,
+          padding: island ? '0 10px' : sub ? 0 : '0 8px',
           border: 'none',
           borderRadius: R.full,
-          background: island ? 'transparent' : C.fill,
+          background: island || sub ? 'transparent' : C.fill,
           color: leftover ? C.attn : C.label2,
-          fontSize: 12.5,
+          fontSize: sub ? 12 : 12.5,
           fontWeight: leftover ? 600 : 500,
           whiteSpace: 'nowrap',
           cursor: 'pointer',
         }}
       >
-        <Icon size={14} aria-hidden />
+        <Icon size={sub ? 13 : 14} aria-hidden />
         <span className="tabular-nums">{text}</span>
       </button>
       {open && (

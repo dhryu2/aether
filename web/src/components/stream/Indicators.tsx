@@ -59,7 +59,7 @@ export function RunningOrb({ phase, revealed, ending, taskKey, onGoAnswer }: { p
       )}
       {/* label2 — '지금 돌고 있다'는 유일한 글자 신호라 흐린 회색으로 두지 않는다(디자인 감사 2026-09-25 F6).
           마무리 중에는 결과 글이 이미 있으므로 문구를 비운다. */}
-      {text != null && <span style={{ fontSize: 14, color: C.label2 }}>{text}</span>}
+      {text != null && <span key={text} className="text-swap" style={{ fontSize: 14, color: C.label2 }}>{text}</span>}
       {/* 대기 중이고 답할 카드가 있으면 그 카드로 보낸다. 터치 영역 44px는 패딩으로 채운다. */}
       {!ending && phase === 'waiting' && onGoAnswer && (
         <button className="press" type="button" onClick={onGoAnswer} style={{ minHeight: 44, minWidth: 44, padding: '0 10px', fontSize: 14, color: C.tint, background: 'none', border: 'none', cursor: 'pointer' }}>

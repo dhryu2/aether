@@ -9,6 +9,7 @@ import { t, useT } from '../lib/i18n'
 import { C } from '../design/tokens'
 import { Button } from './ui'
 import { ActionCard, ActionCardActions, ActionCardFooter, ActionCardHeader, ActionCardTitle } from './stream/ActionCard'
+import { useDecision } from './stream/useDecision'
 import { UnifiedDiff } from './UnifiedDiff'
 import { useReportPermButtons } from '../lib/permButtonsVisibility'
 
@@ -156,6 +157,7 @@ export function PermissionCard({ req, resolved }: { req: PermissionRequest; reso
   const add = m?.additions
   const del = m?.deletions
   const pending = !resolved
+  const { btn } = useDecision<'allow' | 'deny'>()
   // 비밀 경로는 어댑터 표시본에 내용이 남아 있어도 인자를 그리지 않는다.
   const showArgs = !m?.redacted
   // 버튼 줄이 화면에 보이면 입력창 위 승인 줄을 숨긴다 — 같은 버튼이 두 벌 보이지 않게.
@@ -197,7 +199,7 @@ export function PermissionCard({ req, resolved }: { req: PermissionRequest; reso
         <ActionCardActions narrow={narrow} divRef={buttonsRef}>
           <Button
             tone="gray"
-            onClick={() => actions.resolvePermission(req.id, 'deny')}
+            {...btn('deny', () => actions.resolvePermission(req.id, 'deny'))}
             height={narrow ? 46 : 44}
             paddingX={narrow ? 0 : 22}
             fontSize={15}
@@ -207,7 +209,7 @@ export function PermissionCard({ req, resolved }: { req: PermissionRequest; reso
           </Button>
           <Button
             tone="primary"
-            onClick={() => actions.resolvePermission(req.id, 'allow')}
+            {...btn('allow', () => actions.resolvePermission(req.id, 'allow'))}
             height={narrow ? 46 : 44}
             paddingX={narrow ? 0 : 22}
             fontSize={15}

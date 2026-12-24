@@ -6,8 +6,8 @@ import { autoResumeTimeText } from '../lib/autoResume'
 import { useT } from '../lib/i18n'
 import { C, R } from '../design/tokens'
 
-/** placement: 'pane' = 칸 머리, 'island' = 상단 도구 섬(칸이 하나일 때). compact: 폰에서는 시각만 보인다. */
-export function AutoResumeChip({ plan, placement, compact }: { plan: AutoResumePlan | undefined; placement: 'pane' | 'island'; compact?: boolean }) {
+/** placement: 'pane' = 칸 머리, 'island' = 상단 도구 섬(칸이 하나일 때), 'sub' = 폰 대화 제목 아래 줄(바탕 없음). compact: 폰에서는 시각만 보인다. */
+export function AutoResumeChip({ plan, placement, compact }: { plan: AutoResumePlan | undefined; placement: 'pane' | 'island' | 'sub'; compact?: boolean }) {
   const t = useT()
   if (!plan || (plan.at === undefined && !plan.gaveUp)) return null
   const gaveUp = plan.gaveUp === true
@@ -17,6 +17,7 @@ export function AutoResumeChip({ plan, placement, compact }: { plan: AutoResumeP
   const aria = restartCut ? t('nav.autoResume.restartCutAria') : gaveUp ? t('nav.autoResume.gaveUpAria') : t('nav.autoResume.atAria', { time })
   const Icon = gaveUp ? CircleAlert : Clock
   const island = placement === 'island'
+  const sub = placement === 'sub'
   return (
     <span
       data-auto-resume-chip={gaveUp ? 'gaveup' : 'wait'}
@@ -26,18 +27,18 @@ export function AutoResumeChip({ plan, placement, compact }: { plan: AutoResumeP
       title={aria}
       style={{
         flexShrink: 0,
-        gap: 5,
-        height: island ? 28 : 24,
-        padding: '0 8px',
+        gap: sub ? 4 : 5,
+        height: island ? 28 : sub ? 18 : 24,
+        padding: sub ? 0 : '0 8px',
         borderRadius: R.full,
-        background: island ? 'transparent' : C.fill,
+        background: island || sub ? 'transparent' : C.fill,
         color: gaveUp ? C.attn : C.label2,
-        fontSize: 12.5,
+        fontSize: sub ? 12 : 12.5,
         fontWeight: gaveUp ? 600 : 500,
         whiteSpace: 'nowrap',
       }}
     >
-      <Icon size={14} aria-hidden />
+      <Icon size={sub ? 13 : 14} aria-hidden />
       <span className="tabular-nums">{text}</span>
     </span>
   )

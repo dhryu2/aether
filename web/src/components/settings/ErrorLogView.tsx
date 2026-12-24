@@ -11,7 +11,7 @@ import { actions, useStore } from '../../lib/store'
 import { findRoom, roomIdForExecution } from '../../lib/workspaceRooms'
 import { C, FONT } from '../../design/tokens'
 import { Button, Collapse, EmptyState, Notice, NOTICE_TONE, SegmentedControl, Skeleton } from '../ui'
-import { Group, GroupNote, Sep, TextRow, ValueRow } from './parts'
+import { Group, GroupNote, LoadFailed, Sep, TextRow, ValueRow } from './parts'
 import { onCopyMenu } from '../contextMenuFor'
 import { rowMin, useNarrow } from './settingsLayout'
 
@@ -81,7 +81,7 @@ export function ErrorLogView() {
     if (!(fp in details) || details[fp] === 'failed') loadDetail(fp)
   }
 
-  const itemHeight = narrow ? 44 : 28
+  const itemHeight = narrow ? 34 : 28
   const filterRow = <V extends string>(label: string, items: readonly V[], value: V, onChange: (v: V) => void, name: (v: V) => string) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px' }}>
       <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{label}</span>
@@ -132,10 +132,7 @@ export function ErrorLogView() {
       )}
 
       {list.phase === 'failed' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-          <Notice {...NOTICE_TONE.warn} fontSize={13} style={{ alignSelf: 'stretch' }}>{t('settings.errorLog.failed')}</Notice>
-          <Button onClick={() => setAttempt((n) => n + 1)}>{t('settings.errorLog.retry')}</Button>
-        </div>
+        <LoadFailed text={t('settings.errorLog.failed')} retryLabel={t('settings.errorLog.retry')} onRetry={() => setAttempt((n) => n + 1)} />
       )}
 
       {empty && (

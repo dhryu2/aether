@@ -2718,15 +2718,18 @@ export const actions = {
     }
   },
 
-  async resolvePlan(planId: string, decision: 'approve' | 'revise' | 'cancel', message?: string) {
+  // 세 카드의 답 보내기는 서버가 받았는지를 돌려준다. 카드는 받을 때까지 누른 버튼을 처리 중으로 둔다.
+  async resolvePlan(planId: string, decision: 'approve' | 'revise' | 'cancel', message?: string): Promise<boolean> {
     const id = sessionOwningCard(visibleExecIds(), state.convos, 'plan_request', planId, execOf(state.activeId))
-    if (!id) return
+    if (!id) return false
     try {
       await api.resolvePlan(id, planId, decision, message)
+      return true
     } catch (e) {
       const resolved = (state.convos[id] ?? []).some((it) => it.kind === 'plan_resolved' && it.id === planId)
       if (!ignoreStaleCardResolve((e as { status?: number }).status, resolved)) set({ error: errMsg(e) })
     }
+    return false
   },
 
   async applyWorkspace(id?: string) {
@@ -2754,30 +2757,34 @@ export const actions = {
     }
   },
 
-  async resolvePermission(permissionId: string, decision: 'allow' | 'deny') {
+  async resolvePermission(permissionId: string, decision: 'allow' | 'deny'): Promise<boolean> {
     const id = sessionOwningCard(visibleExecIds(), state.convos, 'permission_request', permissionId, execOf(state.activeId))
-    if (!id) return
+    if (!id) return false
     try {
       await api.resolvePermission(id, permissionId, decision)
+      return true
     } catch (e) {
       const resolved = (state.convos[id] ?? []).some((it) => it.kind === 'permission_resolved' && it.id === permissionId)
       if (!ignoreStaleCardResolve((e as { status?: number }).status, resolved)) set({ error: errMsg(e) })
     }
+    return false
   },
 
   // answers = 고른 선택지 이름들, custom = 직접 적은 문장(질문별, 없으면 null). 서버가 둘을 구분해 검증한다(8d-3 ⑥ⓒ).
   //   화면에 다시 그릴 답(state.answers)은 예전처럼 합쳐서 보관한다 — 해결된 카드의 표시가 바뀌지 않게.
-  async resolveQuestion(questionId: string, answers: string[][], custom: (string | null)[]) {
+  async resolveQuestion(questionId: string, answers: string[][], custom: (string | null)[]): Promise<boolean> {
     const id = sessionOwningCard(visibleExecIds(), state.convos, 'question_request', questionId, execOf(state.activeId))
-    if (!id) return
+    if (!id) return false
     const shown = answers.map((a, i) => (custom[i] ? [...a, custom[i] as string] : a))
     try {
       await api.resolveQuestion(id, questionId, answers, custom)
       set({ answers: { ...state.answers, [questionId]: shown } })
+      return true
     } catch (e) {
       const resolved = (state.convos[id] ?? []).some((it) => it.kind === 'question_resolved' && it.id === questionId)
       if (!ignoreStaleCardResolve((e as { status?: number }).status, resolved)) set({ error: errMsg(e) })
     }
+    return false
   },
 
   /**
@@ -3032,8 +3039,10 @@ export const actions = {
     if (next === state.brainTab) return
     set({ brainTab: next })
   },
-  openSearch() {
+  /** query를 주면 그 말로 바로 찾기 시작한다. */
+  openSearch(query = '') {
     set({ searchOpen: true, drawerOpen: false, findOpen: false })
+    if (query.trim()) actions.runSearch(query)
   },
   closeSearch() {
     brainSearch.cancel()

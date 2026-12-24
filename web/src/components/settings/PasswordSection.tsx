@@ -130,8 +130,8 @@ export function PasswordSection() {
         )}
         <p role="status" style={{ margin: done ? '8px 0 0' : 0, padding: '0 16px', fontSize: 13, color: C.label2 }}>{done ? t('settings.password.done') : ''}</p>
         <div style={{ padding: '12px 16px 0' }}>
-          <Button type="submit" tone="primary" fullWidth disabled={busy}>
-            {busy ? t('settings.password.busy') : t('settings.password.submit')}
+          <Button type="submit" tone="primary" fullWidth busy={busy}>
+            {t('settings.password.submit')}
           </Button>
         </div>
       </form>

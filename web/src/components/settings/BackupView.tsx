@@ -9,7 +9,7 @@ import { bytes, fmtShortDateTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { C } from '../../design/tokens'
 import { Button, EmptyState, Notice, NOTICE_TONE, Skeleton } from '../ui'
-import { Group, GroupNote, GroupTitle, Sep } from './parts'
+import { Group, GroupNote, GroupTitle, LoadFailed, Sep } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
 type State = { phase: 'loading' | 'failed' | 'ready'; data: BackupListResponse | null }
@@ -82,11 +82,14 @@ export function BackupView() {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 20, minWidth: 0 }}>
-      <div role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      {/* 알릴 것이 없어도 낭독 자리는 남겨 두되, 묶음 간격만큼 되당겨 빈 틈이 보이지 않게 한다. */}
+      <div role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: data?.pending || last ? 0 : -20 }}>
       {data?.pending && (
         <Notice {...NOTICE_TONE.info} fontSize={13}>
-          <span style={{ flex: 1, minWidth: 0 }}>{t('settings.backup.pending', { at: pendingItem ? at(pendingItem) : data.pending.id })}</span>
-          <Button height={44} onClick={cancel} style={{ marginLeft: 12, flexShrink: 0 }}>{t('settings.backup.cancel')}</Button>
+          <span className="flex items-center" style={{ gap: 12 }}>
+            <span style={{ flex: 1, minWidth: 0 }}>{t('settings.backup.pending', { at: pendingItem ? at(pendingItem) : data.pending.id })}</span>
+            <Button height={36} className="hit-44" onClick={cancel} style={{ flexShrink: 0 }}>{t('settings.backup.cancel')}</Button>
+          </span>
         </Notice>
       )}
       {last && (
@@ -101,11 +104,11 @@ export function BackupView() {
           tone="primary"
           height={44}
           onClick={create}
-          disabled={busy || !!data?.running}
-          aria-busy={busy}
+          busy={busy}
+          disabled={!!data?.running}
           style={{ width: '100%' }}
         >
-          {busy ? t('settings.backup.creating') : t('settings.backup.create')}
+          {t('settings.backup.create')}
         </Button>
         <GroupNote>{t('settings.backup.note')}</GroupNote>
         <div role="status" aria-live="polite" style={{ fontSize: 13, color: C.label2, padding: message ? '8px 16px 0' : 0 }}>{message}</div>
@@ -128,10 +131,7 @@ export function BackupView() {
       )}
 
       {state.phase === 'failed' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-          <Notice {...NOTICE_TONE.warn} fontSize={13} style={{ alignSelf: 'stretch' }}>{t('settings.backup.failed')}</Notice>
-          <Button height={44} onClick={() => { setState({ phase: 'loading', data: null }); setAttempt((n) => n + 1) }}>{t('settings.backup.retry')}</Button>
-        </div>
+        <LoadFailed text={t('settings.backup.failed')} retryLabel={t('settings.backup.retry')} onRetry={() => { setState({ phase: 'loading', data: null }); setAttempt((n) => n + 1) }} />
       )}
 
       {data && data.items.length === 0 && <EmptyState title={t('settings.backup.empty')} color={C.label2} />}

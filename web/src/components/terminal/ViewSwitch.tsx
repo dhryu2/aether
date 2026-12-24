@@ -1,6 +1,7 @@
 // "대화 | 터미널" 보기 전환. 같은 세션을 대화 화면과 터미널 화면 사이에서 오간다.
 // 눌린 칸은 서버 응답을 기다리지 않고 먼저 옮기고, 실패하면 되돌리고 사유를 말풍선으로 보인다.
 import { useEffect, useRef, useState } from 'react'
+import { MessageSquare, SquareTerminal } from 'lucide-react'
 import { api } from '../../lib/api'
 import { newClientId, presenceBlockReason, type PresenceBlock } from '../../lib/terminal'
 import { actions, oldestPendingCardSeq, useStore } from '../../lib/store'
@@ -99,13 +100,19 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
     }
   }
 
-  const spinner = <Spinner size={12} thickness={2} style={{ display: 'inline-block', marginRight: 6, verticalAlign: -2 }} />
-  const label = (v: View) => (
-    <>
-      {transitioning && current === v && spinner}
-      {t(`session.terminal.switch.${v}`)}
-    </>
-  )
+  const label = (v: View) => {
+    const spin = transitioning && current === v
+    const text = t(`session.terminal.switch.${v}`)
+    if (!phone) return <>{spin && <Spinner size={12} thickness={2} style={{ display: 'inline-block', marginRight: 6, verticalAlign: -2 }} />}{text}</>
+    // 폰은 제목과 한 줄을 나눠 쓰므로 아이콘만 보인다. 이름은 낭독기에 남긴다.
+    const Icon = v === 'chat' ? MessageSquare : SquareTerminal
+    return (
+      <span className="inline-flex align-middle">
+        {spin ? <Spinner size={15} thickness={2} /> : <Icon size={17} aria-hidden />}
+        <span className="sr-only">{text}</span>
+      </span>
+    )
+  }
   const height = phone ? 32 : placement === 'island' ? 28 : 24
   return (
     <span
@@ -121,7 +128,8 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
         value={current}
         onChange={askChange}
         itemHeight={height}
-        itemMinWidth={phone || placement === 'island' ? 56 : 52}
+        itemMinWidth={phone ? 40 : placement === 'island' ? 56 : 52}
+        itemPadding={phone ? '0' : undefined}
         items={[
           { value: 'chat', label: label('chat'), disabled: busy },
           {

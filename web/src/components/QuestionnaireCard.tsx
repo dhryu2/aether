@@ -164,7 +164,7 @@ export function QuestionnaireCard({
   const narrow = useStore().isNarrow
   const [drafts, setDrafts] = useState<Drafts>(() => memory.get(id)?.drafts ?? initialDrafts(questions))
   const [expanded, setExpanded] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState<'send' | 'skip' | null>(null)
   const [failed, setFailed] = useState(false)
   // 서버 사건이 오기 전에 보내기가 성공했으면 읽기 전용으로 먼저 바꾼다. 되돌리기로 다시 열리면 푼다.
   const [sentOk, setSentOk] = useState(false)
@@ -211,20 +211,20 @@ export function QuestionnaireCard({
     const answers = buildAnswers(questions, drafts)
     const sent = answerMessageId(memory.get(id)?.sent, answers, () => crypto.randomUUID())
     memory.set(id, { drafts, sent })
-    setBusy(true)
+    setBusy('send')
     setFailed(false)
     const ok = await actions.sendQuestionnaireAnswer(sessionId, id, answers, sent.id)
-    setBusy(false)
+    setBusy(null)
     if (ok) setSentOk(true)
     else setFailed(true)
   }
 
   async function skip() {
     if (busy || readOnly) return
-    setBusy(true)
+    setBusy('skip')
     setFailed(false)
     const ok = await actions.skipQuestionnaire(sessionId, id)
-    setBusy(false)
+    setBusy(null)
     if (ok) setSkipOk(true)
     else setFailed(true)
   }
@@ -252,7 +252,7 @@ export function QuestionnaireCard({
       clearQnSnapshot(id)
       return
     }
-    setQnSnapshot(id, { done: view.answered, total: view.total, statusText, asIs: view.asIs, busy, failed, submit: stableSubmit, scrollToCard })
+    setQnSnapshot(id, { done: view.answered, total: view.total, statusText, asIs: view.asIs, busy: busy === 'send', failed, submit: stableSubmit, scrollToCard })
   }, [readOnly, id, view.answered, view.total, statusText, view.asIs, busy, failed, stableSubmit, scrollToCard])
   useEffect(() => () => clearQnSnapshot(id), [id])
   useReportQnFooter(id, footerRef, !readOnly)
@@ -285,10 +285,10 @@ export function QuestionnaireCard({
                 </span>
                 {!hideAnswers && (
                   <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, marginTop: 2 }}>
-                    <span style={{ fontSize: 14, color: row.status === 'needed' ? C.label3 : C.label2, overflowWrap: 'anywhere' }}>
-                      {/* 펼친 동안은 아래 입력란이 답을 보여 주므로 같은 글을 위에 또 그리지 않는다(길어지면 입력란이 밀려 내려간다). */}
-                      {open || (row.status === 'needed' && !readOnly) ? '' : answerText}
-                    </span>
+                    {/* 펼친 동안은 아래 입력란이 답을 보여 주므로 같은 글을 위에 또 그리지 않는다(길어지면 입력란이 밀려 내려간다). */}
+                    {!open && (row.status !== 'needed' || readOnly) && (
+                      <span style={{ fontSize: 14, color: row.status === 'needed' ? C.label3 : C.label2, overflowWrap: 'anywhere' }}>{answerText}</span>
+                    )}
                     {showTag && (
                       <span style={{ fontSize: 12.5, fontWeight: 600, color: TAG_COLOR[row.status] }}>{t(TAG_KEY[row.status])}</span>
                     )}
@@ -376,7 +376,8 @@ export function QuestionnaireCard({
               height={narrow ? 48 : 44}
               paddingX={20}
               fontSize={15}
-              disabled={busy}
+              busy={busy === 'skip'}
+              disabled={!!busy}
               onClick={skip}
             >
               {t('session.questionnaire.skip')}
@@ -386,15 +387,11 @@ export function QuestionnaireCard({
               height={narrow ? 48 : 44}
               paddingX={20}
               fontSize={15}
-              disabled={busy}
-              aria-busy={busy}
+              busy={busy === 'send'}
+              disabled={!!busy}
               onClick={submit}
             >
-              {busy
-                ? t('session.questionnaire.sending')
-                : view.asIs
-                  ? t('session.questionnaire.sendAsIs')
-                  : t('session.questionnaire.sendRecommended')}
+              {view.asIs ? t('session.questionnaire.sendAsIs') : t('session.questionnaire.sendRecommended')}
             </Button>
           </div>
         </div>

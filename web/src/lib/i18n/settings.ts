@@ -34,6 +34,7 @@ export const settings: Dict = {
     ko: '일정 시간 사용하지 않은 세션의 프로세스를 내려 메모리를 절약해요. 대화는 그대로 유지되며, 다음 메시지를 보내면 자동으로 다시 시작돼요.',
     en: 'Stops the process of idle sessions to save memory. The conversation stays, and it wakes on your next message.',
   },
+  'settings.idleSleep.unavailable': { ko: '지금은 바꿀 수 없어요. 서버 연결을 확인해 주세요.', en: 'This can’t be changed right now. Check the server connection.' },
   'settings.idleSleep.minutes': { ko: '{n}분', en: '{n} min' },
   'settings.idleSleep.off': { ko: '끄기', en: 'Off' },
 
@@ -206,7 +207,6 @@ export const settings: Dict = {
   'settings.cred.keyLabel': { ko: 'API 키', en: 'API key' },
   'settings.cred.keyHint': { ko: 'API 키 붙여 넣기', en: 'Paste API key' },
   'settings.cred.save': { ko: '저장', en: 'Save' },
-  'settings.cred.saving': { ko: '저장 중', en: 'Saving' },
   'settings.cred.replace': { ko: '바꾸기', en: 'Replace' },
   'settings.cred.cancel': { ko: '취소', en: 'Cancel' },
   'settings.cred.delete': { ko: '삭제', en: 'Delete' },
@@ -242,7 +242,6 @@ export const settings: Dict = {
   'settings.backup.listTitle': { ko: '저장된 백업', en: 'Saved backups' },
   'settings.backup.count': { ko: '{n}개', en: '{n}' },
   'settings.backup.create': { ko: '지금 백업', en: 'Back up now' },
-  'settings.backup.creating': { ko: '백업 중…', en: 'Backing up…' },
   'settings.backup.created': { ko: '백업했어요.', en: 'Backup created.' },
   'settings.backup.createFailed': { ko: '백업하지 못했어요. 서버 로그를 확인해 주세요.', en: 'Could not back up. Check the server log.' },
   'settings.backup.busy': { ko: '이미 백업이 진행 중이에요. 잠시 뒤에 다시 눌러 주세요.', en: 'A backup is already running. Try again shortly.' },
@@ -274,7 +273,6 @@ export const settings: Dict = {
   'settings.password.next': { ko: '새 비밀번호', en: 'New password' },
   'settings.password.confirm': { ko: '새 비밀번호 확인', en: 'Confirm new password' },
   'settings.password.submit': { ko: '비밀번호 변경', en: 'Change password' },
-  'settings.password.busy': { ko: '변경 중', en: 'Changing' },
   'settings.password.done': { ko: '비밀번호를 변경했어요.', en: 'Password changed.' },
   'settings.password.note': {
     ko: '8자 이상. 바꾸면 다른 기기는 다시 로그인해야 하고, 등록한 패스키도 모두 삭제돼요.',

@@ -244,7 +244,7 @@ export function SetupScreen() {
   const isLast = step === SETUP_STEP_COUNT
   // 누르는 순간 칸의 초점이 빠져 오류 줄이 사라지면 버튼이 밀려 클릭이 빗나간다. 칸 검사는 버튼 동작에서 어차피 다시 한다.
   const keepFocus = (e: React.MouseEvent) => e.preventDefault()
-  const small = { ...plainButton, minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 4px', fontSize: 14, color: C.tint } as const
+  const small = { ...plainButton, minHeight: 44, display: 'inline-flex', alignItems: 'center', gap: 6, padding: '0 4px', marginLeft: -4, fontSize: 14, color: C.tint } as const
 
   return shell(
     <form onSubmit={onSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -388,11 +388,11 @@ export function SetupScreen() {
           </div>
           <label htmlFor={ids.terms} style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: 44, fontSize: 15, color: C.label, cursor: 'pointer' }}>
             <input
-              id={ids.terms} type="checkbox" checked={v.terms} className="setup-check"
+              id={ids.terms} type="checkbox" checked={v.terms} className="check"
               aria-invalid={errOf('terms') ? true : undefined} aria-describedby={errOf('terms') ? `${ids.terms}-err` : undefined}
               onChange={(e) => set('terms', e.target.checked)}
               onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }} // 체크박스의 Enter로 저장되지 않게 한다
-              style={{ width: 22, height: 22, margin: 0, flexShrink: 0, accentColor: 'var(--c-tint-fill)' }}
+              style={{ width: 22, height: 22 }}
             />
             {t('setup.terms.agree')}
           </label>
@@ -405,10 +405,10 @@ export function SetupScreen() {
         {step > 1 && (
           <Button type="button" tone="gray" height={h} paddingX={22} fontSize={15} onMouseDown={keepFocus} onClick={() => moveStep((step - 1) as SetupStep)}>{t('setup.back')}</Button>
         )}
-        <Button type="submit" tone="primary" grow height={h} fontSize={15} disabled={busy} looksDisabled={isLast && !v.terms} className="setup-submit" onMouseDown={keepFocus} data-setup-submit={isLast ? '' : undefined} data-setup-next={isLast ? undefined : ''}
+        <Button type="submit" tone="primary" grow height={h} fontSize={15} busy={busy} looksDisabled={isLast && !v.terms} className="setup-submit" onMouseDown={keepFocus} data-setup-submit={isLast ? '' : undefined} data-setup-next={isLast ? undefined : ''}
           onClick={(e) => { if (e.detail > 1) e.preventDefault() }} // 더블클릭의 두 번째 클릭으로 다음 단계까지 넘어가거나 저장되지 않게 한다
         >
-          {isLast ? (busy ? t('setup.submitBusy') : t('setup.submit')) : t('setup.next')}
+          {t(isLast ? 'setup.submit' : 'setup.next')}
         </Button>
       </div>
     </form>,

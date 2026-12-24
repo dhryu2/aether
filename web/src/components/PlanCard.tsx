@@ -7,6 +7,7 @@ import { useT } from '../lib/i18n'
 import { C, R } from '../design/tokens'
 import { Button } from './ui'
 import { ActionCard, ActionCardActions, ActionCardFooter, ActionCardHeader, ActionCardTitle } from './stream/ActionCard'
+import { useDecision } from './stream/useDecision'
 import { Markdown } from './Markdown'
 import { onCopyMenu } from './contextMenuFor'
 
@@ -14,6 +15,7 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
   const t = useT()
   const narrow = useStore().isNarrow
   const pending = !resolved
+  const { sent, btn } = useDecision<'approve' | 'revise' | 'cancel'>()
   const [reviseOpen, setReviseOpen] = useState(false)
   const [note, setNote] = useState('')
 
@@ -45,13 +47,13 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
       {pending && !reviseOpen && (
         // 채운 버튼은 승인 하나뿐이다. 취소·수정 요청은 회색.
         <ActionCardActions narrow={narrow}>
-          <Button tone="gray" height={narrow ? 46 : 44} paddingX={narrow ? 0 : 18} fontSize={14} style={narrow ? { flex: 1 } : undefined} onClick={() => actions.resolvePlan(req.id, 'cancel')}>
+          <Button tone="gray" height={narrow ? 46 : 44} paddingX={narrow ? 0 : 18} fontSize={14} style={narrow ? { flex: 1 } : undefined} {...btn('cancel', () => actions.resolvePlan(req.id, 'cancel'))}>
             {t('session.plan.cancel')}
           </Button>
-          <Button tone="gray" height={narrow ? 46 : 44} paddingX={narrow ? 0 : 18} fontSize={14} style={narrow ? { flex: 1 } : undefined} onClick={() => setReviseOpen(true)}>
+          <Button tone="gray" height={narrow ? 46 : 44} paddingX={narrow ? 0 : 18} fontSize={14} style={narrow ? { flex: 1 } : undefined} disabled={!!sent} onClick={() => setReviseOpen(true)}>
             {t('session.plan.revise')}
           </Button>
-          <Button tone="primary" height={narrow ? 46 : 44} paddingX={narrow ? 0 : 22} fontSize={14} style={narrow ? { flex: 1.4 } : undefined} onClick={() => actions.resolvePlan(req.id, 'approve')}>
+          <Button tone="primary" height={narrow ? 46 : 44} paddingX={narrow ? 0 : 22} fontSize={14} style={narrow ? { flex: 1.4 } : undefined} {...btn('approve', () => actions.resolvePlan(req.id, 'approve'))}>
             {t('session.plan.approve')}
           </Button>
         </ActionCardActions>
@@ -78,7 +80,7 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
             }}
           />
           <ActionCardActions narrow={narrow}>
-            <Button tone="gray" height={44} paddingX={narrow ? 0 : 18} fontSize={14} style={narrow ? { flex: 1 } : undefined} onClick={() => setReviseOpen(false)}>
+            <Button tone="gray" height={44} paddingX={narrow ? 0 : 18} fontSize={14} style={narrow ? { flex: 1 } : undefined} disabled={!!sent} onClick={() => setReviseOpen(false)}>
               {t('common.close')}
             </Button>
             <Button
@@ -87,8 +89,7 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
               paddingX={narrow ? 0 : 22}
               fontSize={14}
               style={narrow ? { flex: 1.4 } : undefined}
-              disabled={!note.trim()}
-              onClick={() => actions.resolvePlan(req.id, 'revise', note.trim())}
+              {...btn('revise', () => actions.resolvePlan(req.id, 'revise', note.trim()), !note.trim())}
             >
               {t('session.plan.reviseSend')}
             </Button>

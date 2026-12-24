@@ -43,7 +43,6 @@ export const session: Dict = {
     ko: '이 서비스로 세션을 한 번 시작하면 선택 가능한 모델이 여기에 표시돼요.',
     en: 'Models you can choose appear here after you start a session with this service once.',
   },
-  'session.newSession.creating': { ko: '생성 중', en: 'Creating' },
   'session.newSession.start': { ko: '세션 시작', en: 'Start work' },
   'session.newSession.safety': { ko: '안전', en: 'Safety' },
 
@@ -263,7 +262,6 @@ export const session: Dict = {
   'session.questionnaire.skipped': { ko: '건너뜀', en: 'No answer' },
   'session.questionnaire.sendRecommended': { ko: '보내기', en: 'Send' },
   'session.questionnaire.sendAsIs': { ko: '이대로 보내기', en: 'Send as is' },
-  'session.questionnaire.sending': { ko: '보내는 중…', en: 'Sending…' },
   'session.questionnaire.allRecommended': { ko: '모두 추천대로', en: 'All as suggested' },
   'session.questionnaire.changedCount': { ko: '{n}개 변경', en: '{n} changed' },
   'session.questionnaire.unansweredCount': { ko: '{n}개 건너뜀', en: '{n} unanswered' },

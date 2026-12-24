@@ -24,7 +24,7 @@ export function TodoLeftover({ sessionId }: { sessionId: string }) {
       aria-label={title}
       data-todo-leftover={left}
       className="msg-in flex flex-col self-start"
-      style={{ gap: 8, maxWidth: '88%', padding: '10px 12px', background: C.fill, border: `0.5px solid ${C.sep}`, borderRadius: 12 }}
+      style={{ gap: 8, maxWidth: '88%', padding: '10px 12px', background: C.cell, border: `0.5px solid ${C.sep}`, borderRadius: 12 }}
     >
       <div className="flex items-center" style={{ gap: 6, fontSize: 13, fontWeight: 600, color: C.label }}>
         <ListTodo size={14} aria-hidden style={{ color: C.label2 }} />

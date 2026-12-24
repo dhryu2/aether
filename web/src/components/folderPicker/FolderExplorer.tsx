@@ -424,7 +424,8 @@ export function FolderExplorer({
   const area = placesScreen ? (
     <div ref={scrollRef} style={{ height: 'min(64vh, 560px)', overflowY: 'auto' }}>{sidebar}</div>
   ) : narrow ? (
-    <div ref={scrollRef} style={{ height: 'min(64vh, 560px)', overflowY: 'auto' }}>
+    // 위에 찾기 줄(44+간격 12)이 하나 더 있는 만큼 줄여, 아래의 고른 폴더 줄이 버튼 뒤로 밀리지 않게 한다.
+    <div ref={scrollRef} style={{ height: 'calc(min(64vh, 560px) - 56px)', overflowY: 'auto' }}>
       <Group>{listbox}</Group>
     </div>
   ) : (
@@ -468,8 +469,9 @@ export function FolderExplorer({
       </div>
       <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, padding: '0 4px' }}>
         <span style={{ flexShrink: 0, fontSize: 13, fontWeight: 600, color: C.label2 }}>{t('session.folderPicker.target')}</span>
-        <span data-folder-target="" title={target ?? undefined} onContextMenu={onCopyMenu(target, t('menu.copyPath'))} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontFamily: FONT.mono, fontSize: 13, color: C.label2 }}>
-          {target ?? '—'}
+        <span data-folder-target="" title={target ?? undefined} onContextMenu={onCopyMenu(target, t('menu.copyPath'))} style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', direction: 'rtl', textAlign: 'left', fontFamily: FONT.mono, fontSize: 13, color: C.label2 }}>
+          {/* 고른 폴더 이름은 경로 끝에 있으므로 넘치면 앞을 줄인다. */}
+          <bdi dir="ltr">{target ?? '—'}</bdi>
         </span>
       </div>
     </div>

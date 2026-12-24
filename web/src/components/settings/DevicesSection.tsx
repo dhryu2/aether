@@ -8,8 +8,8 @@ import { fmtMonthDay, relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { actions } from '../../lib/store'
 import { C } from '../../design/tokens'
-import { Button, Notice, NOTICE_TONE } from '../ui'
-import { Group, GroupNote, GroupTitle, Sep, SkeletonRows } from './parts'
+import { Button } from '../ui'
+import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
 type View = { phase: 'loading' } | { phase: 'hidden' } | { phase: 'failed' } | { phase: 'ready'; devices: AuthDevice[] }
@@ -41,10 +41,7 @@ export function DevicesSection() {
     return (
       <section style={{ marginTop: 24 }}>
         <GroupTitle>{t('settings.devices.title')}</GroupTitle>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8, alignItems: 'flex-start' }}>
-          <Notice {...NOTICE_TONE.warn} fontSize={13} style={{ alignSelf: 'stretch' }}>{t('settings.devices.failed')}</Notice>
-          <Button height={44} onClick={() => { setView({ phase: 'loading' }); setAttempt((n) => n + 1) }}>{t('settings.devices.retry')}</Button>
-        </div>
+        <LoadFailed text={t('settings.devices.failed')} retryLabel={t('settings.devices.retry')} onRetry={() => { setView({ phase: 'loading' }); setAttempt((n) => n + 1) }} />
       </section>
     )
   }

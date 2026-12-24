@@ -9,7 +9,7 @@ import { swallowEnter } from '../../lib/questionnaire'
 import { usePasskeyAvailable } from '../../lib/usePasskeyAvailable'
 import { getPasskey, isPasskeyCancel } from '../../lib/webauthn'
 import { C, Z } from '../../design/tokens'
-import { Button, IconSwap, ModalCard, ModalShell, Spinner } from '../ui'
+import { Button, ModalCard, ModalShell } from '../ui'
 import { useModalFrame } from '../ui/useModalFrame'
 import { fieldStyle } from '../newSession/fieldStyle'
 
@@ -104,10 +104,10 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
           style={{ ...fieldStyle(), height: 44, padding: '0 16px', marginTop: 6 }}
         />
       </label>
-      {error && <p id={errId} role="alert" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.4, color: C.del }}>{error}</p>}
+      {error && <p id={errId} role="alert" className="setup-reveal" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.4, color: C.del }}>{error}</p>}
       {passkeyOk && (
-        <Button type="button" tone="tintSoft" fullWidth height={44} fontSize={15} disabled={!!busy} style={{ marginTop: 14 }} onClick={() => void submitPasskey()}>
-          <IconSwap on={busy === 'passkey'} off={<KeyRound size={16} />}><Spinner size={16} thickness={2} color={C.tint} /></IconSwap>
+        <Button type="button" tone="tintSoft" fullWidth height={44} fontSize={15} disabled={!!busy} busy={busy === 'passkey'} style={{ marginTop: 14 }} onClick={() => void submitPasskey()}>
+          <KeyRound size={16} />
           {t('reauth.passkeyConfirm')}
         </Button>
       )}

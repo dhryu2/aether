@@ -174,13 +174,13 @@ export function SessionStatus() {
           <div style={heading}>{t('session.status.accountTitle')}</div>
           <IconButton
             label={t('common.refresh')}
-            size={narrow ? 44 : 28}
+            size={narrow ? 30 : 28}
             className={narrow ? 'hit-44' : undefined}
             disabled={refreshing}
             onClick={() => { void loadAccount(true); void loadSession() }}
             style={{ background: C.fill, color: C.label2 }}
           >
-            <RefreshCw size={narrow ? 16 : 14} />
+            <RefreshCw size={14} className={refreshing ? 'spin' : undefined} />
           </IconButton>
         </div>
         {accountLoading && (

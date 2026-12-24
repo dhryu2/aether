@@ -53,10 +53,11 @@ function IdleSleepRow() {
   const t = useT()
   const narrow = useNarrow()
   const [cfg, setCfg] = useState<{ minutes: number; choices: number[] } | undefined>(undefined) // undefined=불러오는 중이거나 실패
+  const [failed, setFailed] = useState(false)
   const [saving, setSaving] = useState(false)
   useEffect(() => {
     let alive = true
-    api.getIdleSleep().then((v) => alive && setCfg(v), () => {})
+    api.getIdleSleep().then((v) => alive && setCfg(v), () => alive && setFailed(true))
     return () => { alive = false }
   }, [])
   const save = (next: string) => {
@@ -88,12 +89,12 @@ function IdleSleepRow() {
             value={String(cfg?.minutes ?? '')}
             onChange={save}
             itemPadding={pad}
-            itemHeight={narrow ? 44 : 28}
+            itemHeight={narrow ? 34 : 28}
             itemMinWidth={narrow ? 44 : undefined}
           />
         </div>
       </Group>
-      <GroupNote>{t('settings.idleSleep.note')}</GroupNote>
+      <GroupNote>{t(failed ? 'settings.idleSleep.unavailable' : 'settings.idleSleep.note')}</GroupNote>
     </div>
   )
 }
@@ -104,7 +105,7 @@ export function GeneralSection({ hideTitle }: { hideTitle?: boolean }) {
   const theme = useThemePref()
   const narrow = useNarrow()
   const pad = narrow ? '0 12px' : '0 10px'
-  const itemHeight = narrow ? 44 : 28
+  const itemHeight = narrow ? 34 : 28
   return (
     <section>
       {!hideTitle && <GroupTitle>{t('settings.section.general')}</GroupTitle>}
@@ -137,6 +138,16 @@ export function GeneralSection({ hideTitle }: { hideTitle?: boolean }) {
           />
         </div>
         <Sep />
+        <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: 'pointer' }}>
+          <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.limitWarning.title')}</span>
+          <Switch
+            className={narrow ? 'hit-44' : undefined}
+            on={s.limitWarning}
+            label={t('settings.limitWarning.title')}
+            onChange={() => actions.setLimitWarning(!s.limitWarning)}
+          />
+        </label>
+        <Sep />
         <div
           style={{
             display: 'flex',
@@ -159,16 +170,6 @@ export function GeneralSection({ hideTitle }: { hideTitle?: boolean }) {
             itemMinWidth={narrow ? 44 : undefined}
           />
         </div>
-        <Sep />
-        <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: 'pointer' }}>
-          <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.limitWarning.title')}</span>
-          <Switch
-            className={narrow ? 'hit-44' : undefined}
-            on={s.limitWarning}
-            label={t('settings.limitWarning.title')}
-            onChange={() => actions.setLimitWarning(!s.limitWarning)}
-          />
-        </label>
       </Group>
       <GroupNote>{t('settings.view.note')}</GroupNote>
       <IdleSleepRow />
@@ -218,8 +219,9 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
           />
         </label>
         <Sep />
-        <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px' }}>
-          <span style={{ flexShrink: 0, width: narrow ? 90 : 110, fontSize: 15, color: C.label }}>{t('settings.autoResume.text')}</span>
+        {/* 폰에서는 이름 옆에 두면 기본 문장도 잘려서 아래 줄 전체를 내준다. */}
+        <label style={{ display: 'flex', flexDirection: narrow ? 'column' : 'row', alignItems: narrow ? 'stretch' : 'center', gap: narrow ? 8 : 12, minHeight: rowMin(narrow), padding: narrow ? '12px 16px' : '0 16px' }}>
+          <span style={{ flexShrink: 0, width: narrow ? undefined : 110, fontSize: 15, color: C.label }}>{t('settings.autoResume.text')}</span>
           <input
             type="text"
             className="group-field"
@@ -229,7 +231,7 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
             onChange={(e) => setText(e.target.value)}
             onBlur={() => cfg && text.trim() !== cfg.text && void save({ text: text.trim() })}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-            style={{ flex: 1, minWidth: 0, height: 36, boxSizing: 'border-box', padding: '0 10px', border: `1px solid ${C.sep}`, borderRadius: R.field, background: C.cell2, fontSize: 15, fontFamily: 'inherit', color: C.label, textAlign: 'right' }}
+            style={{ flex: narrow ? 'none' : 1, minWidth: 0, height: narrow ? 44 : 36, boxSizing: 'border-box', padding: '0 12px', border: `1px solid ${C.sep}`, borderRadius: R.field, background: C.cell2, fontSize: 15, fontFamily: 'inherit', color: C.label, textAlign: narrow ? 'left' : 'right' }}
           />
         </label>
       </Group>

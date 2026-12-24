@@ -1,7 +1,7 @@
 // 우클릭 메뉴를 실제 브라우저로 누르는 시험. 이벤트 전파와 겹침 순서는 함수 시험으로 잡을 수 없다.
 import { expect, test, type Page, type TestInfo } from '@playwright/test'
-import { readFileSync } from 'node:fs'
 import { SLOW_MS } from '../fakeProvider'
+import { openProject, workDir } from '../helpers'
 
 const menu = (page: Page) => page.locator('[data-context-menu]')
 const item = (page: Page, name: string | RegExp) => menu(page).getByRole('menuitem', { name })
@@ -9,17 +9,9 @@ const item = (page: Page, name: string | RegExp) => menu(page).getByRole('menuit
 const card = (page: Page, title: string) => page.locator('aside .session-row').filter({ hasText: title }).first()
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText())
 
-// 프로젝트 묶음은 접힌 채 시작한다. 펼친 상태는 저장되므로 접혀 있을 때만 누른다.
-async function openProject(page: Page) {
-  const head = page.getByRole('button', { name: /^notes/ })
-  await expect(head).toBeVisible()
-  if (await head.getAttribute('aria-expanded') === 'false') await head.click()
-}
-
 // 새 세션 창은 flows 시험의 몫이다. 여기서는 API로 만들고 카드를 눌러 연다.
 async function createWork(page: Page, name: string) {
-  const { workDir } = JSON.parse(readFileSync(new URL('../.runtime/state.json', import.meta.url), 'utf8'))
-  const res = await page.request.post('/api/sessions', { data: { cwd: `${workDir}/notes`, provider: 'e2e', name } })
+  const res = await page.request.post('/api/sessions', { data: { cwd: `${workDir()}/notes`, provider: 'e2e', name } })
   expect(res.ok()).toBe(true)
   await page.reload()
   await openProject(page)
@@ -136,7 +128,7 @@ test('창 위의 메뉴는 Esc와 막 누르기에 메뉴만 닫힌다', async (
   await openApp(page)
   await createWork(page, '창-위')
   await page.getByRole('button', { name: '설정', exact: true }).click()
-  const dialog = page.locator('[data-window="settings"]')
+  const dialog = page.locator('[data-window="settings"]').first()
   await expect(dialog).toBeVisible()
   await dialog.getByRole('tab', { name: '서버 정보' }).click()
   const version = dialog.getByText('버전', { exact: true }).first()
@@ -178,7 +170,7 @@ test('답변, 코드 블록, 복사 단추의 메뉴와 복사', async ({ page }
 
   // 답변 본문.
   await answer.locator('strong').click({ button: 'right' })
-  await item(page, '보통 글로 복사').click()
+  await item(page, '일반 텍스트로 복사').click()
   await expect.poll(() => clipboard(page)).not.toContain('**')
 
   // 복사 단추는 바로 복사하지 않고 메뉴를 연다.
@@ -260,15 +252,19 @@ test('화살표로 움직이고 메뉴 키로 열면 첫 항목에 초점이 간
   expect(second).not.toBe(first)
   await page.keyboard.press('Escape')
 
-  await card(page, '키보드').focus()
-  await card(page, '키보드').dispatchEvent('contextmenu', { button: 0, clientX: 0, clientY: 0, bubbles: true, cancelable: true })
+  // 초점을 받는 것은 카드 안의 버튼이다.
+  const open = card(page, '키보드').getByRole('button').first()
+  await open.focus()
+  await open.evaluate((el) => el.dispatchEvent(new MouseEvent('contextmenu', { clientX: 0, clientY: 0, bubbles: true, cancelable: true })))
   await expect(menu(page)).toBeVisible()
   const pos = (await menu(page).boundingBox())!
   const row = (await card(page, '키보드').boundingBox())!
-  expect(Math.abs(pos.y - row.y)).toBeLessThan(row.height)
+  // 메뉴가 길면 화면 안으로 밀려 올라간다. 그래도 카드와 같은 높이에 걸쳐 있어야 한다.
+  expect(pos.y).toBeLessThan(row.y + row.height)
+  expect(pos.y + pos.height).toBeGreaterThan(row.y)
   expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('menuitem')
   await page.keyboard.press('Escape')
-  await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('session-row'))).toBe(true)
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('.session-row'))).toBe(true)
 })
 
 test('칸 머리는 칸 메뉴를 연다', async ({ page }, info) => {
@@ -294,7 +290,7 @@ test('칸 머리는 칸 메뉴를 연다', async ({ page }, info) => {
 test('터치 기기에서는 앱 메뉴가 뜨지 않는다', async ({ page }, info) => {
   test.skip(info.project.name !== 'mobile', '터치 기기에서만')
   await page.goto('/')
-  await page.waitForLoadState('networkidle').catch(() => {})
+  await expect(page.locator('[data-mobile-tabbar]')).toBeVisible()
   await page.locator('body').dispatchEvent('contextmenu', { bubbles: true, cancelable: true })
   const row = page.locator('.session-row').first()
   if (await row.count()) await row.dispatchEvent('contextmenu', { bubbles: true, cancelable: true })

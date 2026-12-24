@@ -2,6 +2,7 @@
 // 이름·첨부·검색·설정·다크 모드·브리프·옛 글·키보드는 데스크톱만.
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { SLOW_MS } from '../fakeProvider'
+import { chooseNotes, openProject } from '../helpers'
 
 // 멈추기 시험이 답을 기다리는 시간. SLOW 답은 SLOW_MS 뒤에 나오므로, 그보다 짧게 보면
 // 답이 아직 없을 뿐인데 개수 0이 바로 통과한다.
@@ -19,22 +20,7 @@ async function openApp(page: Page) {
 }
 
 async function openNewWork(page: Page) {
-  // 화면 밖 요소도 Playwright는 보인다고 친다. 폭으로 폰과 넓은 화면을 가른다.
-  const narrow = (page.viewportSize()?.width ?? 1280) < 760
-  if (narrow) {
-    const drawer = page.locator('[data-drawer-open="1"]')
-    const newer = drawer.getByRole('button', { name: '새 세션' })
-    // 여는 클릭이 뒷막에 닿으면 서랍이 바로 닫힌다. 새 작업 단추가 화면 안에 남을 때까지 다시 연다.
-    await expect(async () => {
-      if ((await drawer.count()) === 0) {
-        await page.getByRole('button', { name: '세션 목록 열기' }).click({ timeout: 3_000 })
-      }
-      await expect(newer).toBeInViewport({ timeout: 1_000 })
-    }).toPass({ timeout: 15_000 })
-    await newer.click()
-  } else {
-    await page.locator('aside [data-session-opt="new-work"]').click()
-  }
+  await page.locator('[data-session-opt="new-work"]:visible').first().click()
   await expect(page.locator('[data-modal="new-session"]')).toBeVisible()
 }
 
@@ -43,10 +29,7 @@ async function createWork(page: Page, opts: { name: string }) {
   await openNewWork(page)
   const modal = page.locator('[data-modal="new-session"]')
   await modal.getByLabel('이름').fill(opts.name)
-  await expect(modal.locator('[data-folder-browse]')).toBeEnabled()
-  await modal.locator('[data-folder-browse]').click()
-  await modal.locator('[data-folder-entry="notes"]').click()
-  await modal.locator('[data-folder-choose]').click()
+  await chooseNotes(modal)
   await expect(modal.getByRole('radio', { name: 'notes' })).toHaveAttribute('aria-checked', 'true')
   const provider = modal.locator('[data-provider-id="e2e"]')
   await provider.click()
@@ -57,16 +40,13 @@ async function createWork(page: Page, opts: { name: string }) {
   await expect(composer.or(alert)).toBeVisible()
   if (await alert.isVisible()) throw new Error(await alert.innerText())
   await expect(modal).toBeHidden()
-  // 세션을 고르면 서랍이 닫힌다. 아직 열려 있을 때만 닫기 버튼을 누른다.
-  const openDrawer = page.locator('[data-drawer-open="1"]')
-  if ((await openDrawer.count()) > 0) {
-    await openDrawer.getByRole('button', { name: '세션 목록 닫기' }).click()
-    await expect(page.locator('[data-drawer-open="0"]')).toBeVisible()
-  }
+  if ((page.viewportSize()?.width ?? 1280) >= 760) await openProject(page)
 }
 
 async function send(page: Page, text: string) {
   const box = page.getByPlaceholder(/메시지를 입력/)
+  // 화면이 밀려 들어오는 동안에는 입력칸이 초점을 받지 않는다. 누를 수 있을 때까지 기다린 뒤 적는다.
+  await box.click()
   await box.fill(text)
   await page.getByRole('button', { name: '전송', exact: true }).click()
 }
@@ -94,7 +74,8 @@ async function focusByTab(page: Page, target: Locator) {
   await page.evaluate(() => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
   })
-  for (let i = 0; i < 50; i++) {
+  // 앞 시험이 만든 세션 줄마다 누를 것이 셋이라, 목록을 지나 대화까지 가려면 넉넉해야 한다.
+  for (let i = 0; i < 150; i++) {
     const focused = await target.evaluate((el) => el === document.activeElement).catch(() => false)
     if (focused) return
     await page.keyboard.press('Tab')
@@ -234,7 +215,8 @@ test('실행 중 멈추기 단추가 답을 막는다', async ({ page }) => {
 })
 
 test('새로고침 뒤 대화가 남고 이어서 보낼 수 있다', async ({ page }) => {
-  await createWork(page, { name: `e2e-reload-${Date.now().toString(36)}` })
+  const name = `e2e-reload-${Date.now().toString(36)}`
+  await createWork(page, { name })
   const first = `e2e-restore-a-${Date.now().toString(36)}`
   await send(page, first)
   await expectAssistant(page, first)
@@ -248,6 +230,12 @@ test('새로고침 뒤 대화가 남고 이어서 보낼 수 있다', async ({ p
       return loading + reconnecting
     })
     .toBe(0)
+  // 폰은 새로고침하면 목록에서 시작한다.
+  const back = page.locator('[data-session-id]').filter({ hasText: name }).first()
+  if ((page.viewportSize()?.width ?? 1280) < 760) {
+    await openProject(page)
+    await back.click()
+  }
   await expect(page.locator('.bubble-user').filter({ hasText: first })).toBeVisible()
   await expectAssistant(page, first)
   const second = `e2e-restore-b-${Date.now().toString(36)}`
@@ -289,7 +277,7 @@ test('세션 이름을 바꾸고 지운다', async ({ page }, info) => {
   await page.getByRole('menuitem', { name: '세션 삭제' }).click()
   const dialog = page.locator('[data-window="delete"]')
   await expect(dialog).toContainText(next)
-  await dialog.getByRole('button', { name: '삭제', exact: true }).click()
+  await dialog.getByRole('button', { name: '완전 삭제' }).click()
   await expect(side.locator('[data-session-id]').filter({ hasText: next })).toHaveCount(0)
 })
 
@@ -297,7 +285,7 @@ test('첨부 파일을 보내면 말풍선에 남는다', async ({ page }, info)
   desktopOnly(info)
   await createWork(page, { name: `e2e-file-${Date.now().toString(36)}` })
   const marker = `e2efile${Date.now().toString(36)}`
-  await page.getByRole('button', { name: '첨부와 코드 상자' }).click()
+  await page.getByRole('button', { name: '첨부 메뉴' }).click()
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
     page.getByRole('menuitem', { name: '파일 첨부' }).click(),
@@ -310,9 +298,9 @@ test('첨부 파일을 보내면 말풍선에 남는다', async ({ page }, info)
   await expect(page.getByText('e2e-memo.txt').first()).toBeVisible()
   await page.getByPlaceholder(/메시지를 입력/).fill('첨부 확인')
   await page.getByRole('button', { name: '전송', exact: true }).click()
-  const mine = page.locator('.bubble-user').filter({ hasText: '첨부: e2e-memo.txt' })
-  await expect(mine).toBeVisible()
-  await expect(mine).toContainText(marker)
+  // 첨부는 말풍선 위의 칩으로 남는다.
+  await expect(page.locator('.bubble-user').filter({ hasText: '첨부 확인' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^e2e-memo\.txt/ })).toBeVisible()
   await expectAssistant(page, marker)
 })
 
@@ -332,7 +320,7 @@ test('검색 화면에서 작업과 지난 말을 찾는다', async ({ page }, i
   await side.getByRole('button', { name: '지난 대화 검색' }).click()
   const palette = page.getByRole('dialog', { name: '지난 대화 검색' })
   await expect(palette).toBeVisible()
-  await palette.getByPlaceholder('지난 대화, 명령, 실행 결과 찾기').fill(marker)
+  await palette.getByPlaceholder('지난 대화 찾기').fill(marker)
   await expect(palette.getByText(marker).first()).toBeVisible()
 })
 
@@ -341,13 +329,14 @@ test('설정 화면에서 언어를 바꿀 수 있다', async ({ page }, info) =
   await openApp(page)
   await page.getByRole('button', { name: '설정', exact: true }).click()
   const dialog = page.locator('[data-window="settings"]')
-  await expect(dialog.getByRole('heading', { name: '설정' })).toBeVisible()
-  await expect(dialog.getByText('일반', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('heading', { name: '일반' })).toBeVisible()
   await expect(dialog.getByText('언어', { exact: true })).toBeVisible()
   await dialog.getByRole('button', { name: 'English' }).click()
-  await expect(dialog.getByRole('heading', { name: 'Settings' })).toBeVisible()
-  await expect(dialog.getByText('General', { exact: true })).toBeVisible()
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(dialog.getByRole('heading', { name: 'General' })).toBeVisible()
+  // 언어는 서버에 저장된다. 되돌리지 않으면 뒤 시험이 영어 화면에서 한국어 글자를 찾는다.
+  await dialog.getByRole('button', { name: '한국어' }).click()
+  await expect(dialog.getByRole('heading', { name: '일반' })).toBeVisible()
+  await dialog.getByRole('button', { name: '닫기', exact: true }).click()
   await expect(dialog).toBeHidden()
 })
 

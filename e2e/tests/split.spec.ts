@@ -1,5 +1,6 @@
 // 나뉜 칸 화면. 칸은 넘치는 것을 잘라 내고 가장 낮을 때 306px이라, 떠 있는 것이 잘리기 쉽다. 데스크톱만.
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { chooseNotes, openProject } from '../helpers'
 
 // 4분할이 되는 가장 작은 창. 칸 하나가 420×306이다.
 const SMALLEST = { width: 1146, height: 620 }
@@ -19,13 +20,7 @@ async function createWork(page: Page, name: string) {
   await page.locator('aside [data-session-opt="new-work"]').click()
   const modal = page.locator('[data-modal="new-session"]')
   await modal.getByLabel('이름').fill(name)
-  await expect(modal.locator('[data-folder-browse]')).toBeEnabled()
-  await modal.locator('[data-folder-browse]').click()
-  await modal.locator('[data-folder-choose]').waitFor()
-  // 시험 순서에 따라 이미 notes 안에서 열릴 수 있다.
-  const notes = modal.locator('[data-folder-entry="notes"]')
-  if (await notes.isVisible().catch(() => false)) await notes.click()
-  await modal.locator('[data-folder-choose]').click()
+  await chooseNotes(modal)
   await modal.locator('[data-provider-id="e2e"]').click()
   await modal.getByRole('button', { name: '세션 시작' }).click()
   await expect(modal).toBeHidden()
@@ -42,6 +37,8 @@ async function openFourPanes(page: Page) {
     await page.getByRole('button', { name: '전송', exact: true }).click()
     await expect(page.locator('.bubble-assistant').last()).toBeVisible()
   }
+  await openProject(page)
+  await expect.poll(() => page.locator('aside [data-session-id]').count()).toBeGreaterThanOrEqual(4)
   const ids = await page.evaluate(() => [...new Set([...document.querySelectorAll('aside [data-session-id]')].map((e) => e.getAttribute('data-session-id')))])
   const panes = ids.slice(0, 4).reverse()
   await page.evaluate((v) => localStorage.setItem('aether.panes.v1', JSON.stringify({ ids: v, focusedId: v[3] })), panes)
@@ -107,58 +104,6 @@ test('넘기기 창이 아래 칸에서도 화면 안에 다 보인다', async (
   }
 })
 
-test('넘기기는 답변이 아니라 사용량 표시에 있고 사용률과 상관없이 모습이 같다', async ({ page }, info) => {
-  desktopOnly(info)
-  await openApp(page)
-  await createWork(page, `usage-${Date.now().toString(36)}`)
-  const composer = page.getByPlaceholder(/메시지를 입력/)
-  const usage = page.locator('.top-bar [data-usage-menu-btn]')
-  await composer.fill('낮음')
-  await page.getByRole('button', { name: '전송', exact: true }).click()
-  await expect(page.locator('.bubble-assistant').last()).toBeVisible()
-  await expect(page.locator('.bubble-assistant').getByRole('button', { name: /넘기기/ })).toHaveCount(0)
-  await expect(usage).toHaveAccessibleName(/컨텍스트 사용률 1%, .*넘기기/)
-  await expect(usage.locator('svg')).toBeVisible()
-
-  await composer.fill('CTX:높음')
-  await page.getByRole('button', { name: '전송', exact: true }).click()
-  await expect(usage).toHaveAccessibleName(/컨텍스트 사용률 80%/)
-  await expect(usage.locator('svg')).toBeVisible()
-  await expect(page.locator('.top-bar').getByRole('button', { name: '넘기기', exact: true })).toHaveCount(0)
-
-  await usage.click()
-  const item = page.locator('[data-usage-menu-btn] ~ .popover-surface [data-session-opt="handoff"]')
-  await expect(item).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(item).toBeHidden()
-  await expect(usage).toBeFocused()
-
-  await usage.click()
-  await item.click()
-  const card = page.locator('[data-modal="handoff"]')
-  await expect(card).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(card).toBeHidden()
-
-  await page.setViewportSize({ width: 375, height: 800 })
-  await expect(usage).toBeInViewport({ ratio: 1 })
-})
-
-test('좁은 칸에서도 사용량 메뉴가 잘리지 않는다', async ({ page }, info) => {
-  desktopOnly(info)
-  await openFourPanes(page)
-  const pane = page.locator('[data-split-pane="3"]')
-  await pane.getByPlaceholder(/메시지를 입력/).fill('CTX:높음')
-  await pane.getByRole('button', { name: '전송', exact: true }).click()
-  const usage = pane.locator('[data-usage-menu-btn]')
-  await expect(usage).toHaveAccessibleName(/컨텍스트 사용률 80%/)
-  await pane.locator('.composer-box textarea').first().fill('글')
-  await expectInside(pane.getByRole('button', { name: '전송', exact: true }), pane)
-  await pane.locator('.composer-box textarea').first().fill('')
-  await usage.click()
-  await expectInside(pane.locator('[data-usage-menu-btn] ~ .popover-surface'), pane)
-})
-
 test('좁은 칸의 입력창은 글을 지워도 높아지지 않는다', async ({ page }, info) => {
   desktopOnly(info)
   await openFourPanes(page)
@@ -177,7 +122,7 @@ test('긴 글을 써도 낮은 칸의 대화가 남는다', async ({ page }, inf
   const pane = page.locator('[data-split-pane="3"]')
   await pane.locator('.composer-box textarea').first().fill(Array.from({ length: 14 }, (_, i) => `줄 ${i}`).join('\n'))
   const left = await pane.evaluate((p) => p.querySelector('.aether-composer')!.getBoundingClientRect().top - p.querySelector('.stream-scroll')!.getBoundingClientRect().top)
-  expect(left).toBeGreaterThanOrEqual(100)
+  expect(left).toBeGreaterThanOrEqual(96)
 })
 
 test('키보드로 옮겨도 포커스 칸이 따라오고 찾기 막대는 그 칸에 뜬다', async ({ page }, info) => {

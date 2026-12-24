@@ -336,7 +336,7 @@ export type State = {
   deleteMode: 'delete' | 'reset' | 'discard' // deleteTarget이 null이 아닐 때만 의미 있음
   compacted: CompactedSession[] // 원본은 정리되고 검색 글자만 남은 세션(「보관됨」 안에 읽기 전용으로 보인다)
   compactedView: CompactedSession | null // 읽기 전용으로 열어 본 정리된 세션(null = 닫힘)
-  fileViewer: { sessionId: string; path?: string } | null // 작업 폴더 파일 열어 보기(null = 닫힘). path가 없으면 찾기 화면. sessionId는 실행 id.
+  fileViewer: { sessionId?: string; folderPath?: string; path?: string } | null // 작업 폴더 파일 열어 보기(null = 닫힘). path가 없으면 찾기 화면. sessionId 또는 folderPath.
   handoffSheet: { sessionId: string; mode: 'form' | 'waiting' | 'result' | 'review' } | null // 새 세션으로 넘기기 창(null = 닫힘). sessionId는 실행 id.
   dialog: DialogState | null // 범용 확인 다이얼로그(null = 닫힘)
   /**
@@ -389,6 +389,10 @@ export type State = {
   mobileTopTab: MobileTopTab
   /** 폰에서 탭 목록을 떠나 대화 화면에 들어가 있는가. 컴퓨터 화면은 쓰지 않는다. */
   mobileInChat: boolean
+  /** 폰 하단 '프로젝트' 탭에서 지금 열어 본 프로젝트 원본 폴더 경로(null이면 프로젝트 목록). */
+  mobileProjectPath: string | null
+  /** 폰 대화방 안에서 연 현재 세션 고정 프로젝트 시트(null이면 닫힘). */
+  mobileProjectSheet: { roomId: string; execId: string } | null
   composerFill: { id: string; text: string; nonce: number; append?: boolean; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
   // 활성 세션이 실제로 고를 수 있는 모델 목록(GET /api/sessions/:id/models). 예비 목록은 없다 — 못 받으면 빈 손이다.
   availableModels: ModelInfo[] | null
@@ -473,6 +477,8 @@ let state: State = {
   interruptArmedId: null,
   mobileTopTab: 'sessions',
   mobileInChat: false,
+  mobileProjectPath: null,
+  mobileProjectSheet: null,
   composerFill: null,
   availableModels: null,
   modelsStatus: 'loading',
@@ -2045,7 +2051,7 @@ export const actions = {
       state.focusOrder,
     )
     commitPanes(next)
-    if (state.isNarrow && !state.mobileInChat) set({ mobileInChat: true })
+    if (state.isNarrow) set({ mobileInChat: true, mobileProjectSheet: null })
   },
 
   /** 보이는 칸 번호(0부터)로 포커스. 그 칸이 없으면 아무것도 안 한다. */
@@ -2856,9 +2862,17 @@ export const actions = {
   closeSettings: () => set({ settingsOpen: false }),
 
   // 폰 아래 탭 — 컴퓨터 화면은 이 값을 읽지 않는다.
-  setMobileTopTab: (tab: MobileTopTab) => set({ mobileTopTab: tab, mobileInChat: false }),
+  setMobileTopTab: (tab: MobileTopTab) => set({ mobileTopTab: tab, mobileInChat: false, mobileProjectSheet: null }),
   openMobileChat: () => set({ mobileInChat: true }),
-  backToMobileTop: () => set({ mobileInChat: false }),
+  backToMobileTop: () => set({ mobileInChat: false, mobileProjectSheet: null }),
+  openMobileProject: (folderPath: string) => set({ mobileTopTab: 'review', mobileInChat: false, mobileProjectPath: folderPath, mobileProjectSheet: null }),
+  closeMobileProject: () => set({ mobileProjectPath: null }),
+  openMobileProjectSheet: (roomId: string, execId: string, tab?: BrainTab) =>
+    set({
+      mobileProjectSheet: { roomId, execId },
+      ...(tab ? { brainTab: toBrainTab(tab) } : {}),
+    }),
+  closeMobileProjectSheet: () => set({ mobileProjectSheet: null }),
   openShortcuts: () => set({ shortcutsOpen: true }),
   closeShortcuts: () => set({ shortcutsOpen: false }),
 
@@ -2953,6 +2967,7 @@ export const actions = {
     }
   },
   openFileViewer: (sessionId: string, path?: string) => set({ fileViewer: { sessionId, ...(path ? { path } : {}) } }),
+  openFolderFileViewer: (folderPath: string, path?: string) => set({ fileViewer: { folderPath, ...(path ? { path } : {}) } }),
   closeFileViewer: () => set({ fileViewer: null }),
   /** 사람의 답을 기다리는 넘기기를 취소한다(서버가 작업을 지운다). 결과 알림은 실시간 갱신으로 온다. */
   async cancelHandoff(sessionId: string) {
@@ -3031,6 +3046,7 @@ export const actions = {
     brainSearch.cancel()
     set({
       brainOpen: false,
+      mobileProjectSheet: null,
       kSearch: { query: '', sort: 'relevance', results: [], status: 'idle', fromTs: '', toTs: '' },
     })
   },

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Copy, Play, Plus, Square, Trash2, X } from 'lucide-react'
 import type { ProjectCommandItem, ProjectCommandRunResult, ProjectCommandsResponse } from '@shared/project'
 import { C, R } from '../../design/tokens'
-import { api } from '../../lib/api'
+import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { useT } from '../../lib/i18n'
 import { addSavedCommand, buildErrorFixPrompt, formatDuration, isCommandSaved, MAX_COMMAND_CHARS, MAX_NAME_CHARS, removeSavedCommand, stripAnsi } from '../../lib/projectCommands'
 import { actions } from '../../lib/store'
@@ -19,7 +19,7 @@ const linkBtn = { minHeight: 44, padding: '0 4px', border: 'none', background: '
 const input = { flex: 1, minWidth: 0, height: 40, padding: '0 12px', border: 'none', borderRadius: R.field, background: C.fill, color: C.label, fontSize: 14, fontFamily: 'inherit' } as const
 const mono = { fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace' } as const
 
-export function ProjectRunView({ pc, docked }: { pc: ProjectChanges; docked: boolean }) {
+export function ProjectRunView({ pc, docked, onSendToChat }: { pc: ProjectChanges; docked: boolean; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
   const { registerScroller } = useBrainChrome()
   return (
@@ -28,15 +28,16 @@ export function ProjectRunView({ pc, docked }: { pc: ProjectChanges; docked: boo
       className="flex flex-col"
       style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 16, paddingBottom: docked ? 4 : 96 }}
     >
-      {pc.execId
-        ? <Runner execId={pc.execId} roomId={pc.roomId} docked={docked} />
+      {pc.target
+        ? <Runner target={pc.target} onSendToChat={onSendToChat} />
         : <PanelNoSession Icon={Play} desc={t('project.run.empty.noSession')} />}
     </div>
   )
 }
 
-function Runner({ execId, roomId, docked }: { execId: string; roomId: string | null; docked: boolean }) {
+function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
+  const tKey = targetKey(target)
   const [data, setData] = useState<ProjectCommandsResponse | null>(null)
   const [loaded, setLoaded] = useState<'loading' | 'ok' | 'failed'>('loading')
   const [tries, setTries] = useState(0)
@@ -49,7 +50,7 @@ function Runner({ execId, roomId, docked }: { execId: string; roomId: string | n
 
   useEffect(() => {
     let live = true
-    api.projectCommands(execId)
+    projectTargetApi.commands(target)
       .then((r) => {
         if (!live) return
         setData(r)
@@ -58,7 +59,8 @@ function Runner({ execId, roomId, docked }: { execId: string; roomId: string | n
       })
       .catch(() => live && setLoaded('failed'))
     return () => { live = false }
-  }, [execId, tries])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tKey, tries])
 
   const notice = (title: string, message?: string) => actions.showNotice({ title, message })
 
@@ -68,22 +70,22 @@ function Runner({ execId, roomId, docked }: { execId: string; roomId: string | n
     setResult(null)
     setRunning(c)
     try {
-      setResult(await api.runProjectCommand(execId, c))
+      setResult(await projectTargetApi.runCommand(target, c))
     } catch (e) {
       notice((e as { status?: number }).status === 409 ? t('project.run.busy') : t('project.run.requestFailed'), (e as Error).message)
     } finally {
       setRunning(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [execId])
+  }, [tKey])
 
-  const stop = () => void api.cancelProjectCommand(execId).catch(() => {})
+  const stop = () => void projectTargetApi.cancelCommand(target).catch(() => {})
 
   const saveList = async (saved: ProjectCommandItem[]) => {
     const before = data
     setData((d) => (d ? { ...d, saved } : d))
     try {
-      setData(await api.saveProjectCommands(execId, { saved }))
+      setData(await projectTargetApi.saveCommands(target, { saved }))
     } catch {
       setData(before)
       notice(t('project.run.saveFailed'))
@@ -95,9 +97,7 @@ function Runner({ execId, roomId, docked }: { execId: string; roomId: string | n
   }
 
   const askAi = (r: ProjectCommandRunResult) => {
-    actions.editMessage(buildErrorFixPrompt(r), roomId ?? undefined, { append: true })
-    notice(t('project.run.sent'))
-    if (!docked) actions.closeBrain() // 모바일은 프로젝트 화면을 벗어나야 입력창이 보인다
+    onSendToChat(buildErrorFixPrompt(r), t('project.run.sent'))
   }
 
   if (loaded === 'loading') {
@@ -165,7 +165,7 @@ function Runner({ execId, roomId, docked }: { execId: string; roomId: string | n
                 {stripAnsi(result.output) || t('project.run.noOutput')}
               </pre>
               {result.truncated && <div style={{ ...note, fontSize: 12, color: C.label3 }}>{t('project.run.truncated')}</div>}
-              {failed && <Button tone="primary" height={44} fullWidth disabled={!roomId} onClick={() => askAi(result)}>{t('project.run.askAi')}</Button>}
+              {failed && <Button tone="primary" height={44} fullWidth onClick={() => askAi(result)}>{t('project.run.askAi')}</Button>}
             </>
           )}
         </section>

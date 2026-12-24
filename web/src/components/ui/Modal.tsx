@@ -94,12 +94,14 @@ function splitChildren(children: ReactNode) {
   return { header, footer, body }
 }
 
-export function ModalCard({ variant, maxWidth = 420, split, children, style, ...rest }: {
+export function ModalCard({ variant, maxWidth = 420, split, flush, children, style, ...rest }: {
   /** palette: 위쪽에 뜨는 검색 팝업. 폰은 전체 화면. 머리·발·본문 여백 없이 안쪽이 스크롤을 직접 맡는다. */
   variant: 'sheet' | 'alert' | 'palette'
   maxWidth?: number
   /** 컴퓨터에서 높이를 고정하고 본문 스크롤 칸을 두지 않는다. 본문이 칸마다 따로 스크롤한다(설정 창의 목록+본문 배치). */
   split?: boolean
+  /** 본문이 자체 머리와 스크롤 칸을 가질 때(예: 모바일 프로젝트 시트). 시트 모양·스와이프 닫기는 유지하고 안쪽 여백만 뺀다. */
+  flush?: boolean
   children: ReactNode
   style?: CSSProperties
 } & Omit<HTMLAttributes<HTMLDivElement>, 'style' | 'children'>) {
@@ -155,8 +157,8 @@ export function ModalCard({ variant, maxWidth = 420, split, children, style, ...
       }}
     >
       <div
-        className={fixed || palette ? undefined : 'scroll-area'}
-        style={palette ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' } : fixed ? { display: 'flex', flex: 1, minHeight: 0, boxSizing: 'border-box', paddingTop: head } : {
+        className={fixed || palette || flush ? undefined : 'scroll-area'}
+        style={palette || flush ? { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0, overflow: 'hidden' } : fixed ? { display: 'flex', flex: 1, minHeight: 0, boxSizing: 'border-box', paddingTop: head } : {
           overflowY: 'auto',
           overflowX: 'hidden',
           maxHeight: 'inherit',

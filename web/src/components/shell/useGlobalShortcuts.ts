@@ -19,6 +19,7 @@ import { isReauthOpen } from '../../lib/reauth'
 export function overlayOpen(s: State): boolean {
   return !!(
     s.brainOpen ||
+    s.mobileProjectSheet ||
     s.searchOpen ||
     s.compactedView ||
     s.settingsOpen ||

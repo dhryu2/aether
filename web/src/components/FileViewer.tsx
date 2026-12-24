@@ -23,10 +23,10 @@ const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const
 export function FileViewer() {
   const v = useStore().fileViewer
   if (!v) return null
-  return <Viewer key={`${v.sessionId}\n${v.path ?? ''}`} sessionId={v.sessionId} entryPath={v.path} />
+  return <Viewer key={`${v.sessionId ?? ''}\n${v.folderPath ?? ''}\n${v.path ?? ''}`} sessionId={v.sessionId} folderPath={v.folderPath} entryPath={v.path} />
 }
 
-function Viewer({ sessionId, entryPath }: { sessionId: string; entryPath?: string }) {
+function Viewer({ sessionId, folderPath, entryPath }: { sessionId?: string; folderPath?: string; entryPath?: string }) {
   const t = useT()
   const [path, setPath] = useState(entryPath)
   const [trace, setTrace] = useState(false)
@@ -44,13 +44,13 @@ function Viewer({ sessionId, entryPath }: { sessionId: string; entryPath?: strin
           onBack={onBack}
           backLabel={t(trace ? 'fileViewer.backToFile' : 'fileViewer.back')}
         />
-        {path && trace ? <FileTrace sessionId={sessionId} path={path} /> : path ? <FileBody sessionId={sessionId} path={path} onTrace={() => setTrace(true)} /> : <FileSearch sessionId={sessionId} inputRef={searchRef} onPick={setPath} />}
+        {path && trace && sessionId ? <FileTrace sessionId={sessionId} path={path} /> : path ? <FileBody sessionId={sessionId} folderPath={folderPath} path={path} onTrace={sessionId ? () => setTrace(true) : undefined} /> : <FileSearch sessionId={sessionId} folderPath={folderPath} inputRef={searchRef} onPick={setPath} />}
       </ModalCard>
     </ModalShell>
   )
 }
 
-function FileSearch({ sessionId, inputRef, onPick }: { sessionId: string; inputRef: React.RefObject<HTMLInputElement | null>; onPick: (p: string) => void }) {
+function FileSearch({ sessionId, folderPath, inputRef, onPick }: { sessionId?: string; folderPath?: string; inputRef: React.RefObject<HTMLInputElement | null>; onPick: (p: string) => void }) {
   const t = useT()
   const narrow = useStore().isNarrow
   const [list, setList] = useState<{ files: string[]; truncated: boolean } | null>(null)
@@ -61,11 +61,12 @@ function FileSearch({ sessionId, inputRef, onPick }: { sessionId: string; inputR
 
   useEffect(() => {
     let alive = true
-    api.workspaceFiles(sessionId)
+    const req = sessionId ? api.workspaceFiles(sessionId) : folderPath ? api.folderWorkspaceFiles(folderPath) : Promise.reject(new Error('no target'))
+    req
       .then((r) => alive && setList(r))
       .catch(() => alive && setFailed(true))
     return () => { alive = false }
-  }, [sessionId, tries])
+  }, [sessionId, folderPath, tries])
 
   const rows = list ? rankFiles(list.files, query, MAX_ROWS) : []
   const at = Math.min(sel, Math.max(0, rows.length - 1))
@@ -115,7 +116,7 @@ function FileSearch({ sessionId, inputRef, onPick }: { sessionId: string; inputR
   )
 }
 
-function FileBody({ sessionId, path, onTrace }: { sessionId: string; path: string; onTrace: () => void }) {
+function FileBody({ sessionId, folderPath, path, onTrace }: { sessionId?: string; folderPath?: string; path: string; onTrace?: () => void }) {
   const t = useT()
   const narrow = useStore().isNarrow
   const [res, setRes] = useState<WorkspaceFileResponse | null>(null)
@@ -124,11 +125,12 @@ function FileBody({ sessionId, path, onTrace }: { sessionId: string; path: strin
 
   useEffect(() => {
     let alive = true
-    api.workspaceFile(sessionId, path)
+    const req = sessionId ? api.workspaceFile(sessionId, path) : folderPath ? api.folderWorkspaceFile(folderPath, path) : Promise.reject(new Error('no target'))
+    req
       .then((r) => alive && setRes(r))
       .catch((e: { status?: number }) => alive && setError(e?.status === 404 ? 404 : 'other'))
     return () => { alive = false }
-  }, [sessionId, path, tries])
+  }, [sessionId, folderPath, path, tries])
 
   if (error === 404) return <div style={note}>{t('fileViewer.notFound')}</div>
   if (error) return <FailNote text={t('fileViewer.failed')} onRetry={() => { setError(null); setTries((n) => n + 1) }} narrow={narrow} />
@@ -140,14 +142,16 @@ function FileBody({ sessionId, path, onTrace }: { sessionId: string; path: strin
   const language = text.length > HIGHLIGHT_MAX || dot <= path.lastIndexOf('/') + 1 ? '' : path.slice(dot + 1).toLowerCase()
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
-      <button
-        type="button"
-        className="press"
-        onClick={onTrace}
-        style={{ alignSelf: 'flex-start', minHeight: narrow ? 44 : 36, padding: 0, border: 'none', background: 'transparent', color: C.tint, fontSize: 14, cursor: 'pointer' }}
-      >
-        {t('fileViewer.trace')}
-      </button>
+      {onTrace && (
+        <button
+          type="button"
+          className="press"
+          onClick={onTrace}
+          style={{ alignSelf: 'flex-start', minHeight: narrow ? 44 : 36, padding: 0, border: 'none', background: 'transparent', color: C.tint, fontSize: 14, cursor: 'pointer' }}
+        >
+          {t('fileViewer.trace')}
+        </button>
+      )}
       {res.truncated && <div style={note}>{t('fileViewer.truncated')}</div>}
       <CodeBlock language={language} code={text} index={0} />
     </div>

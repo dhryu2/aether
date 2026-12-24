@@ -12,6 +12,7 @@ import { reportClientError } from '../../lib/errorReporting'
 import { t } from '../../lib/i18n'
 import { SearchPalette } from '../brain/SearchPalette'
 import { CompactedSessionModal } from '../brain/CompactedSessionModal'
+import { MobileProjectSheet } from '../brain/BrainOverlay'
 import { NewSessionModal } from '../NewSessionModal'
 import { DeleteConfirmModal } from '../DeleteConfirmModal'
 import { ConfirmDialog } from '../ConfirmDialog'
@@ -75,6 +76,7 @@ export function Overlays() {
       <SearchPalette />
       <CompactedSessionModal />
       {s.handoffSheet && <HandoffSheet />}
+      {s.isNarrow && s.mobileProjectSheet && <MobileProjectSheet />}
       {s.fileViewer && <FileViewer />}
       {s.settingsOpen && <SettingsModal />}
       {s.shortcutsOpen && <ShortcutsHelp />}

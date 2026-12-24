@@ -10,6 +10,7 @@ import type { WorkspaceFileResponse } from '@shared/http'
 import type { ProjectTreeEntry } from '@shared/project'
 import { C, FONT, R } from '../../design/tokens'
 import { api } from '../../lib/api'
+import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { rankFiles } from '../../lib/fileMention'
 import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -27,7 +28,7 @@ const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const
 const linkBtn = { minHeight: 44, padding: '0 4px', border: 'none', background: 'transparent', color: C.tint, fontSize: 14, cursor: 'pointer' } as const
 const CODE_EXT = /\.(tsx?|jsx?|mjs|cjs|json|css|html?|py|rs|go|java|kt|swift|rb|php|c|h|cpp|sh|sql|ya?ml|toml)$/i
 
-export function ProjectFilesView({ pc, docked }: { pc: ProjectChanges; docked: boolean }) {
+export function ProjectFilesView({ pc, docked, onSendToChat }: { pc: ProjectChanges; docked: boolean; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
   const { registerScroller, setBack } = useBrainChrome()
   const [viewPath, setViewPath] = useState<string | null>(null)
@@ -44,12 +45,12 @@ export function ProjectFilesView({ pc, docked }: { pc: ProjectChanges; docked: b
       className="flex flex-col"
       style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 8, paddingBottom: docked ? 4 : 96 }}
     >
-      {!pc.execId ? (
+      {!pc.target ? (
         <PanelNoSession Icon={Folder} desc={t('project.files.empty.noSession')} />
       ) : viewPath ? (
-        <CodeViewer execId={pc.execId} path={viewPath} roomId={pc.roomId} docked={docked} />
+        <CodeViewer target={pc.target} path={viewPath} docked={docked} onSendToChat={onSendToChat} />
       ) : (
-        <Tree pc={pc} execId={pc.execId} onOpen={setViewPath} />
+        <Tree pc={pc} target={pc.target} onOpen={setViewPath} onSendToChat={onSendToChat} />
       )}
     </div>
   )
@@ -61,8 +62,9 @@ type Row =
   | { type: 'note'; key: string; depth: number; text: string; retry?: string }
   | { type: 'loading'; key: string; depth: number }
 
-function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOpen: (p: string) => void }) {
+function Tree({ pc, target, onOpen, onSendToChat }: { pc: ProjectChanges; target: ProjectTarget; onOpen: (p: string) => void; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
+  const tKey = targetKey(target)
   const [cache, setCache] = useState<Record<string, Node | 'loading' | 'failed'>>({ '': 'loading' })
   const [open, setOpen] = useState<string[]>([])
   const [query, setQuery] = useState('')
@@ -71,10 +73,11 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
 
   const fetchDir = useCallback((dir: string) => {
-    api.projectFileTree(execId, dir)
+    projectTargetApi.fileTree(target, dir)
       .then((r) => alive.current && setCache((c) => ({ ...c, [dir]: { entries: r.entries, truncated: r.truncated } })))
       .catch(() => alive.current && setCache((c) => ({ ...c, [dir]: 'failed' })))
-  }, [execId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tKey])
   const load = (dir: string) => {
     setCache((c) => ({ ...c, [dir]: 'loading' }))
     fetchDir(dir)
@@ -84,10 +87,11 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
   const searching = query.trim().length > 0
   useEffect(() => {
     if (!searching || all !== null) return
-    api.workspaceFiles(execId)
+    projectTargetApi.files(target)
       .then((r) => alive.current && setAll(r.files))
       .catch(() => alive.current && setAll('failed'))
-  }, [searching, all, execId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searching, all, tKey])
 
   const refresh = () => {
     setCache({})
@@ -102,8 +106,7 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
     if (!cache[dir] || cache[dir] === 'failed') load(dir)
   }
   const mention = (path: string) => {
-    actions.editMessage(mentionText(path), pc.roomId ?? undefined, { append: true })
-    actions.showNotice({ title: t('project.files.mentioned'), message: path })
+    onSendToChat(mentionText(path), t('project.files.mentioned'), path)
   }
 
   const files = modifiedFileSet(pc.data)
@@ -225,8 +228,9 @@ function Dot({ title, color }: { title: string; color: string }) {
   return <span role="img" aria-label={title} title={title} style={{ flexShrink: 0, width: 7, height: 7, borderRadius: '50%', background: color }} />
 }
 
-function CodeViewer({ execId, path, roomId, docked }: { execId: string; path: string; roomId: string | null; docked: boolean }) {
+function CodeViewer({ target, path, docked, onSendToChat }: { target: ProjectTarget; path: string; docked: boolean; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
+  const tKey = targetKey(target)
   const [res, setRes] = useState<WorkspaceFileResponse | null>(null)
   const [error, setError] = useState<number | 'other' | null>(null)
   const [tries, setTries] = useState(0)
@@ -234,11 +238,12 @@ function CodeViewer({ execId, path, roomId, docked }: { execId: string; path: st
 
   useEffect(() => {
     let live = true
-    api.workspaceFile(execId, path)
+    projectTargetApi.fileContent(target, path)
       .then((r) => live && setRes(r))
       .catch((e: { status?: number }) => live && setError(e?.status === 404 ? 404 : 'other'))
     return () => { live = false }
-  }, [execId, path, tries])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tKey, path, tries])
 
   const text = res?.text ?? ''
   let body
@@ -265,18 +270,25 @@ function CodeViewer({ execId, path, roomId, docked }: { execId: string; path: st
           type="button"
           className="press"
           style={linkBtn}
-          disabled={!roomId}
-          onClick={() => {
-            actions.editMessage(mentionText(path), roomId ?? undefined, { append: true })
-            actions.showNotice({ title: t('project.files.mentioned'), message: path })
-          }}
+          onClick={() => onSendToChat(mentionText(path), t('project.files.mentioned'), path)}
         >
           {t('project.files.mentionLabel')}
         </button>
-        <button type="button" className="press" style={linkBtn} aria-pressed={trace} onClick={() => setTrace((v) => !v)}>{t('project.files.trace')}</button>
-        <button type="button" className="press" style={linkBtn} onClick={() => actions.openFileViewer(execId, path)}>{t('project.files.openBig')}</button>
+        {target.execId && (
+          <button type="button" className="press" style={linkBtn} aria-pressed={trace} onClick={() => setTrace((v) => !v)}>{t('project.files.trace')}</button>
+        )}
+        <button
+          type="button"
+          className="press"
+          style={linkBtn}
+          onClick={() => target.execId
+            ? actions.openFileViewer(target.execId, path)
+            : target.kind === 'folder' && actions.openFolderFileViewer(target.folderPath, path)}
+        >
+          {t('project.files.openBig')}
+        </button>
       </div>
-      {trace && <Trace execId={execId} path={path} docked={docked} />}
+      {trace && target.execId && <Trace execId={target.execId} path={path} docked={docked} />}
       {body}
     </>
   )

@@ -1,5 +1,21 @@
 /**
  * 프로젝트 패널 라우트(인증 게이트 뒤).
+ *   GET    /api/project/list                      프로젝트 목록(세션 폴더 + 고정 폴더)과 요약
+ *   POST   /api/project/list                      { path } 프로젝트 폴더 고정 추가
+ *   DELETE /api/project/list?path=                프로젝트 폴더 고정 해제
+ *
+ *   [폴더 기준 — 세션이 없어도 동작]
+ *   GET  /api/project/folder/changes?path=&sessionId=
+ *   GET  /api/project/folder/diff?path=&file=&staged=0|1&sessionId=
+ *   POST /api/project/folder/git/stage            { path, paths? | all? }
+ *   POST /api/project/folder/git/unstage          { path, paths? | all? }
+ *   POST /api/project/folder/git/discard          { path, file, untracked? }
+ *   POST /api/project/folder/git/commit           { path, message }
+ *   GET/PUT /api/project/folder/notes             ?path= / { path, markdown, todos }
+ *   GET/PUT /api/project/folder/commands          ?path=&sessionId= / { path, saved, sessionId? }
+ *   POST/DELETE /api/project/folder/commands/run  { path, command, sessionId? } / ?path=&sessionId=
+ *
+ *   [세션 기준 — 기존 데스크톱·호환 경로]
  *   GET  /api/project/:id/changes                 Git 상태(스테이징·변경·새 파일·최근 커밋)와 이 세션이 고친 파일
  *   GET  /api/project/:id/diff?path=&staged=0|1   파일 하나의 diff(Git → 없으면 세션 기록 → 없으면 none)
  *   POST /api/project/:id/git/stage    { paths? | all? }
@@ -9,22 +25,30 @@
  *   GET/PUT /api/project/:id/notes     { markdown, todos } 프로젝트 메모. 데이터 폴더에만 저장한다
  *   GET/PUT /api/project/:id/commands  저장한 명령 + package.json·Makefile에서 찾은 후보 + 실행 중인 명령
  *   POST/DELETE /api/project/:id/commands/run  { command } 실행(최대 60초) / 실행 중인 명령 중단
- * 경로는 모두 세션 작업 폴더 기준이고, 폴더 밖이면 400이다. push는 없다.
+ * 경로는 모두 작업 폴더 기준이고, 폴더 밖이면 400이다. push는 없다.
  */
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import type { MutationPreview } from "../../shared/http";
-import type { ProjectCommandsResponse, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse } from "../../shared/project";
+import type {
+  ProjectCommandsResponse,
+  ProjectChangesResponse,
+  ProjectFileDiffResponse,
+  ProjectGitActionResponse,
+  ProjectListResponse,
+} from "../../shared/project";
 import { requireReauth, requireRemoteAllowed } from "../auth/reauth";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { commitProjectChanges, discardProjectPath, isHomeFolder, ProjectGitError, readProjectGitDiff, readProjectGitStatus, stageProjectPaths, unstageProjectPaths } from "../sessions/projectGit";
-import { parseNotesBody, readProjectNotes, writeProjectNotes } from "../sessions/projectNotes";
+import { parseNotesBody, projectNotesKey, readProjectNotes, writeProjectNotes } from "../sessions/projectNotes";
 import { detectSuggestedCommands, parseCommandsBody, projectCommandRunner, readSavedCommands, writeSavedCommands } from "../sessions/projectCommands";
+import { addPinnedProject, removePinnedProject } from "../sessions/projectPins";
+import { listProjects } from "../sessions/projectList";
 import { sessionManager } from "../sessions/SessionManager";
 import { fileEditPreview } from "../sessions/fileEdits";
 import { canonPath, isSecretTarget } from "../sessions/workspaceFiles";
-import { isSensitiveRealSync, sensitiveIdsSync } from "../sessions/safePath";
+import { folderReasonOf, isSensitiveRealSync, resolveWorkFolderAsync, sensitiveIdsSync, type FolderReason } from "../sessions/safePath";
 import type { FileEdit } from "../sessions/codec/types";
 import { isGitRepoAsync } from "../sessions/isolatedWorkspace";
 import { compute, readRange } from "./review";
@@ -36,8 +60,27 @@ const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 const MAX_PATHS = 200;
 const MAX_PATH_LEN = 4096;
 const MAX_MESSAGE_LEN = 10_000;
+const FOLDER_STATUS: Record<FolderReason, number> = { invalid: 400, not_directory: 400, denied: 403, not_found: 404 };
 
 type Item = ReturnType<typeof sessionManager.list>[number];
+
+type FolderCtx = {
+  cwd: string;
+  /** 메모와 저장된 명령은 원본 폴더 기준(격리 작업 복사본도 원본과 공유). */
+  notesRoot: string;
+  /** 명령 실행기 키(세션이 있으면 세션 id, 없으면 폴더 해시). */
+  runKey: string;
+  /** 선택적으로 연결된 세션(해당 폴더의 세션 기록 diff·변경 파일 표시에 사용). */
+  item?: Item;
+};
+
+function handleProjectError(res: Response, error: unknown, operation: string, sessionId?: string) {
+  if (error instanceof ProjectGitError) return void rejectRequest(res, error.status, { error: st(error.key) });
+  const reason = folderReasonOf(error);
+  if (reason) return void rejectRequest(res, FOLDER_STATUS[reason], { error: (error as Error).message });
+  void reportResponseError(res, error, { component: "routes", operation, ...(sessionId ? { session_id: sessionId } : {}) });
+  res.status(500).json({ error: st("routes.project.gitFailed") });
+}
 
 /** 세션 검증 뒤 일을 돌린다. 이름 붙은 Git 오류는 그 상태 코드로, 나머지는 500으로 답한다. */
 async function withSession(req: Request, res: Response, operation: string, run: (item: Item) => Promise<void>) {
@@ -50,9 +93,37 @@ async function withSession(req: Request, res: Response, operation: string, run: 
   try {
     await run(item);
   } catch (error) {
-    if (error instanceof ProjectGitError) return void rejectRequest(res, error.status, { error: st(error.key) });
-    void reportResponseError(res, error, { component: "routes", operation, session_id: id });
-    res.status(500).json({ error: st("routes.project.gitFailed") });
+    handleProjectError(res, error, operation, id);
+  }
+}
+
+/**
+ * 폴더 경로 검증 뒤 일을 돌린다.
+ * 허용 루트·보호 폴더·디렉터리 검사를 모두 `resolveWorkFolderAsync`에 맡긴다.
+ */
+async function withFolder(req: Request, res: Response, operation: string, run: (ctx: FolderCtx) => Promise<void>) {
+  const body = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : undefined;
+  const rawPath = typeof req.query.path === "string" ? req.query.path : typeof body?.path === "string" ? body.path : "";
+  if (!rawPath.trim() || rawPath.length > MAX_PATH_LEN) {
+    return void rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+  }
+  const rawSid = typeof req.query.sessionId === "string" ? req.query.sessionId : typeof body?.sessionId === "string" ? body.sessionId : "";
+  try {
+    const cwd = await resolveWorkFolderAsync(rawPath);
+    const cwdCanon = canonPath(cwd);
+    const allSessions = sessionManager.list();
+    let item: Item | undefined;
+    if (rawSid && SESSION_ID_RE.test(rawSid)) {
+      const found = allSessions.find((s) => s.id === rawSid);
+      if (found && canonPath(found.cwd) === cwdCanon) item = found;
+    }
+    // 격리 작업 복사본 폴더를 세션 id 없이 직접 열어도 원본 폴더와 메모·저장 명령을 공유한다.
+    const matchedCopy = item ?? allSessions.find((s) => s.workspaceSource && canonPath(s.cwd) === cwdCanon);
+    const notesRoot = matchedCopy?.workspaceSource || cwd;
+    const runKey = item ? item.id : `folder:${projectNotesKey(cwd)}`;
+    await run({ cwd, notesRoot, runKey, item });
+  } catch (error) {
+    handleProjectError(res, error, operation, rawSid || undefined);
   }
 }
 
@@ -62,32 +133,12 @@ function stringList(v: unknown): string[] | undefined {
   return v.every((p) => typeof p === "string" && p.length > 0 && p.length <= MAX_PATH_LEN) ? (v as string[]) : undefined;
 }
 
-projectRouter.get("/:id/changes", (req, res) =>
-  withSession(req, res, "project.changes", async (item) => {
-    const git = await readProjectGitStatus(item.cwd);
-    // 세션 기록은 읽기 실패가 Git 목록을 막지 않게 따로 다룬다.
-    let sessionFiles: ProjectChangesResponse["sessionFiles"] = [];
-    try {
-      const cwdReal = canonPath(item.cwd);
-      sessionFiles = compute(item.id, 0).summary.changedFiles.map((f) => {
-        const abs = path.resolve(item.cwd, f.path);
-        const rel = path.relative(cwdReal, canonPath(abs));
-        return { path: rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : f.path, seq: f.seq };
-      });
-    } catch (error) {
-      void reportResponseError(res, error, { component: "routes", operation: "project.changes.session", session_id: item.id });
-    }
-    const body: ProjectChangesResponse = {
-      sessionId: item.id,
-      cwd: item.cwd,
-      projectName: path.basename(item.cwd) || item.cwd,
-      isHome: isHomeFolder(item.cwd),
-      ...git,
-      sessionFiles,
-    };
-    res.json(body);
-  }),
-);
+const selection = (b: Record<string, unknown>) => {
+  if (b.all === true) return { all: true };
+  const paths = stringList(b.paths);
+  if (!paths) throw new ProjectGitError(400, "routes.project.bodyInvalid");
+  return { paths };
+};
 
 /** 세션 기록에서 이 파일의 수정 조각을 모아 미리보기로 만든다(실패한 도구 호출은 뺀다). 비밀 파일이면 가린다. */
 function recordEdits(item: Item, want: string): MutationPreview[] {
@@ -107,25 +158,181 @@ function recordEdits(item: Item, want: string): MutationPreview[] {
   return mine.filter((e) => failed.get(e.toolId) !== true).map((e) => fileEditPreview(e, want)).filter((p) => p.hunks?.length || p.truncated);
 }
 
+async function buildChanges(res: Response, cwd: string, item?: Item): Promise<ProjectChangesResponse> {
+  const git = await readProjectGitStatus(cwd);
+  let sessionFiles: ProjectChangesResponse["sessionFiles"] = [];
+  if (item) {
+    try {
+      const cwdReal = canonPath(cwd);
+      sessionFiles = compute(item.id, 0).summary.changedFiles.map((f) => {
+        const abs = path.resolve(cwd, f.path);
+        const rel = path.relative(cwdReal, canonPath(abs));
+        return { path: rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : f.path, seq: f.seq };
+      });
+    } catch (error) {
+      void reportResponseError(res, error, { component: "routes", operation: "project.changes.session", session_id: item.id });
+    }
+  }
+  return {
+    sessionId: item?.id ?? "",
+    cwd,
+    projectName: path.basename(cwd) || cwd,
+    isHome: isHomeFolder(cwd),
+    ...git,
+    sessionFiles,
+  };
+}
+
+async function buildDiff(cwd: string, want: string, staged: boolean, item?: Item): Promise<ProjectFileDiffResponse> {
+  if (await isGitRepoAsync(cwd)) {
+    const g = await readProjectGitDiff(cwd, want, staged);
+    if (g) return { path: want, source: "git", staged, edits: [g] };
+  }
+  if (item) {
+    const rec = recordEdits(item, want);
+    if (rec.length) return { path: want, source: "record", edits: rec };
+  }
+  return { path: want, source: "none", edits: [] };
+}
+
+function buildCommands(notesRoot: string, cwd: string, runKey: string): ProjectCommandsResponse {
+  const { key, saved } = readSavedCommands(notesRoot);
+  const running = projectCommandRunner.runningOf(runKey);
+  return { projectKey: key, saved, suggested: detectSuggestedCommands(cwd), ...(running ? { running } : {}) };
+}
+
+// ── 프로젝트 목록 및 고정 폴더 ──
+projectRouter.get("/list", async (_req, res) => {
+  try {
+    const body: ProjectListResponse = { projects: await listProjects() };
+    res.json(body);
+  } catch (error) {
+    handleProjectError(res, error, "project.list");
+  }
+});
+
+projectRouter.post("/list", async (req, res) => {
+  const raw = req.body && typeof req.body === "object" ? (req.body as { path?: unknown }).path : undefined;
+  if (typeof raw !== "string" || !raw.trim() || raw.length > MAX_PATH_LEN) {
+    return void rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+  }
+  try {
+    const pin = addPinnedProject(raw);
+    const projects = await listProjects();
+    res.json({ ok: true, path: pin.path, projects });
+  } catch (error) {
+    handleProjectError(res, error, "project.list.add");
+  }
+});
+
+projectRouter.delete("/list", async (req, res) => {
+  const body = req.body && typeof req.body === "object" ? (req.body as { path?: unknown }) : undefined;
+  const raw = typeof req.query.path === "string" ? req.query.path : typeof body?.path === "string" ? body.path : "";
+  if (!raw.trim() || raw.length > MAX_PATH_LEN) {
+    return void rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+  }
+  try {
+    const removed = removePinnedProject(raw);
+    const projects = await listProjects();
+    res.json({ ok: true, removed, projects });
+  } catch (error) {
+    handleProjectError(res, error, "project.list.remove");
+  }
+});
+
+// ── 폴더 기준 프로젝트 API (세션이 없어도 동작) ──
+projectRouter.get("/folder/changes", (req, res) =>
+  withFolder(req, res, "project.folder.changes", async ({ cwd, item }) => {
+    res.json(await buildChanges(res, cwd, item));
+  }),
+);
+
+projectRouter.get("/folder/diff", (req, res) =>
+  withFolder(req, res, "project.folder.diff", async ({ cwd, item }) => {
+    const want = req.query.file;
+    if (typeof want !== "string" || !want || want.length > MAX_PATH_LEN) return void rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+    const staged = req.query.staged === "1";
+    res.json(await buildDiff(cwd, want, staged, item));
+  }),
+);
+
+type Mut = (cwd: string, body: Record<string, unknown>) => Promise<string | void>;
+
+function folderMutation(name: string, mut: Mut) {
+  return (req: Request, res: Response) =>
+    withFolder(req, res, `project.folder.${name}`, async ({ cwd }) => {
+      const body = req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {};
+      const commitHash = await mut(cwd, body);
+      const out: ProjectGitActionResponse = { ok: true, ...(commitHash ? { commitHash } : {}) };
+      res.json(out);
+    });
+}
+
+projectRouter.post("/folder/git/stage", folderMutation("stage", (cwd, b) => stageProjectPaths(cwd, selection(b))));
+projectRouter.post("/folder/git/unstage", folderMutation("unstage", (cwd, b) => unstageProjectPaths(cwd, selection(b))));
+projectRouter.post("/folder/git/discard", folderMutation("discard", (cwd, b) => {
+  if (typeof b.file !== "string" || !b.file || b.file.length > MAX_PATH_LEN || (b.untracked !== undefined && typeof b.untracked !== "boolean")) {
+    throw new ProjectGitError(400, "routes.project.bodyInvalid");
+  }
+  return discardProjectPath(cwd, b.file, b.untracked === true);
+}));
+projectRouter.post("/folder/git/commit", folderMutation("commit", (cwd, b) => {
+  if (typeof b.message !== "string" || b.message.length > MAX_MESSAGE_LEN) throw new ProjectGitError(400, "routes.project.bodyInvalid");
+  return commitProjectChanges(cwd, b.message);
+}));
+
+projectRouter.get("/folder/notes", (req, res) =>
+  withFolder(req, res, "project.folder.notes.read", async ({ notesRoot }) => {
+    res.json(readProjectNotes(notesRoot));
+  }),
+);
+
+projectRouter.put("/folder/notes", (req, res) =>
+  withFolder(req, res, "project.folder.notes.write", async ({ notesRoot }) => {
+    res.json(writeProjectNotes(notesRoot, parseNotesBody(req.body)));
+  }),
+);
+
+projectRouter.get("/folder/commands", (req, res) =>
+  withFolder(req, res, "project.folder.commands.read", async ({ notesRoot, cwd, runKey }) => {
+    res.json(buildCommands(notesRoot, cwd, runKey));
+  }),
+);
+
+projectRouter.put("/folder/commands", (req, res) =>
+  withFolder(req, res, "project.folder.commands.write", async ({ notesRoot, cwd, runKey }) => {
+    writeSavedCommands(notesRoot, parseCommandsBody(req.body));
+    res.json(buildCommands(notesRoot, cwd, runKey));
+  }),
+);
+
+projectRouter.post("/folder/commands/run", requireRemoteAllowed("remoteShellCommands"), requireReauth, (req, res) =>
+  withFolder(req, res, "project.folder.commands.run", async ({ cwd, runKey }) => {
+    res.json(await projectCommandRunner.run(runKey, cwd, (req.body as { command?: unknown } | undefined)?.command));
+  }),
+);
+
+projectRouter.delete("/folder/commands/run", (req, res) =>
+  withFolder(req, res, "project.folder.commands.cancel", async ({ runKey }) => {
+    res.json({ ok: true, cancelled: projectCommandRunner.cancel(runKey) });
+  }),
+);
+
+// ── 세션 기준 프로젝트 API (기존 호환 유지) ──
+projectRouter.get("/:id/changes", (req, res) =>
+  withSession(req, res, "project.changes", async (item) => {
+    res.json(await buildChanges(res, item.cwd, item));
+  }),
+);
+
 projectRouter.get("/:id/diff", (req, res) =>
   withSession(req, res, "project.diff", async (item) => {
     const want = req.query.path;
     if (typeof want !== "string" || !want || want.length > MAX_PATH_LEN) return void rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
     const staged = req.query.staged === "1";
-    const done = (source: ProjectFileDiffResponse["source"], edits: MutationPreview[]) => {
-      const body: ProjectFileDiffResponse = { path: want, source, ...(source === "git" ? { staged } : {}), edits };
-      res.json(body);
-    };
-    if (await isGitRepoAsync(item.cwd)) {
-      const g = await readProjectGitDiff(item.cwd, want, staged);
-      if (g) return done("git", [g]);
-    }
-    const rec = recordEdits(item, want);
-    return rec.length ? done("record", rec) : done("none", []);
+    res.json(await buildDiff(item.cwd, want, staged, item));
   }),
 );
-
-type Mut = (cwd: string, body: Record<string, unknown>) => Promise<string | void>;
 
 /** 변경 요청 공통: 본문 검증은 mut가 던지는 bodyInvalid로 거른다. */
 function mutation(name: string, mut: Mut) {
@@ -137,13 +344,6 @@ function mutation(name: string, mut: Mut) {
       res.json(out);
     });
 }
-
-const selection = (b: Record<string, unknown>) => {
-  if (b.all === true) return { all: true };
-  const paths = stringList(b.paths);
-  if (!paths) throw new ProjectGitError(400, "routes.project.bodyInvalid");
-  return { paths };
-};
 
 projectRouter.post("/:id/git/stage", mutation("stage", (cwd, b) => stageProjectPaths(cwd, selection(b))));
 projectRouter.post("/:id/git/unstage", mutation("unstage", (cwd, b) => unstageProjectPaths(cwd, selection(b))));
@@ -173,23 +373,16 @@ projectRouter.put("/:id/notes", (req, res) =>
   }),
 );
 
-/** 저장 위치는 메모와 같이 원본 폴더 기준이고, 후보 감지와 실행은 세션의 작업 폴더에서 한다. */
-function commandsOf(item: Item): ProjectCommandsResponse {
-  const { key, saved } = readSavedCommands(notesPath(item));
-  const running = projectCommandRunner.runningOf(item.id);
-  return { projectKey: key, saved, suggested: detectSuggestedCommands(item.cwd), ...(running ? { running } : {}) };
-}
-
 projectRouter.get("/:id/commands", (req, res) =>
   withSession(req, res, "project.commands.read", async (item) => {
-    res.json(commandsOf(item));
+    res.json(buildCommands(notesPath(item), item.cwd, item.id));
   }),
 );
 
 projectRouter.put("/:id/commands", (req, res) =>
   withSession(req, res, "project.commands.write", async (item) => {
     writeSavedCommands(notesPath(item), parseCommandsBody(req.body));
-    res.json(commandsOf(item));
+    res.json(buildCommands(notesPath(item), item.cwd, item.id));
   }),
 );
 

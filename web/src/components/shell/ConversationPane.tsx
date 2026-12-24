@@ -1,6 +1,6 @@
 // 대화 칸 하나. 채널 화면(원탁·루틴·게시판)은 걷어냈다. 항상 대화 스트림 하나다.
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
-import { Archive, ChevronLeft, FileWarning, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
+import { Archive, ChevronLeft, FileWarning, FolderGit2, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
 import { actions, providerName, showProviderTag, useStore } from '../../lib/store'
 import { visibleFileConflicts } from '../../lib/fileConflicts'
 import { focusedSessionId, hiddenPaneIds, otherWaitingPanes, visibleCapacity, visibleSessionIds, type PanePlace } from '../../lib/splitPane'
@@ -178,6 +178,22 @@ export function ConversationPane({
             </div>
           </div>
           {exec && <ViewSwitch sessionId={exec} phase={room?.terminal} placement="pane" />}
+          {exec && (
+            <IconButton
+              type="button"
+              data-mobile-project-btn=""
+              label={t('project.sheet.open')}
+              title={t('project.sheet.open')}
+              onClick={() => actions.openMobileProjectSheet(sessionId, exec)}
+              size={40}
+              color={C.label2}
+              lift={false}
+              className="press icon-ghost hit-44"
+              style={{ '--hit-w': '40px' } as CSSProperties}
+            >
+              <FolderGit2 size={19} />
+            </IconButton>
+          )}
           <PaneMenu sessionId={sessionId} visibleIds={visibleIds} zoomed={zoomed} onClose={onClose} />
         </div>
       ) : (

@@ -131,3 +131,27 @@ export type ProjectTreeResponse = {
   entries: ProjectTreeEntry[];
   truncated: boolean;
 };
+
+export type ProjectListItem = {
+  /** 정규화된 프로젝트 원본 폴더 경로. */
+  path: string;
+  /** 화면에 표시할 폴더 이름. */
+  name: string;
+  /** 사용자가 직접 목록에 추가(고정)한 폴더인지. */
+  pinned: boolean;
+  isGit: boolean;
+  isHome: boolean;
+  branch?: string;
+  /** 스테이징·변경·새 파일을 합친 변경 파일 수. Git 저장소가 아니거나 읽지 못하면 0. */
+  changedCount: number;
+  /** 완료되지 않은 프로젝트 할 일 수. */
+  openTodoCount: number;
+  /** 프로젝트 메모 본문이 비어 있지 않은지. */
+  hasNotes: boolean;
+  /** 가장 최근 활동 시각(세션·메모·고정 시각 중 최신, ms). */
+  lastActivityAt: number;
+};
+
+export type ProjectListResponse = {
+  projects: ProjectListItem[];
+};

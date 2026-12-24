@@ -4,20 +4,21 @@
 import { useEffect, useState } from 'react'
 import type { ProjectFileDiffResponse } from '@shared/project'
 import { C } from '../../design/tokens'
-import { api } from '../../lib/api'
+import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { useT } from '../../lib/i18n'
 import { Button, Skeleton } from '../ui'
 import { UnifiedDiff } from '../UnifiedDiff'
 
 const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const
 
-export function ProjectDiff({ sessionId, path, staged, rev }: {
-  sessionId: string
+export function ProjectDiff({ target, path, staged, rev }: {
+  target: ProjectTarget
   path: string
   staged: boolean
   rev: number
 }) {
   const t = useT()
+  const key = targetKey(target)
   const [res, setRes] = useState<ProjectFileDiffResponse | null>(null)
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
@@ -27,11 +28,12 @@ export function ProjectDiff({ sessionId, path, staged, rev }: {
     let alive = true
     // 빠른 응답은 뼈대가 깜빡이지 않게 180ms 뒤에야 보인다.
     const timer = setTimeout(() => alive && setSlow(true), 180)
-    api.projectDiff(sessionId, path, staged)
+    projectTargetApi.diff(target, path, staged)
       .then((r) => { if (alive) { setRes(r); setFailed(false) } })
       .catch(() => { if (alive) setFailed(true) })
     return () => { alive = false; clearTimeout(timer) }
-  }, [sessionId, path, staged, rev, tries])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, path, staged, rev, tries])
 
   const edits = res?.edits ?? []
   return (

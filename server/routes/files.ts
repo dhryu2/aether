@@ -1,9 +1,15 @@
 /**
  * 작업 폴더 파일 라우트(인증 게이트 뒤, 읽기 전용).
+ *   [폴더 기준 — 세션 없이도 동작]
+ *   GET /api/files/folder?path=                  작업 폴더의 파일 목록(상대 경로)
+ *   GET /api/files/folder/content?path=&file=    파일 하나의 내용(앞부분 상한까지)
+ *   GET /api/files/folder/tree?path=&dir=        폴더 하나의 바로 아래 항목만(지연 로드 폴더 트리)
+ *
+ *   [세션 기준 — 기존 호환]
  *   GET /api/files/:id                 작업 폴더의 파일 목록(상대 경로)
  *   GET /api/files/:id/content?path=   파일 하나의 내용(앞부분 상한까지)
  *   GET /api/files/:id/tree?dir=       폴더 하나의 바로 아래 항목만(지연 로드 폴더 트리)
- * 기준 폴더는 세션 목록의 cwd다(격리 복사본을 쓰는 세션은 그 복사본). 경로는 폴더 밖·비밀 파일을 모두 거른다.
+ * 기준 폴더는 요청 폴더 또는 세션 목록의 cwd다(격리 복사본을 쓰는 세션은 그 복사본). 경로는 폴더 밖·비밀 파일을 모두 거른다.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -14,7 +20,16 @@ import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { folderFileListAsync } from "../sessions/isolatedWorkspace";
 import { readBefore } from "../sessions/mutationPreview";
-import { isSensitiveEntry, isSensitiveRealSync, resolveFileUnderCwd, sensitiveIdsAsync, sensitiveIdsSync } from "../sessions/safePath";
+import {
+  folderReasonOf,
+  isSensitiveEntry,
+  isSensitiveRealSync,
+  resolveFileUnderCwd,
+  resolveWorkFolderAsync,
+  sensitiveIdsAsync,
+  sensitiveIdsSync,
+  type FolderReason,
+} from "../sessions/safePath";
 import { isSecretPath } from "../sessions/secretPaths";
 import { isHomeFolder } from "../sessions/projectGit";
 import { sessionManager } from "../sessions/SessionManager";
@@ -26,8 +41,10 @@ export const filesRouter = Router();
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_FILES = 20000;
 const MAX_DIRS = 2000;
+const MAX_PATH_LEN = 4096;
 export const MAX_TREE_ENTRIES = 500;
 const SKIP = new Set([".env", ".git", "node_modules"]); // routes/fs.ts의 DENY와 같은 집합
+const FOLDER_STATUS: Record<FolderReason, number> = { invalid: 400, not_directory: 400, denied: 403, not_found: 404 };
 
 /** git 저장소가 아닌 폴더를 너비 우선으로 훑는다. 숨은 이름·SKIP·링크는 건너뛰고, 폴더는 MAX_DIRS개까지만 연다. */
 export async function walkFiles(root: string, max: number): Promise<{ files: string[]; truncated: boolean }> {
@@ -72,9 +89,26 @@ function sessionCwd(req: Request, res: Response): string | null {
   return item.cwd;
 }
 
-filesRouter.get("/:id", async (req: Request, res: Response) => {
-  const cwd = sessionCwd(req, res);
-  if (cwd === null) return;
+async function queryFolderCwd(req: Request, res: Response): Promise<string | null> {
+  const raw = req.query.path;
+  if (typeof raw !== "string" || !raw.trim() || raw.length > MAX_PATH_LEN) {
+    rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
+    return null;
+  }
+  try {
+    return await resolveWorkFolderAsync(raw);
+  } catch (error) {
+    const reason = folderReasonOf(error);
+    if (reason) rejectRequest(res, FOLDER_STATUS[reason], { error: (error as Error).message });
+    else {
+      void reportResponseError(res, error, { component: "routes", operation: "files.folder.resolve" });
+      res.status(500).json({ error: st("routes.files.readFailed") });
+    }
+    return null;
+  }
+}
+
+async function sendFileList(res: Response, cwd: string, sessionId?: string) {
   try {
     const listed = await folderFileListAsync(cwd);
     const found = listed ? { files: listed, truncated: false } : await walkFiles(cwd, MAX_FILES + 1);
@@ -85,15 +119,12 @@ filesRouter.get("/:id", async (req: Request, res: Response) => {
     const body: WorkspaceFilesResponse = { files: sorted.slice(0, MAX_FILES), truncated: found.truncated || sorted.length > MAX_FILES };
     res.json(body);
   } catch (error) {
-    void reportResponseError(res, error, { component: "routes", operation: "files.list", session_id: String(req.params.id) });
+    void reportResponseError(res, error, { component: "routes", operation: "files.list", ...(sessionId ? { session_id: sessionId } : {}) });
     res.status(500).json({ error: st("routes.files.readFailed") });
   }
-});
+}
 
-filesRouter.get("/:id/content", (req: Request, res: Response) => {
-  const cwd = sessionCwd(req, res);
-  if (cwd === null) return;
-  const want = req.query.path;
+function sendFileContent(res: Response, cwd: string, want: unknown, sessionId?: string) {
   if (typeof want !== "string" || !want) return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
   const redacted = () => {
     const body: WorkspaceFileResponse = { path: want, redacted: true };
@@ -117,20 +148,12 @@ filesRouter.get("/:id/content", (req: Request, res: Response) => {
       : { path: want, text: r.before ?? "", truncated: r.truncated, totalBytes: r.totalBytes };
     res.json(body);
   } catch (error) {
-    void reportResponseError(res, error, { component: "routes", operation: "files.content", session_id: String(req.params.id) });
+    void reportResponseError(res, error, { component: "routes", operation: "files.content", ...(sessionId ? { session_id: sessionId } : {}) });
     res.status(500).json({ error: st("routes.files.readFailed") });
   }
-});
+}
 
-/**
- * 폴더 하나의 바로 아래 항목만 돌려준다(폴더 먼저, 이름 오름차순). 하위 폴더는 화면이 열 때 다시 부른다.
- * 숨김(점) 이름은 작업 폴더가 홈일 때만 가린다. 일반 저장소의 .gitignore 같은 설정 파일은 보여 준다.
- * .git·node_modules·비밀 파일·보호 폴더·심볼릭 링크는 어느 경우에나 뺀다.
- */
-filesRouter.get("/:id/tree", async (req: Request, res: Response) => {
-  const cwd = sessionCwd(req, res);
-  if (cwd === null) return;
-  const dirQ = req.query.dir;
+async function sendFileTree(res: Response, cwd: string, dirQ: unknown, sessionId?: string) {
   if (dirQ !== undefined && typeof dirQ !== "string") return rejectRequest(res, 400, { error: st("routes.files.pathInvalid") });
   const dir = (dirQ ?? "").replace(/^[\\/]+|[\\/]+$/g, "");
   try {
@@ -168,7 +191,50 @@ filesRouter.get("/:id/tree", async (req: Request, res: Response) => {
     const body: ProjectTreeResponse = { dir, entries, truncated: kept.length > MAX_TREE_ENTRIES };
     res.json(body);
   } catch (error) {
-    void reportResponseError(res, error, { component: "routes", operation: "files.tree", session_id: String(req.params.id) });
+    void reportResponseError(res, error, { component: "routes", operation: "files.tree", ...(sessionId ? { session_id: sessionId } : {}) });
     res.status(500).json({ error: st("routes.files.readFailed") });
   }
+}
+
+// ── 폴더 기준 파일 API (세션 없이도 동작) ──
+filesRouter.get("/folder", async (req: Request, res: Response) => {
+  const cwd = await queryFolderCwd(req, res);
+  if (cwd === null) return;
+  await sendFileList(res, cwd);
+});
+
+filesRouter.get("/folder/content", async (req: Request, res: Response) => {
+  const cwd = await queryFolderCwd(req, res);
+  if (cwd === null) return;
+  sendFileContent(res, cwd, req.query.file);
+});
+
+filesRouter.get("/folder/tree", async (req: Request, res: Response) => {
+  const cwd = await queryFolderCwd(req, res);
+  if (cwd === null) return;
+  await sendFileTree(res, cwd, req.query.dir);
+});
+
+// ── 세션 기준 파일 API (기존 호환 유지) ──
+filesRouter.get("/:id", async (req: Request, res: Response) => {
+  const cwd = sessionCwd(req, res);
+  if (cwd === null) return;
+  await sendFileList(res, cwd, String(req.params.id));
+});
+
+filesRouter.get("/:id/content", (req: Request, res: Response) => {
+  const cwd = sessionCwd(req, res);
+  if (cwd === null) return;
+  sendFileContent(res, cwd, req.query.path, String(req.params.id));
+});
+
+/**
+ * 폴더 하나의 바로 아래 항목만 돌려준다(폴더 먼저, 이름 오름차순). 하위 폴더는 화면이 열 때 다시 부른다.
+ * 숨김(점) 이름은 작업 폴더가 홈일 때만 가린다. 일반 저장소의 .gitignore 같은 설정 파일은 보여 준다.
+ * .git·node_modules·비밀 파일·보호 폴더·심볼릭 링크는 어느 경우에나 뺀다.
+ */
+filesRouter.get("/:id/tree", async (req: Request, res: Response) => {
+  const cwd = sessionCwd(req, res);
+  if (cwd === null) return;
+  await sendFileTree(res, cwd, req.query.dir, String(req.params.id));
 });

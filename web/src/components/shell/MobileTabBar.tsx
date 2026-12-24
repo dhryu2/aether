@@ -64,7 +64,10 @@ export function MobileTabBar() {
             type="button"
             aria-current={active ? 'page' : undefined}
             data-mobile-tab={id}
-            onClick={() => actions.setMobileTopTab(id)}
+            onClick={() => {
+              if (id === 'review' && tab === 'review') actions.closeMobileProject()
+              actions.setMobileTopTab(id)
+            }}
             className="mtab flex flex-col items-center justify-center"
             style={{
               position: 'relative',

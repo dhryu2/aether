@@ -6,10 +6,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Circle, CheckCircle2, CornerDownLeft, NotebookPen, Trash2 } from 'lucide-react'
 import type { ProjectTodoItem } from '@shared/project'
 import { C, R } from '../../design/tokens'
-import { api } from '../../lib/api'
+import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { useT } from '../../lib/i18n'
 import { addTodo, clearDoneTodos, MAX_TODOS, removeTodo, toggleTodo } from '../../lib/projectNotes'
-import { actions } from '../../lib/store'
 import { Markdown } from '../Markdown'
 import { Button, IconButton, SegmentedControl } from '../ui'
 import { PanelFailed, PanelNoSession, RowsSkeleton } from './Bits'
@@ -23,7 +22,7 @@ const linkBtn = { minHeight: 44, padding: '0 4px', border: 'none', background: '
 
 type Status = 'idle' | 'saving' | 'saved' | 'failed'
 
-export function ProjectNotesView({ pc, docked }: { pc: ProjectChanges; docked: boolean }) {
+export function ProjectNotesView({ pc, docked, onSendToChat }: { pc: ProjectChanges; docked: boolean; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
   const { registerScroller } = useBrainChrome()
   return (
@@ -32,15 +31,16 @@ export function ProjectNotesView({ pc, docked }: { pc: ProjectChanges; docked: b
       className="flex flex-col"
       style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 16, paddingBottom: docked ? 4 : 96 }}
     >
-      {pc.execId
-        ? <Notes key={pc.execId} execId={pc.execId} roomId={pc.roomId} rev={pc.rev} />
+      {pc.target
+        ? <Notes key={pc.key} target={pc.target} rev={pc.rev} onSendToChat={onSendToChat} />
         : <PanelNoSession Icon={NotebookPen} desc={t('project.notes.empty.noSession')} />}
     </div>
   )
 }
 
-function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null; rev: number }) {
+function Notes({ target, rev, onSendToChat }: { target: ProjectTarget; rev: number; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
+  const tKey = targetKey(target)
   const [todos, setTodos] = useState<ProjectTodoItem[]>([])
   const [markdown, setMarkdown] = useState('')
   const [loaded, setLoaded] = useState<'loading' | 'ok' | 'failed'>('loading')
@@ -55,10 +55,12 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
   const again = useRef(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const seenRev = useRef(rev)
+  const targetRef = useRef(target)
+  useEffect(() => { targetRef.current = target }, [target])
 
   useEffect(() => {
     let live = true
-    api.projectNotes(execId)
+    projectTargetApi.notes(target)
       .then((r) => {
         if (!live) return
         latest.current = { todos: r.todos, markdown: r.markdown }
@@ -68,7 +70,8 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
       })
       .catch(() => live && setLoaded('failed'))
     return () => { live = false }
-  }, [execId, tries])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tKey, tries])
 
   // AI가 대화 중 project_notes 도구로 메모·할 일을 갱신하면 세션 활동(rev) 변화에 맞춰 조용히 다시 읽는다.
   useEffect(() => {
@@ -76,7 +79,7 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
     seenRev.current = rev
     if (loaded !== 'ok' || dirty.current || inflight.current) return
     let live = true
-    api.projectNotes(execId)
+    projectTargetApi.notes(target)
       .then((r) => {
         if (!live || dirty.current || inflight.current) return
         if (r.markdown === latest.current.markdown && JSON.stringify(r.todos) === JSON.stringify(latest.current.todos)) return
@@ -86,7 +89,8 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
       })
       .catch(() => {})
     return () => { live = false }
-  }, [execId, rev, loaded])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tKey, rev, loaded])
 
   const persist = useCallback(async () => {
     if (inflight.current) { again.current = true; return }
@@ -96,7 +100,7 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
         again.current = false
         dirty.current = false
         setStatus('saving')
-        await api.saveProjectNotes(execId, latest.current)
+        await projectTargetApi.saveNotes(targetRef.current, latest.current)
       } while (again.current)
       setStatus(dirty.current ? 'saving' : 'saved')
     } catch {
@@ -105,13 +109,14 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
     } finally {
       inflight.current = false
     }
-  }, [execId])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tKey])
 
-  // 사라질 때: 타이머를 치우고, 못 보낸 변경이 있으면 이 세션 id로 마지막으로 보낸다.
+  // 사라질 때: 타이머를 치우고, 못 보낸 변경이 있으면 이 대상으로 마지막으로 보낸다.
   useEffect(() => () => {
     clearTimeout(timer.current)
-    if (dirty.current && !inflight.current) void api.saveProjectNotes(execId, latest.current).catch(() => {})
-  }, [execId])
+    if (dirty.current && !inflight.current) void projectTargetApi.saveNotes(targetRef.current, latest.current).catch(() => {})
+  }, [tKey])
 
   const changeTodos = (next: ProjectTodoItem[]) => {
     if (next === latest.current.todos) return
@@ -135,8 +140,7 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
     setDraft('')
   }
   const send = (text: string) => {
-    actions.editMessage(text, roomId ?? undefined, { append: true })
-    actions.showNotice({ title: t('project.notes.sent'), message: text })
+    onSendToChat(text, t('project.notes.sent'), text)
   }
 
   if (loaded === 'loading') {
@@ -186,7 +190,7 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
                     : <Circle size={18} aria-hidden style={{ color: C.label3, flexShrink: 0 }} />}
                   <span style={{ minWidth: 0, flex: 1, fontSize: 14, lineHeight: 1.4, overflowWrap: 'anywhere', color: x.done ? C.label3 : C.label, textDecoration: x.done ? 'line-through' : 'none' }}>{x.text}</span>
                 </button>
-                <IconButton type="button" label={t('project.notes.send')} title={t('project.notes.send')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" disabled={!roomId} onClick={() => send(x.text)}>
+                <IconButton type="button" label={t('project.notes.send')} title={t('project.notes.send')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => send(x.text)}>
                   <CornerDownLeft size={16} />
                 </IconButton>
                 <IconButton type="button" label={t('project.notes.delete')} title={t('project.notes.delete')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => changeTodos(removeTodo(todos, x.id))}>

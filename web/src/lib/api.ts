@@ -27,7 +27,7 @@ import type {
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { ProjectCommandRunResult, ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
+import type { ProjectCommandRunResult, ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
@@ -507,11 +507,29 @@ export const api = {
   // ── 작업 폴더 파일(읽기 전용) ──
   workspaceFiles: (id: string) => req<WorkspaceFilesResponse>(`/api/files/${encodeURIComponent(id)}`),
   workspaceFile: (id: string, path: string) => req<WorkspaceFileResponse>(`/api/files/${encodeURIComponent(id)}/content?path=${encodeURIComponent(path)}`),
+  folderWorkspaceFiles: (folderPath: string) =>
+    req<WorkspaceFilesResponse>(`/api/files/folder?path=${encodeURIComponent(folderPath)}`),
+  folderWorkspaceFile: (folderPath: string, file: string) =>
+    req<WorkspaceFileResponse>(`/api/files/folder/content?path=${encodeURIComponent(folderPath)}&file=${encodeURIComponent(file)}`),
 
   // ── 프로젝트 패널: 파일 트리(폴더 하나의 바로 아래 항목) ──
   projectFileTree: (id: string, dir = '') => req<ProjectTreeResponse>(`/api/files/${encodeURIComponent(id)}/tree?dir=${encodeURIComponent(dir)}`),
+  folderProjectFileTree: (folderPath: string, dir = '') =>
+    req<ProjectTreeResponse>(`/api/files/folder/tree?path=${encodeURIComponent(folderPath)}&dir=${encodeURIComponent(dir)}`),
 
-  // ── 프로젝트 패널: 변경 사항 ──
+  // ── 프로젝트 목록 및 고정 폴더 ──
+  projectList: () => req<ProjectListResponse>('/api/project/list'),
+  pinProject: (folderPath: string) =>
+    req<{ ok: true; path: string; projects: ProjectListResponse['projects'] }>('/api/project/list', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath }),
+    }),
+  unpinProject: (folderPath: string) =>
+    req<{ ok: true; removed: boolean; projects: ProjectListResponse['projects'] }>(`/api/project/list?path=${encodeURIComponent(folderPath)}`, {
+      method: 'DELETE',
+    }),
+
+  // ── 프로젝트 패널: 변경 사항(세션 기준) ──
   projectChanges: (id: string) => req<ProjectChangesResponse>(`/api/project/${encodeURIComponent(id)}/changes`),
   projectDiff: (id: string, path: string, staged: boolean) =>
     req<ProjectFileDiffResponse>(`/api/project/${encodeURIComponent(id)}/diff?path=${encodeURIComponent(path)}&staged=${staged ? 1 : 0}`),
@@ -534,6 +552,47 @@ export const api = {
     req<ProjectGitActionResponse>(`/api/project/${encodeURIComponent(id)}/git/discard`, { method: 'POST', body: JSON.stringify(body) }),
   projectCommit: (id: string, message: string) =>
     req<ProjectGitActionResponse>(`/api/project/${encodeURIComponent(id)}/git/commit`, { method: 'POST', body: JSON.stringify({ message }) }),
+
+  // ── 프로젝트 패널: 폴더 기준(세션이 없어도 동작) ──
+  folderProjectChanges: (folderPath: string, sessionId?: string) => {
+    const q = new URLSearchParams({ path: folderPath, ...(sessionId ? { sessionId } : {}) })
+    return req<ProjectChangesResponse>(`/api/project/folder/changes?${q.toString()}`)
+  },
+  folderProjectDiff: (folderPath: string, file: string, staged: boolean, sessionId?: string) => {
+    const q = new URLSearchParams({ path: folderPath, file, staged: staged ? '1' : '0', ...(sessionId ? { sessionId } : {}) })
+    return req<ProjectFileDiffResponse>(`/api/project/folder/diff?${q.toString()}`)
+  },
+  folderProjectNotes: (folderPath: string) =>
+    req<ProjectNotesResponse>(`/api/project/folder/notes?path=${encodeURIComponent(folderPath)}`),
+  saveFolderProjectNotes: (folderPath: string, body: ProjectNotesSaveBody) =>
+    req<ProjectNotesResponse>('/api/project/folder/notes', { method: 'PUT', body: JSON.stringify({ path: folderPath, ...body }) }),
+  folderProjectCommands: (folderPath: string, sessionId?: string) => {
+    const q = new URLSearchParams({ path: folderPath, ...(sessionId ? { sessionId } : {}) })
+    return req<ProjectCommandsResponse>(`/api/project/folder/commands?${q.toString()}`)
+  },
+  saveFolderProjectCommands: (folderPath: string, body: ProjectCommandsSaveBody, sessionId?: string) =>
+    req<ProjectCommandsResponse>('/api/project/folder/commands', {
+      method: 'PUT',
+      body: JSON.stringify({ path: folderPath, ...body, ...(sessionId ? { sessionId } : {}) }),
+    }),
+  runFolderProjectCommand: (folderPath: string, command: string, sessionId?: string) =>
+    req<ProjectCommandRunResult>('/api/project/folder/commands/run', {
+      method: 'POST',
+      body: JSON.stringify({ path: folderPath, command, ...(sessionId ? { sessionId } : {}) }),
+      timeoutMs: 65_000,
+    }),
+  cancelFolderProjectCommand: (folderPath: string, sessionId?: string) => {
+    const q = new URLSearchParams({ path: folderPath, ...(sessionId ? { sessionId } : {}) })
+    return req<{ ok: true; cancelled: boolean }>(`/api/project/folder/commands/run?${q.toString()}`, { method: 'DELETE' })
+  },
+  folderProjectStage: (folderPath: string, body: { paths?: string[]; all?: boolean }) =>
+    req<ProjectGitActionResponse>('/api/project/folder/git/stage', { method: 'POST', body: JSON.stringify({ path: folderPath, ...body }) }),
+  folderProjectUnstage: (folderPath: string, body: { paths?: string[]; all?: boolean }) =>
+    req<ProjectGitActionResponse>('/api/project/folder/git/unstage', { method: 'POST', body: JSON.stringify({ path: folderPath, ...body }) }),
+  folderProjectDiscard: (folderPath: string, body: { file: string; untracked?: boolean }) =>
+    req<ProjectGitActionResponse>('/api/project/folder/git/discard', { method: 'POST', body: JSON.stringify({ path: folderPath, ...body }) }),
+  folderProjectCommit: (folderPath: string, message: string) =>
+    req<ProjectGitActionResponse>('/api/project/folder/git/commit', { method: 'POST', body: JSON.stringify({ path: folderPath, message }) }),
 
   // ── 작업 검토 ──
   /** 다른 AI에게 검토 맡기기. 같은 폴더에 새 세션이 열리고 검토 요청 글이 그 입력창 초안으로 들어간다. */

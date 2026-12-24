@@ -112,6 +112,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:projectFiles", file: path.join(TEST_DIR, "..", "..", "web", "test", "projectFiles.test.ts") },
   { name: "web:projectNotes", file: path.join(TEST_DIR, "..", "..", "web", "test", "projectNotes.test.ts") },
   { name: "web:projectCommands", file: path.join(TEST_DIR, "..", "..", "web", "test", "projectCommands.test.ts") },
+  { name: "web:projectTarget", file: path.join(TEST_DIR, "..", "..", "web", "test", "projectTarget.test.ts") },
 ];
 
 const filters = process.argv.slice(2);

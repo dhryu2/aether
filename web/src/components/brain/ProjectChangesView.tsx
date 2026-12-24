@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, FilePen, GitBranch, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { ProjectChangesResponse, ProjectGitFile } from '@shared/project'
 import { C, FONT, R } from '../../design/tokens'
-import { api } from '../../lib/api'
+import { projectTargetApi, type ProjectTarget } from '../../lib/projectTarget'
 import { errMsg } from '../../lib/errors'
 import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -42,7 +42,7 @@ const TONE: Record<BadgeTone, { fg: string; bg: string }> = {
 const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const
 const linkBtn = { minHeight: 44, padding: '0 4px', border: 'none', background: 'transparent', color: C.tint, fontSize: 14, cursor: 'pointer' } as const
 
-export function ProjectChangesView({ pc, docked }: { pc: ProjectChanges; docked: boolean }) {
+export function ProjectChangesView({ pc, docked, onSendToChat }: { pc: ProjectChanges; docked: boolean; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
   const { registerScroller } = useBrainChrome()
   const { data } = pc
@@ -52,7 +52,7 @@ export function ProjectChangesView({ pc, docked }: { pc: ProjectChanges; docked:
       className="flex flex-col"
       style={{ flex: 1, minHeight: 0, overflowY: 'auto', gap: 12, paddingBottom: docked ? 4 : 96 }}
     >
-      {!pc.execId ? (
+      {!pc.target ? (
         <PanelNoSession Icon={GitBranch} desc={t('project.empty.noSession')} />
       ) : !data ? (
         pc.failed ? (
@@ -61,13 +61,13 @@ export function ProjectChangesView({ pc, docked }: { pc: ProjectChanges; docked:
           <RowsSkeleton field />
         )
       ) : (
-        <Loaded pc={pc} data={data} execId={pc.execId} />
+        <Loaded pc={pc} data={data} target={pc.target} onSendToChat={onSendToChat} />
       )}
     </div>
   )
 }
 
-function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChangesResponse; execId: string }) {
+function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: ProjectChangesResponse; target: ProjectTarget; onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void }) {
   const t = useT()
   const [open, setOpen] = useState<string[]>([])
   const [pending, setPending] = useState<string[]>([])
@@ -111,7 +111,7 @@ function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChanges
     if (!canCommit(message, data.staged.length, committing)) return
     const text = message.trim()
     const done: { hash?: string } = {}
-    const ok = await run('commit', async () => { done.hash = (await api.projectCommit(execId, text)).commitHash })
+    const ok = await run('commit', async () => { done.hash = (await projectTargetApi.commit(target, text)).commitHash })
     if (!ok) return
     setMessage('')
     actions.showNotice({ title: t('project.commit.done'), message: done.hash?.slice(0, 7) })
@@ -119,7 +119,7 @@ function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChanges
 
   const groups = changeGroups(data)
   const total = changedFileCount(data)
-  const rowProps = { execId, roomId: pc.roomId, rev: pc.rev, open, armed, pending, bulkBusy }
+  const rowProps = { target, rev: pc.rev, open, armed, pending, bulkBusy, onSendToChat }
 
   return (
     <>
@@ -161,7 +161,7 @@ function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChanges
                     tone="gray"
                     height={44}
                     disabled={bulkBusy}
-                    onClick={() => void run('bulk:all', () => api.projectStage(execId, { all: true }))}
+                    onClick={() => void run('bulk:all', () => projectTargetApi.stage(target, { all: true }))}
                   >
                     {t('project.commit.stageAllQuick')}
                   </Button>
@@ -180,8 +180,8 @@ function Loaded({ pc, data, execId }: { pc: ProjectChanges; data: ProjectChanges
                       disabled={bulkBusy}
                       style={{ ...linkBtn, opacity: bulkBusy ? 0.5 : 1 }}
                       onClick={() => void run(`bulk:${g.id}`, () => g.id === 'staged'
-                        ? api.projectUnstage(execId, { all: true })
-                        : api.projectStage(execId, { paths: g.files.map((f) => f.path) }))}
+                        ? projectTargetApi.unstage(target, { all: true })
+                        : projectTargetApi.stage(target, { paths: g.files.map((f) => f.path) }))}
                     >
                       {g.id === 'staged' ? t('project.group.unstageAll') : t('project.group.stageAll')}
                     </button>
@@ -272,9 +272,8 @@ function CommitBox({ message, onMessage, stagedCount, committing, onCommit, quic
   )
 }
 
-function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, group, file, plain, onToggle, onArm, run }: {
-  execId: string
-  roomId: string | null
+function FileRow({ target, rev, open, armed, pending, bulkBusy, index, group, file, plain, onToggle, onArm, run, onSendToChat }: {
+  target: ProjectTarget
   rev: number
   open: string[]
   armed: string | null
@@ -288,6 +287,7 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
   onToggle: (key: string) => void
   onArm: (key: string | null) => void
   run: (key: string, fn: () => Promise<unknown>) => Promise<boolean>
+  onSendToChat: (text: string, noticeTitle?: string, noticeMsg?: string) => void
 }) {
   const t = useT()
   const key = changeKey(group, file.path)
@@ -345,8 +345,8 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
             disabled={busy}
             className="press icon-ghost hit-44"
             onClick={() => void run(key, () => staged
-              ? api.projectUnstage(execId, { paths: [file.path] })
-              : api.projectStage(execId, { paths: [file.path] }))}
+              ? projectTargetApi.unstage(target, { paths: [file.path] })
+              : projectTargetApi.stage(target, { paths: [file.path] }))}
           >
             <IconSwap on={staged} off={<Plus size={16} />}><Minus size={16} /></IconSwap>
           </IconButton>
@@ -355,15 +355,21 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
       <Collapse open={expanded} id={body}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 14px 8px' }}>
           <div className="flex flex-wrap items-center" style={{ columnGap: 12, rowGap: 0 }}>
-            <button type="button" className="press" style={linkBtn} onClick={() => actions.openFileViewer(execId, file.path)}>
+            <button
+              type="button"
+              className="press"
+              style={linkBtn}
+              onClick={() => target.execId
+                ? actions.openFileViewer(target.execId, file.path)
+                : target.kind === 'folder' && actions.openFolderFileViewer(target.folderPath, file.path)}
+            >
               {t('project.row.openFile')}
             </button>
             <button
               type="button"
               className="press"
               style={linkBtn}
-              disabled={!roomId}
-              onClick={() => actions.editMessage(mentionText(file.path), roomId ?? undefined, { append: true })}
+              onClick={() => onSendToChat(mentionText(file.path), t('project.files.mentioned'), file.path)}
             >
               {t('project.row.instruct')}
             </button>
@@ -384,7 +390,7 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
                   onClick={() => {
                     if (!discardStep(armed, key).run) return
                     onArm(null)
-                    void run(key, () => api.projectDiscard(execId, { path: file.path, untracked }))
+                    void run(key, () => projectTargetApi.discard(target, { path: file.path, untracked }))
                   }}
                 >
                   {t('project.row.discardConfirm')}
@@ -394,7 +400,7 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
             </div>
           )}
         </div>
-        <ProjectDiff sessionId={execId} path={file.path} staged={staged} rev={rev} />
+        <ProjectDiff target={target} path={file.path} staged={staged} rev={rev} />
       </Collapse>
     </div>
   )

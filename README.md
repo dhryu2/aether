@@ -35,8 +35,9 @@ Aether is an app you install on your own computer. Instead of watching a termina
 ## Features
 
 - **A chat window, with a terminal one click away** — Files the AI read and commands it ran appear as cards. Need the raw CLI? Switch the live session into the built-in terminal view and return to chat anytime.
-- **Docked review & task queue** — Open the review panel right beside your conversation to inspect changed file diffs inline, or line up follow-up work in the task queue.
-- **No account, on your own computer** — There is nothing to sign up for. Conversations are stored locally, and you can back them up and restore them in Settings.
+- **A project panel beside the chat** — View changes and commit them with Git, browse the file tree and read code, run the commands you use often and ask the AI to fix the errors, and keep project notes and a checklist that the AI can use too.
+- **No account, on your own computer** — There is no Aether account to sign up for (you still sign in to the AI tool you use). Conversations are stored locally, and you can back them up and restore them in Settings.
+- **No telemetry** — Aether sends no usage statistics. Your conversations go to the AI service you choose, which follows its own data policy. Other outside requests can happen: installed releases contact the download site to check for new versions, and push notifications and voice input use your browser's services.
 - **See how long work has waited** — The list shows which work is waiting for you and for how long, with a dedicated Waiting inbox on mobile.
 - **Several AIs, one window** — Choose the AI for each piece of work and keep several open side by side.
 
@@ -67,11 +68,11 @@ Open work handed to different AIs side by side and follow it together.
 <tr>
 <td colspan="2">
 
-### Review diffs right beside the chat
+### Your project beside the chat
 
-Open the docked workspace panel on desktop to review changed files inline without leaving the conversation, or schedule follow-up tasks in the queue.
+Open the project panel on desktop to view changed files and commit them, browse the code, run commands, and keep notes and a checklist without leaving the conversation.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/review-en-dark.png"><img src="deploy/readme/review-en-light.png" alt="Three-column desktop layout with the docked review panel showing an inline file diff beside the chat" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/review-en-dark.png"><img src="deploy/readme/review-en-light.png" alt="Three-column desktop layout with a side panel showing an inline file diff beside the chat" width="100%"></picture>
 
 </td>
 </tr>

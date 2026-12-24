@@ -68,7 +68,7 @@ export function ProviderCredentialPanel({ providerId, name, state, onChange }: {
               role="radio"
               aria-checked={shown === m}
               onClick={() => pick(m)}
-              className="press"
+              className="press-row"
               style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%', minHeight: rowMin(narrow), padding: `0 16px 0 ${INDENT}px`, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 15, color: C.label }}
             >
               <span>{t(m === 'api_key' ? 'settings.cred.apiKey' : 'settings.cred.subscription')}</span>

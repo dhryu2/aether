@@ -180,7 +180,7 @@ function ErrorRow({ group, expanded, onToggle, narrow }: { group: ErrorGroupSumm
   return (
     <button
       type="button"
-      className="press"
+      className="press-row"
       aria-expanded={expanded}
       aria-controls={`error-detail-${group.fingerprint}`}
       aria-label={t('settings.errorLog.rowLabel', { message: group.message, count: group.count.toLocaleString(), time })}

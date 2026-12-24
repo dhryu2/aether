@@ -2,7 +2,8 @@
 //   ⚠️ memo 필수: Prism 문법강조 토큰화가 무거워, 라이브 스트리밍/재렌더마다 바뀌지 않은 버블을 재계산하면 버벅인다.
 //   children(문자열)이 값-동일이면 memo가 재렌더를 건너뛴다(변한 버블만 다시 강조).
 import { Children, createContext, type ComponentProps, isValidElement, memo, use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Check, Copy, Download, WrapText } from 'lucide-react'
+import { Check, ChevronRight, Copy, Download, WrapText } from 'lucide-react'
+import { IconSwap } from './ui'
 import { codeFileName } from '../lib/codeFileName'
 import { MenuItem } from './WorkMenu'
 import { copyItem, menuOf, onContextMenuFor } from './contextMenuFor'
@@ -186,10 +187,10 @@ export const CodeBlock = memo(function CodeBlock({ language, code, index, dark: 
           </button>
           {long &&
             chromeButton(collapsed ? t('stream.code.expand') : t('stream.code.collapse'), () => setCollapsed((value) => !value), (
-              <span style={{ fontSize: 11, fontWeight: 700 }}>{collapsed ? '▸' : '▾'}</span>
+              <ChevronRight size={14} className="chev-rot" data-open={collapsed ? undefined : '1'} />
             ))}
           {chromeButton(t('stream.code.download'), () => downloadCode(codeFileName(language, index), code), <Download size={13} />)}
-          {canCopy && chromeButton(t('stream.copyCode'), () => copy(code), copied ? <Check size={13} /> : <Copy size={13} />, copied)}
+          {canCopy && chromeButton(t('stream.copyCode'), () => copy(code), <IconSwap on={copied} off={<Copy size={13} />}><Check size={13} strokeWidth={2.25} /></IconSwap>, copied)}
         </div>
       </div>
       <SyntaxHighlighter

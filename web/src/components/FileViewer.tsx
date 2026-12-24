@@ -99,7 +99,7 @@ function FileSearch({ sessionId, inputRef, onPick }: { sessionId: string; inputR
             <button
               key={f}
               type="button"
-              className="press"
+              className="press-row"
               ref={i === at ? (el) => el?.scrollIntoView({ block: 'nearest' }) : undefined}
               onClick={() => onPick(f)}
               onMouseEnter={() => setSel(i)}
@@ -192,7 +192,7 @@ function FileTrace({ sessionId, path }: { sessionId: string; path: string }) {
         <button
           key={`${e.sessionId}:${e.seq}`}
           type="button"
-          className="press"
+          className="press-row"
           onClick={() => open(e.sessionId, e.prompt?.seq ?? e.seq)}
           style={{ display: 'flex', flexDirection: 'column', gap: 3, minHeight: narrow ? 44 : 34, padding: '8px 10px', border: 'none', borderRadius: R.sm, textAlign: 'left', cursor: 'pointer', color: C.label, background: 'transparent' }}
         >

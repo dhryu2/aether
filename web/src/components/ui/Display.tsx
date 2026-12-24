@@ -197,7 +197,7 @@ export function Meter({ pct, color, height = 6, radius, track = C.sepSoft, style
           borderRadius: r,
           background: color,
           // 색도 같이 부드럽게 — 사용량이 주의/위험 단계를 넘을 때 색이 툭 튀지 않게.
-          transition: 'width .3s, background .3s',
+          transition: 'width var(--dur-tab) var(--ease-enter), background-color var(--dur-tab) var(--ease-state)',
           ...fillStyle,
         }}
       />

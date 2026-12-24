@@ -184,10 +184,8 @@ export function MenuItem({
         onClick(e)
         if (!keepMenu) closeMenu?.()
       }}
-      className={disabled ? 'w-full text-left' : 'lift w-full text-left'}
+      className={disabled ? 'menu-row-off w-full text-left' : 'menu-row w-full text-left'}
       style={{
-        border: 'none',
-        background: 'transparent',
         borderRadius: R.sm,
         padding: '8px 10px',
         fontSize: 13,

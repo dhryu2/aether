@@ -6,6 +6,7 @@
 //   클립보드를 못 쓰는 환경(보안이 아닌 주소)에서는 버튼을 그리지 않는다. 눌러도 안 되는 버튼은 함정이다.
 import { useEffect, useRef, type MouseEvent } from 'react'
 import { Check, Copy } from 'lucide-react'
+import { IconSwap } from '../ui'
 import { getState } from '../../lib/store'
 import { useCopy } from '../../lib/hooks'
 import { markdownToPlain } from '../../lib/plainText'
@@ -80,7 +81,7 @@ export function ResponseCopy({ text, menu }: { text: string; menu?: (e: MouseEve
           copyPlain()
         }}
       >
-        {copied ? <Check size={15} /> : <Copy size={15} />}
+        <IconSwap on={copied} off={<Copy size={15} />}><Check size={15} strokeWidth={2.25} /></IconSwap>
         <span className="response-copy-tip" aria-hidden="true">
           {tip}
         </span>

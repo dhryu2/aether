@@ -62,7 +62,7 @@ export function RunningOrb({ phase, revealed, ending, taskKey, onGoAnswer }: { p
       {text != null && <span style={{ fontSize: 14, color: C.label2 }}>{text}</span>}
       {/* 대기 중이고 답할 카드가 있으면 그 카드로 보낸다. 터치 영역 44px는 패딩으로 채운다. */}
       {!ending && phase === 'waiting' && onGoAnswer && (
-        <button type="button" onClick={onGoAnswer} style={{ minHeight: 44, minWidth: 44, padding: '0 10px', fontSize: 14, color: C.tint, background: 'none', border: 'none', cursor: 'pointer' }}>
+        <button className="press" type="button" onClick={onGoAnswer} style={{ minHeight: 44, minWidth: 44, padding: '0 10px', fontSize: 14, color: C.tint, background: 'none', border: 'none', cursor: 'pointer' }}>
           {t('stream.runningOrb.goAnswer')}
         </button>
       )}

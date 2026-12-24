@@ -56,7 +56,7 @@ function PermissionArgBox({ value }: { value: string }) {
         {display}
       </div>
       {expandable && (
-        <button
+        <button className="press"
           type="button"
           onClick={() => setExpanded((v) => !v)}
           style={{

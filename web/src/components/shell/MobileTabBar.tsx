@@ -1,17 +1,19 @@
 // 모바일 상위 화면 하단 탭 막대(기다림 · 세션 · 프로젝트).
 //   상위 층 안에서 콘텐츠 위에 떠 있는 유리 캡슐이다. 대화방은 별도 층이라 탭 막대와 겹치지 않는다.
-import { Bell, FolderGit2, MessageSquare } from 'lucide-react'
+import { Bell, Folder, FolderGit2, MessageSquare } from 'lucide-react'
 import { actions, useStoreSelector, type MobileTopTab } from '../../lib/store'
 import { inboxRows } from '../../lib/activityInbox'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
+import { IconSwap } from '../ui'
 
 const GAP = 4
 
-const TABS: { id: MobileTopTab; labelKey: string; Icon: typeof Bell }[] = [
-  { id: 'waiting', labelKey: 'nav.mobile.tab.waiting', Icon: Bell },
-  { id: 'sessions', labelKey: 'nav.mobile.tab.sessions', Icon: MessageSquare },
-  { id: 'review', labelKey: 'nav.mobile.tab.review', Icon: FolderGit2 },
+// Filled = 고른 탭의 채운 아이콘. FolderGit2는 채우면 안쪽 선이 묻혀 보통 폴더를 쓴다.
+const TABS: { id: MobileTopTab; labelKey: string; Icon: typeof Bell; Filled: typeof Bell }[] = [
+  { id: 'waiting', labelKey: 'nav.mobile.tab.waiting', Icon: Bell, Filled: Bell },
+  { id: 'sessions', labelKey: 'nav.mobile.tab.sessions', Icon: MessageSquare, Filled: MessageSquare },
+  { id: 'review', labelKey: 'nav.mobile.tab.review', Icon: FolderGit2, Filled: Folder },
 ]
 
 export function MobileTabBar() {
@@ -53,7 +55,7 @@ export function MobileTabBar() {
           pointerEvents: 'none',
         }}
       />
-      {TABS.map(({ id, labelKey, Icon }) => {
+      {TABS.map(({ id, labelKey, Icon, Filled }) => {
         const active = tab === id
         const badge = id === 'waiting' ? waitingCount : 0
         return (
@@ -63,7 +65,7 @@ export function MobileTabBar() {
             aria-current={active ? 'page' : undefined}
             data-mobile-tab={id}
             onClick={() => actions.setMobileTopTab(id)}
-            className="press flex flex-col items-center justify-center"
+            className="mtab flex flex-col items-center justify-center"
             style={{
               position: 'relative',
               minHeight: 52,
@@ -77,8 +79,8 @@ export function MobileTabBar() {
               cursor: 'pointer',
             }}
           >
-            <span style={{ position: 'relative', display: 'inline-flex' }}>
-              <Icon size={20} aria-hidden />
+            <span className="mtab-icon">
+              <IconSwap on={active} off={<Icon size={20} />}><Filled size={20} fill="currentColor" /></IconSwap>
               {badge > 0 && (
                 <span
                   className="count-badge"

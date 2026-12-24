@@ -320,7 +320,7 @@ export function FolderExplorer({
       {opts.action && (
         <button
           type="button"
-          className={narrow ? 'hit-44' : undefined}
+          className={narrow ? 'press hit-44' : 'press'}
           onClick={opts.action.run}
           style={{ flexShrink: 0, minHeight: 28, padding: 0, border: 'none', background: 'transparent', color: C.tint, font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
         >

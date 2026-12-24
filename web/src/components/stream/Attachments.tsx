@@ -59,7 +59,7 @@ function AttachChip({ dashed, borderColor, fontSize, color, title, fill, onConte
   )
 }
 
-const IMG_STYLE = { maxHeight: 240, maxWidth: '100%', borderRadius: R.field, border: `1px solid ${C.sep}`, objectFit: 'contain', display: 'block' } as const
+const IMG_STYLE = { maxHeight: 240, maxWidth: '100%', borderRadius: R.field, outline: '1px solid var(--img-edge)', outlineOffset: -1, objectFit: 'contain', display: 'block' } as const
 
 // 서버에 저장된 첨부 이미지. 쿠키 인증이라 주소만으로 뜨고, 실패하면 자리표시 칩을 보인다.
 function StoredImage({ sessionId, refName }: { sessionId: string; refName: string }) {
@@ -121,7 +121,7 @@ export function DocChips({ documents }: { documents: UserDoc[] }) {
           >
             <FileText size={14} style={{ color: C.del, flexShrink: 0 }} />
             <span className="truncate" style={{ fontWeight: 600 }}>{d.name}</span>
-            <span style={{ fontSize: 10, color: C.label3, flexShrink: 0 }}>{stub ? t('stream.attachment.docLabel') : t('stream.attachment.pdf')}</span>
+            <span style={{ fontSize: 11, color: C.label3, flexShrink: 0 }}>{stub ? t('stream.attachment.docLabel') : t('stream.attachment.pdf')}</span>
           </AttachChip>
         )
       })}
@@ -147,7 +147,7 @@ export function TextMeta({ name, data, style }: { name: string; data: string; st
     () => [kindLabel(name) || t('composer.attach.text'), t('stream.attachment.lines', { n: lineCount(data) }), formatBytes(byteLength(data))].join(' · '),
     [name, data, t],
   )
-  return <span style={{ fontSize: 10, color: C.label3, flexShrink: 0, ...style }}>{meta}</span>
+  return <span style={{ fontSize: 11, color: C.label3, flexShrink: 0, ...style }}>{meta}</span>
 }
 
 // 첨부 글자 파일 칩 — 누르면 내용 보기 창이 열린다. 내용은 기록에 원문으로 남아 있어 새로고침 뒤에도 열린다.

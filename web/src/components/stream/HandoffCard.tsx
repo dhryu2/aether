@@ -33,7 +33,7 @@ export function HandoffCard({ text, fromId }: { text: string; fromId: string }) 
         onClick={() => setOpen((v) => !v)}
         style={{ gap: 8, minHeight: 40, padding: '0 14px', border: 'none', background: 'transparent', color: C.label, fontSize: 14, fontWeight: 600, textAlign: 'left', cursor: 'pointer' }}
       >
-        <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: C.label2, transform: open ? 'rotate(90deg)' : undefined, transition: 'transform var(--dur-fast, 150ms)' }} />
+        <ChevronRight size={16} aria-hidden className="chev-rot" data-open={open ? '1' : undefined} style={{ flexShrink: 0, color: C.label2 }} />
         <span className="truncate">{t('handoff.card.title')}</span>
       </button>
       <Collapse open={open} id={bodyId}>

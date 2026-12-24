@@ -73,7 +73,7 @@ function HitRow({ hit, onOpenDeleted, active, archived }: { hit: SearchHit; onOp
       role="option"
       aria-selected={active}
       tabIndex={-1}
-      className="press"
+      className="press-row"
       onClick={open}
       onContextMenu={onContextMenuFor(() => menuOf(
         <MenuItem onClick={open}>{t('menu.openHere')}</MenuItem>,

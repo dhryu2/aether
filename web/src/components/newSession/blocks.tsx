@@ -123,7 +123,7 @@ export function ServiceBlock({
                 }}
                 onClick={() => onChoose(p.id)}
                 onKeyDown={(e) => onRadioKey(e, i)}
-                className="press"
+                className="press-row"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -234,7 +234,7 @@ export function ModelBlock({
         disabled={disabled}
         data-session-opt="new-session-model"
         onClick={() => setOpen((o) => !o)}
-        className="press"
+        className="press-row"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -272,7 +272,7 @@ export function ModelBlock({
                   aria-selected={on}
                   data-model-value={o.value}
                   onClick={() => { onChange(o.value); close() }}
-                  className="press"
+                  className="press-row"
                   style={{
                     display: 'flex',
                     alignItems: 'center',

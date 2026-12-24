@@ -40,7 +40,7 @@ export function SlashMenu<T extends Row>({ cmds, sel, onHover, onPick }: {
             onPick(c)
           }}
           onMouseEnter={() => onHover(i)}
-          className="flex w-full items-baseline text-left"
+          className="press-row flex w-full items-baseline text-left"
           style={{ gap: 8, padding: '9px 12px', minHeight: narrow ? 44 : undefined, alignItems: narrow ? 'center' : undefined, background: i === sel ? C.tintSoft : 'transparent', cursor: 'pointer' }}
         >
           <code style={{ fontFamily: FONT.mono, fontSize: 12.5, fontWeight: 600, color: C.tint, flexShrink: 0 }}>{c.cmd}</code>

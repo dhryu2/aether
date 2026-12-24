@@ -48,7 +48,7 @@ function Bar({ value }: { value?: number }) {
       className={value === undefined ? 'update-bar-indet' : undefined}
       style={{ width: 'min(280px, 100%)', height: 6, borderRadius: 3, background: C.fill, overflow: 'hidden', color: C.onTint, marginTop: 8 }}
     >
-      <div style={{ width: `${value ?? 100}%`, height: '100%', background: C.tintFill, transition: 'width 0.3s' }} />
+      <div style={{ width: `${value ?? 100}%`, height: '100%', background: C.tintFill, transition: 'width var(--dur-tab) var(--ease-enter)' }} />
     </div>
   )
 }

@@ -162,7 +162,7 @@ function FormWindow({ sessionId }: { sessionId: string }) {
               style={{ ...fieldStyle(), display: 'flex', alignItems: 'center', gap: 8, minHeight: narrow ? 50 : 44, padding: '0 16px', textAlign: 'left', cursor: 'pointer' }}
             >
               <span className="truncate" style={{ flex: 1, minWidth: 0 }}>{toSummary}</span>
-              <ChevronRight size={17} aria-hidden style={{ flexShrink: 0, color: C.label3, transform: recipientOpen ? 'rotate(90deg)' : undefined, transition: 'transform var(--dur-fast, 150ms)' }} />
+              <ChevronRight size={17} aria-hidden className="chev-rot" data-open={recipientOpen ? '1' : undefined} style={{ flexShrink: 0, color: C.label3 }} />
             </button>
             {recipientOpen && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 12 }}>

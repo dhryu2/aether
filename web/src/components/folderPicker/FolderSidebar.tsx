@@ -100,7 +100,7 @@ export function FolderSidebar({
               <MenuItem onClick={() => onOpen(r.path)}>{t('menu.open')}</MenuItem>,
               copyItem(r.path, t('menu.copyPath')),
             ))}
-            className="press"
+            className="press-row"
             style={sidebarRowStyle(narrow)}
           >
             <FolderGlyph place={r.kind} size={narrow ? 20 : 18} />
@@ -134,7 +134,7 @@ export function FolderSidebar({
           <span role="status" style={{ fontSize: 13, color: C.del, lineHeight: 1.45 }}>{t('session.folderPicker.placesFailed')}</span>
           <button
             type="button"
-            className={narrow ? 'hit-44' : undefined}
+            className={narrow ? 'press hit-44' : 'press'}
             onClick={onRetry}
             style={{ minHeight: 28, padding: 0, border: 'none', background: 'transparent', color: C.tint, font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
           >

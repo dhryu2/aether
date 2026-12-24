@@ -238,7 +238,7 @@ function RewoundNote({ sessionId, after, until, messages }: { sessionId: string;
         type="button"
         onClick={toggle}
         aria-expanded={open}
-        className="press hit-44 flex items-center self-stretch cursor-pointer"
+        className="press-dim hit-44 flex items-center self-stretch cursor-pointer"
         style={{ gap: 10, minHeight: 32, color: C.label3, fontSize: 13 }}
       >
         <span style={line} />

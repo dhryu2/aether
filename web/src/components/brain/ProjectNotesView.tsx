@@ -184,7 +184,7 @@ function Notes({ execId, roomId, rev }: { execId: string; roomId: string | null;
               <li key={x.id} className="flex items-center" style={{ paddingRight: 6 }}>
                 <button
                   type="button"
-                  className="press flex items-center"
+                  className="press-row flex items-center"
                   aria-pressed={x.done}
                   aria-label={x.done ? t('project.notes.undone') : t('project.notes.done')}
                   onClick={() => changeTodos(toggleTodo(todos, x.id))}

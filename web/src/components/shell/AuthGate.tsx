@@ -18,7 +18,7 @@ import { actions } from '../../lib/store'
 import { C, FONT, R } from '../../design/tokens'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
-import { Button, IconButton, Spinner } from '../ui'
+import { Button, IconButton, IconSwap, Spinner } from '../ui'
 import { SetupScreen } from '../setup/SetupScreen'
 
 type Props = { children: ReactNode }
@@ -52,7 +52,7 @@ function ResetCommand({ os, hint, command, height }: { os: string; hint: string;
             onClick={() => copy(command)}
             style={{ minWidth: 72, gap: 4, color: copied ? C.ok : undefined }}
           >
-            {copied ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+            <IconSwap on={copied} off={<Copy size={14} />}><Check size={14} strokeWidth={2.25} /></IconSwap>
             <span aria-live="polite">{copied ? t('nav.auth.copied') : t('nav.auth.copyCommand')}</span>
           </Button>
         )}
@@ -384,7 +384,7 @@ export function AuthGate({ children }: Props) {
               onClick={() => setShown((v) => !v)}
               style={{ position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)' }}
             >
-              {shown ? <EyeOff size={18} /> : <Eye size={18} />}
+              <IconSwap on={shown} off={<Eye size={18} />}><EyeOff size={18} /></IconSwap>
             </IconButton>
           </div>
           {capsOn && (
@@ -421,7 +421,7 @@ export function AuthGate({ children }: Props) {
           </Button>
           {passkeyOk && (
             <Button type="button" tone="tintSoft" fullWidth height={fieldH} fontSize={15} disabled={!!busy || lockLeft > 0} onClick={() => void onPasskey()}>
-              {busy === 'passkey' ? <Spinner size={16} thickness={2} color={C.tint} /> : <KeyRound size={16} aria-hidden style={{ flexShrink: 0 }} />}
+              <IconSwap on={busy === 'passkey'} off={<KeyRound size={16} />}><Spinner size={16} thickness={2} color={C.tint} /></IconSwap>
               {t('nav.auth.passkeyLogin')}
             </Button>
           )}

@@ -23,7 +23,7 @@ import {
 import { C, R } from '../../design/tokens'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { Toasts } from '../shell/Toasts'
-import { Button, IconButton, Spinner } from '../ui'
+import { Button, IconButton, IconSwap, Spinner } from '../ui'
 import { AiStatus, ConsentList, FIELD_H, Section, TextField } from './SetupFields'
 import { probeHealth, SetupWait } from './SetupWait'
 
@@ -237,7 +237,7 @@ export function SetupScreen() {
       id={browseBtnId} type="button" tone="gray" height={h} paddingX={14} fontSize={14} disabled={picking} aria-busy={picking} onClick={() => void browseFolder()}
       style={{ flexShrink: 0 }}
     >
-      {picking ? <Spinner size={16} thickness={2} /> : <Folder size={16} aria-hidden />}{t('setup.browse')}
+      <IconSwap on={picking} off={<Folder size={16} />}><Spinner size={16} thickness={2} /></IconSwap>{t('setup.browse')}
     </Button>
   )
 
@@ -292,7 +292,7 @@ export function SetupScreen() {
             {issues.map((i, n) => (
               <li key={n}>
                 {i.field ? (
-                  <button
+                  <button className="press-dim"
                     type="button" onClick={() => focusField(i.field)}
                     style={{ ...plainButton, color: 'inherit', textDecoration: 'underline', minHeight: 24, display: 'inline-block', textAlign: 'left' }}
                   >
@@ -318,7 +318,7 @@ export function SetupScreen() {
                 size={44} color={C.label2} lift={false} onClick={() => setShown((s) => !s)}
                 style={{ position: 'absolute', right: 0, top: '50%', transform: 'translateY(-50%)' }}
               >
-                {shown ? <EyeOff size={18} /> : <Eye size={18} />}
+                <IconSwap on={shown} off={<Eye size={18} />}><EyeOff size={18} /></IconSwap>
               </IconButton>
             }
           />
@@ -356,7 +356,7 @@ export function SetupScreen() {
               type="button" aria-expanded={advOpen} aria-controls={advId} onClick={() => setAdvOpen((o) => !o)}
               className="setup-link" style={{ ...plainButton, minHeight: 44, display: 'flex', alignItems: 'center', gap: 6, fontSize: 15, fontWeight: 700, color: C.label }}
             >
-              <ChevronRight size={18} aria-hidden style={{ transform: advOpen ? 'rotate(90deg)' : 'none', transition: 'transform var(--dur-panel) var(--ease-enter)' }} />
+              <ChevronRight size={18} aria-hidden className="chev-rot" data-open={advOpen ? '1' : undefined} />
               {t('setup.advanced')}
             </button>
             {/* 접힌 칸은 inert라 초점과 화면 낭독기가 들어가지 않는다. 높이는 0fr↔1fr로 늘고 준다. */}

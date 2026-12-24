@@ -58,7 +58,7 @@ export function TextRow({
       data-provider-id={providerId}
       aria-expanded={expanded}
       onClick={onClick}
-      className="press"
+      className="press-row"
       style={{
         display: 'flex',
         alignItems: 'center',

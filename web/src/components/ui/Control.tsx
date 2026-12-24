@@ -66,19 +66,20 @@ export function Switch({
   }
   const dot = (
     <span
+      className="switch-knob"
+      data-on={on || undefined}
       style={{
         position: 'absolute',
         top: inset,
         left: inset,
-        // 손잡이는 left가 아니라 transform으로 옮긴다. left를 바꾸면 매 프레임 배치를 다시 계산한다.
-        transform: on ? `translateX(${width - knob - inset * 2}px)` : 'none',
-        width: knob,
+        // 자리와 폭은 index.css .switch-knob이 이 두 값으로 정한다(누르는 동안 늘어나야 해서 인라인으로 못 박지 않는다).
+        ['--knob' as string]: `${knob}px`,
+        ['--knob-x' as string]: `${on ? width - knob - inset * 2 : 0}px`,
         height: knob,
-        borderRadius: '50%',
+        borderRadius: R.full,
         // 손잡이는 두 밝기 모드 모두 흰색이다. 카드 면 색을 쓰면 어두운 화면에서 손잡이가 어두워진다.
         background: C.onTint,
         boxShadow: SH.knob,
-        transition: 'transform var(--dur-in) var(--ease-state)',
       }}
     />
   )
@@ -117,8 +118,8 @@ export type SegmentItem<T extends string> = {
 
 /**
  * 나란한 칸 중 하나를 고르는 컨트롤.
- *   compact — 설정 화면처럼 작고 촘촘한 것(트랙 모서리 9, 여백 2)
- *   roomy   — Agent Brain 탭처럼 넉넉한 것(트랙 모서리 11, 여백 4, 테두리 있음)
+ *   compact — 설정 화면처럼 작고 촘촘한 것(여백 2)
+ *   roomy   — 프로젝트 탭처럼 넉넉한 것(여백 4)
  *
  * 접근성: 기본은 눌린 칸을 `aria-pressed`로 알린다. `role="tablist"`를 쓰지 않는 이유는
  * 그게 화면 낭독기에 "화살표 키로 이동하는 탭"이라고 약속하는 것이기 때문이다.
@@ -160,6 +161,8 @@ export function SegmentedControl<T extends string>({
   style?: CSSProperties
 }) {
   const roomy = size === 'roomy'
+  // 안쪽 칸과 바깥 트랙의 둥근 중심을 맞춘다: 바깥 = 안쪽 + 여백(+ 테두리).
+  const inner = roomy ? R.pill - 4 : R.pill - 2
   // 탭 키보드: 화살표는 양 끝에서 돌아 이어지고, 옮기면 곧바로 그 탭이 선택된다(자동 활성).
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>, i: number) => {
     const last = items.length - 1
@@ -205,9 +208,8 @@ export function SegmentedControl<T extends string>({
         position: 'relative',
         gap: roomy ? 5 : 2,
         padding: roomy ? 4 : 2,
-        borderRadius: roomy ? R.track : R.pill,
-        background: roomy ? 'color-mix(in srgb, var(--c-bg2) 85%, transparent)' : C.sepSoft,
-        border: roomy ? `1px solid ${C.sep}` : undefined,
+        borderRadius: R.pill,
+        background: C.sepSoft,
         ...(scrollable && { maxWidth: '100%', overflowX: 'auto' }),
         ...style,
       }}
@@ -223,7 +225,7 @@ export function SegmentedControl<T extends string>({
             width: box.w,
             height: box.h,
             transform: `translate(${box.x}px, ${box.y}px)`,
-            borderRadius: itemRadius ?? (roomy ? R.sm : R.chip),
+            borderRadius: itemRadius ?? inner,
             background: C.segOn,
             boxShadow: SH.segActive,
             pointerEvents: 'none',
@@ -247,15 +249,14 @@ export function SegmentedControl<T extends string>({
             onClick={() => { if (it.disabled) it.onDisabledClick?.(); else onChange(it.value) }}
             onMouseEnter={it.disabled && it.onDisabledHint ? () => it.onDisabledHint?.() : undefined}
             onFocus={it.disabled && it.onDisabledHint ? () => it.onDisabledHint?.() : undefined}
-            className="relative"
+            className="seg-item relative"
+            data-on={on || undefined}
             style={{
               flex: fullWidth ? 1 : undefined,
               minWidth: itemMinWidth,
               height: itemHeight,
               padding: itemPadding ?? (roomy ? '8px 16px' : '0 10px'),
-              // 안쪽 칸은 바깥 트랙보다 덜 둥글어야 한다 — 트랙 안쪽 여백만큼 빼는 게 눈에 맞다.
-              // 트랙을 8로 낮추면서 여백이 4인 roomy는 8에서 6으로 함께 내렸다(안 내리면 칸 모서리가 트랙보다 둥글어 보인다).
-              borderRadius: itemRadius ?? (roomy ? R.sm : R.chip),
+              borderRadius: itemRadius ?? inner,
               border: 'none',
               fontSize,
               fontWeight: 600,
@@ -267,7 +268,7 @@ export function SegmentedControl<T extends string>({
               transition: 'color var(--dur-press) var(--ease-state)',
             }}
           >
-            {it.label}
+            <span>{it.label}</span>
           </button>
         )
       })}

@@ -17,7 +17,7 @@ export function QuestionnaireQuickBar({ id, isNarrow }: { id: string; isNarrow: 
       <button
         type="button"
         onClick={snap.scrollToCard}
-        className="flex items-center min-w-0"
+        className="press-dim flex items-center min-w-0"
         style={{ flex: 1, gap: 9, background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', padding: 0, minHeight: isNarrow ? 44 : 34 }}
       >
         <ClipboardList size={16} style={{ color: C.attn, flexShrink: 0 }} />

@@ -4,6 +4,7 @@
  */
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react'
 import { C, R } from '../../design/tokens'
+import { Spinner } from './Display'
 
 /** 버튼의 의미. 색이 여기서 결정된다. */
 export type ButtonTone = 'primary' | 'tintSoft' | 'gray' | 'danger' | 'warn'
@@ -31,6 +32,8 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'style' | 'children'>
   children: ReactNode
   /** 비활성처럼 보이지만 눌린다. 누르면 왜 안 되는지 알려 줄 때 쓴다. */
   looksDisabled?: boolean
+  /** 처리 중. 글자 자리에 회전 표시를 겹쳐 폭을 지키고, 색은 그대로 둔 채 다시 눌리지 않게 한다. */
+  busy?: boolean
   /** 높이(px). 자리마다 달라 호출부가 정한다. */
   height?: number
   radius?: number
@@ -57,20 +60,22 @@ export function Button({
   grow,
   disabled,
   looksDisabled,
+  busy,
   className,
   style,
   ref,
   ...rest
 }: Props) {
-  const off = disabled || looksDisabled
+  const off = !busy && (disabled || looksDisabled)
   const t = off ? DISABLED : TONE[tone]
   // 비활성일 땐 떠오르는 효과를 빼야 한다. 누를 수 없는 버튼이 마우스에 반응하면 눌리는 줄 안다.
-  const cls = [!off && 'lift', className].filter(Boolean).join(' ')
+  const cls = [!off && 'lift', !off && (fullWidth || style?.width === '100%') && 'lift-wide', busy && 'btn-busy', className].filter(Boolean).join(' ')
   return (
     <button
       ref={ref}
-      disabled={disabled}
+      disabled={disabled || busy}
       aria-disabled={looksDisabled || undefined}
+      aria-busy={busy || undefined}
       className={cls}
       style={{
         // 아이콘·스피너(svg는 block)가 글자와 같은 줄에서 가운데 정렬되게 한다.
@@ -93,7 +98,8 @@ export function Button({
       }}
       {...rest}
     >
-      {children}
+      {busy === undefined ? children : <span className="btn-label">{children}</span>}
+      {busy && <span className="btn-spin"><Spinner size={16} thickness={2} color="currentColor" track="transparent" /></span>}
     </button>
   )
 }

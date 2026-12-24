@@ -324,7 +324,7 @@ function RecentRow({ room, active, onOpen }: { room: WorkspaceRoom; active: bool
       role="option"
       aria-selected={active}
       tabIndex={-1}
-      className="press"
+      className="press-row"
       onClick={onOpen}
       style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: 44, padding: '8px 12px', border: 'none', borderRadius: R.field, background: active ? C.fill : 'transparent', cursor: 'pointer', textAlign: 'left' }}
     >

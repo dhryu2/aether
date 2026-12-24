@@ -60,7 +60,7 @@ export function BackgroundTasksStrip({ tasks, canStop, stopping, onStop, onStopA
       <div className="flex items-center" style={{ minWidth: 0 }}>
         <button
           type="button"
-          className="press flex items-center"
+          className="press-row flex items-center"
           aria-expanded={open}
           aria-controls={bodyId}
           onClick={() => setOpen((v) => !v)}
@@ -84,7 +84,9 @@ export function BackgroundTasksStrip({ tasks, canStop, stopping, onStop, onStopA
           <ChevronDown
             size={16}
             aria-hidden
-            style={{ color: C.label2, flexShrink: 0, transform: open ? 'rotate(180deg)' : 'none', transition: 'transform var(--dur-press) var(--ease-state)' }}
+            className="chev-flip"
+            data-open={open ? '1' : undefined}
+            style={{ color: C.label2, flexShrink: 0 }}
           />
         </button>
         {canStop && (

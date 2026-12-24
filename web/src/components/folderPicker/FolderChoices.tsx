@@ -123,7 +123,7 @@ export function FolderChoices({
           <span style={{ flex: 1, fontSize: 13, color: C.del, lineHeight: 1.45 }}>{t('session.folderPicker.error')}</span>
           <button
             type="button"
-            className={narrow ? 'hit-44' : undefined}
+            className={narrow ? 'press hit-44' : 'press'}
             onClick={onRetry}
             style={{ flexShrink: 0, minHeight: 28, padding: 0, border: 'none', background: 'transparent', color: C.tint, font: 'inherit', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
           >
@@ -159,7 +159,7 @@ export function FolderChoices({
                     copyItem(path, t('menu.copyPath')),
                   ))}
                   onKeyDown={(e) => onKey(e, i)}
-                  className="press"
+                  className="press-row"
                   style={folderRowStyle(narrow, disabled)}
                 >
                   <FolderGlyph />
@@ -181,7 +181,7 @@ export function FolderChoices({
         disabled={disabled || failed}
         data-folder-browse=""
         onClick={onBrowse}
-        className="press"
+        className="press-row"
         style={folderRowStyle(narrow, disabled || failed)}
       >
         <FolderGlyph open />

@@ -9,7 +9,7 @@ import { swallowEnter } from '../../lib/questionnaire'
 import { usePasskeyAvailable } from '../../lib/usePasskeyAvailable'
 import { getPasskey, isPasskeyCancel } from '../../lib/webauthn'
 import { C, Z } from '../../design/tokens'
-import { Button, ModalCard, ModalShell, Spinner } from '../ui'
+import { Button, IconSwap, ModalCard, ModalShell, Spinner } from '../ui'
 import { useModalFrame } from '../ui/useModalFrame'
 import { fieldStyle } from '../newSession/fieldStyle'
 
@@ -107,14 +107,14 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
       {error && <p id={errId} role="alert" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.4, color: C.del }}>{error}</p>}
       {passkeyOk && (
         <Button type="button" tone="tintSoft" fullWidth height={44} fontSize={15} disabled={!!busy} style={{ marginTop: 14 }} onClick={() => void submitPasskey()}>
-          {busy === 'passkey' ? <Spinner size={16} thickness={2} color={C.tint} /> : <KeyRound size={16} aria-hidden style={{ flexShrink: 0 }} />}
+          <IconSwap on={busy === 'passkey'} off={<KeyRound size={16} />}><Spinner size={16} thickness={2} color={C.tint} /></IconSwap>
           {t('reauth.passkeyConfirm')}
         </Button>
       )}
       <div className="flex" style={{ gap: 10, marginTop: 18 }}>
         <Button type="button" tone="gray" grow height={44} fontSize={15} onClick={() => resolveReauth(false)}>{t('common.cancel')}</Button>
-        <Button type="submit" tone="primary" grow height={44} fontSize={15} disabled={!!busy || !password}>
-          {busy === 'password' ? <Spinner size={16} thickness={2} color={C.onTint} /> : t('common.confirm')}
+        <Button type="submit" tone="primary" grow height={44} fontSize={15} disabled={!!busy || !password} busy={busy === 'password'}>
+          {t('common.confirm')}
         </Button>
       </div>
     </form>

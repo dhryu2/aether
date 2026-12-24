@@ -62,9 +62,7 @@ export function IconButton({
     <button
       ref={ref}
       aria-label={label}
-      // `icon-tone`은 색 있는 버튼의 hover를 index.css에서 처리한다.
-      //   배경을 인라인 스타일로 칠하면 Tailwind의 hover: 클래스가 우선순위에서 져서 아무 반응이 없다.
-      className={[lift && 'lift', tone && 'icon-tone', 'inline-flex items-center justify-center', className]
+      className={[lift && 'lift', 'inline-flex items-center justify-center', className]
         .filter(Boolean)
         .join(' ')}
       style={{

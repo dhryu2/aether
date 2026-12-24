@@ -4,6 +4,7 @@
  */
 export { Button, ActionPill, type ButtonTone, type PillTone } from './Button'
 export { IconButton, type IconTone } from './IconButton'
+export { IconSwap } from './IconSwap'
 export { ModalShell, ModalCard, ModalHeader, ModalFooter } from './Modal'
 export { AlertDialogBody, type DialogTone } from './AlertDialog'
 export { PopoverSurface, ChipPicker, type ChipOption } from './Popover'

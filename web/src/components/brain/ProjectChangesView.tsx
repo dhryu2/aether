@@ -2,7 +2,7 @@
 //   변경 데이터는 부모가 useProjectChanges로 읽어 내려 준다(헤더와 한 번만 읽고 나눠 쓴다).
 //   세션이 바뀌면 부모가 key를 바꿔 펼침·입력 상태가 함께 초기화된다.
 import { useEffect, useState, type ReactNode } from 'react'
-import { ChevronDown, ChevronRight, ChevronUp, Minus, Plus, RefreshCw } from 'lucide-react'
+import { ChevronDown, ChevronRight, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { ProjectChangesResponse, ProjectGitFile } from '@shared/project'
 import { C, FONT, R } from '../../design/tokens'
 import { api } from '../../lib/api'
@@ -26,7 +26,7 @@ import {
   type ChangeGroupId,
 } from '../../lib/projectChanges'
 import { actions } from '../../lib/store'
-import { Button, Collapse, IconButton, Skeleton } from '../ui'
+import { Button, Collapse, IconButton, IconSwap, Skeleton } from '../ui'
 import { RowLine } from './Bits'
 import { ProjectDiff } from './ProjectDiff'
 import { useBrainChrome } from './useBrainChrome'
@@ -314,13 +314,13 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
       <div className="flex items-center" style={{ gap: 4, paddingRight: 6 }}>
         <button
           type="button"
-          className="press"
+          className="press-row"
           aria-expanded={expanded}
           aria-controls={body}
           onClick={() => onToggle(key)}
           style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 8, minHeight: 44, padding: '8px 8px 8px 12px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', color: C.label }}
         >
-          {expanded ? <ChevronDown size={16} aria-hidden style={{ flexShrink: 0, color: C.label3 }} /> : <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: C.label3 }} />}
+          <ChevronRight size={16} aria-hidden className="chev-rot" data-open={expanded ? '1' : undefined} style={{ flexShrink: 0, color: C.label3 }} />
           {!plain && (
             <span
               role="img"
@@ -355,7 +355,7 @@ function FileRow({ execId, roomId, rev, open, armed, pending, bulkBusy, index, g
               ? api.projectUnstage(execId, { paths: [file.path] })
               : api.projectStage(execId, { paths: [file.path] }))}
           >
-            {staged ? <Minus size={16} /> : <Plus size={16} />}
+            <IconSwap on={staged} off={<Plus size={16} />}><Minus size={16} /></IconSwap>
           </IconButton>
         )}
       </div>
@@ -413,13 +413,13 @@ function RecentCommits({ commits, open, onToggle }: { commits: ProjectChangesRes
     <section>
       <button
         type="button"
-        className="press flex items-center"
+        className="press-row flex items-center"
         aria-expanded={open}
         aria-controls="project-recent"
         onClick={onToggle}
         style={{ gap: 6, width: '100%', minHeight: 44, padding: '0 4px', border: 'none', background: 'transparent', color: C.label2, fontSize: 13, fontWeight: 600, cursor: 'pointer', textAlign: 'left' }}
       >
-        {open ? <ChevronUp size={16} aria-hidden /> : <ChevronDown size={16} aria-hidden />}
+        <ChevronDown size={16} aria-hidden className="chev-flip" data-open={open ? '1' : undefined} />
         {t('project.recent.title')}
       </button>
       <Collapse open={open} id="project-recent">

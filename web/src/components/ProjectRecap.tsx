@@ -27,7 +27,7 @@ function RecapCard({ s }: { s: ProjectRecapSession }) {
   const go = (seq: number) => actions.openSessionAt(s.id, seq)
   return (
     <div style={{ paddingBottom: 6 }}>
-      <button type="button" className="press" onClick={() => go(s.lastPrompt?.seq ?? s.lastSeq)} style={{ ...line, paddingTop: 10 }}>
+      <button type="button" className="press-row" onClick={() => go(s.lastPrompt?.seq ?? s.lastSeq)} style={{ ...line, paddingTop: 10 }}>
         <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
           <span className="truncate" style={{ minWidth: 0, flex: 1, fontSize: 14, fontWeight: 600 }}>{s.title || t('brain.review.untitled')}</span>
           <span style={{ flexShrink: 0, fontSize: 12, fontWeight: 600, color: STATE_COLOR[s.state] }}>{t(`brain.recap.${s.state}`)}</span>
@@ -35,7 +35,7 @@ function RecapCard({ s }: { s: ProjectRecapSession }) {
         {s.lastPrompt && <span style={{ ...clamp(2), marginTop: 2, fontSize: 13, lineHeight: 1.4, color: C.label2 }}>{s.lastPrompt.text}</span>}
       </button>
       {s.lastError && (
-        <button type="button" className="press" onClick={() => go(s.lastError!.seq)} style={line}>
+        <button type="button" className="press-row" onClick={() => go(s.lastError!.seq)} style={line}>
           <Tag>{t('brain.recap.lastError')}</Tag>
           <span style={{ ...clamp(2), fontFamily: FONT.mono, fontVariantLigatures: 'none', fontSize: 12.5, lineHeight: 1.4 }}>{s.lastError.text}</span>
         </button>
@@ -56,7 +56,7 @@ function RecapCard({ s }: { s: ProjectRecapSession }) {
         <div>
           <div style={{ padding: '4px 14px 0' }}><Tag>{t('brain.recap.openTodos')}</Tag></div>
           {s.openTodos.map((todo, i) => (
-            <button key={`${i}:${todo.text}`} type="button" className="press" onClick={() => go(todo.seq)} style={{ ...line, minHeight: narrow ? 44 : 32, paddingTop: 4, paddingBottom: 4 }}>
+            <button key={`${i}:${todo.text}`} type="button" className="press-row" onClick={() => go(todo.seq)} style={{ ...line, minHeight: narrow ? 44 : 32, paddingTop: 4, paddingBottom: 4 }}>
               <span style={{ ...clamp(1), fontSize: 13 }}>{todo.text}</span>
             </button>
           ))}

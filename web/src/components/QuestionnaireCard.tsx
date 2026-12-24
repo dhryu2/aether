@@ -310,14 +310,16 @@ export function QuestionnaireCard({
                   aria-expanded={open}
                   aria-controls={panelId}
                   onClick={() => toggle(row.q.id)}
-                  className="flex w-full text-left"
+                  className="press-dim flex w-full text-left"
                   style={{ ...headStyle, background: 'none', border: 'none', cursor: 'pointer' }}
                 >
                   {head}
                   <ChevronDown
                     size={18}
                     aria-hidden
-                    style={{ flexShrink: 0, marginTop: 2, color: C.label3, transform: open ? 'rotate(180deg)' : undefined }}
+                    className="chev-flip"
+                    data-open={open ? '1' : undefined}
+                    style={{ flexShrink: 0, marginTop: 2, color: C.label3 }}
                   />
                 </button>
               )}
@@ -331,7 +333,7 @@ export function QuestionnaireCard({
                     onChange={(next) => change(row.q.id, next)}
                   />
                   {row.status !== 'needed' && (
-                    <button
+                    <button className="press"
                       type="button"
                       onClick={() => change(row.q.id, clearAnswer(drafts[row.q.id] ?? NO_DRAFT))}
                       style={{

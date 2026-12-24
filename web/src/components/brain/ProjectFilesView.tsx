@@ -149,7 +149,7 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
               const { name, dir } = splitPath(p)
               return (
                 <li key={p}>
-                  <button type="button" className="press" onClick={() => onOpen(p)} style={{ ...rowBtn, padding: '6px 12px' }}>
+                  <button type="button" className="press-row" onClick={() => onOpen(p)} style={{ ...rowBtn, padding: '6px 12px' }}>
                     <FileIcon name={name} />
                     <span style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column' }}>
                       <span className="truncate" style={{ fontSize: 14, fontWeight: 500 }}>{name}</span>
@@ -181,7 +181,7 @@ function Tree({ pc, execId, onOpen }: { pc: ProjectChanges; execId: string; onOp
               <div key={e.path} role="treeitem" aria-expanded={isDir ? expanded : undefined} className="flex items-center" style={{ paddingRight: 6 }}>
                 <button
                   type="button"
-                  className="press"
+                  className="press-row"
                   onClick={() => (isDir ? toggle(e.path) : onOpen(e.path))}
                   style={{ ...rowBtn, flex: 1, minWidth: 0, padding: `6px 8px 6px ${12 + depth * 14}px` }}
                 >
@@ -312,7 +312,7 @@ function Trace({ execId, path, docked }: { execId: string; path: string; docked:
         <button
           key={`${e.sessionId}:${e.seq}`}
           type="button"
-          className="press"
+          className="press-row"
           onClick={() => {
             if (!docked) actions.closeBrain() // 모바일은 프로젝트 화면을 벗어나야 대화가 보인다
             actions.openSessionAt(e.sessionId, e.prompt?.seq ?? e.seq)

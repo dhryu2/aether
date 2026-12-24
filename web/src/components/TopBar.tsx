@@ -127,7 +127,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
       {items.map((row) => (
         <div
           key={row.id}
-          className="flex w-full flex-col"
+          className="press-host flex w-full flex-col"
           onContextMenu={sessionContextMenu(row, row.attention === 'waiting' || row.attention === 'running' || row.attention === 'background')}
           style={{
             gap: 8,
@@ -144,7 +144,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
             data-attention={row.attention}
             data-attention-kind={row.attentionKind || ''}
             onClick={() => pick(row)}
-            className="flex min-w-0 flex-1 items-start text-left"
+            className="press-target flex min-w-0 flex-1 items-start text-left"
             style={{ gap: 8, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
           >
             <span style={{ marginTop: 5 }}><AttentionDot attention={row.attention === 'failed' ? 'failed' : row.attention === 'done' ? 'done' : row.attention === 'running' ? 'running' : 'waiting'} size={8} /></span>

@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react'
 import { reportClientError } from '../lib/errorReporting'
+import { Button } from './ui/Button'
 import { STALE_RELOAD_KEY, shouldReloadStaleBuild } from '../lib/contractReload'
 
 declare const __AETHER_SOURCE_HASH__: string | undefined
@@ -24,7 +25,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   render() {
     return this.state.failed ? <div role="alert" style={{ padding: 24 }}>
       <p>화면을 표시하지 못했어요. 새로고침하면 복구를 시도해요.</p>
-      <button onClick={() => location.reload()}>새로고침</button>
+      <Button tone="gray" height={44} style={{ marginTop: 12 }} onClick={() => location.reload()}>새로고침</Button>
     </div> : this.props.children
   }
 }
@@ -43,13 +44,12 @@ export class PaneErrorBoundary extends Component<
   render() {
     if (!this.state.failed) return this.props.children
     const { place, hidden, onClose } = this.props
-    const btn = { minHeight: 44, minWidth: 44, padding: '0 16px', marginRight: 8 }
     return <section role="alert" hidden={hidden} className="session-pane relative flex min-h-0 min-w-0 flex-col"
       style={{ gridColumn: place?.column, gridRow: place?.row, padding: 24 }}>
       <p>이 대화를 표시하지 못했어요.</p>
-      <div>
-        <button style={btn} onClick={() => this.setState({ failed: false })}>다시 시도</button>
-        {onClose && <button style={btn} onClick={onClose}>이 패널 닫기</button>}
+      <div className="flex flex-wrap" style={{ gap: 8, marginTop: 12 }}>
+        <Button tone="gray" height={44} onClick={() => this.setState({ failed: false })}>다시 시도</Button>
+        {onClose && <Button tone="gray" height={44} onClick={onClose}>이 패널 닫기</Button>}
       </div>
     </section>
   }

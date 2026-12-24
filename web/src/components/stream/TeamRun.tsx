@@ -31,7 +31,7 @@ function TaskCard({ task, t }: { task: TeamTaskView; t: (k: string) => string })
   const tone = statusTone(task.status)
   return (
     <div
-      className="self-stretch"
+      className="press-host self-stretch"
       style={{
         border: `1px solid ${C.sep}`,
         background: C.cell2,
@@ -42,7 +42,7 @@ function TaskCard({ task, t }: { task: TeamTaskView; t: (k: string) => string })
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center"
+        className="press-target flex w-full items-center"
         style={{ gap: 8, textAlign: 'left', background: 'none', border: 0, padding: 0, cursor: 'pointer', color: C.label }}
         aria-expanded={open}
       >
@@ -51,13 +51,13 @@ function TaskCard({ task, t }: { task: TeamTaskView; t: (k: string) => string })
         </span>
         <span
           className="font-mono"
-          style={{ fontSize: 10, fontWeight: 600, color: C.label2, background: C.sepSoft, borderRadius: 5, padding: '2px 6px', flexShrink: 0 }}
+          style={{ fontSize: 11, fontWeight: 600, color: C.label2, background: C.sepSoft, borderRadius: 5, padding: '2px 6px', flexShrink: 0 }}
         >
           {t(`stream.team.role.${task.roleKey}`)}
         </span>
         <span
           className="inline-flex items-center font-mono"
-          style={{ fontSize: 10, fontWeight: 600, gap: 4, color: tone.color, background: tone.bg, borderRadius: 5, padding: '2px 6px', flexShrink: 0 }}
+          style={{ fontSize: 11, fontWeight: 600, gap: 4, color: tone.color, background: tone.bg, borderRadius: 5, padding: '2px 6px', flexShrink: 0 }}
         >
           <StatusIcon status={task.status} />
           {t(`stream.team.status.${task.status}`)}
@@ -72,7 +72,7 @@ function TaskCard({ task, t }: { task: TeamTaskView; t: (k: string) => string })
           {task.summary ? <div>{task.summary}</div> : <div style={{ color: C.label4 }}>{t('stream.team.noSummary')}</div>}
           {task.files.length > 0 && (
             <div className="flex flex-col" style={{ gap: 4 }}>
-              <div style={{ fontSize: 10, fontWeight: 600, color: C.label3 }}>{t('stream.team.files')}</div>
+              <div style={{ fontSize: 11, fontWeight: 600, color: C.label3 }}>{t('stream.team.files')}</div>
               {task.files.map((f) => (
                 <div key={f} className="font-mono truncate" style={{ fontSize: 11 }} title={f} onContextMenu={onCopyMenu(f, t('menu.copyPath'))}>
                   {f}

@@ -10,7 +10,7 @@ import { actions } from '../../lib/store'
 import { createPasskey, isPasskeyCancel, passkeySupported } from '../../lib/webauthn'
 import { C } from '../../design/tokens'
 import { KeyRound } from 'lucide-react'
-import { Button, Notice, NOTICE_TONE, Spinner } from '../ui'
+import { Button, IconSwap, Notice, NOTICE_TONE, Spinner } from '../ui'
 import { fieldStyle } from '../newSession/fieldStyle'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
@@ -139,7 +139,7 @@ export function PasskeysSection() {
           </label>
           {error && <p role="alert" style={{ margin: 0, fontSize: 13, color: C.del }}>{error}</p>}
           <Button type="button" tone="primary" fullWidth height={44} disabled={busy} onClick={() => void add()}>
-            {busy ? <Spinner size={16} thickness={2} color={C.onTint} /> : <KeyRound size={16} aria-hidden style={{ flexShrink: 0 }} />}
+            <IconSwap on={busy} off={<KeyRound size={16} />}><Spinner size={16} thickness={2} color="currentColor" track="transparent" /></IconSwap>
             {t('settings.passkeys.add')}
           </Button>
         </div>

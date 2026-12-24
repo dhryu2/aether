@@ -253,7 +253,7 @@ function SettingSelectRow({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => !disabled && setOpen((o) => !o)}
-        className="press"
+        className="press-row"
         style={{
           display: 'flex',
           alignItems: 'center',
@@ -299,7 +299,7 @@ function SettingSelectRow({
                     onChange(o.value)
                     close()
                   }}
-                  className="press"
+                  className="press-row"
                   style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -489,7 +489,7 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
                   <>
                     <button
                       type="button"
-                      className="press"
+                      className="press-row"
                       aria-expanded={open === p.id}
                       aria-controls={`cred-${p.id}`}
                       onClick={() => setOpen((o) => (o === p.id ? null : p.id))}
@@ -499,7 +499,7 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
                       <span style={{ flexShrink: 0, color: C.label2 }}>
                         {t(cred.current === 'api_key' ? 'settings.cred.apiKey' : 'settings.cred.subscription')} · <span style={{ color: bad ? C.attn : undefined }}>{text}</span>
                       </span>
-                      <ChevronRight size={16} aria-hidden style={{ flexShrink: 0, color: C.label3, transform: open === p.id ? 'rotate(90deg)' : undefined, transition: 'transform var(--dur-fast, 150ms)' }} />
+                      <ChevronRight size={16} aria-hidden className="chev-rot" data-open={open === p.id ? '1' : undefined} style={{ flexShrink: 0, color: C.label3 }} />
                     </button>
                     <Collapse open={open === p.id} id={`cred-${p.id}`}>
                       <ProviderCredentialPanel

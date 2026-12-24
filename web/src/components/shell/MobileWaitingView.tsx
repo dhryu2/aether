@@ -155,6 +155,7 @@ export function MobileWaitingView() {
               return (
                 <article
                   key={row.id}
+                  className="press-host"
                   style={{
                     background: C.cell,
                     border: `0.5px solid ${row.attention === 'waiting' ? C.attnBorder : C.sep}`,
@@ -168,7 +169,7 @@ export function MobileWaitingView() {
                   <button
                     type="button"
                     onClick={() => openRoom(row)}
-                    className="press flex w-full items-start text-left"
+                    className="press-target flex w-full items-start text-left"
                     style={{ gap: 10, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
                   >
                     <span style={{ marginTop: 6 }}>

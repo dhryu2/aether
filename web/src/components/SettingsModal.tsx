@@ -208,7 +208,7 @@ function PaneList({ pane, onPick, todayText }: { pane: Pane; onPick: (p: Pane) =
     const i = ++idx
     const on = p === pane
     return (
-      <button
+      <button className="press-row"
         key={p}
         id={`${TAB_ID}-tab-${p}`}
         role="tab"

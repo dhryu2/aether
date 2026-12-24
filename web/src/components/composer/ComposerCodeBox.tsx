@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import { Check, ChevronsDownUp, ChevronsUpDown, Copy } from 'lucide-react'
+import { IconSwap } from '../ui'
 import { C, R } from '../../design/tokens'
 import { useCopy } from '../../lib/hooks'
 import { codeLabel, type CodeBlock } from '../../lib/composerBlocks'
@@ -77,7 +78,7 @@ export const ComposerCodeBox = memo(function ComposerCodeBox({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => onToggle(block.id)}
         >
-          {block.collapsed ? <ChevronsUpDown size={15} /> : <ChevronsDownUp size={15} />}
+          <IconSwap on={!!block.collapsed} off={<ChevronsDownUp size={15} />}><ChevronsUpDown size={15} /></IconSwap>
           {fold}
         </button>
         <button
@@ -87,7 +88,7 @@ export const ComposerCodeBox = memo(function ComposerCodeBox({
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => copy(block.value)}
         >
-          {copied ? <Check size={15} /> : <Copy size={15} />}
+          <IconSwap on={copied} off={<Copy size={15} />}><Check size={15} strokeWidth={2.25} /></IconSwap>
           {copied ? copiedLabel : copyLabel}
         </button>
       </div>

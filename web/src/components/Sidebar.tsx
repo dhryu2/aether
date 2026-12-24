@@ -131,14 +131,14 @@ function CompactedRow({ item }: { item: CompactedSession }) {
   return (
     <div
       ref={rowRef}
-      className="session-row group hit-44-in flex w-full items-center text-left"
+      className="session-row press-host group hit-44-in flex w-full items-center text-left"
       data-compacted-id={item.id}
       onContextMenu={onContextMenuFor(() => menuItems)}
       style={{ gap: 4, minHeight: 56, padding: '8px 8px 8px 10px', borderRadius: R.field }}
     >
       <button
         type="button"
-        className="flex min-w-0 flex-1 flex-col text-left"
+        className="press-target flex min-w-0 flex-1 flex-col text-left"
         title={label}
         aria-label={label}
         style={{ gap: 2, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
@@ -222,7 +222,7 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
       className={clsx(
         // hit-44-in = 줄 안의 작업 메뉴 버튼(WorkMenu)을 폰에서 44까지 넓힌다(index.css).
         // group = 마우스 기기에서는 줄에 올렸을 때만 작업 메뉴(.card-action)가 보인다.
-        'session-row group hit-44-in flex w-full items-center text-left',
+        'session-row press-host group hit-44-in flex w-full items-center text-left',
         isCurrent && 'session-row-current',
         isOnScreen && 'session-row-on',
       )}
@@ -236,7 +236,7 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
     >
       <button
         type="button"
-        className="flex min-w-0 flex-1 flex-col text-left"
+        className="press-target flex min-w-0 flex-1 flex-col text-left"
         style={{ gap: 2, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer' }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey) {
@@ -795,7 +795,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
                     <MenuItem onClick={() => toggleProject(group.key)}>{open ? t('composer.code.collapse') : t('composer.code.expand')}</MenuItem>,
                     copyItem(group.key, t('menu.copyFolderPath')),
                   ))}
-                  className="flex w-full items-center text-left"
+                  className="press-row flex w-full items-center text-left"
                   style={{
                     gap: 6,
                     height: narrow ? 44 : 32,
@@ -834,7 +834,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
               aria-controls="archive-panel"
               aria-label={t('nav.sidebar.archivedAria', { n: archivedShown.length + compactedShown.length })}
               onClick={toggleArchive}
-              className="flex w-full items-center text-left"
+              className="press-row flex w-full items-center text-left"
               style={{ gap: 6, height: narrow ? 44 : 32, padding: '0 8px', border: 'none', background: 'transparent', cursor: 'pointer' }}
             >
               <ChevronRight size={14} className="chev-rot" data-open={archiveExpanded ? '1' : undefined} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
@@ -857,7 +857,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
                       aria-expanded={compactedExpanded}
                       aria-controls="compacted-panel"
                       onClick={() => setCompactedOpen((v) => !v)}
-                      className="flex w-full items-center text-left"
+                      className="press-row flex w-full items-center text-left"
                       style={{ gap: 6, height: narrow ? 44 : 32, padding: '0 8px', border: 'none', background: 'transparent', cursor: 'pointer' }}
                     >
                       <ChevronRight size={14} className="chev-rot" data-open={compactedExpanded ? '1' : undefined} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />

@@ -41,7 +41,7 @@ export function AttachmentPreview({ items, pending, onRemove, onCancelPending, o
             ))
             return a.kind === 'image' && a.url ? (
               <div key={i} style={{ position: 'relative', width: 60, height: 60, flexShrink: 0 }} onContextMenu={menu}>
-                <img src={a.url} alt={t('composer.attach.previewAlt')} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: R.pill, border: `1px solid ${C.sep}` }} />
+                <img src={a.url} alt={t('composer.attach.previewAlt')} style={{ width: 60, height: 60, objectFit: 'cover', borderRadius: R.pill, outline: '1px solid var(--img-edge)', outlineOffset: -1 }} />
                 {remove}
               </div>
             ) : a.kind === 'text' ? (

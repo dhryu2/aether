@@ -180,6 +180,7 @@ function BrainPanelContent({ mode }: { mode: 'docked' | 'mobile' }) {
             value={tab}
             onChange={(v) => { pickedFor.current = pc.execId; actions.setBrainTab(v as typeof tab) }}
             itemHeight={docked ? 30 : 34}
+            fullWidth
           />
         )}
       </header>

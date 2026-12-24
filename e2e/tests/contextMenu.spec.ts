@@ -5,8 +5,16 @@ import { SLOW_MS } from '../fakeProvider'
 
 const menu = (page: Page) => page.locator('[data-context-menu]')
 const item = (page: Page, name: string | RegExp) => menu(page).getByRole('menuitem', { name })
-const card = (page: Page, title: string) => page.locator('aside .session-row').filter({ hasText: title })
+// 작업 중이면 위쪽 묶음과 프로젝트 묶음에 같은 카드가 두 번 나온다.
+const card = (page: Page, title: string) => page.locator('aside .session-row').filter({ hasText: title }).first()
 const clipboard = (page: Page) => page.evaluate(() => navigator.clipboard.readText())
+
+// 프로젝트 묶음은 접힌 채 시작한다. 펼친 상태는 저장되므로 접혀 있을 때만 누른다.
+async function openProject(page: Page) {
+  const head = page.getByRole('button', { name: /^notes/ })
+  await expect(head).toBeVisible()
+  if (await head.getAttribute('aria-expanded') === 'false') await head.click()
+}
 
 // 새 세션 창은 flows 시험의 몫이다. 여기서는 API로 만들고 카드를 눌러 연다.
 async function createWork(page: Page, name: string) {
@@ -14,6 +22,7 @@ async function createWork(page: Page, name: string) {
   const res = await page.request.post('/api/sessions', { data: { cwd: `${workDir}/notes`, provider: 'e2e', name } })
   expect(res.ok()).toBe(true)
   await page.reload()
+  await openProject(page)
   await expect(card(page, name)).toBeVisible()
   await card(page, name).click()
   await expect(page.getByPlaceholder(/메시지를 입력/)).toBeVisible()

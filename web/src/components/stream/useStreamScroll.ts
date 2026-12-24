@@ -23,7 +23,7 @@ import type { StreamSeg } from '../../lib/streamSegments'
 import { t } from '../../lib/i18n'
 import { captureAnchor, centerOn, clearJumpTerm, createAnchorFixer, findJumpIdx, paintJumpTerm, spinnerRemovalShift, termRanges, type PrependAnchor } from './scrollAnchor'
 import { emptyHistorySearchCursor } from './olderHistorySearch'
-import { canFetchOlder, OLDER_IDLE, olderLoadNext, type OlderLoadEvent } from './olderLoadMachine'
+import { canApplyPrependAnchor, canFetchOlder, isOlderStalled, OLDER_IDLE, olderLoadNext, type OlderLoadEvent } from './olderLoadMachine'
 
 export const BOTTOM_PX = 8 // 이 거리 이내면 '바닥'으로 보고 자동 추적(재부착 포함). 이탈은 거리 임계치가 아니라 '위로 이동' 자체로 판정
 const INITIAL_WINDOW = 18 // 진입 시 최초로 그리는 최근 세그먼트 수 — 한 번에 그리는 양의 상한(작게 잡아 첫 렌더 비용 최소화)
@@ -261,6 +261,7 @@ type OlderCtx = {
   segs: StreamSeg[]
   start: number
   older: OlderPaging | undefined
+  hasConvo: boolean
   setFrozenKey: (key: string | null) => void
   spinnerShown: boolean // 맨 위 '이전 대화' 줄을 그리는 중인가 — 사라질 때 줄어든 높이를 보정한다
 }
@@ -277,36 +278,49 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
 }) {
   const pendingAnchor = useRef<PrependAnchor | null>(null) // 이전 묶음 prepend 직전의 기준점(앵커링용)
   const loadRef = useRef(OLDER_IDLE) // 불러오기 상태(대기·보정·실패 지점) — 전이 규칙은 olderLoadMachine.ts
+  const [failedAt, setFailedAt] = useState<number | null>(null) // 실패 지점이 바뀔 때만 재렌더해 재시도 버튼을 보인다
   const dispatch = useCallback((e: OlderLoadEvent) => {
-    loadRef.current = olderLoadNext(loadRef.current, e)
+    const next = olderLoadNext(loadRef.current, e)
+    loadRef.current = next
+    setFailedAt((prev) => (prev === next.failedAt ? prev : next.failedAt))
   }, [])
   const olderSentinelRef = useRef<HTMLDivElement | null>(null) // 상단 OlderLoading 센티널(보이면 자동 로드)
   const spinnerRef = useRef({ shown: false, height: 0, renderId: null as string | null }) // 직전 커밋의 '이전 대화' 줄 상태와 차지하던 높이
   const anchorRafRef = useRef(0) // 앵커 재검증 rAF id(세션 전환·재부착 시 취소용)
-  const ctxRef = useRef<OlderCtx>({ id: null, segs: [], start: 0, older: undefined, setFrozenKey: () => {}, spinnerShown: false })
+  const ctxRef = useRef<OlderCtx>({ id: null, segs: [], start: 0, older: undefined, hasConvo: false, setFrozenKey: () => {}, spinnerShown: false })
   const olderNow = renderId ? getState().older[renderId] : undefined
+
+  const clearAnchor = useCallback(() => {
+    if (anchorRafRef.current) {
+      cancelAnimationFrame(anchorRafRef.current)
+      anchorRafRef.current = 0
+    }
+    pendingAnchor.current = null
+  }, [])
 
   // 세션 전환 시 '이전 묶음 로드' 앵커 상태 초기화 — 스테일 앵커가 새 세션 loadOlder를 막거나 잘못 보정하지 않게.
   //   (아래 앵커 effect보다 먼저 정의 → 같은 전환 커밋에서 먼저 null로 비운 뒤 앵커 effect가 읽음.)
   useLayoutEffect(() => {
-    pendingAnchor.current = null
+    clearAnchor()
     dispatch({ type: 'reset' })
-  }, [renderId, dispatch])
+  }, [renderId, clearAnchor, dispatch])
 
   /**
    * 서버에서 이전 페이지를 한 장 받는다 — 세 경로(스크롤·센티널·빈 대화 탐색)가 모두 여기로 온다.
    *   `anchor`가 있으면 반영 뒤 앵커 effect가 위치를 맞춘다. 없으면(빈 대화 탐색) 화면에 보이는 게 없어 맞출 것이 없다.
-   *   실패·빈 페이지면 items가 안 변해 앵커 effect가 안 돌므로 앵커를 직접 비운다(다음 불러오기 차단 방지).
+   *   실패·빈 페이지면 items가 안 변해 앵커 effect가 안 돌므로 앵커와 예약 rAF를 직접 비운다(다음 불러오기 차단 방지).
    */
   const fetchOlder = useCallback((id: string, cursor: number, anchor: PrependAnchor | null) => {
     dispatch({ type: 'fetch', cursor })
     if (anchor) pendingAnchor.current = anchor
     void actions.loadOlder(id).then((changed) => {
       if (ctxRef.current.id !== id) return // 그새 다른 세션으로 옮겼다
-      dispatch({ type: 'fetched', cursor, changed, anchored: anchor != null })
-      if (!changed && anchor && pendingAnchor.current === anchor) pendingAnchor.current = null
+      // 응답 반영 커밋이 콜백보다 먼저 지나가 앵커가 이미 정리됐으면 settling으로 넘기지 않는다(교착 방지).
+      const anchored = anchor != null && pendingAnchor.current != null
+      dispatch({ type: 'fetched', cursor, changed, anchored })
+      if (!changed) clearAnchor()
     })
-  }, [dispatch])
+  }, [clearAnchor, dispatch])
 
   /** 이미 받은 데이터로 렌더 창만 한 묶음 넓힌다. 기준점을 먼저 기록해 앵커 effect가 위치를 맞추게 한다. */
   const expandWindow = useCallback((el: HTMLDivElement) => {
@@ -356,7 +370,8 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
   useLayoutEffect(() => {
     const el = ref.current
     const a = pendingAnchor.current
-    if (!el || a == null) return
+    // 서버 응답을 기다리는 동안(olderLoading=true) 실시간 이벤트가 들어와 itemCount가 바뀌어도 앵커를 소비하지 않는다.
+    if (!el || !canApplyPrependAnchor(olderLoading, a != null) || a == null) return
     const correct = createAnchorFixer(a.top)
     const fix = (): boolean => {
       const n = a.node
@@ -388,7 +403,7 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
         dispatch({ type: 'settled' })
       }
     }
-  }, [frozenKey, itemCount, dispatch])
+  }, [frozenKey, itemCount, olderLoading, dispatch])
 
   // 센티널 자동 로드 본체 — 스피너가 뷰포트 상단 선로드 범위(LOAD_OLDER_PX)보다 위면 no-op. 보이면 아래 handleScroll의
   //   로드 블록과 동일하게 로컬 윈도 확장 → 소진 시 서버 loadOlder. 실패 지점은 상태기계가 기억해 자동 무한 재시도를 막는다.
@@ -433,12 +448,25 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
     else if (id && older && canFetchOlder(loadRef.current, older, false)) fetchOlder(id, older.oldestSeq, captureAnchor(el)) // 로컬 소진 → 서버에서 이전 페이지
   }
 
+  /** 실패로 멈춘 지점에서 사용자가 직접 다시 불러오기를 요청한다(스크롤바가 없는 짧은 화면 포함). */
+  const retryOlder = useCallback(() => {
+    const { id, older, hasConvo: convoNow } = ctxRef.current
+    if (!id || !older || !canFetchOlder(loadRef.current, older, false)) return
+    const el = ref.current
+    fetchOlder(id, older.oldestSeq, convoNow && el ? captureAnchor(el) : null)
+  }, [ref, fetchOlder])
+
+  const olderFailed = isOlderStalled(
+    { phase: olderLoading ? 'fetching' : 'idle', cursor: null, failedAt },
+    olderNow,
+  )
+
   /** 렌더마다 최신 세그먼트·페이징 상태를 넘긴다(stale 클로저 방지). */
   const bind = (ctx: OlderCtx) => {
     ctxRef.current = ctx
   }
 
-  return { pendingAnchor, olderSentinelRef, handleScroll, bind }
+  return { pendingAnchor, olderSentinelRef, olderFailed, retryOlder, handleScroll, bind }
 }
 
 /* ─────────────── 검색 결과로 점프 ─────────────── */

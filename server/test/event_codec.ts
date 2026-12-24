@@ -38,6 +38,7 @@ check(!claudeCodec.endsTurn({} as unknown as AnyEvent), "kind 없는 손상 줄�
 
 // ── ① 라이브 전용 판정 ──
 check(claudeCodec.isLiveOnly(sdk({ type: "stream_event" })), "stream_event → 라이브 전용(영속·replay 제외)");
+check(claudeCodec.isLiveOnly(sdk({ type: "tool_progress" })), "tool_progress → 라이브 전용(영속·replay 제외)");
 check(!claudeCodec.isLiveOnly(sdk({ type: "assistant" })), "assistant → 영속 대상");
 check(!claudeCodec.isLiveOnly(sdk({ type: "result" })), "result → 영속 대상");
 check(!claudeCodec.isLiveOnly({ kind: "user_msg", text: "x" } as unknown as AnyEvent), "user_msg → 영속 대상");

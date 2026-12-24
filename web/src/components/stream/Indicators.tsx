@@ -126,8 +126,24 @@ export function ChatLoadingMask({ narrow, withRows }: { narrow: boolean; withRow
 
 // 윈도잉: 이전 묶음을 불러오는 동안 상단에 보이는 인디케이터 겸 센티널 — Stream이 anchorRef로 위치를 관측해
 //   화면(+선로드 여유) 안에 들어오면 자동 로드를 발동한다(스크롤 이벤트에만 의존하지 않음).
-export function OlderLoading({ anchorRef }: { anchorRef?: Ref<HTMLDivElement> }) {
+//   실패로 자동 로드가 멈춘 지점에서는 무한 스피너 대신 재시도 버튼을 보여 준다.
+export function OlderLoading({ anchorRef, failed, onRetry }: { anchorRef?: Ref<HTMLDivElement>; failed?: boolean; onRetry?: () => void }) {
   const t = useT()
+  if (failed && onRetry) {
+    return (
+      <div ref={anchorRef} className="self-stretch flex items-center justify-center" style={{ fontSize: 12, color: C.label3, gap: 6, padding: '2px 0 6px' }}>
+        <span>{t('stream.olderFailed')}</span>
+        <button
+          type="button"
+          className="press"
+          onClick={onRetry}
+          style={{ fontSize: 12, color: C.tint, background: 'none', border: 'none', padding: '4px 6px', cursor: 'pointer' }}
+        >
+          {t('stream.olderRetry')}
+        </button>
+      </div>
+    )
+  }
   return (
     <div ref={anchorRef} className="self-stretch flex items-center justify-center" style={{ fontSize: 12, color: C.label3, gap: 7, padding: '2px 0 6px' }}>
       <Spinner size={12} thickness={2} color={C.label3} track={C.sep} />

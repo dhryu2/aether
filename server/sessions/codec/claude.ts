@@ -86,12 +86,17 @@ function claudeFileEdits(ev: EventShape): FileEdit[] {
   return out;
 }
 
+const CLAUDE_LIVE_ONLY_TYPES = new Set(["stream_event", "tool_progress"]);
+
 export const claudeCodec: ProviderEventCodec = {
   provider: "claude",
   normalize: normalizeClaude,
   fileEdits: claudeFileEdits,
-  // SDK 계약: SDKPartialAssistantMessage.type === "stream_event"(토큰 미리보기).
-  isLiveOnly: (ev) => sdkType(ev) === "stream_event",
+  // SDK 계약: stream_event(토큰 미리보기)와 tool_progress(도구 실행 경과 신호)는 디스크 저장·초기 재생에서 제외한다.
+  isLiveOnly: (ev) => {
+    const t = sdkType(ev);
+    return t !== undefined && CLAUDE_LIVE_ONLY_TYPES.has(t);
+  },
   // SDK 계약: 정상·실패·중단 어느 쪽이든 한 턴은 result 메시지로 끝난다.
   endsTurn: (ev) => sdkType(ev) === "result",
   // 세션을 깨우면 CLI가 턴과 무관하게 슬래시 명령 목록 갱신(system/commands_changed)을 보낸다.

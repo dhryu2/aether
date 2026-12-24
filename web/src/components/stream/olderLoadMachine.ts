@@ -31,14 +31,14 @@ export function olderLoadNext(s: OlderLoadState, e: OlderLoadEvent): OlderLoadSt
     case 'reset':
       return OLDER_IDLE
     case 'fetch':
-      return s.phase === 'idle' ? { ...s, phase: 'fetching', cursor: e.cursor } : s
+      return s.phase === 'idle' ? { phase: 'fetching', cursor: e.cursor, failedAt: null } : s
     case 'expand':
       return s.phase === 'idle' ? { ...s, phase: 'settling' } : s
     case 'fetched':
       // 늦게 끝난 옛 요청(다른 지점·이미 리셋)은 지금 상태를 건드리지 않는다.
       if (s.phase !== 'fetching' || s.cursor !== e.cursor) return s
       if (!e.changed) return { phase: 'idle', cursor: null, failedAt: e.cursor }
-      return { ...s, phase: e.anchored ? 'settling' : 'idle', cursor: null }
+      return { phase: e.anchored ? 'settling' : 'idle', cursor: null, failedAt: null }
     case 'settled':
       return s.phase === 'settling' ? { ...s, phase: 'idle' } : s
   }
@@ -48,4 +48,15 @@ export function olderLoadNext(s: OlderLoadState, e: OlderLoadEvent): OlderLoadSt
 export function canFetchOlder(s: OlderLoadState, older: OlderSearchPaging, auto: boolean): boolean {
   if (s.phase !== 'idle' || !older?.hasOlder || older.loading) return false
   return !(auto && s.failedAt === older.oldestSeq)
+}
+
+/** 자동 불러오기가 현재 경계에서 실패해 멈춘 상태인가 — 무한 스피너 대신 재시도 버튼을 보일지 판정한다. */
+export function isOlderStalled(s: OlderLoadState, older: OlderSearchPaging): boolean {
+  if (s.phase !== 'idle' || !older?.hasOlder || older.loading) return false
+  return s.failedAt != null && s.failedAt === older.oldestSeq
+}
+
+/** 지금 커밋에서 보류 중인 스크롤 앵커를 소비해도 되는가 — 서버 응답 대기 중 들어온 라이브 이벤트는 앵커를 건드리지 않는다. */
+export function canApplyPrependAnchor(olderLoading: boolean | undefined, hasAnchor: boolean): boolean {
+  return hasAnchor && !olderLoading
 }

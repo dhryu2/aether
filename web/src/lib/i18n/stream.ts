@@ -136,6 +136,8 @@ export const stream: Dict = {
   'stream.skeleton.loading': { ko: '대화 불러오는 중', en: 'Loading conversation' },
   'stream.loadingMask': { ko: '대화를 불러오는 중…', en: 'Loading conversation…' },
   'stream.olderLoading': { ko: '이전 대화 불러오는 중', en: 'Older messages' },
+  'stream.olderFailed': { ko: '이전 대화를 불러오지 못했어요.', en: 'Could not load older messages.' },
+  'stream.olderRetry': { ko: '다시 시도', en: 'Try again' },
 
   // 코드블록 복사
   'stream.copyCode': { ko: '코드 복사', en: 'Copy code' },

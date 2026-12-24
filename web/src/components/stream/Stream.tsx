@@ -147,7 +147,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
   const searchingOlderConversation = !showSkeleton && !hasConvo && !!older?.hasOlder
 
   // 렌더마다 최신 세그먼트·페이징 상태를 훅에 넘긴다(effect·콜백의 stale 클로저 방지).
-  paging.bind({ id, segs, start, older, setFrozenKey: win.setFrozenKey, spinnerShown: hasConvo && hasOlder })
+  paging.bind({ id, segs, start, older, hasConvo, setFrozenKey: win.setFrozenKey, spinnerShown: hasConvo && hasOlder })
   jump.bind({ segs, start, older })
 
   // 바닥 추적 판정이 먼저, 이전 묶음 로드가 나중 — 로드 판정은 이번 렌더의 frozenKey를 보므로 순서를 바꾸면
@@ -177,7 +177,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
             className="mx-auto flex flex-col"
             style={{ maxWidth: s.isNarrow ? 'none' : 760, width: '100%', minWidth: 0, gap: 14, padding: s.isNarrow ? '0 18px' : '0 16px' }}
           >
-            {hasOlder && <OlderLoading anchorRef={paging.olderSentinelRef} />}
+            {hasOlder && <OlderLoading anchorRef={paging.olderSentinelRef} failed={start === 0 && paging.olderFailed} onRetry={paging.retryOlder} />}
             <SegmentList sessionId={id} segs={visibleSegs} flashSeq={jump.flashSeq} running={turn === 'running'} waiting={turn === 'requires_action'} />
             {!cardsOnly && <TodoLeftover sessionId={id} />}
             {retry && (
@@ -216,7 +216,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
           </div>
         ) : searchingOlderConversation ? (
           <div className="mx-auto flex w-full flex-col" style={{ maxWidth: s.isNarrow ? 'none' : 760, padding: s.isNarrow ? '0 18px' : '0 16px' }}>
-            <OlderLoading anchorRef={paging.olderSentinelRef} />
+            <OlderLoading anchorRef={paging.olderSentinelRef} failed={paging.olderFailed} onRetry={paging.retryOlder} />
           </div>
         ) : (
           <EmptyHero

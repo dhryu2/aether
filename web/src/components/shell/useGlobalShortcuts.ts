@@ -31,7 +31,7 @@ export function overlayOpen(s: State): boolean {
     s.contextMenu || // Esc는 메뉴가 window 캡처 단계에서 먼저 삼킨다(ContextMenu.tsx). 여기는 칸 이동 같은 다른 단축키를 막기 위한 것.
     s.renameTarget ||
     s.fileViewer ||
-    s.updateProgress ||
+    (s.updateProgress && !s.updateProgress.waiting) || // 예약 대기 띠는 화면을 막지 않는다
     isReauthOpen()
   )
 }

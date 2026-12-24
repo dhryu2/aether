@@ -25,7 +25,7 @@ import {
 } from '../src/lib/questionnaire'
 import { buildStreamSegments, type StreamSeg } from '../src/lib/streamSegments'
 import { api } from '../src/lib/api'
-import { actions, composerTurn, deriveTurn, getState, queueFlushHeld, __ingestForTest, type ConvoItem, type State } from '../src/lib/store'
+import { actions, composerTurn, deriveTurn, getState, __ingestForTest, type ConvoItem, type State } from '../src/lib/store'
 import type { QuestionnaireQuestion } from '../src/lib/types'
 
 let pass = 0
@@ -330,7 +330,7 @@ async function main() {
     const ok1 = await actions.sendQuestionnaireAnswer(sid, 'qn-1', answers, first.id)
     eq('실패하면 false를 돌려준다', ok1, false)
     eq('실패 뒤 진행 중 표시가 풀린다', getState().pendingSend[sid], false)
-    check('대기열에 넣지 않는다', !(getState().queued[sid]?.length))
+    check('대기열에 넣지 않는다', !(getState().queued[sid]?.items.length))
     failNext = false
     const ok2 = await actions.sendQuestionnaireAnswer(sid, 'qn-1', answers, first.id)
     eq('같은 식별자로 다시 보내면 성공', ok2, true)
@@ -340,22 +340,6 @@ async function main() {
     ])
     eq('성공하면 진행 중 표시가 켜진 채 서버 사건을 기다린다', getState().pendingSend[sid], true)
     check('화면에 임시 말풍선을 만들지 않는다(서버 사건이 만든다)', !(getState().convos[sid] ?? []).some((i) => i.kind === 'local_user'))
-  }
-
-  console.log('\n──────── 대기열 멈춤 ────────')
-  {
-    seq = 0
-    const u = userMsg()
-    const m = modelText(BOX)
-    const q = questionnaire('qn-q', m.seq)
-    const end = turnEnd()
-    const idle = [u, modelText('끝'), turnEnd()]
-    eq('열린 질문지가 없으면 대기열을 비운다', queueFlushHeld(idle, false), false)
-    eq('열린 질문지가 있으면 자동으로 비우지 않는다', queueFlushHeld([u, m, q, end], false), true)
-    eq('지금 보내기(사람이 명시한 전송)는 멈추지 않는다', queueFlushHeld([u, m, q, end], true), false)
-    eq('질문지를 사람이 닫았으면 비운다', queueFlushHeld([u, m, q, end, userMsg('채팅')], false), false)
-    const perm = own({ kind: 'permission_request', req: { id: 'p1', toolName: 'Bash', input: {}, toolUseID: 't', createdAt: 1 } })
-    eq('권한 카드는 지금 보내기여도 계속 멈춘다(기존 동작)', queueFlushHeld([u, perm], true), true)
   }
 
   console.log('\n──────── 세션 목록 requires_action ────────')

@@ -1,5 +1,5 @@
 // 프로젝트 패널 「실행」 탭의 순수 계산: 저장한 명령 편집, 실행 시간 표기, 실패 출력을 AI 요청 글로 바꾸기.
-import type { ProjectCommandItem, ProjectCommandRunResult } from '@shared/project'
+import type { ProjectCommandItem, ProjectCommandRunResult, ProjectCommandStreamEvent } from '@shared/project'
 
 export const MAX_SAVED_COMMANDS = 50
 export const MAX_COMMAND_CHARS = 500
@@ -41,6 +41,28 @@ export function addSavedCommand(saved: ProjectCommandItem[], name: string, comma
 
 export function removeSavedCommand(saved: ProjectCommandItem[], id: string): ProjectCommandItem[] {
   return saved.filter((x) => x.id !== id)
+}
+
+export const MAX_LIVE_OUTPUT_CHARS = 256 * 1024
+
+export type RunView = {
+  running: { command: string; startedAt: number; output: string; truncated: boolean } | null
+  result: ProjectCommandRunResult | null
+}
+
+/** 실행 출력 사건을 화면 상태에 반영한다. snapshot은 통째로 바꾸므로 다시 붙어도 겹쳐 보이지 않는다. */
+export function applyRunEvent(view: RunView, e: ProjectCommandStreamEvent): RunView {
+  if (e.type === 'snapshot') return { running: e.running ?? null, result: e.result ?? null }
+  if (e.type === 'done') return { running: null, result: e.result }
+  if (!view.running) return view
+  let output = view.running.output + e.text
+  let truncated = view.running.truncated
+  // 가득 찬 뒤 청크마다 자르면 복사가 잦아서 4분의 1 넘쳤을 때 한 번에 자른다.
+  if (output.length > MAX_LIVE_OUTPUT_CHARS * 1.25) {
+    output = output.slice(-MAX_LIVE_OUTPUT_CHARS).replace(/^[\udc00-\udfff]/, '')
+    truncated = true
+  }
+  return { ...view, running: { ...view.running, output, truncated } }
 }
 
 /** 실패한 명령의 결과를 AI에게 원인 분석과 수정을 맡기는 글로 만든다. 출력은 색 제어 문자를 빼고 뒤쪽 3,000자만 쓴다. */

@@ -38,8 +38,8 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
   // 다른 탭에서 시작했거나 새로 고친 경우: 이미 진행 중이면 진행 화면을 자동으로 연다.
   useEffect(() => {
     const ph = update?.install?.phase
-    if (update && (ph === 'checking' || ph === 'downloading' || ph === 'installing') && !getState().updateProgress) {
-      actions.openUpdateProgress({ fromVersion: update.current, targetVersion: update.install && 'version' in update.install ? update.install.version : undefined, pageUrl: update.pageUrl })
+    if (update && (ph === 'waiting_idle' || ph === 'checking' || ph === 'downloading' || ph === 'installing') && !getState().updateProgress) {
+      actions.openUpdateProgress({ fromVersion: update.current, targetVersion: update.install && 'version' in update.install ? update.install.version : undefined, pageUrl: update.pageUrl, waiting: ph === 'waiting_idle' })
     }
   }, [update])
   const installable = !!update?.canInstall && update.available && !!update.latest
@@ -48,25 +48,28 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
     setChecking(true)
     try { setUpdate(await api.checkUpdateNow()) } catch (e) { actions.showError(errMsg(e)) } finally { setChecking(false) }
   }
-  const requestInstall = () => {
+  const requestInstall = async () => {
     if (!update?.latest) return
     const version = update.latest
-    const running = getState().sessions.filter((s) => s.attention === 'running').length
+    // 작업 수는 서버가 센 값을 지금 다시 읽는다. 못 읽으면 화면이 가진 값을 쓴다.
+    const running = (await api.systemUpdate().catch(() => update)).runningSessions
+    const install = async (whenIdle: boolean) => {
+      try {
+        await api.installUpdate(version, whenIdle || undefined)
+        actions.openUpdateProgress({ fromVersion: update.current, targetVersion: version, pageUrl: update.pageUrl, waiting: whenIdle })
+      } catch (e) {
+        actions.showError(errMsg(e))
+        // 그 사이 새 버전이 나왔을 수 있다 — 표시를 서버 값으로 다시 맞춘다.
+        api.systemUpdate().then(setUpdate, () => undefined)
+      }
+    }
     actions.showConfirm({
-      tone: running > 0 ? 'warn' : 'neutral',
+      tone: 'neutral',
       title: t('update.confirm.title', { version }),
       message: (running > 0 ? t('update.confirm.running', { n: running }) + '\n' : '') + t('update.confirm.body'),
-      confirmLabel: t('update.confirm.action'),
-      onConfirm: async () => {
-        try {
-          await api.installUpdate(version)
-          actions.openUpdateProgress({ fromVersion: update.current, targetVersion: version, pageUrl: update.pageUrl })
-        } catch (e) {
-          actions.showError(errMsg(e))
-          // 그 사이 새 버전이 나왔을 수 있다 — 표시를 서버 값으로 다시 맞춘다.
-          api.systemUpdate().then(setUpdate, () => undefined)
-        }
-      },
+      confirmLabel: t(running > 0 ? 'update.confirm.whenIdle' : 'update.confirm.action'),
+      onConfirm: () => void install(running > 0),
+      secondary: running > 0 ? { label: t('update.confirm.now'), onClick: () => void install(false) } : undefined,
     })
   }
   const rowButton = (label: string, onClick: () => void, opts: { primary?: boolean; disabled?: boolean } = {}) => (
@@ -89,7 +92,7 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
                 <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('update.row.new')}</span>
                 <span style={{ fontSize: 15, color: C.label2 }}>{update.available ? update.latest : update.latest ? t('update.row.latest') : t('update.row.unknown')}</span>
                 {installable
-                  ? rowButton(t('update.row.install'), requestInstall, { primary: true })
+                  ? rowButton(t('update.row.install'), () => void requestInstall(), { primary: true })
                   : !update.available && rowButton(t('update.row.checkNow'), () => void checkNow(), { disabled: checking })}
               </div>
               {link && (

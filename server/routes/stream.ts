@@ -23,6 +23,7 @@ import type { LiveSession } from "../sessions/LiveSession";
 import * as store from "../sessions/persistence";
 import type { AetherEvent } from "../types";
 import { toWireEvent } from "../sessions/wireEvent";
+import { queueState, subscribeQueue } from "../sessions/messageQueue";
 import { st } from "../i18n";
 import { AGENT_EVENT_CONTRACT_VERSION } from "../../shared/agentEvent";
 import { isConversationContentEvent, isConversationSeedEvent } from "../sessions/eventSemantics";
@@ -208,6 +209,7 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
   let viewing = false;
   let lastSeq = since; // 마지막으로 흘려보낸 seq — 디스크→라이브 승격 시 gap replay 기준
   let unsub: (() => void) | null = null;
+  let unsubQueue: (() => void) | null = null;
   let attached: LiveSession | null = null; // 현재 구독 중인 LiveSession 인스턴스(종료→재생성 감지용)
   let promotePoll: ReturnType<typeof setInterval> | null = null;
   const MAX_STREAM_BACKLOG_BYTES = 4 * 1024 * 1024;
@@ -302,6 +304,7 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
     clearInterval(hb);
     if (promotePoll) clearInterval(promotePoll);
     unsub?.();
+    unsubQueue?.();
     if (viewing) {
       sessionManager.dropViewer(id);
       viewing = false;
@@ -349,7 +352,20 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
       } catch (error) {
         void reportError(error, { component: "routes", operation: "session.hiddenRanges.summary", session_id: id });
       }
-      res.write(`event: caught_up\ndata: ${JSON.stringify({ contractVersion: AGENT_EVENT_CONTRACT_VERSION, hiddenRanges })}\n\n`);
+      res.write(`event: caught_up\ndata: ${JSON.stringify({ contractVersion: AGENT_EVENT_CONTRACT_VERSION, hiddenRanges, queue: queueState(id) })}\n\n`);
+      // 대기 메시지는 대화 사건이 아니라 지금 상태다. 전체를 다시 보내므로 놓친 것이 있어도 다음 것이 덮는다.
+      unsubQueue = subscribeQueue(id, (queue) => {
+        if (closed) return;
+        try {
+          res.write(`event: queue\ndata: ${JSON.stringify(queue)}\n\n`);
+          if ((res.writableLength ?? 0) - drainExempt > MAX_STREAM_BACKLOG_BYTES) {
+            cleanup();
+            res.destroy?.();
+          }
+        } catch {
+          cleanup();
+        }
+      });
       if (!viewing) {
         markingViewer = true;
         sessionManager.addViewer(id);

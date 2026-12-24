@@ -93,7 +93,7 @@ function openEventSource(opts: OpenSseOpts): SseHandle {
     }
     opts.onNamed?.(name, parsed)
   }
-  for (const name of ['ping', 'caught_up', 'backlog_info', 'snapshot', 'board', 'generation']) {
+  for (const name of ['ping', 'caught_up', 'backlog_info', 'queue', 'snapshot', 'board', 'generation', 'chunk', 'done']) {
     es.addEventListener(name, namedHook(name))
   }
   return {

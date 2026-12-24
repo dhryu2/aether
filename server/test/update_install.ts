@@ -273,6 +273,81 @@ if (process.platform === "darwin") {
   check(mounts() === before, "맥: 실패해도 마운트가 남지 않는다");
 }
 
+// 9. 작업이 끝나면 업데이트
+{
+  const until = async (cond: () => boolean) => { for (let i = 0; i < 400 && !cond(); i++) await new Promise((r) => setTimeout(r, 5)); return cond(); };
+  const counted = (inner: typeof fetch, seen: string[]) => ((u: string | URL | Request, init?: RequestInit) => (seen.push(String(u)), inner(u, init))) as typeof fetch;
+
+  let busy = 2;
+  const seen: string[] = [];
+  const m = make(counted(site(), seen), { runningSessions: () => busy, idlePollMs: 10 });
+  check(m.inst.start("0.0.3", { whenIdle: true }) === true && m.inst.status().install.phase === "waiting_idle" && m.inst.status().runningSessions === 2, "작업 중이면 대기한다", m.inst.status());
+  check(m.inst.start("0.0.3", { whenIdle: true }) === false, "예약은 겹치지 않는다");
+  await new Promise((r) => setTimeout(r, 50));
+  check(seen.length === 0 && m.inst.status().install.phase === "waiting_idle", "대기 중에는 네트워크를 부르지 않는다", seen);
+  busy = 0;
+  await until(() => m.handoffs.length === 1);
+  check(m.handoffs.length === 1 && m.inst.status().install.phase === "installing", "작업이 끝나면 자동으로 시작해 넘긴다", m.inst.status());
+
+  const idle = make(site(), { runningSessions: () => 0 });
+  idle.inst.start("0.0.3", { whenIdle: true });
+  check(idle.inst.status().install.phase === "checking", "작업이 없으면 바로 시작한다");
+  await settled(idle.inst);
+
+  busy = 1;
+  const seen2: string[] = [];
+  const c = make(counted(site(), seen2), { runningSessions: () => busy, idlePollMs: 10 });
+  c.inst.start("0.0.3", { whenIdle: true });
+  check(c.inst.cancel() === true && c.inst.status().install.phase === "idle", "대기 중 취소는 바로 처음으로", c.inst.status());
+  busy = 0;
+  await new Promise((r) => setTimeout(r, 50));
+  check(seen2.length === 0 && c.handoffs.length === 0, "취소한 예약은 시작하지 않는다");
+
+  busy = 1;
+  const now = make(site(), { runningSessions: () => busy, idlePollMs: 60_000 });
+  now.inst.start("0.0.3", { whenIdle: true });
+  check(now.inst.start("0.0.4") === false, "대기 중 다른 버전 요청은 거절");
+  check(now.inst.start("0.0.3") === true, "대기 중 지금 업데이트를 고르면 대기를 푼다");
+  await until(() => now.handoffs.length === 1);
+  check(now.handoffs.length === 1, "지금 업데이트는 작업이 있어도 설치한다", now.inst.status());
+
+  // 다운로드하는 동안 새 작업이 시작되는 경우
+  for (const cancelIt of [false, true]) {
+    busy = 0;
+    const inner = site();
+    const d = make((async (u: string | URL | Request, init?: RequestInit) => { if (String(u).endsWith(".exe")) busy = 1; return inner(u, init); }) as typeof fetch, { runningSessions: () => busy, idlePollMs: 10 });
+    const part = path.join(d.updatesDir, "Aether-update.exe.part");
+    d.inst.start("0.0.3", { whenIdle: true });
+    await until(() => d.inst.status().install.phase === "waiting_idle");
+    check(d.inst.status().install.phase === "waiting_idle" && d.handoffs.length === 0 && fs.existsSync(part), "다운로드 중 새 작업이 생기면 설치 전에 다시 대기", d.inst.status());
+    if (cancelIt) {
+      check(d.inst.cancel() === true, "설치 직전 대기도 취소된다");
+      busy = 0;
+      await until(() => !fs.existsSync(part));
+      check(d.inst.status().install.phase === "idle" && d.handoffs.length === 0 && !fs.existsSync(part), "취소하면 받은 파일을 지우고 처음으로", d.inst.status());
+    } else {
+      busy = 0;
+      await until(() => d.handoffs.length === 1);
+      check(d.handoffs.length === 1, "다시 조용해지면 설치한다", d.inst.status());
+    }
+  }
+}
+
+// 10. 라우트: whenIdle은 boolean만 받는다(네트워크를 부르기 전에 거절).
+{
+  const { default: express } = await import("express");
+  const { systemRouter } = await import("../routes/system");
+  const { config } = await import("../config");
+  (config as { authMode: string }).authMode = "off"; // 비밀번호 재확인은 이 시험의 대상이 아니다
+  const app = express().use(express.json()).use("/api/system", systemRouter);
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((r) => server.once("listening", r));
+  const { port } = server.address() as { port: number };
+  const res = await fetch(`http://127.0.0.1:${port}/api/system/update/install`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ version: "0.0.3", whenIdle: "yes" }) });
+  check(res.status === 400, "라우트: whenIdle이 boolean이 아니면 400", res.status);
+  server.close();
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log(`update_install: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

@@ -25,7 +25,9 @@ import {
   type BadgeTone,
   type ChangeGroupId,
 } from '../../lib/projectChanges'
-import { actions } from '../../lib/store'
+import { handoffMenuState } from '../../lib/handoff'
+import { actions, useStoreSelector } from '../../lib/store'
+import { executionId } from '../../lib/workspaceRooms'
 import { Button, Collapse, IconButton, IconSwap } from '../ui'
 import { PanelFailed, PanelNoSession, PanelState, RowLine, RowsSkeleton } from './Bits'
 import { ProjectDiff } from './ProjectDiff'
@@ -144,6 +146,7 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
           <RefreshCw size={16} className={pc.loading ? 'spin' : undefined} />
         </IconButton>
       </div>
+      {(total > 0 || data.sessionFiles.length > 0) && <ReviewButton execId={target.execId} />}
       {pc.failed && <div style={{ ...note, color: C.attn }}>{t('project.staleFailed')}</div>}
 
       {data.isGit ? (
@@ -229,6 +232,22 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
         </div>
       )}
     </>
+  )
+}
+
+/** 이 세션의 변경을 다른 AI에게 검토 맡긴다. 일하는 중이면 이유와 함께 막는다(세션 메뉴의 검토 요청과 같은 조건). */
+function ReviewButton({ execId }: { execId: string | null }) {
+  const t = useT()
+  const room = useStoreSelector((s) => s.rooms.find((r) => executionId(r) === execId))
+  if (!execId || !room || handoffMenuState(room).kind === 'hidden') return null
+  const busy = room.attention === 'running' || room.attention === 'waiting' || room.attention === 'background'
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <Button tone="gray" height={44} fullWidth disabled={busy} aria-describedby={busy ? 'project-review-busy' : undefined} onClick={() => actions.openReview(execId)}>
+        {t('handoff.review.changesButton')}
+      </Button>
+      {busy && <div id="project-review-busy" style={{ ...note, fontSize: 12.5 }}>{t('handoff.review.busy')}</div>}
+    </div>
   )
 }
 

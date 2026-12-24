@@ -16,6 +16,8 @@ export type NotifyIntent = {
   title: string;
   body: string;
   sessionId: string;
+  /** 세션 표시 이름. 본문 없이 알리는 외부 출구가 쓴다(웹 푸시 payload에는 싣지 않는다). */
+  sessionName?: string;
   /** 같은 묶음끼리 알림을 덮어쓸지. 없으면 session. */
   topic?: "session" | "context";
   /** 손길 칩·주의 칸이 알림과 같은 사건을 쓰게. 문맥 경고에는 없다. */
@@ -105,6 +107,7 @@ export function autoResumeStoppedIntent(
     title: st(reason === "gave_up" ? "notify.autoResume.gaveUp.title" : "notify.autoResume.sendFailed.title", { name: session.name }),
     body: reason === "gave_up" ? st("notify.autoResume.gaveUp.body") : st("notify.autoResume.sendFailed.body", { detail: detail ? previewText(detail, 120) : "" }),
     sessionId: session.id,
+    sessionName: session.name,
     kind: "rate_limit",
   };
 }
@@ -115,7 +118,7 @@ export function worthNotifying(
   agentEvents: AgentEvent[],
   session: NotifySessionInfo,
 ): NotifyIntent | undefined {
-  const base = { sessionId: session.id };
+  const base = { sessionId: session.id, sessionName: session.name };
   if (isControlEvent(ev, "permission_request")) {
     return {
       ...base,

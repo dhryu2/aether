@@ -4,7 +4,8 @@ import { parsePresenceSession, parsePresenceSnapshot } from './attention'
 import { createClientErrorReporter } from './errors'
 import { reconnectAfterRefresh } from './sessionRefresh'
 import { openSse, type SseHandle } from './sseTransport'
-import type { AetherEvent, CaughtUpInfo, ConnState, PresenceSession, PresenceSnapshot } from './types'
+import type { ProjectCommandStreamEvent } from '@shared/project'
+import type { AetherEvent, CaughtUpInfo, ConnState, PresenceSession, PresenceSnapshot, QueueState } from './types'
 
 // web_boundary 정적 계약: 토큰 없을 때 EventSource 경로(실행은 openSse).
 // 호출하지 않는다. 검사기는 이 소스 문자열만 본다.
@@ -26,6 +27,7 @@ export function openStream(
   onConn: (c: ConnState) => void,
   onCaughtUp: (info: CaughtUpInfo) => void, // 초기 백로그 replay 완료 표지(named 이벤트 'caught_up') — 로딩 해제·하단 점프 트리거
   onBacklogInfo: (info: { oldestSeq: number; hasOlder: boolean }) => void, // 초기 replay 꼬리 절단 정보 — 무한스크롤 페이징 상태 세팅
+  onQueue: (queue: QueueState) => void, // 대기 메시지가 바뀔 때마다 오는 전체 목록(처음 것은 caught_up에 실린다)
 ): StreamHandle {
   let handle: SseHandle | null = null
   let closed = false
@@ -69,7 +71,9 @@ export function openStream(
         }
         if (name === 'backlog_info') {
           if (data && typeof data === 'object') onBacklogInfo(data as { oldestSeq: number; hasOlder: boolean })
+          return
         }
+        if (name === 'queue' && data && typeof data === 'object') onQueue(data as QueueState)
       },
       onError: () => {
         handle?.close()
@@ -126,49 +130,72 @@ export function openPresenceStream(
   onSnapshot: (snap: PresenceSnapshot) => void,
   onUpdate: (row: PresenceSession) => void,
 ): StreamHandle {
+  // 손상 프레임을 버리고 계속하는 기능 축소다. 사건과 전체 상태를 따로 세어 연속 실패는 첫 건만 남긴다.
+  const updateFailure = createClientErrorReporter({ component: 'stream', operation: 'web.presence.update', severity: 'warning' })
+  const snapshotFailure = createClientErrorReporter({ component: 'stream', operation: 'web.presence.snapshot', severity: 'warning' })
+  return openKeptStream(
+    '/api/presence/stream',
+    (data) => {
+      try {
+        const row = parsePresenceSession(JSON.parse(data))
+        if (row) onUpdate(row)
+        updateFailure.reset()
+      } catch (error) {
+        updateFailure.report(error)
+        /* 손상 프레임 무시 */
+      }
+    },
+    (name, data) => {
+      if (name === 'snapshot') {
+        try {
+          const snap = parsePresenceSnapshot(data)
+          if (snap) onSnapshot(snap)
+          snapshotFailure.reset()
+        } catch (error) {
+          snapshotFailure.report(error)
+          /* 손상 프레임 무시 */
+        }
+      }
+    },
+  )
+}
+
+/** 「실행」 탭 명령 출력. 다시 붙을 때마다 snapshot부터 온다. */
+export function openCommandStream(url: string, onEvent: (event: ProjectCommandStreamEvent) => void): StreamHandle {
+  return openKeptStream(url, () => {}, (name, data) => {
+    if ((name === 'snapshot' || name === 'chunk' || name === 'done') && data && typeof data === 'object') onEvent(data as ProjectCommandStreamEvent)
+  })
+}
+
+/** 커서가 없는 스트림의 공통 연결 유지: 지수 백오프, 화면 복귀·online 재연결, half-open 워치독. */
+function openKeptStream(
+  url: string,
+  onMessage: (data: string) => void,
+  onNamed: (name: string, data: unknown) => void,
+): StreamHandle {
   let handle: SseHandle | null = null
   let closed = false
   let backoff = 600
   let cancelTimer: (() => void) | null = null
   let lastRecv = Date.now()
   const bump = () => (lastRecv = Date.now())
-  // 손상 프레임을 버리고 계속하는 기능 축소다. 사건과 전체 상태를 따로 세어 연속 실패는 첫 건만 남긴다.
-  const updateFailure = createClientErrorReporter({ component: 'stream', operation: 'web.presence.update', severity: 'warning' })
-  const snapshotFailure = createClientErrorReporter({ component: 'stream', operation: 'web.presence.snapshot', severity: 'warning' })
 
   function connect() {
     if (closed) return
     bump()
     handle = openSse({
-      url: '/api/presence/stream',
+      url,
       onOpen: () => {
         backoff = 600
         bump()
       },
       onMessage: (data) => {
         bump()
-        try {
-          const row = parsePresenceSession(JSON.parse(data))
-          if (row) onUpdate(row)
-          updateFailure.reset()
-        } catch (error) {
-          updateFailure.report(error)
-          /* 손상 프레임 무시 */
-        }
+        onMessage(data)
       },
       onNamed: (name, data) => {
         bump()
-        if (name === 'ping') return
-        if (name === 'snapshot') {
-          try {
-            const snap = parsePresenceSnapshot(data)
-            if (snap) onSnapshot(snap)
-            snapshotFailure.reset()
-          } catch (error) {
-            snapshotFailure.report(error)
-            /* 손상 프레임 무시 */
-          }
-        }
+        if (name !== 'ping') onNamed(name, data)
       },
       onError: () => {
         handle?.close()

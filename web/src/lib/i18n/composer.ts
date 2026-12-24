@@ -22,6 +22,7 @@ export const composer: Dict = {
   'composer.autoResume.close': { ko: '닫기', en: 'Close' },
   'composer.autoResume.timeLabel': { ko: '시간', en: 'Time' },
   'composer.autoResume.textLabel': { ko: '보낼 메시지', en: 'Message to send' },
+  'composer.autoResume.handoff': { ko: '다른 AI로 넘기기', en: 'Hand off to another AI' },
   'composer.autoResume.handoffAction': { ko: '인계서 쓰기', en: 'Write handoff' },
   'composer.autoResume.editTime': { ko: '시간 변경', en: 'Change time' },
   'composer.autoResume.failed': { ko: '저장하지 못했어요', en: 'Could not save' },

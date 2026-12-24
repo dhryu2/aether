@@ -76,7 +76,9 @@ function FormWindow({ sessionId }: { sessionId: string }) {
   const [focus, setFocus] = useState('')
   const [recipientOpen, setRecipientOpen] = useState(false)
   const [copyOnly, setCopyOnly] = useState(false)
-  const [providerId, setProviderId] = useState('')
+  const [pickedProvider, setPickedProvider] = useState<string | null>(null)
+  const [waitLimit, setWaitLimit] = useState(false)
+  const [availability, setAvailability] = useState<ProviderAvailabilityResponse['availability'] | null>(null)
   const [folder, setFolder] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -84,8 +86,22 @@ function FormWindow({ sessionId }: { sessionId: string }) {
   // 복사본에서 일하던 세션은 원 폴더에서 이어 간다(복사본은 이 세션과 함께 사라진다).
   const defaultFolder = item?.workspaceSource || item?.cwd || ''
   const otherProviders = (s.providers ?? []).filter((p) => p.id !== item?.provider)
+  // 한도에 막힌 세션은 기다리지 않고 기록으로 다른 AI에 넘기는 것이 기본이다. 기다리기는 이 AI가 직접 쓰는 길이라 받는 AI를 고르지 않는다.
+  const limited = item?.attentionKind === 'rate_limit'
+  const waiting = limited && waitLimit
+  useEffect(() => {
+    if (!limited) return
+    let alive = true
+    api.providerAvailability().then((r) => alive && setAvailability(r.availability)).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [limited])
+  const suggested = limited ? otherProviders.find((p) => !availability || availability[p.id]?.available !== false)?.id : undefined
+  const providerId = waiting ? '' : pickedProvider ?? suggested ?? ''
+  const toCopy = copyOnly && !waiting
   const sameLabel = t('handoff.to.same')
-  const toSummary = copyOnly
+  const toSummary = toCopy
     ? t('handoff.to.copyOnly')
     : providerId || (folder && folder !== defaultFolder)
       ? [providerId ? otherProviders.find((p) => p.id === providerId)?.displayName : t('handoff.to.sameAi'), folder && folder !== defaultFolder ? folder : t('handoff.to.originalFolder')]
@@ -100,9 +116,10 @@ function FormWindow({ sessionId }: { sessionId: string }) {
     setError('')
     const r = await actions.startHandoff(sessionId, {
       ...(focus.trim() ? { focus: focus.trim() } : {}),
-      ...(copyOnly ? { copyOnly: true } : {}),
-      ...(!copyOnly && providerId ? { provider: providerId } : {}),
-      ...(!copyOnly && folder && folder !== defaultFolder ? { cwd: folder } : {}),
+      ...(toCopy ? { copyOnly: true } : {}),
+      ...(!toCopy && providerId ? { provider: providerId } : {}),
+      ...(!toCopy && folder && folder !== defaultFolder ? { cwd: folder } : {}),
+      ...(limited && !waiting ? { immediate: true } : {}),
     })
     setBusy(false)
     if (!r.ok) setError(r.error)
@@ -136,6 +153,22 @@ function FormWindow({ sessionId }: { sessionId: string }) {
       <ModalCard variant="sheet" maxWidth={480} style={CARD_CLICKABLE} data-window="handoff" data-modal="handoff">
         <ModalHeader title={t('handoff.title')} onClose={actions.closeHandoff} closeLabel={t('common.close')} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
+          {limited && (
+            <section>
+              <GroupTitle>{t('handoff.limit.label')}</GroupTitle>
+              <SegmentedControl
+                items={[{ value: 'now', label: t('handoff.limit.now') }, { value: 'wait', label: t('handoff.limit.wait') }]}
+                value={waitLimit ? 'wait' : 'now'}
+                onChange={(v) => setWaitLimit(v === 'wait')}
+                fullWidth
+                fontSize={13.5}
+                itemHeight={narrow ? 44 : 32}
+              />
+              <p role="status" style={{ margin: '8px 0 0', padding: '0 16px', fontSize: 13, color: C.label2, lineHeight: 1.45 }}>
+                {t(waiting ? 'handoff.limit.waitNote' : toCopy ? 'handoff.limit.copyNote' : 'handoff.limit.nowNote')}
+              </p>
+            </section>
+          )}
           <section>
             <GroupTitle>{t('handoff.focus.label')}</GroupTitle>
             <textarea
@@ -145,7 +178,7 @@ function FormWindow({ sessionId }: { sessionId: string }) {
               maxLength={HANDOFF_FOCUS_MAX}
               rows={3}
               disabled={busy}
-              placeholder={t('handoff.focus.placeholder')}
+              placeholder={t(limited && !waiting ? 'handoff.focus.placeholderRecord' : 'handoff.focus.placeholder')}
               onChange={(e) => setFocus(e.target.value)}
               style={{ ...fieldStyle(), minHeight: 88, padding: '12px 16px', resize: 'vertical', lineHeight: 1.45 }}
             />
@@ -166,20 +199,20 @@ function FormWindow({ sessionId }: { sessionId: string }) {
             </button>
             {recipientOpen && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginTop: 12 }}>
-                <div>
+                {!waiting && <div>
                   <div className="flex items-center" style={{ gap: 12, padding: '0 16px', minHeight: narrow ? 44 : 32 }}>
                     <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('handoff.to.copyOnly')}</span>
                     <Switch on={copyOnly} onChange={setCopyOnly} label={t('handoff.to.copyOnly')} disabled={busy} data-session-opt="handoff-copy-only" />
                   </div>
                   <p style={{ fontSize: 13, color: C.label2, lineHeight: 1.45, margin: '4px 0 0', padding: '0 16px' }}>{t('handoff.to.copyOnlyNote')}</p>
-                </div>
-                {!copyOnly && otherProviders.length > 0 && (
+                </div>}
+                {!toCopy && !waiting && otherProviders.length > 0 && (
                   <div>
                     <GroupTitle>{t('handoff.to.ai')}</GroupTitle>
                     <SegmentedControl
                       items={[{ value: '', label: t('handoff.to.sameAi') }, ...otherProviders.map((p) => ({ value: p.id, label: p.displayName }))]}
                       value={providerId}
-                      onChange={setProviderId}
+                      onChange={setPickedProvider}
                       fullWidth
                       scrollable
                       fontSize={13.5}
@@ -187,7 +220,7 @@ function FormWindow({ sessionId }: { sessionId: string }) {
                     />
                   </div>
                 )}
-                {!copyOnly && <RecipientFolders defaultFolder={defaultFolder} picked={folder ?? defaultFolder} onPick={setFolder} disabled={busy} />}
+                {!toCopy && <RecipientFolders defaultFolder={defaultFolder} picked={folder ?? defaultFolder} onPick={setFolder} disabled={busy} />}
               </div>
             )}
             {dirty && (

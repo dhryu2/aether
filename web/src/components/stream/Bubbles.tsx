@@ -165,7 +165,7 @@ function AutoSentNote({ sessionId, seq }: { sessionId: string; seq?: number }) {
   )
 }
 
-// 대기 큐 버블 — 턴 진행 중 입력한 후속 메시지(아직 미전송). 흐릿하게 + 취소(×). 턴 끝나면 자동 전송됨.
+// 대기 큐 버블 — 턴 진행 중 입력한 후속 메시지(아직 미전송). 흐릿하게 + 취소(×). 턴이 끝나면 서버가 보낸다. held면 보내지 않고 두었다.
 export function QueuedBubble({
   text,
   imageCount = 0,
@@ -174,6 +174,7 @@ export function QueuedBubble({
   onEdit,
   onSendNow,
   canSendNow = false,
+  held = false,
   sessionId,
   qid,
 }: {
@@ -184,6 +185,7 @@ export function QueuedBubble({
   onEdit: () => void
   onSendNow: () => void
   canSendNow?: boolean
+  held?: boolean
   /** 입력창 알약에서 날아오게 할 비행표의 주인(대화 칸의 실행 세션 id). */
   sessionId: string
   /** 대기 항목 id — 비행을 이 말풍선에 묶는다. */
@@ -236,7 +238,7 @@ export function QueuedBubble({
         ref={land}
         className="bubble-user"
         style={{ ...USER_TEXT, minWidth: 0, opacity: 0.55, border: `1px dashed ${C.sep}`, ...(flying ? { visibility: 'hidden' as const } : {}) }}
-        title={t('stream.queued.title')}
+        title={t(held ? 'stream.queued.held' : 'stream.queued.title')}
         onContextMenu={onContextMenuFor(() => (
           <>
             {canSendNow && <MenuItem onClick={onSendNow}>{t('stream.queued.sendNow')}</MenuItem>}

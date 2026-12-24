@@ -13,7 +13,7 @@ import type { AgentEvent, BackgroundTask, ToolKind } from "./agentEvent";
 export type ApiErrorBody = { error: string; code?: string };
 
 /** `caught_up` 표지. 계약 버전이 없거나 다른 타입이면 화면이 구버전 서버로 보고 안내를 보류한다. */
-export type CaughtUpInfo = { contractVersion?: unknown; hiddenRanges?: HiddenRangeSummary[] };
+export type CaughtUpInfo = { contractVersion?: unknown; hiddenRanges?: HiddenRangeSummary[]; queue?: QueueState };
 
 /** 되돌려서 숨긴 대화 구간 하나. messages는 그 안의 사용자 말 개수다. */
 export type HiddenRangeSummary = { after: number; until: number; messages: number };
@@ -36,6 +36,22 @@ export type UserImage = ImageAttachment | ImageRef;
 export type UserDoc = DocAttachment | DocRef;
 /** 글자 파일 첨부. data는 UTF-8 원문이다. 대화창에는 칩으로 보이고 모델에는 서버가 본문 뒤에 붙여 보낸다. */
 export type TextAttachment = { name: string; data: string };
+
+/** 서버가 들고 있다가 턴이 끝나면 차례로 보내는 대기 메시지. */
+export type QueuedMessage = {
+  qid: string;
+  clientMessageId: string;
+  createdAt: number;
+  text: string;
+  images?: ImageRef[];
+  documents?: DocRef[];
+  texts?: TextAttachment[];
+  brief?: true;
+};
+/** 목록에 싣는 모양. 글자 파일은 원문 대신 이름만 있다. */
+export type QueuedMessageView = Omit<QueuedMessage, "clientMessageId" | "texts"> & { textNames?: string[] };
+/** rev는 늘기만 한다. held면 자동으로 보내지 않고 다음 정상 턴이나 사람의 요청을 기다린다. */
+export type QueueState = { rev: number; held: boolean; items: QueuedMessageView[] };
 
 /**
  * 권한 모드(중립). 어느 모드가 있는지는 provider가 알려 준다 — 공통 코드는 받은 목록만 본다.
@@ -291,6 +307,8 @@ export type HandoffRequestBody = {
   provider?: string;
   cwd?: string;
   copyOnly?: boolean;
+  /** 한도에 막혀 있으면 기다리지 않고 기록으로 만든 초안으로 바로 넘긴다. */
+  immediate?: boolean;
 };
 
 /** GET /api/sessions/:id/handoff 응답. 새 세션의 입력창 초안(incoming)과 복사 결과(result). */
@@ -658,6 +676,8 @@ export type UpdateStatusResponse = {
   install: UpdateInstallState;
   /** 지난 업데이트가 실패해 이전 버전으로 되돌렸으면 실패한 버전. */
   rolledBackVersion?: string;
+  /** 지금 작업 중인 세션 수(응답을 기다리는 세션 포함). 관리 앱이 세는 값과 같다. */
+  runningSessions: number;
 };
 
 /** 앱 안 업데이트가 실패한 이유. network=받기 실패, signature=서명 또는 내용이 맞지 않음, verify=파일 크기나 지문이 다름, disk=저장 실패, backup=DB 백업 실패, handoff=설치 시작 실패. */
@@ -665,6 +685,8 @@ export type UpdateInstallFailure = "network" | "signature" | "verify" | "disk" |
 export type UpdateInstallState =
   | { phase: "idle" }
   | { phase: "checking" }
+  /** 작업이 끝나면 업데이트하기로 예약하고 기다리는 중. */
+  | { phase: "waiting_idle"; version: string }
   | { phase: "downloading"; version: string; received: number; total: number }
   | { phase: "installing"; version: string }
   | { phase: "failed"; version?: string; reason: UpdateInstallFailure };
@@ -675,6 +697,10 @@ export type ServerLogResponse = { entries: ServerLogEntry[] };
 
 /** DB 백업 한 건. id는 백업 폴더 안의 파일 이름이며 복원 예약의 열쇠로만 쓴다. */
 export type BackupItem = { id: string; kind: "manual" | "beforeRestore"; createdAt: string; sizeBytes: number };
+/** DB 파일 크기(바이트). freelistBytes는 지운 행이 남긴 빈 공간, totalBytes는 전체 페이지 크기다. */
+export type DbStats = { dbBytes: number; walBytes: number; freelistBytes: number; totalBytes: number };
+/** DB 정리 결과. before·after는 메인 DB 파일 크기다. */
+export type DbVacuumResponse = { beforeBytes: number; afterBytes: number; stats: DbStats };
 /** 복원이 실패한 이유. missing=백업 파일 없음, corrupt=손상됐거나 Aether DB가 아님, inUse=다른 프로그램이 DB를 열고 있음, io=파일 읽기·쓰기 실패. */
 export type RestoreFailCode = "missing" | "corrupt" | "inUse" | "io";
 /** 지난 복원 시도의 결과. 서버가 시작될 때 한 번 적용하고 남긴다. */
@@ -756,6 +782,19 @@ export type ReauthResponse = { ok: true; expiresAt: number };
 
 /** 잠금화면 알림 미리보기 숨기기(GET·PUT /api/push/privacy). */
 export type PushPrivacySetting = { hidePreview: boolean };
+
+/** 외부 알림 출구 설정. 응답에는 비밀값 대신 저장 여부(hasSecret)만 담는다. */
+export type NotifyChannelName = "webhook" | "ntfy";
+export type NotifyChannelsView = {
+  webhook: { enabled: boolean; url: string; secretHeaderName: string; hasSecret: boolean; includeBody: boolean };
+  ntfy: { enabled: boolean; serverUrl: string; topic: string; hasSecret: boolean; includeBody: boolean };
+};
+/** 저장 요청. 비밀값 칸이 없으면 저장된 값을 유지하고, 빈 문자열이면 지운다. */
+export type NotifyChannelsInput = {
+  webhook: { enabled: boolean; url: string; secretHeaderName: string; secretHeaderValue?: string; includeBody: boolean };
+  ntfy: { enabled: boolean; serverUrl: string; topic: string; token?: string; includeBody: boolean };
+};
+export type NotifyChannelTestResponse = { ok: boolean; reason?: string };
 
 /** 로그인한 기기 한 줄. 시각은 ms. 접속 주소는 위조될 수 있어 담지 않는다. */
 export type AuthDevice = { id: string; issuedAt: number; lastSeenAt?: number; userAgent?: string; current: boolean };

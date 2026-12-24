@@ -6,6 +6,11 @@ import { reportError } from "../observability/report";
  *   POST   /api/sessions                  세션 생성 {cwd?, model?, resume?, permissionMode?}
  *   GET    /api/sessions                  세션 목록
  *   POST   /api/sessions/:id/message      턴 입력 {text, brief?}
+ *   GET    /api/sessions/:id/queue        대기 메시지 목록
+ *   POST   /api/sessions/:id/queue        대기 메시지 추가 {text, images?, documents?, texts?, brief?, clientMessageId?} — 턴이 끝나면 서버가 차례로 보낸다
+ *   PATCH  /api/sessions/:id/queue/:qid   대기 메시지 수정(보낸 칸만 바꾼다)
+ *   DELETE /api/sessions/:id/queue/:qid   대기 메시지 취소 — 뺀 메시지를 첨부까지 돌려준다
+ *   POST   /api/sessions/:id/queue/flush  맨 앞 하나를 지금 보내기 — 일하는 중이면 409
  *   POST   /api/sessions/:id/wake         잠든 세션 깨우기(대화 없음)
  *   GET    /api/sessions/:id/rewind-preview?seq=  되돌릴 때 복원할 수 있는 파일 목록
  *   GET    /api/sessions/:id/hidden-events?after=&until=  되돌려서 숨긴 구간의 대화(읽기 전용)
@@ -25,7 +30,7 @@ import { reportError } from "../observability/report";
  *   POST   /api/sessions/:id/archive      보관·해제 {archived} — 일하는 중·대기 중이면 보관 409, 보관된 세션은 message·wake·commands 409
  *   PUT    /api/sessions/:id/auto-resume  자동 재개 예약의 시각·문장 바꾸기 {at?, text?} — 예약 없으면 404, 보관되면 409
  *   DELETE /api/sessions/:id/auto-resume  자동 재개 예약 취소
- *   POST   /api/sessions/:id/handoff      새 세션으로 넘기기 시작 {focus?, provider?, cwd?, copyOnly?} — 202 {state}, 일하는 중·이미 진행 중·보관·받을 곳 없음 409
+ *   POST   /api/sessions/:id/handoff      새 세션으로 넘기기 시작 {focus?, provider?, cwd?, copyOnly?, immediate?} — 202 {state}, 일하는 중·이미 진행 중·보관·받을 곳 없음 409
  *   GET    /api/sessions/:id/handoff      새 세션의 인계서 초안 {incoming?} / 복사 결과 {result?}
  *   DELETE /api/sessions/:id/handoff      질문 대기·한도 대기 취소, 복사 결과 지우기 — 쓰는 중이면 409
  *   GET    /api/sessions/:id/events       이전 이벤트 페이지(무한스크롤) ?before=&limit=|from=
@@ -46,6 +51,7 @@ import { availableProviders, listProviders, providerAvailability } from "../prov
 import type { QuestionAnswer } from "../providers/types";
 import type { SessionEffort, ImageRef, DocRef, UserImage, UserDoc, TextAttachment, AetherQuestion } from "../types";
 import { isMediaRef, mediaPath, saveMedia } from "../sessions/sessionMedia";
+import { enqueueMessage, MAX_QUEUED, queuedItem, QueueError, queueState, removeQueued, updateQueued, type QueueInput } from "../sessions/messageQueue";
 import { st } from "../i18n";
 import { parseIsolation } from "../sessions/isolation";
 import { PERMISSION_MODES, PERMISSION_RANK, type PermissionMode } from "../../shared/http";
@@ -422,6 +428,11 @@ function requireRef<T extends { ref: string }>(id: string, item: T): T {
   return item;
 }
 
+const saveImages = (id: string, images: UserImage[]): ImageRef[] | undefined =>
+  images.length ? images.map((im) => ("ref" in im ? requireRef(id, im) : { media_type: im.media_type, ref: saveMedia(id, im.media_type, im.data) })) : undefined;
+const saveDocs = (id: string, docs: UserDoc[]): DocRef[] | undefined =>
+  docs.length ? docs.map((d) => ("ref" in d ? requireRef(id, d) : { name: d.name, media_type: d.media_type, ref: saveMedia(id, d.media_type, d.data) })) : undefined;
+
 // 첨부 이미지 읽기. 인증은 /api/sessions 아래라 이미 걸려 있다. 이미지만 열고 PDF는 열지 않는다.
 const MEDIA_MIME: Record<string, string> = { png: "image/png", jpg: "image/jpeg", gif: "image/gif", webp: "image/webp" };
 sessionsRouter.get("/:id/attachments/:ref", async (req: Request, res: Response) => {
@@ -513,8 +524,8 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
     let imageRefs: ImageRef[] | undefined;
     let docRefs: DocRef[] | undefined;
     try {
-      imageRefs = images.length ? images.map((im) => ("ref" in im ? requireRef(id, im) : { media_type: im.media_type, ref: saveMedia(id, im.media_type, im.data) })) : undefined;
-      docRefs = documents.length ? documents.map((d) => ("ref" in d ? requireRef(id, d) : { name: d.name, media_type: d.media_type, ref: saveMedia(id, d.media_type, d.data) })) : undefined;
+      imageRefs = saveImages(id, images);
+      docRefs = saveDocs(id, documents);
     } catch (err) {
       if (err instanceof MissingAttachmentError) return res.status(400).json({ error: st("routes.sessions.attachmentMissing") });
       throw err;
@@ -546,6 +557,104 @@ sessionsRouter.post("/:id/message", async (req: Request, res: Response) => {
     void reportError(err, { component: "routes", operation: "session.message.push", session_id: id });
     res.status(409).json({ error: providerErrorText(err) });
   }
+});
+
+// ── 대기 메시지 ── 턴이 도는 동안 받은 다음 말. 서버가 저장하고, 턴이 정상으로 끝나면 화면이 없어도 보낸다.
+
+/** 대기 메시지 본문을 POST message와 같은 한도로 검사하고 첨부를 저장한다. base는 PATCH에서 안 보낸 칸의 지금 값이다. */
+function parseQueueInput(id: string, body: Record<string, unknown>, base?: QueueInput): QueueInput | { error: string } {
+  if (body.text !== undefined && typeof body.text !== "string") return { error: st("routes.sessions.textOrAttachmentRequired") };
+  const images = parseImages(body.images === undefined ? base?.images : body.images);
+  if (!Array.isArray(images)) return images;
+  const documents = parseDocs(body.documents === undefined ? base?.documents : body.documents);
+  if (!Array.isArray(documents)) return documents;
+  const texts = parseTexts(body.texts === undefined ? base?.texts : body.texts);
+  if (!Array.isArray(texts)) return texts;
+  const raw = (body.text as string | undefined) ?? base?.text ?? "";
+  const brief = isBriefRequest(raw, body.brief === undefined ? base?.brief : body.brief);
+  const text = brief ? stripBriefAlias(raw) : raw;
+  if (!text.trim() && !images.length && !documents.length && !texts.length) return { error: st("routes.sessions.textOrAttachmentRequired") };
+  try {
+    return { text, images: saveImages(id, images), documents: saveDocs(id, documents), ...(texts.length ? { texts } : {}), ...(brief ? { brief: true as const } : {}) };
+  } catch (err) {
+    if (err instanceof MissingAttachmentError) return { error: st("routes.sessions.attachmentMissing") };
+    throw err;
+  }
+}
+
+/** 없는 세션 404, 보관된 세션 409. 걸리면 응답을 보내고 null이다. */
+function queueSession(req: Request, res: Response, write = true): string | null {
+  const id = String(req.params.id);
+  if (!sessionManager.get(id) && !sessionManager.hasDiskSession(id)) return void res.status(404).json({ error: st("routes.common.sessionNotFound") }), null;
+  if (write && sessionManager.isArchived(id)) return void res.status(409).json({ error: st("routes.sessions.archivedReadOnly") }), null;
+  return id;
+}
+
+function replyQueueError(res: Response, id: string, err: unknown) {
+  if (err instanceof QueueError) return res.status(err.code === "missing" ? 404 : 409).json({ error: st(`routes.sessions.queue.${err.code}`, { max: MAX_QUEUED }) });
+  void reportResponseError(res, err, { component: "routes", operation: "session.queue.save", session_id: id });
+  return res.status(500).json({ error: st("routes.sessions.queue.saveFailed") });
+}
+
+sessionsRouter.get("/:id/queue", (req: Request, res: Response) => {
+  const id = queueSession(req, res, false);
+  if (id) res.json(queueState(id));
+});
+
+sessionsRouter.post("/:id/queue", (req: Request, res: Response) => {
+  const id = queueSession(req, res);
+  if (!id) return;
+  const { clientMessageId: rawId } = req.body ?? {};
+  const clientMessageId = typeof rawId === "string" ? rawId.trim() : "";
+  if (clientMessageId.length > 200) return res.status(400).json({ error: st("routes.sessions.queue.idTooLong") });
+  try {
+    const input = parseQueueInput(id, req.body ?? {});
+    if ("error" in input) return res.status(400).json({ error: input.error });
+    const item = enqueueMessage(id, input, clientMessageId || undefined);
+    res.status(201).json({ qid: item.qid, queue: queueState(id) });
+    sessionManager.drainQueue(id); // 화면이 넣는 사이 턴이 이미 끝났으면 바로 보낸다
+  } catch (err) {
+    replyQueueError(res, id, err);
+  }
+});
+
+sessionsRouter.patch("/:id/queue/:qid", (req: Request, res: Response) => {
+  const id = queueSession(req, res);
+  if (!id) return;
+  const qid = String(req.params.qid);
+  try {
+    const input = parseQueueInput(id, req.body ?? {}, queuedItem(id, qid));
+    if ("error" in input) return res.status(400).json({ error: input.error });
+    updateQueued(id, qid, input);
+    res.json({ qid, queue: queueState(id) });
+  } catch (err) {
+    replyQueueError(res, id, err);
+  }
+});
+
+sessionsRouter.delete("/:id/queue/:qid", (req: Request, res: Response) => {
+  const id = queueSession(req, res, false);
+  if (!id) return;
+  try {
+    const item = removeQueued(id, String(req.params.qid));
+    res.json({ item, queue: queueState(id) });
+  } catch (err) {
+    replyQueueError(res, id, err);
+  }
+});
+
+sessionsRouter.post("/:id/queue/flush", async (req: Request, res: Response) => {
+  const id = queueSession(req, res);
+  if (!id) return;
+  let result;
+  try {
+    result = await sessionManager.flushQueue(id);
+  } catch (err) {
+    if (sessionManager.get(id)) return res.status(409).json({ error: err instanceof RewindError ? st(`routes.sessions.rewind.${err.code}`) : providerErrorText(err) });
+    return replyResumeFailure(res, "queue", err, id);
+  }
+  if (result === "sent") return res.json({ ok: true, queue: queueState(id) });
+  res.status(409).json({ error: st(`routes.sessions.queue.${result}`), code: result });
 });
 
 // 질문지 카드의 「건너뛰기」 — AI에게 아무것도 보내지 않고 열린 질문지만 닫는다.
@@ -1047,10 +1156,10 @@ sessionsRouter.delete("/:id/auto-resume", (req: Request, res: Response) => {
 // 새 세션으로 넘기기. 형식 → 존재·보관 → 받을 곳 확인 순으로 거르고, 모델은 마지막에 한 번 부른다.
 sessionsRouter.post("/:id/handoff", async (req: Request, res: Response) => {
   const id = String(req.params.id);
-  const { focus: rawFocus, provider: rawProvider, cwd: rawCwd, copyOnly: rawCopyOnly } = req.body ?? {};
+  const { focus: rawFocus, provider: rawProvider, cwd: rawCwd, copyOnly: rawCopyOnly, immediate } = req.body ?? {};
   const bad = (key: string) => res.status(400).json({ error: st(`routes.handoff.${key}`) });
   for (const v of [rawFocus, rawProvider, rawCwd]) if (v !== undefined && typeof v !== "string") return bad("bodyInvalid");
-  if (rawCopyOnly !== undefined && typeof rawCopyOnly !== "boolean") return bad("bodyInvalid");
+  for (const v of [rawCopyOnly, immediate]) if (v !== undefined && typeof v !== "boolean") return bad("bodyInvalid");
   const focus = typeof rawFocus === "string" ? rawFocus.trim() : "";
   if (focus.length > HANDOFF_FOCUS_MAX) return bad("focusTooLong");
   const provider = typeof rawProvider === "string" && rawProvider.trim() ? rawProvider.trim() : undefined;
@@ -1077,7 +1186,7 @@ sessionsRouter.post("/:id/handoff", async (req: Request, res: Response) => {
     }
   }
   try {
-    const state = await sessionManager.startHandoff(id, { ...(focus ? { focus } : {}), provider, cwd, copyOnly: copyOnly || undefined });
+    const state = await sessionManager.startHandoff(id, { ...(focus ? { focus } : {}), provider, cwd, copyOnly: copyOnly || undefined, immediate });
     res.status(202).json({ state });
   } catch (err) {
     if (err instanceof HandoffError) {

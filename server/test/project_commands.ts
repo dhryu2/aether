@@ -117,7 +117,7 @@ console.log("\n=== 실행 ===");
   const bad = await run(id, `node -e "console.error('boom');process.exit(2)"`);
   check(bad.json.exitCode === 2 && bad.json.output.includes("boom"), "실패 종료 코드 2와 stderr 수집", bad.json);
   const big = await run(id, `node -e "process.stdout.write('x'.repeat(200000))"`);
-  check(big.json.truncated === true && big.json.output.length === 64 * 1024, "출력 64KB 상한", big.json.output?.length);
+  check(big.json.truncated === false && big.json.output.length === 200000, "상한 안의 출력은 그대로", big.json.output?.length);
   const env = await run(id, `node -e "console.log(process.env.AETHER_JWT_SECRET === undefined ? 'hidden' : 'LEAK')"`);
   eq("AETHER_JWT_SECRET은 명령 환경에 없다", env.json.output.trim(), "hidden");
   const cwd = await run(id, `node -e "console.log(process.cwd())"`);
@@ -129,7 +129,7 @@ console.log("\n=== 시간 초과 ===");
   projectCommandRunner.timeoutMs = 300;
   const r = await run(id, `node -e "setTimeout(()=>{},30000)"`);
   check(r.json.timedOut === true && r.json.cancelled === false && r.json.durationMs < 5000, "시간 초과로 끝난다", r.json);
-  projectCommandRunner.timeoutMs = 60_000;
+  projectCommandRunner.timeoutMs = 1_800_000;
 }
 
 console.log("\n=== 중단·동시 실행 ===");
@@ -185,6 +185,96 @@ console.log("\n=== 감지 보안·동시 상한·세션 삭제 ===");
   sessionManager.delete(del);
   const out = await pr;
   check(out.cancelled === true, "세션을 지우면 실행 중 명령도 중단된다", out);
+}
+
+console.log("\n=== 실시간 출력 구독 ===");
+{
+  const { ProjectCommandRunner, MAX_OUTPUT_BYTES, MAX_KEPT_RESULTS } = await import("../sessions/projectCommands");
+  type Ev = import("../../shared/project").ProjectCommandStreamEvent;
+  eq("기본 시간 초과는 30분", new ProjectCommandRunner().timeoutMs, 1_800_000);
+  const until = async (cond: () => boolean) => { for (let i = 0; i < 500 && !cond(); i++) await new Promise((r) => setTimeout(r, 10)); };
+  const textOf = (evs: Ev[]) => evs.map((e) => (e.type === "chunk" ? e.text : e.type === "snapshot" ? (e.running?.output ?? "") : "")).join("");
+  const script = (name: string, body: string) => {
+    fs.writeFileSync(path.join(proj, name), body);
+    return `node ${name}`;
+  };
+
+  const r = new ProjectCommandRunner();
+  const early: Ev[] = [];
+  r.subscribe("k", () => { throw new Error("구독자 오류"); });
+  r.subscribe("k", (e) => early.push(e));
+  eq("실행 전 snapshot은 대기 상태", early, [{ type: "snapshot" }]);
+  // "한"(3바이트)을 둘로 나눠 쓰고 그 사이에 stderr를 끼운다. go 파일이 생길 때까지 끝나지 않는다.
+  const cmd = script("split.js", `const fs=require("fs");const b=Buffer.from("한글");
+process.stdout.write("a");process.stdout.write(b.subarray(0,1));
+setTimeout(()=>process.stderr.write("E"),100);
+setTimeout(()=>process.stdout.write(b.subarray(1)),200);
+setInterval(()=>{if(fs.existsSync("go")){process.stdout.write("z");process.exit(0)}},20);`);
+  const p = r.run("k", proj, cmd);
+  await until(() => textOf(early).includes("글"));
+  eq("청크 경계에서 나뉜 한글이 깨지지 않는다", textOf(early), "aE한글");
+  const late: Ev[] = [];
+  const off = r.subscribe("k", (e) => late.push(e));
+  check(late[0]?.type === "snapshot" && late[0].running?.output === "aE한글" && late[0].running.command === cmd, "중간에 붙으면 누적 출력부터", late[0]);
+  fs.writeFileSync(path.join(proj, "go"), "");
+  const out = await p;
+  eq("이어지는 청크에 빠짐·중복이 없다", [textOf(late), textOf(early), out.output], ["aE한글z", "aE한글z", "aE한글z"]);
+  eq("done에 결과가 담긴다", late.at(-1), { type: "done", result: out });
+  off();
+  const after: Ev[] = [];
+  r.subscribe("k", (e) => after.push(e));
+  eq("끝난 뒤 붙으면 마지막 결과", after, [{ type: "snapshot", result: out }]);
+  fs.rmSync(path.join(proj, "go"));
+
+  const c: Ev[] = [];
+  const pc = r.run("c", proj, script("hang.js", `process.stdout.write("start");setTimeout(()=>{},30000);`));
+  r.subscribe("c", (e) => c.push(e));
+  await until(() => textOf(c).includes("start"));
+  r.cancel("c");
+  const stopped = await pc;
+  check(stopped.cancelled && stopped.output === "start" && c.at(-1)?.type === "done", "중간 취소도 done과 출력이 온다", stopped);
+
+  // 뒤쪽만 남기는 상한: 3바이트 글자 중간에서 잘려도 깨지지 않는다.
+  const big = await r.run("big", proj, script("big.js", `for(let i=0;i<40;i++)process.stdout.write("가".repeat(5000));process.stdout.write("END");`));
+  check(
+    big.truncated && Buffer.byteLength(big.output) <= MAX_OUTPUT_BYTES && Buffer.byteLength(big.output) > MAX_OUTPUT_BYTES - 3 && /^가+END$/.test(big.output),
+    "출력은 마지막 256KB",
+    [big.truncated, Buffer.byteLength(big.output), big.output.slice(0, 5)],
+  );
+
+  for (let i = 0; i < MAX_KEPT_RESULTS; i++) await r.run(`keep${i}`, proj, "true");
+  const gone: Ev[] = [];
+  r.subscribe("k", (e) => gone.push(e));
+  eq("남기는 결과 수에 상한이 있다", gone, [{ type: "snapshot" }]);
+}
+
+console.log("\n=== 설정 파일 감지 ===");
+{
+  const { detectSuggestedCommands } = await import("../sessions/projectCommands");
+  const make = (name: string, files: Record<string, string>) => {
+    const dir = path.join(ROOT, name);
+    fs.mkdirSync(dir, { recursive: true });
+    for (const [f, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, f), body);
+    return detectSuggestedCommands(dir).map((x) => x.command);
+  };
+  eq("Cargo.toml", make("rs-app", { "Cargo.toml": "[package]\n" }), ["cargo test", "cargo check", "cargo build"]);
+  eq("go.mod", make("go-app", { "go.mod": "module example\n" }), ["go test ./...", "go build ./..."]);
+  eq(
+    "pyproject.toml",
+    make("py-app", { "pyproject.toml": '[project]\nname = "x"\n[project.scripts]\nserve = "a:b"\n"my-tool" = "a:c"\n"bad;rm" = "a:d"\n-x = "a:e"\n[tool.poetry.scripts] # 표\nworker = "a:f"\n[tool.other]\nno = "a:g"\n' }),
+    ["pytest", "serve", "my-tool", "poetry run worker"],
+  );
+  eq(
+    "justfile",
+    make("just-app", {
+      justfile: [
+        "set shell := ['sh']", "version := '1'", "export A := 'b'", "alias b := build", "import 'x.just'", "mod sub",
+        "# 주석", "build: deps", "    echo nested:", "@quiet:", "deps:", "greet name='a:b':", "need name:", "many +files:", "opt *args:", "expr x=(\"a\" + \"b\"):",
+        "_hidden:", "[private]", "secret:", "[group('a')]", "shown:",
+      ].join("\n"),
+    }),
+    ["just build", "just quiet", "just deps", "just greet", "just opt", "just expr", "just shown"],
+  );
 }
 
 server.close();

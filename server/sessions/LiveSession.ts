@@ -284,6 +284,8 @@ export class LiveSession {
   private pendingPlans = new Map<string, PendingPlan>();
   private readonly runtime: AgentRuntime;
   private readonly onTitleChange?: (session: LiveSession) => void;
+  /** 턴이나 입력을 막던 일이 끝나 다음 말을 받을 수 있을 때. 대기 메시지를 보내는 계기다. */
+  private readonly onIdle?: (session: LiveSession, turnEnded: boolean) => void;
   private readonly services: ProviderServices; // 이 세션의 백그라운드 지능(distill) — provider를 따른다(D6)
   readonly codec: ProviderEventCodec; // 이 세션 이벤트의 수명주기 판정 일체(D2.6)
   private readonly persistFilter: ProviderPersistFilter; // 세션 1개의 영속 축소기(시크릿 추적 상태 보유)
@@ -344,6 +346,7 @@ export class LiveSession {
     name?: string;
     generatedName?: string;
     onTitleChange?: (session: LiveSession) => void;
+    onIdle?: (session: LiveSession, turnEnded: boolean) => void;
     provider: ProviderId;
     model?: string;
     accountDefaultModel?: string;
@@ -375,6 +378,7 @@ export class LiveSession {
     this.name = opts.name;
     this.generatedName = opts.generatedName;
     this.onTitleChange = opts.onTitleChange;
+    this.onIdle = opts.onIdle;
     this.model = opts.model;
     this.accountDefaultModel = opts.accountDefaultModel;
     this.observedModel = opts.observedModel?.trim() || undefined;
@@ -601,7 +605,9 @@ export class LiveSession {
         () => undefined,
       )
       .then(() => {
-        if (this.inputGate === tail) this.inputGate = null;
+        if (this.inputGate !== tail) return;
+        this.inputGate = null;
+        this.onIdle?.(this, false); // 턴을 열지 않은 입력(명령, 질문지 건너뛰기, 실패한 전송)이 끝났을 수 있다
       });
     this.inputGate = tail;
     return work;
@@ -809,6 +815,11 @@ export class LiveSession {
     }
   }
 
+  /** 사람의 답을 기다리는 질문지가 있는가. 넘기기 취소로 닫은 것은 세지 않는다. */
+  async awaitsQuestionnaire(): Promise<boolean> {
+    return !this.questionnaireDismissed && (await this.openQuestionnaire()) !== null;
+  }
+
   /** 버퍼·디스크에서 같은 clientMessageId의 user_msg를 찾는다. */
   private findUserMsgByClientId(clientMessageId: string): { text: string; questionnaireAnswer?: QuestionnaireAnswerRecord } | undefined {
     // 되돌려 숨긴 말과 같은 식별자는 새 입력으로 받는다.
@@ -836,6 +847,7 @@ export class LiveSession {
     if (operation.state === "started" && operation.blocksInput) this.blockingCommandOperations.add(operation.operationId);
     else this.blockingCommandOperations.delete(operation.operationId);
     this.ingest({ kind: "command_operation", ...operation });
+    if (operation.state !== "started") this.onIdle?.(this, false);
   }
 
   /** 이번 턴에 사람이 멈춤을 요청했다. provider가 멈춘 턴을 어떻게 끝내든(성공·실패) 같은 신호다. 새 턴이 열리면 지운다. */
@@ -919,6 +931,11 @@ export class LiveSession {
   /** 입력이 처리 중인가(입력 문이 열렸거나 턴 끝을 못 본 입력이 있음). 보관 판정이 attention 표시보다 이 값을 믿는다. */
   get hasPendingInput(): boolean {
     return this.inputGate !== null || this.openTurns > 0;
+  }
+
+  /** 앞선 입력을 기록하고 넘기는 중인가. 실행기가 이미 받은 입력 수는 보지 않는다(여러 입력을 한 턴에 합치는 실행기에서 어긋난다). */
+  get isTakingInput(): boolean {
+    return this.inputGate !== null;
   }
 
   /** 보관·해제 — 모델 무관 메타 전용. 해제하면 칸을 지운다. meta.json 영속. */
@@ -1882,6 +1899,7 @@ export class LiveSession {
           if (ingested) this.rearmAuthNotice(ingested); // 정상 턴이면 다음 만료를 다시 알릴 준비
           this.noteDistillModelPicked();
           this.persistMeta("turn 종료");
+          this.onIdle?.(this, true);
         }
       }
       this.ended = true;

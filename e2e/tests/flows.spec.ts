@@ -1,8 +1,10 @@
 // 주요 화면 흐름. 권한·멈추기·새로고침·보내기·카드 답은 데스크톱과 폰 모두.
 // 이름·첨부·검색·설정·다크 모드·브리프·옛 글·키보드는 데스크톱만.
+import { execFileSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
 import { SLOW_MS } from '../fakeProvider'
-import { chooseNotes, openProject } from '../helpers'
+import { chooseNotes, openProject, workDir } from '../helpers'
 
 // 멈추기 시험이 답을 기다리는 시간. SLOW 답은 SLOW_MS 뒤에 나오므로, 그보다 짧게 보면
 // 답이 아직 없을 뿐인데 개수 0이 바로 통과한다.
@@ -415,4 +417,40 @@ test('키보드만으로 질문 카드에 답할 수 있다', async ({ page }, i
   }
   await page.keyboard.press('Enter')
   await expectAssistant(page, 'answered:파랑')
+})
+
+test('대기 메시지는 화면을 떠나도 서버가 한 번만 보낸다', async ({ page }) => {
+  const name = `e2e-queue-${Date.now().toString(36)}`
+  await createWork(page, { name })
+  await send(page, 'SLOW:first-answer')
+  const text = `queued-${Date.now().toString(36)}`
+  // 응답 중에는 입력칸의 안내 문구가 바뀐다.
+  await page.locator('textarea:visible').last().fill(text)
+  await page.getByRole('button', { name: '전송', exact: true }).click()
+  await expect(page.getByRole('button', { name: '대기 취소' })).toBeVisible()
+  await page.goto('about:blank')
+  await page.waitForTimeout(SLOW_MS + 1_000)
+  await openApp(page)
+  if ((page.viewportSize()?.width ?? 1280) < 760) {
+    await openProject(page)
+    await page.locator('[data-session-id]').filter({ hasText: name }).first().click()
+  }
+  await expectAssistant(page, text)
+  await expect(page.locator('.bubble-user').filter({ hasText: text })).toHaveCount(1)
+  await expect(page.getByRole('button', { name: '대기 취소' })).toHaveCount(0)
+})
+
+test('폰의 변경 탭에서 연 검토 창이 패널에 가리지 않는다', async ({ page }, info) => {
+  mobileOnly(info)
+  const dir = `${workDir()}/notes`
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  writeFileSync(`${dir}/changed.txt`, 'hello\n')
+  await createWork(page, { name: `e2e-review-${Date.now().toString(36)}` })
+  await send(page, 'hi')
+  await expectAssistant(page, 'hi')
+  await page.getByRole('button', { name: '이 세션의 프로젝트 열기' }).click()
+  await page.getByRole('button', { name: '다른 AI에게 검토 맡기기' }).click()
+  // 가려져 있으면 누를 수 없다.
+  await page.getByRole('button', { name: '취소', exact: true }).click()
+  await expect(page.getByRole('button', { name: '다른 AI에게 검토 맡기기' })).toBeVisible()
 })

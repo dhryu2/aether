@@ -27,6 +27,7 @@ const STALL_MS = 30_000;
 const EXIT_DELAY_MS = 800;
 const CLEANUP_DELAY_MS = 2 * 60_000;
 const HANDOFF_WAIT_MS = 5 * 60_000; // 맥: 넘겨받은 쪽이 앱을 끄지 못하고 끝났을 때 installing에 영원히 머물지 않게 한다
+const IDLE_POLL_MS = 2000;
 const ROLLED_BACK = "rolled-back";
 const UPDATE_LOG = "update.log"; // 되돌린 뒤 원인을 볼 수 있게 남긴다
 
@@ -72,6 +73,9 @@ export interface UpdateInstallerOptions {
   stallMs?: number;
   handoffWaitMs?: number;
   cleanupDelayMs?: number;
+  /** 지금 작업 중인 세션 수. 주지 않으면 onRunningSessions로 나중에 잇는다. */
+  runningSessions?: () => number;
+  idlePollMs?: number;
   warn?: (msg: string) => void;
 }
 
@@ -85,6 +89,9 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
   let state: UpdateInstallState = { phase: "idle" };
   let abort: AbortController | undefined;
   let exitFn: (code: number) => void = (code) => process.exit(code);
+  let running = opts.runningSessions ?? (() => 0);
+  let whenIdle = false; // 지금 설치가 작업이 끝나기를 기다려야 하는가
+  let wake: (() => void) | undefined;
 
   const staged = target ? path.join(opts.updatesDir, target.staged) : "";
   const part = `${staged}.part`;
@@ -147,9 +154,25 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
     return "network";
   }
 
+  /** 작업 중인 세션이 없어질 때까지 waiting_idle로 둔다. 취소하면 던지고, 지금 업데이트를 고르면 바로 풀린다. */
+  async function waitIdle(version: string, signal: AbortSignal): Promise<void> {
+    while (whenIdle && running() > 0) {
+      state = { phase: "waiting_idle", version };
+      await new Promise<void>((resolve) => {
+        const done = () => { clearTimeout(timer); signal.removeEventListener("abort", done); resolve(); };
+        const timer = setTimeout(done, opts.idlePollMs ?? IDLE_POLL_MS);
+        signal.addEventListener("abort", done);
+        wake = done;
+      });
+      signal.throwIfAborted();
+    }
+  }
+
   async function run(ctrl: AbortController, expected: string): Promise<void> {
     let version: string | undefined;
     try {
+      await waitIdle(expected, ctrl.signal);
+      state = { phase: "checking" };
       ensurePrivateDir(opts.updatesDir);
       fs.rmSync(staged, { force: true });
       fs.rmSync(`${staged}.sha256`, { force: true });
@@ -159,6 +182,7 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
       version = signed.version;
       state = { phase: "downloading", version, received: 0, total: signed.file.size };
       await download(signed.file, version, ctrl);
+      await waitIdle(version, ctrl.signal); // 받는 동안 새 작업이 시작됐을 수 있다. 설치 직전에 다시 센다.
       if (ctrl.signal.aborted) throw new DOMException("취소", "AbortError");
       abort = undefined; // 여기부터는 취소할 수 없다
       state = { phase: "installing", version };
@@ -192,11 +216,20 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
     }
   }
 
-  /** 시작했으면 true. 이미 진행 중이거나 쓸 수 없으면 false. */
-  function start(expected: string): boolean {
+  /** 시작(또는 예약)했으면 true. 이미 진행 중이거나 쓸 수 없으면 false. */
+  function start(expected: string, o: { whenIdle?: boolean } = {}): boolean {
     if (!canInstall || state.phase === "downloading" || state.phase === "checking" || state.phase === "installing") return false;
+    if (state.phase === "waiting_idle") {
+      // 같은 버전을 지금 설치하라는 요청만 대기를 푼다. 다른 버전은 예약을 취소한 뒤 다시 시작한다.
+      if (o.whenIdle || state.version !== expected) return false;
+      whenIdle = false;
+      state = { phase: "checking" };
+      wake?.();
+      return true;
+    }
+    whenIdle = !!o.whenIdle;
     abort = new AbortController();
-    state = { phase: "checking" };
+    state = whenIdle && running() > 0 ? { phase: "waiting_idle", version: expected } : { phase: "checking" };
     void run(abort, expected);
     return true;
   }
@@ -205,6 +238,8 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
   function cancel(): boolean {
     if (!abort) return false;
     abort.abort();
+    // 예약 취소는 응답에 바로 보여야 한다. 받던 파일은 run이 치운다.
+    if (state.phase === "waiting_idle") state = { phase: "idle" };
     return true;
   }
 
@@ -219,7 +254,7 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
   }
 
   function status() {
-    return { canInstall, install: state, rolledBackVersion: rolledBackVersion() };
+    return { canInstall, install: state, rolledBackVersion: rolledBackVersion(), runningSessions: running() };
   }
 
   /** 서버가 요청을 받을 수 있게 된 뒤 부른다. 설치 프로그램이 이 표시를 기다리고, 받은 파일은 조금 뒤 치운다. */
@@ -244,7 +279,11 @@ export function createUpdateInstaller(opts: UpdateInstallerOptions) {
     }, opts.cleanupDelayMs ?? CLEANUP_DELAY_MS).unref();
   }
 
-  return { start, cancel, status, markHealthy, onExit: (fn: (code: number) => void) => { exitFn = fn; } };
+  return {
+    start, cancel, status, markHealthy,
+    onExit: (fn: (code: number) => void) => { exitFn = fn; },
+    onRunningSessions: (fn: () => number) => { running = fn; },
+  };
 }
 
 const execFileAsync = promisify(execFile);

@@ -15,6 +15,8 @@ import { readIdleSleepMs } from "./idleSleepSetting";
 import { mergeModelList } from "../providers/modelCatalogMemory";
 import { adoptEventLog, closeEventLog, eventLogFor as openEventLog } from "./eventLog";
 import type { SessionEventLog } from "./eventLog";
+import { forgetQueue, isQueueHeld, queueHead, sendQueueHead, setQueueHeld } from "./messageQueue";
+import { briefModelText } from "../agent-brief/rules";
 import { resolveWorkFolder, samePath } from "./safePath";
 import { projectCommandRunner } from "./projectCommands";
 import * as store from "./persistence";
@@ -62,6 +64,12 @@ function handoffField(m: Pick<SessionMeta, "handoffFrom" | "handoffTo" | "handof
     ...(m.handoffJob ? { handoffState: m.handoffJob.state } : {}),
     ...(m.handoffDraft ? { handoffDraftPending: true as const } : {}),
   };
+}
+
+/** 한도 막힘이 아직 안 풀렸는가. */
+function limitBlocked(live: LiveSession): boolean {
+  const hold = live.attentionHold;
+  return hold?.kind === "rate_limit" && (hold.until === undefined || hold.until > Date.now());
 }
 
 /** 넘기기를 시작하지 못한 이유. 라우트가 상태 코드로 바꾼다. */
@@ -172,6 +180,12 @@ class SessionManager {
   private readonly onTitleChange = (live: LiveSession) => {
     if (this.sessions.get(live.id) === live) this.emitPresence(this.toPresenceFromLive(live));
   };
+  /** 턴이 끝났거나 입력을 막던 일이 풀렸다. 정상으로 끝난 턴만 대기 메시지를 풀어 준다. */
+  private readonly onIdle = (live: LiveSession, turnEnded: boolean) => {
+    if (this.sessions.get(live.id) !== live) return;
+    if (turnEnded) setQueueHeld(live.id, this.queueStopped(live));
+    this.drainQueue(live.id);
+  };
   /** 되돌리기가 진행 중인 세션. 실행기가 끝난 뒤에도 끝날 때까지 이 세션의 입력을 막는다. */
   private rewindsInFlight = new Set<string>();
   /** 터미널 상태 기계. 슬롯이 있으면 대화 실행기가 뜨지 않는다(getOrResume이 막는다). */
@@ -248,7 +262,7 @@ class SessionManager {
       workspaceSource = iso.workspaceSource;
     }
     const baseCommit = folderHeadCommit(workCwd);
-    const session = new LiveSession({ id, cwd: workCwd, name: optionalName(opts.name), provider, model, resume, permissionMode, workspaceSource, baseCommit, effort: opts.effort, isolation: opts.isolation, eventLog: adoptEventLog(id), onTitleChange: this.onTitleChange });
+    const session = new LiveSession({ id, cwd: workCwd, name: optionalName(opts.name), provider, model, resume, permissionMode, workspaceSource, baseCommit, effort: opts.effort, isolation: opts.isolation, eventLog: adoptEventLog(id), onTitleChange: this.onTitleChange, onIdle: this.onIdle });
     this.sessions.set(session.id, session);
     this.disk.delete(session.id);
     this.onLive?.(session);
@@ -692,7 +706,7 @@ class SessionManager {
         throw classifyError(new Error(st("notice.session.isolatedWorkspaceMissing")), "user_action");
       }
       const session = new LiveSession({
-        onTitleChange: this.onTitleChange,
+        onTitleChange: this.onTitleChange, onIdle: this.onIdle,
         id,
         cwd: live.cwd, // 이미 검증된 real 경로
         name: live.name, // rename 표시 이름 유지(재생성 후에도 동일) — metaSnapshot drift 방지
@@ -745,7 +759,7 @@ class SessionManager {
     const workspaceSource = typeof entry.meta.workspaceSource === "string" && entry.meta.workspaceSource.trim() ? entry.meta.workspaceSource : undefined;
     const rewound = sessionWasRewound(entry.meta);
     const session = new LiveSession({
-      onTitleChange: this.onTitleChange,
+      onTitleChange: this.onTitleChange, onIdle: this.onIdle,
       id, // 사건 순번 연속
       cwd, // 재검증된 real 경로(심볼릭 탈출 차단)
       name: entry.meta.name, // rename 표시 이름 복원(meta 영속본) — metaSnapshot drift 방지
@@ -887,6 +901,7 @@ class SessionManager {
       this.sessions.delete(id);
     }
     closeEventLog(id);
+    forgetQueue(id);
     this.viewers.delete(id);
     this.lastPresence.delete(id);
     const holdTimer = this.bgHoldTimers.get(id);
@@ -1591,6 +1606,58 @@ class SessionManager {
     if (this.handoffMeta(id)?.handoffJob?.state === "waiting_limit") this.writeHandoff(id, { handoffJob: undefined });
   }
 
+  // ── 대기 메시지 ──
+  //   목록은 messageQueue가 저장한다. 여기서는 보낼 수 있는 때인지 정하고 push로 보낸다. 화면이 연결돼 있는지는 보지 않는다.
+
+  /** 지금 새 말을 넣을 수 없는 상태인가. 뒤에서 도는 작업은 막지 않는다(메인 턴은 이미 끝났다). */
+  private queueBlocked(live: LiveSession): boolean {
+    const job = live.handoffJob;
+    return (
+      live.isEnded || !!live.archivedAt || !store.diaryAcceptsInput(live.id) ||
+      live.isTurnOpen || live.isTakingInput || live.isRewinding || live.hasBlockingCommand ||
+      live.pendingPermissions().length > 0 || live.pendingQuestionList().length > 0 || live.pendingPlanList().length > 0 ||
+      (!!job && job.state !== "copy_ready")
+    );
+  }
+
+  /** 마지막 턴이 멈춤·실패로 끝났거나 한도에 막혀 있는가. 이때는 다음 말을 자동으로 밀어 넣지 않는다. */
+  private queueStopped(live: LiveSession): boolean {
+    return live.interruptRequested || live.lastTurnOutcome === "failed" || live.lastTurnOutcome === "interrupted" || !!live.autoResume || limitBlocked(live);
+  }
+
+  /** 보낼 수 있으면 맨 앞 하나를 보낸다. 턴이 끝날 때마다 불리므로 한 턴에 하나씩 나간다. */
+  drainQueue(id: string): void {
+    const live = this.sessions.get(id);
+    if (!live || !queueHead(id) || isQueueHeld(id) || this.queueBlocked(live)) return;
+    if (this.queueStopped(live)) return setQueueHeld(id, true);
+    void this.pushQueued(live, false).catch((e) => {
+      setQueueHeld(id, true);
+      if (!(e instanceof RewindError)) void reportError(e, { component: "session", operation: "session.queue.send", session_id: id });
+    });
+  }
+
+  /** 사람이 지금 보내라고 했다. 붙들어 둔 것과 열린 질문지는 넘어가고, 일하는 중이면 "busy"다. 잠든 세션은 깨운다. */
+  async flushQueue(id: string): Promise<"sent" | "empty" | "busy"> {
+    if (!queueHead(id)) return "empty";
+    await this.settledSleep(id);
+    const live = this.getOrResume(id);
+    return this.pushQueued(live, true);
+  }
+
+  private async pushQueued(live: LiveSession, explicit: boolean): Promise<"sent" | "empty" | "busy"> {
+    if (!explicit && (await live.awaitsQuestionnaire())) return "busy";
+    // 여기부터 push가 입력 문을 잡을 때까지는 동기다. 기다리는 사이 다른 입력이 들어왔으면 물러선다.
+    if (this.sessions.get(live.id) !== live || this.queueBlocked(live) || (!explicit && isQueueHeld(live.id))) return "busy";
+    const result = await sendQueueHead(live.id, async (item) => {
+      await live.push(item.text, item.images, item.documents, item.clientMessageId, {
+        ...(item.brief ? { modelText: briefModelText(item.text), brief: true } : {}),
+        texts: item.texts,
+      });
+    });
+    if (result === "sent") this.drainQueue(live.id); // 목록에서 빼는 사이 턴이 벌써 끝났으면 그 신호를 놓쳤다
+    return result;
+  }
+
   // ── 다음 작업으로 넘기기 ──
   //   인계서 요청 → 턴 끝에서 집어내기 → 새 세션 만들기 → 두 세션 연결 저장. 모델 호출은 push 하나뿐이다.
 
@@ -1740,21 +1807,29 @@ class SessionManager {
   }
 
   /**
-   * 넘기기를 시작한다. 이미 한도에 막혀 있으면 모델을 부르지 않고 풀릴 때까지 기다린다.
+   * 넘기기를 시작한다. 이미 한도에 막혀 있으면 모델을 부르지 않는다. 다른 AI가 받거나 복사만 하거나 immediate면
+   * 기록으로 만든 인계서로 바로 넘기고("done"), 아니면 풀릴 때까지 기다린다.
    * 반환은 작업 상태. 시작하지 못하면 HandoffError(또는 깨우기 실패)를 던진다.
    */
-  async startHandoff(id: string, req: Pick<HandoffJob, "focus" | "provider" | "cwd" | "copyOnly">): Promise<"writing" | "waiting_limit"> {
+  async startHandoff(id: string, { immediate, ...req }: Pick<HandoffJob, "focus" | "provider" | "cwd" | "copyOnly"> & { immediate?: boolean }): Promise<"writing" | "waiting_limit" | "done"> {
     if (this.isArchived(id)) throw new HandoffError("archived");
     await this.settledSleep(id);
     const live = this.getOrResume(id);
     const prev = live.handoffJob;
-    if (prev && prev.state !== "copy_ready") throw new HandoffError("already");
+    const direct = limitBlocked(live) && (immediate === true || req.copyOnly === true || (!!req.provider && req.provider !== live.provider));
+    // 한도가 풀리기를 기다리던 넘기기는 바로 넘기기로 갈아탈 수 있다.
+    if (prev && prev.state !== "copy_ready" && !(direct && prev.state === "waiting_limit")) throw new HandoffError("already");
     if (this.isBusyLive(live)) throw new HandoffError("busy");
     const job: HandoffJob = { ...req, state: "writing", requestedAt: Date.now() };
-    const hold = live.attentionHold;
-    if (hold?.kind === "rate_limit" && (hold.until === undefined || hold.until > Date.now())) {
+    if (direct) {
+      this.finishHandoff(live, job, this.buildSkeleton(live, job, st("routes.handoff.reasonLimitDirect")), "skeleton");
+      // 일은 새 세션으로 갔다. 한도가 풀렸을 때 이 세션이 같은 폴더에서 같은 일을 이어 가지 않게 예약을 지운다.
+      if (live.handoffJob?.state !== "copy_ready") this.cancelAutoResume(id);
+      return "done";
+    }
+    if (limitBlocked(live)) {
       this.writeHandoff(id, { handoffJob: { ...job, state: "waiting_limit" } });
-      this.scheduleHandoffWait(id, hold.until);
+      this.scheduleHandoffWait(id, live.attentionHold?.until);
       return "waiting_limit";
     }
     try {
@@ -1940,6 +2015,7 @@ class SessionManager {
   private endHandoffJob(id: string, job: HandoffJob | undefined, extra?: { handoffTo?: string }) {
     this.writeHandoff(id, { handoffJob: job, ...extra });
     if (this.getAutoResume(id)?.action.type === "handoff") this.writeAutoResume(id, undefined);
+    this.drainQueue(id); // 넘기는 동안 붙들려 있던 대기 메시지
   }
 
   /** 글이 정해졌다. 복사만이면 결과로 남기고, 아니면 새 세션을 만들어 초안으로 넣는다. 만들지 못하면 글을 잃지 않게 결과로 남긴다. */
@@ -2020,6 +2096,7 @@ class SessionManager {
     this.unwatchHandoff(id);
     this.writeHandoff(id, { handoffJob: undefined });
     this.sessions.get(id)?.dismissQuestionnaire();
+    this.drainQueue(id);
   }
 
   /** 질문 대기나 한도 대기를 취소하거나 복사 결과를 지운다. 쓰는 중이면 "busy"(멈추려면 멈추기 버튼). */

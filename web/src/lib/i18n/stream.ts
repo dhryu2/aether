@@ -94,6 +94,7 @@ export const stream: Dict = {
   'stream.queued.images': { ko: '이미지 {count}개', en: 'Images: {count}' },
   'stream.queued.texts': { ko: '텍스트 파일 {count}개', en: 'Text files: {count}' },
   'stream.queued.title': { ko: '대기 중: 현재 응답이 끝나면 자동으로 전송돼요', en: 'Queued — will send automatically once the current turn finishes' },
+  'stream.queued.held': { ko: '아직 보내지 않았어요. 지금 보내기를 누르거나 다음 응답이 정상으로 끝나면 전송돼요', en: 'Not sent yet. Send it now, or it goes out after the next response finishes normally' },
   'stream.queued.edit': { ko: '대기 메시지 수정', en: 'Edit queued message' },
   'stream.queued.sendNow': { ko: '지금 보내기', en: 'Send queued messages now' },
 

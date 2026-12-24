@@ -45,6 +45,9 @@ import { localeRouter } from "./routes/locale";
 import { st } from "./i18n";
 import { listProviders } from "./providers/registry";
 import { deliverWebPush } from "./push";
+import { deliverExternalNotify } from "./notify/channels";
+import { notifyChannelsRouter } from "./routes/notifyChannels";
+import { isQueueHeld, queueHead } from "./sessions/messageQueue";
 import { attachNotify } from "./notify/coordinator";
 import type { NotifyIntent } from "./notify/worthNotifying";
 import { autoResumeRouter } from "./routes/autoResume";
@@ -142,6 +145,8 @@ app.use("/api/sessions", createAuthMiddleware(selectStrategy()));
 // 이미지 첨부 메시지 라우트만 큰 한도로 파싱(전역은 256kb 유지 — DoS 표면 축소). 먼저 파싱하면 _body 마킹으로 아래 전역 json은 skip.
 // inflate: false — 압축된 요청 본문은 풀지 않고 415로 거절한다(압축 폭탄 방지, 쓰는 클라이언트 없음).
 app.post("/api/sessions/:id/message", express.json({ limit: config.imageBodyLimit, inflate: false }));
+app.post("/api/sessions/:id/queue", express.json({ limit: config.imageBodyLimit, inflate: false }));
+app.patch("/api/sessions/:id/queue/:qid", express.json({ limit: config.imageBodyLimit, inflate: false }));
 // 터미널 입력은 64K 글자까지 받는다. 제어 문자는 JSON에서 6바이트라 전역 256kb로는 모자란다.
 app.post("/api/sessions/:id/terminal/input", express.json({ limit: "512kb", inflate: false }));
 app.use(express.json({ limit: config.bodyLimit, inflate: false }));
@@ -216,10 +221,14 @@ app.use("/api/provider-credentials", providerCredentialsRouter);
 app.use("/api/system", createAuthMiddleware(selectStrategy()));
 app.use("/api/system", systemRouter);
 
+// 작업 중인 세션 수(곧 나갈 대기 메시지가 있는 세션 포함). 관리 앱의 확인 창과 "작업 끝나면 업데이트"가 같은 값을 본다.
+const countRunning = () =>
+  sessionManager.all().filter((s) => s.isTurnOpen || s.hasPendingInput || s.backgroundTasks.length > 0 || (queueHead(s.id) && !isQueueHeld(s.id))).length + sessionManager.activeTerminalCount();
+updateInstaller.onRunningSessions(countRunning);
+
 // 관리 앱 전용(토큰). 토큰이 없으면 붙이지 않아 아래 /api 404 가드가 답한다.
 if (adminToken) {
-  app.use("/api/admin", createAdminRouter(adminToken, screenRegistry, () =>
-    sessionManager.all().filter((s) => s.isTurnOpen || s.hasPendingInput || s.backgroundTasks.length > 0).length + sessionManager.activeTerminalCount()));
+  app.use("/api/admin", createAdminRouter(adminToken, screenRegistry, countRunning));
 }
 
 // 자동 재개 설정(보호) — 한도가 풀리면 이어 가기의 켜기·기본 문장.
@@ -241,6 +250,10 @@ app.use("/api/background-model", backgroundModelRouter);
 // UI 언어 통지(보호) — 서버 전역 로케일 설정(LLM 프롬프트·푸시 알림 언어).
 app.use("/api/locale", createAuthMiddleware(selectStrategy()));
 app.use("/api/locale", localeRouter);
+
+// 외부 알림 출구(웹훅·ntfy) 설정(보호).
+app.use("/api/notify-channels", createAuthMiddleware(selectStrategy()));
+app.use("/api/notify-channels", notifyChannelsRouter);
 
 // API 404는 항상 JSON(SPA fallback이 HTML로 가로채는 것 방지)
 app.use("/api/{*splat}", (_req, res) => {
@@ -268,6 +281,7 @@ for (const p of listProviders()) {
 const notifyOut = (intent: NotifyIntent) => {
   if (intent.sessionId && sessionManager.isExternal(intent.sessionId)) return; // 외부 격리 세션(Acme 등)은 Aether 알림을 내지 않는다
   deliverWebPush(intent);
+  void deliverExternalNotify(intent); // 푸시 구독이 없어도 나간다
 };
 sessionManager.setOnLive((session) => attachNotify(session, notifyOut));
 sessionManager.setNotifyOut(notifyOut); // 자동 재개 포기·전송 실패 알림

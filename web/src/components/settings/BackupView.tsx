@@ -1,15 +1,15 @@
 // 설정 > 서버의 「백업」 칸. DB 백업을 만들고, 복원을 예약한다(실제 교체는 다음 서버 시작 때).
 // 결과는 토스트가 아니라 칸 안에 남긴다. 종류와 상태는 색이 아니라 글자로 표시한다.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArchiveRestore } from 'lucide-react'
-import type { BackupItem, BackupListResponse } from '@shared/http'
+import { ArchiveRestore, DatabaseZap } from 'lucide-react'
+import type { BackupItem, BackupListResponse, DbStats } from '@shared/http'
 import { actions } from '../../lib/store'
 import { api } from '../../lib/api'
 import { bytes, fmtShortDateTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { C } from '../../design/tokens'
 import { Button, EmptyState, Notice, NOTICE_TONE, Skeleton } from '../ui'
-import { Group, GroupNote, GroupTitle, LoadFailed, Sep } from './parts'
+import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
 type State = { phase: 'loading' | 'failed' | 'ready'; data: BackupListResponse | null }
@@ -114,6 +114,8 @@ export function BackupView() {
         <div role="status" aria-live="polite" style={{ fontSize: 13, color: C.label2, padding: message ? '8px 16px 0' : 0 }}>{message}</div>
       </section>
 
+      <DbSize blocked={busy || !!data?.running} />
+
       {state.phase === 'loading' && (
         <div aria-busy="true">
           <Group>
@@ -160,5 +162,72 @@ export function BackupView() {
         </section>
       )}
     </div>
+  )
+}
+
+/** DB 파일 크기와 수동 정리. 백업이 도는 동안(blocked)에는 정리하지 않는다. */
+function DbSize({ blocked }: { blocked: boolean }) {
+  const t = useT()
+  const [stats, setStats] = useState<DbStats | 'failed' | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    api.dbStats().then(
+      (s) => { if (alive) setStats(s) },
+      () => { if (alive) setStats('failed') },
+    )
+    return () => { alive = false }
+  }, [attempt])
+
+  const vacuum = async () => {
+    setBusy(true)
+    setResult(null)
+    try {
+      const r = await api.vacuumDb()
+      setStats(r.stats)
+      setResult({ ok: true, text: t('settings.backup.db.done', { before: bytes(r.beforeBytes), after: bytes(r.afterBytes) }) })
+    } catch (e) {
+      setResult({ ok: false, text: t((e as { status?: number }).status === 409 ? 'settings.backup.busy' : 'settings.backup.db.failed') })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const ask = () => actions.showConfirm({
+    tone: 'warn',
+    icon: DatabaseZap,
+    title: t('settings.backup.db.confirmTitle'),
+    message: t('settings.backup.db.confirmMsg'),
+    confirmLabel: t('settings.backup.db.vacuum'),
+    onConfirm: vacuum,
+  })
+
+  return (
+    <section>
+      <GroupTitle>{t('settings.backup.db.title')}</GroupTitle>
+      {stats === null && <SkeletonRows count={3} />}
+      {stats === 'failed' && (
+        <LoadFailed text={t('settings.backup.db.loadFailed')} retryLabel={t('settings.backup.retry')} onRetry={() => { setStats(null); setAttempt((n) => n + 1) }} />
+      )}
+      {stats !== null && stats !== 'failed' && (
+        <>
+          <Group>
+            <ValueRow label={t('settings.backup.db.size')} value={bytes(stats.dbBytes)} />
+            <Sep />
+            <ValueRow label={t('settings.backup.db.wal')} value={bytes(stats.walBytes)} />
+            <Sep />
+            <ValueRow label={t('settings.backup.db.free')} value={bytes(stats.freelistBytes)} />
+          </Group>
+          <Button tone="gray" height={44} onClick={ask} busy={busy} disabled={blocked} style={{ width: '100%', marginTop: 8 }}>
+            {t('settings.backup.db.vacuum')}
+          </Button>
+          <GroupNote>{t('settings.backup.db.note')}</GroupNote>
+          <div role={result && !result.ok ? 'alert' : 'status'} aria-live="polite" style={{ fontSize: 13, color: C.label2, padding: result ? '8px 16px 0' : 0 }}>{result?.text}</div>
+        </>
+      )}
+    </section>
   )
 }

@@ -44,6 +44,7 @@ export function decideUpdateStep(i: UpdateFlowInput): UpdateStep {
   const { install, rolledBackVersion } = probe.status
   switch (install.phase) {
     case 'checking': return { step: 'checking' }
+    case 'waiting_idle': return { step: 'checking' } // 예약 대기는 화면이 띠로 따로 보인다
     case 'downloading': return { step: 'downloading', version: install.version, received: install.received, total: install.total }
     case 'installing': return waiting
     case 'failed': return { step: 'failed', reason: install.reason }

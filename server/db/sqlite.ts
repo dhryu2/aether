@@ -8,6 +8,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
+import type { DbStats } from "../../shared/http";
+import { BackupBusyError, backupRunning } from "./backups";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const SCHEMA_PATH = path.join(here, "schema.sql");
@@ -74,6 +76,37 @@ export function transaction<T>(db: DatabaseSync, fn: () => T): T {
     if (db.isTransaction) db.exec("ROLLBACK");
     throw err;
   }
+}
+
+const fileSize = (file: string): number => fs.statSync(file, { throwIfNoEntry: false })?.size ?? 0;
+
+/** DB 파일 크기와, 지운 행이 남긴 빈 페이지(정리하면 돌려받는 공간)의 크기. */
+export function databaseStats(): DbStats {
+  const db = database();
+  const file = databasePath()!;
+  const pragma = (name: string) => Number(Object.values(db.prepare(`PRAGMA ${name}`).get()!)[0]);
+  const pageSize = pragma("page_size");
+  return {
+    dbBytes: fileSize(file),
+    walBytes: fileSize(`${file}-wal`),
+    freelistBytes: pageSize * pragma("freelist_count"),
+    totalBytes: pageSize * pragma("page_count"),
+  };
+}
+
+/**
+ * 빈 페이지를 돌려주도록 DB 파일을 다시 쓴다. 동기라 끝날 때까지 서버 전체가 멈춘다.
+ * WAL 모드에서는 VACUUM 결과가 WAL에 먼저 쓰이므로, 뒤에 한 번 더 checkpoint해야 메인 파일이 줄어든다.
+ */
+export function vacuumDatabase(): { beforeBytes: number; afterBytes: number } {
+  if (backupRunning()) throw new BackupBusyError();
+  const db = database();
+  const file = databasePath()!;
+  const beforeBytes = fileSize(file);
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  db.exec("VACUUM");
+  db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+  return { beforeBytes, afterBytes: fileSize(file) };
 }
 
 /** 열린 연결을 닫는다. 시험과 종료 경로가 쓴다. */

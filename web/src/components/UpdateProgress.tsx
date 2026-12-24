@@ -3,13 +3,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useFocusTrap } from '../lib/focusTrap'
 import type { UpdateStatusResponse } from '@shared/http'
-import { C, Z } from '../design/tokens'
+import { C, Z, alpha } from '../design/tokens'
 import { api } from '../lib/api'
 import { authHeaders } from '../lib/clientAuth'
 import { refreshSessionOnce } from '../lib/sessionRefresh'
 import { errMsg } from '../lib/errors'
 import { useT } from '../lib/i18n'
-import { actions, useStore } from '../lib/store'
+import { actions, getState, useStore } from '../lib/store'
 import { decideUpdateStep, UPDATE_DONE_KEY, type UpdateProbe, type UpdateStep } from '../lib/updateFlow'
 import { safeHttpUrl } from '../lib/updateNotice'
 import { ChamdingMascot } from './ChamdingMascot'
@@ -53,15 +53,22 @@ function Bar({ value }: { value?: number }) {
   )
 }
 
+/** 전체 화면일 때만 초점을 가둔다. 예약 띠에서는 마운트하지 않는다. */
+function FocusTrap({ rootRef, initial }: { rootRef: { readonly current: HTMLElement | null }; initial: { readonly current: HTMLElement | null } }) {
+  useFocusTrap(rootRef, () => initial.current)
+  return null
+}
+
 export function UpdateProgress() {
   const p = useStore().updateProgress
   return p ? <Screen {...p} /> : null
 }
 
-function Screen({ fromVersion, targetVersion, pageUrl }: { fromVersion: string; targetVersion?: string; pageUrl?: string }) {
+function Screen({ fromVersion, targetVersion, pageUrl, waiting }: { fromVersion: string; targetVersion?: string; pageUrl?: string; waiting?: boolean }) {
   const t = useT()
   const narrow = useStore().isNarrow
   const [step, setStep] = useState<UpdateStep>({ step: 'checking' })
+  const [running, setRunning] = useState<number | null>(null) // 예약 대기 중에 남은 작업 수
   const [round, setRound] = useState(0) // 「다시 시도」를 누르면 올라가 판정을 처음부터 다시 한다
   const titleRef = useRef<HTMLHeadingElement>(null)
   const wasDown = useRef(false)
@@ -82,10 +89,19 @@ function Screen({ fromVersion, targetVersion, pageUrl }: { fromVersion: string; 
       const probe = await readProbe()
       if (stop) return
       if (probe.kind === 'down') wasDown.current = true
+      const reserved = getState().updateProgress?.waiting
+      const setWaiting = (w: boolean) => {
+        const cur = getState().updateProgress
+        if (cur && !!cur.waiting !== w) actions.openUpdateProgress({ ...cur, waiting: w })
+      }
       if (probe.kind === 'status') {
         const ph = probe.status.install.phase
         // 내려받는 중에 잠깐 끊긴 것은 설치 중 끊김이 아니다. 다시 받는 단계가 보이면 끊김 기록과 설치 시계를 지운다.
-        if (ph === 'checking' || ph === 'downloading') { wasDown.current = false; installSince.current = null }
+        if (ph === 'checking' || ph === 'downloading' || ph === 'waiting_idle') { wasDown.current = false; installSince.current = null }
+        setRunning(probe.status.runningSessions)
+        // 예약이 취소됐거나 서버가 다시 켜져 사라졌으면 띠를 닫는다. 설치까지 간 경우(새 버전, 되돌림)는 아래 판정에 맡긴다.
+        if (reserved && ph === 'idle' && probe.status.current === fromVersion && probe.status.rolledBackVersion !== target.current) return actions.closeUpdateProgress()
+        setWaiting(ph === 'waiting_idle')
         if ('version' in probe.status.install) target.current = probe.status.install.version
       }
       const input = { probe, wasDown: wasDown.current, fromVersion, targetVersion: target.current }
@@ -96,6 +112,8 @@ function Screen({ fromVersion, targetVersion, pageUrl }: { fromVersion: string; 
         window.location.reload()
         return
       }
+      // 예약 중에 잠깐 끊긴 것은 설치 화면으로 넘기지 않는다(폰 화면이 꺼졌다 켜지는 경우).
+      if (reserved && probe.kind !== 'status') return
       if (next.step === 'failed' || next.step === 'rolledBack') stop = true // 끝난 화면은 더 보지 않는다
       setStep(next)
     }
@@ -107,7 +125,7 @@ function Screen({ fromVersion, targetVersion, pageUrl }: { fromVersion: string; 
   }, [round, fromVersion])
 
   // 화면이 열리거나 제목이 바뀌면 초점을 제목으로 옮긴다.
-  useEffect(() => { titleRef.current?.focus() }, [step.step])
+  useEffect(() => { titleRef.current?.focus() }, [step.step, waiting])
 
   // 취소 응답의 설치 상태가 idle일 때만 닫는다. 이미 설치로 넘어갔으면 그 화면을 보이고, 요청이 실패하면 알리고 폴링을 계속한다.
   const cancel = async () => {
@@ -132,7 +150,6 @@ function Screen({ fromVersion, targetVersion, pageUrl }: { fromVersion: string; 
   }
   const openLink = () => { if (link) window.open(link, '_blank', 'noopener,noreferrer') }
   const again = () => { installSince.current = Date.now(); setStep({ step: 'installing' }) }
-  useFocusTrap(boxRef, () => titleRef.current)
 
   const bad = step.step === 'failed' || step.step === 'rolledBack' || step.step === 'slow'
   const version = step.step === 'downloading' ? step.version : target.current
@@ -149,8 +166,22 @@ function Screen({ fromVersion, targetVersion, pageUrl }: { fromVersion: string; 
     <Button type="button" tone={tone} height={btnH} paddingX={22} fontSize={15} onClick={onClick}>{label}</Button>
   )
 
+  // 예약 대기 중에는 앱을 덮지 않는다. 작업을 계속하면서 언제든 취소할 수 있게 띠만 띄운다.
+  if (waiting) return (
+    <div style={{ position: 'fixed', top: 'calc(env(safe-area-inset-top) + 56px)', left: 16, right: 16, zIndex: Z.root.toast, display: 'flex', justifyContent: 'center', pointerEvents: 'none' }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 8px 8px 16px', borderRadius: 12, background: C.cell, border: `1px solid ${C.sepSoft}`, boxShadow: `0 8px 24px ${alpha.shadow(0.18)}`, pointerEvents: 'auto' }}>
+        <div style={{ fontSize: 14, lineHeight: 1.4, color: C.label, wordBreak: 'keep-all' }}>
+          <span role="status" aria-live="polite" className="tabular-nums">{running ? t('update.waiting', { n: running }) : t('update.waiting.soon')}</span>
+          {err && <div role="alert" style={{ color: C.del }}>{err}</div>}
+        </div>
+        <Button type="button" tone="gray" height={44} paddingX={16} fontSize={14} onClick={() => void cancel()}>{t('update.waiting.cancel')}</Button>
+      </div>
+    </div>
+  )
+
   return (
     <div ref={boxRef} role="dialog" aria-modal="true" aria-labelledby="update-progress-title" style={{ position: 'fixed', inset: 0, zIndex: Z.root.dialog, background: C.bg, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <FocusTrap rootRef={boxRef} initial={titleRef} />
       <div role="status" aria-live="polite" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8 }}>
         <ChamdingMascot state={bad ? 'error' : 'loading'} size={88} />
         <h1 id="update-progress-title" ref={titleRef} tabIndex={-1} style={{ margin: '12px 0 0', fontSize: 22, fontWeight: 700, color: C.label }}>{title}</h1>

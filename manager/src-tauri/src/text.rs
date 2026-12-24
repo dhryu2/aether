@@ -37,7 +37,6 @@ pub enum Action {
     Stop,
     Restart,
     Quit,
-    Update,
 }
 
 /// 확인 창 (제목, 본문, 확인 버튼, 취소 버튼). sessions가 None이면 세션 수를 모르는 경우다.
@@ -46,7 +45,6 @@ pub fn confirm(a: Action, sessions: Option<u64>) -> (String, String, String, Str
         Action::Stop => (tr("서버를 중지할까요?", "Stop the server?"), tr("중지", "Stop")),
         Action::Restart => (tr("서버를 재시작할까요?", "Restart the server?"), tr("재시작", "Restart")),
         Action::Quit => (tr("Aether를 종료할까요?", "Quit Aether?"), tr("종료", "Quit")),
-        Action::Update => (tr("업데이트를 적용할까요?", "Apply the update?"), tr("적용", "Apply")),
     };
     let body = match sessions {
         Some(n) if ko() => format!("실행 중인 세션 {n}개가 끊깁니다. 진행 중인 작업은 저장되지 않을 수 있습니다."),
@@ -54,6 +52,21 @@ pub fn confirm(a: Action, sessions: Option<u64>) -> (String, String, String, Str
         None => tr("실행 중인 세션이 모두 끊길 수 있습니다.", "All running sessions may be disconnected.").into(),
     };
     (title.into(), body, ok.into(), tr("취소", "Cancel").into())
+}
+
+/// 작업 중인 세션이 있을 때의 업데이트 적용 창 (제목, 본문, 작업 끝나면 버튼, 지금 버튼, 취소 버튼). sessions가 None이면 수를 모르는 경우다.
+pub fn confirm_update(sessions: Option<u64>) -> (&'static str, String, &'static str, &'static str, &'static str) {
+    let body = match sessions {
+        Some(n) if ko() => format!("작업 중인 세션이 {n}개 있습니다. 지금 적용하면 끊기고, 진행 중인 작업은 저장되지 않을 수 있습니다."),
+        Some(n) => format!("{n} session(s) are working. Applying now disconnects them, and work in progress may not be saved."),
+        None => tr("지금 적용하면 실행 중인 세션이 모두 끊길 수 있습니다.", "Applying now may disconnect all running sessions.").into(),
+    };
+    (tr("업데이트를 적용할까요?", "Apply the update?"), body, tr("작업 끝나면 적용", "Apply When Done"), tr("지금 적용", "Apply Now"), tr("취소", "Cancel"))
+}
+
+/// 업데이트 메뉴 항목의 글. 예약 중에는 예약 취소가 된다.
+pub fn update_item(reserved: bool) -> &'static str {
+    if reserved { tr("예약한 업데이트 취소", "Cancel Scheduled Update") } else { tr("업데이트 적용…", "Apply Update…") }
 }
 
 /// 적용할 업데이트가 없을 때의 안내 창 (제목, 본문)

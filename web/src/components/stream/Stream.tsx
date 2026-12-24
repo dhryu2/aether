@@ -12,7 +12,7 @@ import { actions, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, sh
 import { sessionWorkTitle } from '../../lib/workTitle'
 import { useT } from '../../lib/i18n'
 import { useExitAnim } from '../../lib/hooks'
-import { MS } from '../../design/tokens'
+import { C, MS } from '../../design/tokens'
 import { buildStreamSegments, withRewoundMarkers, type StreamSeg } from '../../lib/streamSegments'
 import {
   ChatLoadingMask,
@@ -51,6 +51,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
       thisSession,
       rawItems: st.convos[id] ?? NO_ITEMS,
       queued: queued.length ? queued : NO_QUEUED,
+      queueHeld: st.queued[id]?.held === true,
       turn: sessionTurn(st, id),
       loading: !!st.loadingConvo[id], // 초기 백로그 replay 중(caught_up 게이트)
       older: st.older[id], // 무한스크롤 페이징 상태(초기 replay 꼬리 절단 시 세팅)
@@ -207,13 +208,19 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
                 sessionId={id}
                 text={q.text}
                 imageCount={q.images?.length ?? 0}
-                textCount={q.texts?.length ?? 0}
-                canSendNow={turn === 'running'}
+                textCount={q.textNames?.length ?? 0}
+                held={s.queueHeld}
+                canSendNow={turn === 'running' || turn === 'idle'}
                 onCancel={() => id && actions.dequeue(id, q.qid)}
                 onEdit={() => id && actions.editQueued(id, q.qid)}
                 onSendNow={() => id && actions.sendQueuedNow(id)}
               />
             ))}
+            {s.queueHeld && queued.length > 0 && (
+              <p role="status" className="bubble-max self-end" style={{ margin: 0, fontSize: 12, lineHeight: 1.45, color: C.label2, textAlign: 'right' }}>
+                {t('stream.queued.held')}
+              </p>
+            )}
           </div>
         ) : searchingOlderConversation ? (
           <div className="mx-auto flex w-full flex-col" style={{ maxWidth: s.isNarrow ? 'none' : 760, padding: s.isNarrow ? '0 18px' : '0 16px' }}>

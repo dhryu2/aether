@@ -361,6 +361,86 @@ console.log("\n=== 한도: 쓰는 중 막힘, 이미 막힘, 취소 ===");
   }
 }
 
+console.log("\n=== 한도에 막힌 세션을 기다리지 않고 바로 넘기기 ===");
+{
+  const other = "mock-other";
+  const unregisterOther = __registerProviderForTest({ ...mock.mockEntry, id: other });
+  try {
+    for (const [name, body, wantProvider] of [
+      ["immediate", { immediate: true, focus: "이어서 할 일" }, mock.MOCK_PROVIDER],
+      ["다른 AI", { provider: other, focus: "이어서 할 일" }, other],
+    ] as const) {
+      const { live } = mk();
+      let next: string | undefined;
+      try {
+        await live.push("막히기 전에 한 말");
+        await waitUntil(() => !live.isTurnOpen);
+        live.push("LIMIT:");
+        check(await waitUntil(() => live.attentionHold?.kind === "rate_limit" && !live.isTurnOpen && !!item(live.id)?.autoResume), `${name}: 한도에 막히고 자동 이어 가기가 예약됐다`);
+        const before = mock.mockState.pushCalls;
+        const said = userMsgs(live.id).length;
+        const r = await post(live.id, body);
+        eq(`${name}: 바로 끝난다`, [r.status, r.body.state], [202, "done"]);
+        next = nextOf(live.id);
+        check(!!next, `${name}: 응답 때 이미 새 세션이 있다`, item(live.id));
+        eq(`${name}: 막힌 AI에 보낸 메시지 0건`, [mock.mockState.pushCalls - before, userMsgs(live.id).length - said], [0, 0]);
+        const incoming = (await getInfo(next!)).incoming;
+        eq(`${name}: 기록으로 만든 초안`, [incoming?.source, incoming?.fromSessionId], ["skeleton", live.id]);
+        check(!!incoming?.text.includes("막히기 전에 한 말") && incoming.text.includes("이어서 할 일"), `${name}: 초안에 최근 말과 적은 글이 있다`, incoming?.text);
+        eq(`${name}: 새 세션의 AI`, sessionManager.get(next!)?.provider, wantProvider);
+        eq(`${name}: 원래 세션의 자동 이어 가기 예약은 취소된다`, [item(live.id)?.autoResume, item(live.id)?.handoffState], [undefined, undefined]);
+      } finally {
+        cleanup(live.id, next);
+      }
+    }
+  } finally {
+    unregisterOther();
+  }
+}
+{
+  const { live } = mk();
+  try {
+    live.push("LIMIT:");
+    check(await waitUntil(() => live.attentionHold?.kind === "rate_limit" && !live.isTurnOpen && !!item(live.id)?.autoResume), "한도에 막혔다");
+    const before = mock.mockState.pushCalls;
+    eq("복사만도 바로 끝난다", (await post(live.id, { copyOnly: true })).body.state, "done");
+    eq("copy_ready", item(live.id)?.handoffState, "copy_ready");
+    eq("복사할 글은 기록으로 만든 것", (await getInfo(live.id)).result?.source, "skeleton");
+    eq("새 세션 없음, 모델 호출 0번", [nextOf(live.id), mock.mockState.pushCalls - before], [undefined, 0]);
+    check(!!item(live.id)?.autoResume, "복사만이면 이 세션의 예약은 남는다");
+  } finally {
+    cleanup(live.id);
+  }
+}
+{
+  const { live } = mk();
+  let next: string | undefined;
+  try {
+    live.push("LIMIT:");
+    await waitUntil(() => live.attentionHold?.kind === "rate_limit" && !live.isTurnOpen);
+    eq("먼저 기다리기를 골랐다", (await post(live.id, {})).body.state, "waiting_limit");
+    eq("한 번 더 기다리기는 409", (await post(live.id, {})).status, 409);
+    eq("기다리다 바로 넘기기로 바꿀 수 있다", (await post(live.id, { immediate: true })).body.state, "done");
+    next = nextOf(live.id);
+    eq("새 세션이 생기고 대기와 예약은 지워진다", [!!next, item(live.id)?.handoffState, item(live.id)?.autoResume], [true, undefined, undefined]);
+    eq("immediate 자리에 글자", (await post(live.id, { immediate: "yes" })).status, 400);
+  } finally {
+    cleanup(live.id, next);
+  }
+}
+{
+  const { live, rt } = mk();
+  try {
+    mock.mockState.manualReply = true;
+    eq("막히지 않은 세션은 immediate여도 인계서를 쓴다", (await post(live.id, { immediate: true })).body.state, "writing");
+    rt.emitRaw({ t: "done", interrupted: true });
+    await waitUntil(() => item(live.id)?.handoffState === undefined);
+  } finally {
+    mock.mockState.manualReply = false;
+    cleanup(live.id);
+  }
+}
+
 console.log("\n=== 한도 대기 뒤 자동 실행과 포기 ===");
 {
   const { live, rt } = mk();

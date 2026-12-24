@@ -13,7 +13,8 @@
  *   POST /api/project/folder/git/commit           { path, message }
  *   GET/PUT /api/project/folder/notes             ?path= / { path, markdown, todos }
  *   GET/PUT /api/project/folder/commands          ?path=&sessionId= / { path, saved, sessionId? }
- *   POST/DELETE /api/project/folder/commands/run  { path, command, sessionId? } / ?path=&sessionId=
+ *   POST/DELETE /api/project/folder/commands/run  { path, command, sessionId?, stream? } / ?path=&sessionId=
+ *   GET  /api/project/folder/commands/stream      ?path=&sessionId=  실행 출력 SSE
  *
  *   [세션 기준 — 기존 데스크톱·호환 경로]
  *   GET  /api/project/:id/changes                 Git 상태(스테이징·변경·새 파일·최근 커밋)와 이 세션이 고친 파일
@@ -23,8 +24,10 @@
  *   POST /api/project/:id/git/discard  { path, untracked? }
  *   POST /api/project/:id/git/commit   { message }   → { ok, commitHash }
  *   GET/PUT /api/project/:id/notes     { markdown, todos } 프로젝트 메모. 데이터 폴더에만 저장한다
- *   GET/PUT /api/project/:id/commands  저장한 명령 + package.json·Makefile에서 찾은 후보 + 실행 중인 명령
- *   POST/DELETE /api/project/:id/commands/run  { command } 실행(최대 60초) / 실행 중인 명령 중단
+ *   GET/PUT /api/project/:id/commands  저장한 명령 + 프로젝트 설정 파일에서 찾은 후보 + 실행 중인 명령
+ *   POST/DELETE /api/project/:id/commands/run  { command, stream? } 실행(최대 30분) / 실행 중인 명령 중단
+ *     stream: true면 시작만 하고 202로 답한다. 아니면 끝날 때까지 기다려 결과를 답한다.
+ *   GET  /api/project/:id/commands/stream  실행 출력 SSE(snapshot·chunk·done). 연결은 다음 실행까지 이어진다
  * 경로는 모두 작업 폴더 기준이고, 폴더 밖이면 400이다. push는 없다.
  */
 import path from "node:path";
@@ -32,12 +35,16 @@ import { Router, type Request, type Response } from "express";
 import type { MutationPreview } from "../../shared/http";
 import type {
   ProjectCommandsResponse,
+  ProjectCommandStreamEvent,
   ProjectChangesResponse,
   ProjectFileDiffResponse,
   ProjectGitActionResponse,
   ProjectListResponse,
 } from "../../shared/project";
+import { registerLiveStream } from "../auth/liveStreams";
 import { requireReauth, requireRemoteAllowed } from "../auth/reauth";
+import { config } from "../config";
+import { endIfRevoked } from "../middleware/auth";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { commitProjectChanges, discardProjectPath, isHomeFolder, ProjectGitError, readProjectGitDiff, readProjectGitStatus, stageProjectPaths, unstageProjectPaths } from "../sessions/projectGit";
@@ -53,6 +60,7 @@ import type { FileEdit } from "../sessions/codec/types";
 import { isGitRepoAsync } from "../sessions/isolatedWorkspace";
 import { compute, readRange } from "./review";
 import { lastSeqFromDisk } from "../sessions/persistence";
+import { SSE_HEADERS } from "./stream";
 
 export const projectRouter = Router();
 
@@ -75,6 +83,11 @@ type FolderCtx = {
 };
 
 function handleProjectError(res: Response, error: unknown, operation: string, sessionId?: string) {
+  // SSE 머리글을 이미 보낸 뒤에는 상태 코드나 JSON을 쓸 수 없다.
+  if (res.headersSent) {
+    void reportResponseError(res, error, { component: "routes", operation, ...(sessionId ? { session_id: sessionId } : {}) });
+    return void res.end();
+  }
   if (error instanceof ProjectGitError) return void rejectRequest(res, error.status, { error: st(error.key) });
   const reason = folderReasonOf(error);
   if (reason) return void rejectRequest(res, FOLDER_STATUS[reason], { error: (error as Error).message });
@@ -201,6 +214,56 @@ function buildCommands(notesRoot: string, cwd: string, runKey: string): ProjectC
   return { projectKey: key, saved, suggested: detectSuggestedCommands(cwd), ...(running ? { running } : {}) };
 }
 
+/** 실행 시작. stream: true면 바로 202로 답하고, 아니면 끝날 때까지 기다린다. 검증 실패·중복 실행은 두 방식 모두 던진다. */
+async function startCommand(req: Request, res: Response, runKey: string, cwd: string) {
+  const body = req.body as { command?: unknown; stream?: unknown } | undefined;
+  const finished = projectCommandRunner.run(runKey, cwd, body?.command);
+  if (body?.stream !== true) return void res.json(await finished);
+  void finished; // 거부되지 않는 promise다. 결과는 SSE로 나간다.
+  res.status(202).json(projectCommandRunner.runningOf(runKey));
+}
+
+const MAX_STREAM_BACKLOG_BYTES = 4 * 1024 * 1024;
+
+/** 실행 출력 SSE. 머리글·심장박동·느린 연결 정리는 세션 스트림과 같은 방식이다. */
+function streamCommands(req: Request, res: Response, runKey: string) {
+  if (req.socket.destroyed) return; // 검사를 기다리는 사이 끊긴 연결
+  res.writeHead(200, SSE_HEADERS);
+  res.flushHeaders?.();
+  let closed = false;
+  let unsubscribe: (() => void) | undefined;
+  const unregister = registerLiveStream(req.auth?.tokenId, () => {
+    cleanup();
+    res.end();
+  });
+  const write = (frame: string) => {
+    if (closed) return;
+    try {
+      if (!res.write(frame) && res.writableLength > MAX_STREAM_BACKLOG_BYTES) {
+        cleanup();
+        res.destroy();
+      }
+    } catch {
+      cleanup(); // 끊긴 클라이언트 연결은 구독만 정리한다.
+    }
+  };
+  const hb = setInterval(() => {
+    endIfRevoked(req, res, cleanup);
+    write("event: ping\ndata: {}\n\n");
+  }, config.heartbeatMs);
+  function cleanup() {
+    if (closed) return;
+    closed = true;
+    unregister();
+    clearInterval(hb);
+    unsubscribe?.();
+  }
+  res.on("close", cleanup);
+  res.on("error", cleanup);
+  unsubscribe = projectCommandRunner.subscribe(runKey, (event: ProjectCommandStreamEvent) => write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
+  if (closed) unsubscribe();
+}
+
 // ── 프로젝트 목록 및 고정 폴더 ──
 projectRouter.get("/list", async (_req, res) => {
   try {
@@ -307,9 +370,11 @@ projectRouter.put("/folder/commands", (req, res) =>
 );
 
 projectRouter.post("/folder/commands/run", requireRemoteAllowed("remoteShellCommands"), requireReauth, (req, res) =>
-  withFolder(req, res, "project.folder.commands.run", async ({ cwd, runKey }) => {
-    res.json(await projectCommandRunner.run(runKey, cwd, (req.body as { command?: unknown } | undefined)?.command));
-  }),
+  withFolder(req, res, "project.folder.commands.run", ({ cwd, runKey }) => startCommand(req, res, runKey, cwd)),
+);
+
+projectRouter.get("/folder/commands/stream", (req, res) =>
+  withFolder(req, res, "project.folder.commands.stream", async ({ runKey }) => streamCommands(req, res, runKey)),
 );
 
 projectRouter.delete("/folder/commands/run", (req, res) =>
@@ -387,9 +452,11 @@ projectRouter.put("/:id/commands", (req, res) =>
 );
 
 projectRouter.post("/:id/commands/run", requireRemoteAllowed("remoteShellCommands"), requireReauth, (req, res) =>
-  withSession(req, res, "project.commands.run", async (item) => {
-    res.json(await projectCommandRunner.run(item.id, item.cwd, (req.body as { command?: unknown } | undefined)?.command));
-  }),
+  withSession(req, res, "project.commands.run", (item) => startCommand(req, res, item.id, item.cwd)),
+);
+
+projectRouter.get("/:id/commands/stream", (req, res) =>
+  withSession(req, res, "project.commands.stream", async (item) => streamCommands(req, res, item.id)),
 );
 
 projectRouter.delete("/:id/commands/run", (req, res) =>

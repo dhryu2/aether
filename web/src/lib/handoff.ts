@@ -10,9 +10,11 @@ export type HandoffMenuState =
   | { kind: 'ready' }
 
 /** 메뉴 항목의 상태. 보관·손상된 세션은 항목을 숨기고, 일하는 중이거나 이미 넘기는 중이면 이유와 함께 막는다. */
-export function handoffMenuState(room: Pick<WorkspaceRoom, 'archivedAt' | 'status' | 'attention' | 'handoffState'>): HandoffMenuState {
+export function handoffMenuState(room: Pick<WorkspaceRoom, 'archivedAt' | 'status' | 'attention' | 'attentionKind' | 'handoffState'>): HandoffMenuState {
   if (room.archivedAt || room.status === 'corrupted') return { kind: 'hidden' }
   if (room.handoffState === 'writing' || room.handoffState === 'asking' || room.handoffState === 'waiting_limit') return { kind: 'blocked', reason: 'inProgress' }
+  // 한도에 막힌 세션은 쉬고 있다. 기록으로 다른 AI에 바로 넘길 수 있다.
+  if (room.attention === 'waiting' && room.attentionKind === 'rate_limit') return { kind: 'ready' }
   if (room.attention === 'running' || room.attention === 'waiting' || room.attention === 'background') return { kind: 'blocked', reason: 'busy' }
   return { kind: 'ready' }
 }

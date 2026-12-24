@@ -118,6 +118,11 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
                 {sentence !== null ? t('composer.autoResume.edit') : t('composer.autoResume.editTime')}
               </button>
             )}
+            {!restartCut && (
+              <button type="button" className="press hit-44" style={btn} onClick={() => actions.openHandoff(execId)}>
+                {t('composer.autoResume.handoff')}
+              </button>
+            )}
             <button type="button" className="press hit-44" style={btn} onClick={() => void api.cancelAutoResume(execId).catch(fail)}>
               {t('composer.autoResume.cancel')}
             </button>

@@ -7,7 +7,7 @@ mod supervisor;
 mod text;
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use supervisor::{config_dir, core_dir, Cmd, State, Supervisor};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -26,6 +26,7 @@ struct Items {
     serve: CheckMenuItem<tauri::Wry>,
     restart: MenuItem<tauri::Wry>,
     toggle: MenuItem<tauri::Wry>,
+    update: MenuItem<tauri::Wry>,
 }
 
 impl Items {
@@ -130,6 +131,79 @@ fn confirm(app: &AppHandle, sup: &Supervisor, a: Action) -> bool {
     app.dialog().message(body).title(title).buttons(MessageDialogButtons::OkCancelCustom(ok, cancel)).blocking_show()
 }
 
+/// "작업 끝나면 적용" 예약. 취소와 적용이 겹치면 잠금을 먼저 잡은 쪽만 이긴다.
+#[derive(Default)]
+struct Reservation {
+    seq: u64,
+    active: Option<u64>,
+}
+
+impl Reservation {
+    /// 새 예약 번호. 이미 예약 중이면 None.
+    fn reserve(&mut self) -> Option<u64> {
+        if self.active.is_some() {
+            return None;
+        }
+        self.seq += 1;
+        self.active = Some(self.seq);
+        self.active
+    }
+    /// 예약을 취소했으면 true.
+    fn cancel(&mut self) -> bool {
+        self.active.take().is_some()
+    }
+    fn holds(&self, id: u64) -> bool {
+        self.active == Some(id)
+    }
+    /// 그 예약이 아직 살아 있으면 가져간다. true를 받은 쪽만 적용한다.
+    fn take(&mut self, id: u64) -> bool {
+        let ok = self.holds(id);
+        if ok {
+            self.active = None;
+        }
+        ok
+    }
+}
+
+const IDLE_POLL: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// 대기 폴더의 새 앱으로 교체한다. 교체 스크립트는 새 세션으로 떨어져 나가 앱이 종료돼도 끝까지 돈다.
+fn apply_update(app: &AppHandle) {
+    let script = std::env::current_exe().unwrap_or_default().with_file_name("../Resources/apply-update.sh");
+    if std::process::Command::new("/bin/bash").arg(script).arg("--detach").env_clear().envs(update_script_env(|k| std::env::var_os(k), &config_dir())).spawn().is_err() {
+        let (title, body) = text::update_failed();
+        app.dialog().message(body).title(title).blocking_show();
+    }
+}
+
+/// 작업 중인 세션이 없어질 때까지 기다렸다가 적용한다. 세션 수를 읽지 못하면 0으로 치지 않고 계속 기다린다.
+fn wait_and_apply(app: &AppHandle, sup: &Supervisor, item: &MenuItem<tauri::Wry>, reservation: &Mutex<Reservation>, id: u64) {
+    loop {
+        std::thread::sleep(IDLE_POLL);
+        if !reservation.lock().unwrap().holds(id) {
+            return;
+        }
+        let (state, token) = sup.info();
+        let idle = match state {
+            State::Running(port) => admin::running_sessions(port, &token) == Ok(0),
+            State::Starting => false,
+            // 서버가 꺼져 있거나 첫 설정 중이면 끊길 세션이 없다(confirm과 같은 기준).
+            _ => true,
+        };
+        if idle {
+            break;
+        }
+    }
+    if !reservation.lock().unwrap().take(id) {
+        return;
+    }
+    let _ = item.set_text(text::update_item(false));
+    // 그 사이 다른 경로가 이미 적용했으면 대기 앱이 없다.
+    if config_dir().join("update/Aether.app").is_dir() {
+        apply_update(app);
+    }
+}
+
 /// 설정 폴더 config.json의 dataDir 아래 logs. 없으면 <설정 폴더>/data/logs, 그 폴더도 없으면 설정 폴더.
 pub(crate) fn log_dir() -> std::path::PathBuf {
     let cfg = config_dir();
@@ -174,9 +248,8 @@ fn main() {
                 serve: CheckMenuItem::with_id(h, "serve", tr("웹 화면 제공", "Serve Web UI"), false, false, None::<&str>)?,
                 restart: MenuItem::with_id(h, "restart", tr("서버 재시작…", "Restart Server…"), false, None::<&str>)?,
                 toggle: MenuItem::with_id(h, "toggle", tr("서버 중지…", "Stop Server…"), true, None::<&str>)?,
+                update: MenuItem::with_id(h, "update", text::update_item(false), true, None::<&str>)?,
             };
-            #[cfg(not(windows))]
-            let update = MenuItem::with_id(h, "update", tr("업데이트 적용…", "Apply Update…"), true, None::<&str>)?;
             let logs = MenuItem::with_id(h, "logs", tr("로그 폴더 열기", "Open Logs Folder"), true, None::<&str>)?;
             #[cfg(not(windows))]
             let perms = MenuItem::with_id(h, "perms", tr("권한 설정…", "Permissions…"), true, None::<&str>)?;
@@ -186,7 +259,7 @@ fn main() {
             #[cfg(not(windows))]
             let menu = Menu::with_items(h, &[
                 &items.status, &sep()?, &items.open, &items.serve, &sep()?,
-                &items.restart, &items.toggle, &update, &sep()?, &logs, &perms, &sep()?, &quit,
+                &items.restart, &items.toggle, &items.update, &sep()?, &logs, &perms, &sep()?, &quit,
             ])?;
             #[cfg(windows)]
             let menu = Menu::with_items(h, &[
@@ -253,10 +326,12 @@ fn main() {
                 });
             }
 
+            let reservation: Arc<Mutex<Reservation>> = Default::default();
             let (items, sv) = (items.clone(), serving.clone());
             let h2 = h.clone();
             app.on_menu_event(move |_, ev| {
                 let (app, sup, items, sv) = (h2.clone(), sup.clone(), items.clone(), sv.clone());
+                let reservation = reservation.clone();
                 let id = ev.id().as_ref().to_owned();
                 // 확인 창과 관리 호출이 메뉴(메인 스레드)를 막지 않게 따로 돌린다
                 std::thread::spawn(move || {
@@ -282,15 +357,38 @@ fn main() {
                             }
                         }
                         "update" => {
+                            if reservation.lock().unwrap().cancel() {
+                                let _ = items.update.set_text(text::update_item(false));
+                                return;
+                            }
                             if !config_dir().join("update/Aether.app").is_dir() {
                                 let (title, body) = text::no_update();
                                 app.dialog().message(body).title(title).blocking_show();
-                            } else if confirm(&app, &sup, Action::Update) {
-                                // 교체 스크립트는 새 세션으로 떨어져 나가 앱이 종료돼도 끝까지 돈다
-                                let script = std::env::current_exe().unwrap_or_default().with_file_name("../Resources/apply-update.sh");
-                                if std::process::Command::new("/bin/bash").arg(script).arg("--detach").env_clear().envs(update_script_env(|k| std::env::var_os(k), &config_dir())).spawn().is_err() {
-                                    let (title, body) = text::update_failed();
-                                    app.dialog().message(body).title(title).blocking_show();
+                                return;
+                            }
+                            let sessions = match state {
+                                State::Running(port) => admin::running_sessions(port, &token).ok(),
+                                _ => Some(0),
+                            };
+                            if sessions == Some(0) {
+                                apply_update(&app);
+                                return;
+                            }
+                            let (title, body, later, now, cancel) = text::confirm_update(sessions);
+                            let r = app.dialog().message(body).title(title)
+                                .buttons(MessageDialogButtons::YesNoCancelCustom(later.into(), now.into(), cancel.into()))
+                                .blocking_show_with_result();
+                            let MessageDialogResult::Custom(picked) = r else { return };
+                            if picked == now {
+                                // 창이 떠 있는 동안 다른 클릭으로 예약됐을 수 있다.
+                                reservation.lock().unwrap().cancel();
+                                let _ = items.update.set_text(text::update_item(false));
+                                apply_update(&app);
+                            } else if picked == later {
+                                let id = reservation.lock().unwrap().reserve();
+                                if let Some(id) = id {
+                                    let _ = items.update.set_text(text::update_item(true));
+                                    wait_and_apply(&app, &sup, &items.update, &reservation, id);
                                 }
                             }
                         }
@@ -339,6 +437,19 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 예약은_하나이고_취소하면_적용되지_않는다() {
+        let mut r = Reservation::default();
+        let id = r.reserve().unwrap();
+        assert_eq!(r.reserve(), None);
+        assert!(r.cancel());
+        assert!(!r.take(id));
+        let next = r.reserve().unwrap();
+        assert!(!r.take(id)); // 취소한 예약의 대기 스레드는 새 예약을 가져가지 못한다
+        assert!(r.take(next));
+        assert!(!r.cancel());
+    }
 
     #[test]
     fn 교체_스크립트_환경은_허용_목록만() {

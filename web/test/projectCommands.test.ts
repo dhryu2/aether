@@ -3,7 +3,7 @@
  *   실행: npx tsx web/test/projectCommands.test.ts
  */
 import type { ProjectCommandRunResult } from '../../shared/project'
-import { addSavedCommand, buildErrorFixPrompt, formatDuration, isCommandSaved, removeSavedCommand, stripAnsi } from '../src/lib/projectCommands'
+import { addSavedCommand, applyRunEvent, MAX_LIVE_OUTPUT_CHARS, buildErrorFixPrompt, formatDuration, isCommandSaved, removeSavedCommand, stripAnsi } from '../src/lib/projectCommands'
 
 let pass = 0
 let fail = 0
@@ -39,6 +39,18 @@ check('formatDuration s', formatDuration(2340) === '2.3s')
   const long = buildErrorFixPrompt(result({ output: 'A'.repeat(5000) + 'END' }))
   check('출력은 꼬리 3,000자만', long.includes('END') && (long.match(/A/g) ?? []).length <= 3000)
   check('시간 초과 문구', buildErrorFixPrompt(result({ exitCode: null, timedOut: true })).includes('시간 초과'))
+}
+
+{
+  const idle = { running: null, result: null }
+  const snap = { type: 'snapshot' as const, running: { command: 'x', startedAt: 1, output: 'a', truncated: false } }
+  const a = applyRunEvent(applyRunEvent(idle, snap), { type: 'chunk', text: 'b' })
+  check('청크는 이어 붙는다', a.running?.output === 'ab')
+  check('다시 온 snapshot은 통째로 바꾼다', applyRunEvent(a, snap).running?.output === 'a')
+  const big = applyRunEvent(a, { type: 'chunk', text: 'z'.repeat(MAX_LIVE_OUTPUT_CHARS * 2) })
+  check('화면 출력도 상한', big.running?.output.length === MAX_LIVE_OUTPUT_CHARS && big.running.truncated)
+  const done = applyRunEvent(a, { type: 'done', result: result({}) })
+  check('done은 결과로 바꾼다', done.running === null && done.result?.exitCode === 1)
 }
 
 console.log(`\n${pass} 통과, ${fail} 실패`)

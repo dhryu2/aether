@@ -83,6 +83,10 @@ export const projectTargetApi = {
     t.kind === 'session'
       ? api.cancelProjectCommand(t.execId)
       : api.cancelFolderProjectCommand(t.folderPath, t.execId ?? undefined),
+  commandStreamUrl: (t: ProjectTarget) =>
+    t.kind === 'session'
+      ? `/api/project/${encodeURIComponent(t.execId)}/commands/stream`
+      : `/api/project/folder/commands/stream?${new URLSearchParams({ path: t.folderPath, ...(t.execId ? { sessionId: t.execId } : {}) })}`,
   files: (t: ProjectTarget) =>
     t.kind === 'session'
       ? api.workspaceFiles(t.execId)

@@ -5,7 +5,7 @@ import { eventsToMarkdown } from '../src/lib/transcriptMarkdown'
 import { stepUserSeq, userSeqsOf } from '../src/lib/userJump'
 import { codeFileName } from '../src/lib/codeFileName'
 import { dictationLang, finalTranscript } from '../src/lib/dictation'
-import { deriveTurn, restoreQueuedSnapshot, withRewindIdle, type ConvoItem } from '../src/lib/store'
+import { deriveTurn, withRewindIdle, type ConvoItem } from '../src/lib/store'
 import { buildStreamSegments } from '../src/lib/streamSegments'
 
 let pass = 0
@@ -82,19 +82,6 @@ const painted = buildStreamSegments({
   t: (key) => key,
 })
 check(!painted.segs.some((seg) => seg.kind === 'banner' && seg.variant === 'stop') && painted.chamdingPhase === 'idle', '조용한 완료는 중단 배너를 만들지 않는다')
-
-const restoredQueue = restoreQueuedSnapshot(
-  {
-    'room-1': [{ qid: 'q1', text: '방 대기' }],
-    'exec-9': [{ qid: 'q2', text: '실행 대기' }],
-    gone: [{ qid: 'q3', text: '없는 방' }],
-  },
-  ['room-1'],
-  ['exec-9'],
-)
-check(restoredQueue['room-1']?.[0]?.text === '방 대기', '방 id로 저장한 글 대기열은 새로고침 뒤에도 남는다')
-check(restoredQueue['exec-9']?.[0]?.text === '실행 대기', '실행 id로 저장한 대기열도 남는다')
-check(restoredQueue.gone === undefined, '없는 방의 대기열은 버린다')
 
 console.log(`\n${fail ? '❌' : '✅'} chat basics: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

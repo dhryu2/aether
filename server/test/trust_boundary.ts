@@ -104,6 +104,9 @@ const INPUT_TABLE: Record<string, Record<string, InputClass>> = {
     seq: "id", // POST /:id/rewind. 서버가 매긴 사건 순번을 되돌려 받는다. 모델 입력이 아니다(730339d)
     focus: "A", // 넘기기에서 사람이 직접 적은 다음에 할 일 글(4000자 이하). 모델에게는 사람 글로 전달한다
     copyOnly: "C", // 넘기기 창의 다른 컴퓨터(복사만) 토글. boolean만 받는다
+    immediate: "C", // 한도에 막힌 세션을 기다리지 않고 기록으로 바로 넘기기. boolean만 받는다
+    qid: "id", // 대기 메시지 식별자(경로). 이 세션의 대기 목록에 있는 것만 통과하고 없으면 404다
+    clientMessageId: "id", // 화면이 만든 메시지 식별자(200자 이하). 두 번 온 같은 요청을 거르는 데만 쓴다
     force: "C", // POST /:id/workspace/discard. 확인 창을 통과한 요청만 true. 아니면 더러운 복사본을 거절한다
   },
 };

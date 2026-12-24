@@ -3,7 +3,7 @@
  *   GET  /api/system/info      서버 정보(읽기 전용)
  *   GET  /api/system/update    새 버전 확인 결과와 앱 안 업데이트 진행 상태(updateUrl이 비면 enabled=false)
  *   POST /api/system/update/check    지금 새 버전 확인
- *   POST /api/system/update/install  앱 안 업데이트 시작(설치할 수 없거나 새 버전이 없으면 400, 진행 중이면 409)
+ *   POST /api/system/update/install  앱 안 업데이트 시작(whenIdle이면 작업이 끝난 뒤. 설치할 수 없거나 새 버전이 없으면 400, 진행 중이면 409)
  *   POST /api/system/update/cancel   설치 시작 전까지 취소
  *   GET  /api/system/remote-access  폰에서 쓰기(tailscale serve) 상태
  *   POST /api/system/remote-access  폰에서 쓰기 켜기
@@ -13,6 +13,8 @@
  *   POST /api/system/backups   DB 수동 백업(이미 진행 중이면 409)
  *   POST /api/system/backups/restore    {id} 다음 서버 시작 때 그 백업으로 DB 교체 예약
  *   DELETE /api/system/backups/restore  복원 예약 취소
+ *   GET  /api/system/db-stats  DB 파일 크기와 정리하면 돌려받는 공간
+ *   POST /api/system/db-vacuum DB 정리(VACUUM). 끝날 때까지 서버가 멈춘다(백업 중이면 409)
  *   POST /api/system/restart   백엔드 프로세스 재시작
  *
  * 재시작 원리: launchd plist의 KeepAlive(SuccessfulExit=false)는 '0이 아닌 종료'를 재기동 신호로 본다.
@@ -22,10 +24,10 @@
 import { Router, type Request, type Response } from "express";
 import pkg from "../package.json" with { type: "json" };
 import { config } from "../config";
-import type { BackupListResponse, ServerInfoResponse, ServerLogLevel, ServerLogResponse, UpdateStatusResponse } from "../../shared/http";
+import type { BackupListResponse, DbStats, DbVacuumResponse, ServerInfoResponse, ServerLogLevel, ServerLogResponse, UpdateStatusResponse } from "../../shared/http";
 import { BACKUP_NAME, BackupBusyError, backupRunning, createBackup, listBackups } from "../db/backups";
 import { cancelRestore, RestoreNotFoundError, restoreStatus, scheduleRestore } from "../db/restore";
-import { database } from "../db/sqlite";
+import { database, databaseStats, vacuumDatabase } from "../db/sqlite";
 import { disableRemoteAccess, enableRemoteAccess, remoteAccessStatus } from "../remote/tailscaleServe";
 import { reportError } from "../observability/report";
 import { readServerLog, serverLogDir } from "../observability/serverLog";
@@ -76,14 +78,14 @@ systemRouter.post("/update/check", async (_req: Request, res: Response) => {
 });
 
 systemRouter.post("/update/install", requireReauth, async (req: Request, res: Response) => {
-  const version = (req.body as { version?: unknown } | undefined)?.version;
-  if (typeof version !== "string") return void res.status(400).json(updateStatus());
+  const { version, whenIdle } = (req.body ?? {}) as { version?: unknown; whenIdle?: unknown };
+  if (typeof version !== "string" || (whenIdle !== undefined && typeof whenIdle !== "boolean")) return void res.status(400).json(updateStatus());
   // 화면이 보여 준 버전이 서명된 최신 값과 같을 때만 설치한다. 먼저 최신 값으로 맞춘다.
   await updateChecker.checkNow();
   const s = updateStatus();
   if (!s.canInstall || !s.available) return void res.status(400).json(s);
   if (s.latest !== version) return void res.status(409).json({ ...s, error: st("routes.system.updateVersionChanged") });
-  if (!updateInstaller.start(version)) return void res.status(409).json(updateStatus());
+  if (!updateInstaller.start(version, { whenIdle })) return void res.status(409).json(updateStatus());
   res.status(202).json(updateStatus());
   notifySecurity("update-install", "notify.security.updateInstall");
 });
@@ -171,6 +173,25 @@ systemRouter.post("/backups/restore", requireReauth, (req: Request, res: Respons
 systemRouter.delete("/backups/restore", (_req: Request, res: Response) => {
   cancelRestore(config.dbPath);
   res.json(backupList());
+});
+
+systemRouter.get("/db-stats", (_req: Request, res: Response) => {
+  const body: DbStats = databaseStats();
+  res.json(body);
+});
+
+systemRouter.post("/db-vacuum", requireReauth, (_req: Request, res: Response) => {
+  try {
+    const body: DbVacuumResponse = { ...vacuumDatabase(), stats: databaseStats() };
+    res.json(body);
+  } catch (err) {
+    if (err instanceof BackupBusyError) {
+      res.status(409).json({ error: st("routes.system.backupBusy") });
+      return;
+    }
+    void reportError(err, { component: "database", operation: "database.vacuum" });
+    res.status(500).json({ error: st("routes.system.vacuumFailed") });
+  }
 });
 
 systemRouter.post("/restart", (_req: Request, res: Response) => {

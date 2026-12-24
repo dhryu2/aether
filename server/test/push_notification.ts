@@ -30,7 +30,7 @@ function eq(name: string, actual: unknown, expected: unknown) {
 }
 
 const SESSION: NotifySessionInfo = { id: "session-1", name: "배포 작업", providerName: "Claude" };
-const base = { sessionId: "session-1" };
+const base = { sessionId: "session-1", sessionName: "배포 작업" };
 const raw = (body: Record<string, unknown>) => ({ seq: 1, ts: 1, ...body }) as AetherEvent;
 const agent = (body: Record<string, unknown>) => ({ provider: "claude", seq: 1, part: 0, ts: 1, ...body }) as AgentEvent;
 const notify = (ev: AetherEvent, events: AgentEvent[] = [], session = SESSION) => worthNotifying(ev, events, session);

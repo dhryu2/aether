@@ -5,6 +5,8 @@ import type {
   UserImage,
   UserDoc,
   TextAttachment,
+  QueuedMessage,
+  QueueState,
   ModelInfo,
   PermissionPolicy,
   PermissionRequest,
@@ -27,8 +29,8 @@ import type {
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { ProjectCommandRunResult, ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse } from '@shared/http'
+import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 import { requestReauth } from './reauth'
@@ -210,6 +212,11 @@ export const api = {
   pushPrivacy: () => req<PushPrivacySetting>('/api/push/privacy'),
   setPushPrivacy: (hidePreview: boolean) =>
     req<PushPrivacySetting>('/api/push/privacy', { method: 'PUT', body: JSON.stringify({ hidePreview }) }),
+  notifyChannels: () => req<NotifyChannelsView>('/api/notify-channels'),
+  putNotifyChannels: (body: NotifyChannelsInput) =>
+    req<NotifyChannelsView>('/api/notify-channels', { method: 'PUT', body: JSON.stringify(body) }),
+  testNotifyChannel: (channel: NotifyChannelName) =>
+    req<NotifyChannelTestResponse>('/api/notify-channels/test', { method: 'POST', body: JSON.stringify({ channel }) }),
   // 재확인 창 전용 — 재확인 요청 자체는 창을 다시 띄우지 않도록 reqReauth를 쓴다.
   reauth: (password: string) => reqReauth<ReauthResponse>('/api/auth/reauth', { method: 'POST', body: JSON.stringify({ password }) }),
   reauthStatus: () => req<ReauthStatusResponse>('/api/auth/reauth'),
@@ -249,7 +256,7 @@ export const api = {
 
   // 다음 작업으로 넘기기. 옛 서버에는 없어 404가 올 수 있다 — 호출하는 쪽이 견딘다.
   startHandoff: (id: string, body: HandoffRequestBody) =>
-    req<{ state: 'writing' | 'waiting_limit' }>(`/api/sessions/${id}/handoff`, { method: 'POST', body: JSON.stringify(body) }),
+    req<{ state: 'writing' | 'waiting_limit' | 'done' }>(`/api/sessions/${id}/handoff`, { method: 'POST', body: JSON.stringify(body) }),
   getHandoff: (id: string) => req<HandoffInfo>(`/api/sessions/${id}/handoff`),
   clearHandoff: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/handoff`, { method: 'DELETE' }),
 
@@ -264,7 +271,8 @@ export const api = {
   // 앱 안 원클릭 업데이트. 설치는 202로 시작만 알리고, 진행은 상태 조회로 본다.
   checkUpdateNow: () => req<UpdateStatusResponse>('/api/system/update/check', { method: 'POST' }),
   // 화면이 보여 준 버전을 함께 보낸다. 서버가 서명된 최신 값과 같을 때만 설치한다.
-  installUpdate: (version: string) => req<unknown>('/api/system/update/install', { method: 'POST', body: JSON.stringify({ version }) }),
+  // whenIdle이면 작업 중인 세션이 없어진 뒤에 설치한다.
+  installUpdate: (version: string, whenIdle?: boolean) => req<unknown>('/api/system/update/install', { method: 'POST', body: JSON.stringify({ version, whenIdle }) }),
   cancelUpdate: () => req<unknown>('/api/system/update/cancel', { method: 'POST' }),
   serverLogs: (q: { lines: number; level: ServerLogLevel }) =>
     req<ServerLogResponse>('/api/system/logs?' + new URLSearchParams({ lines: String(q.lines), level: q.level })),
@@ -274,6 +282,9 @@ export const api = {
   scheduleRestore: (id: string) =>
     req<BackupListResponse>('/api/system/backups/restore', { method: 'POST', body: JSON.stringify({ id }) }),
   cancelRestore: () => req<BackupListResponse>('/api/system/backups/restore', { method: 'DELETE' }),
+  dbStats: () => req<DbStats>('/api/system/db-stats'),
+  // 큰 DB는 정리가 30초를 넘길 수 있어 대기 상한을 늘린다.
+  vacuumDb: () => req<DbVacuumResponse>('/api/system/db-vacuum', { method: 'POST', timeoutMs: REQUEST_TIMEOUT_MAX_MS }),
   changePassword: (current: string, next: string) =>
     req<ChangePasswordResponse>('/api/auth/password', { method: 'POST', body: JSON.stringify({ current, next }) }),
   authDevices: () => req<AuthDevicesResponse>('/api/auth/devices'),
@@ -414,6 +425,15 @@ export const api = {
 
   interrupt: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/interrupt`, { method: 'POST' }),
 
+  // 대기 메시지. 서버가 들고 있다가 턴이 끝나면 차례로 보낸다. 바뀐 목록은 대화 스트림으로도 온다.
+  enqueueMessage: (id: string, body: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; brief?: boolean; clientMessageId: string }) =>
+    req<{ qid: string; queue: QueueState }>(`/api/sessions/${id}/queue`, { method: 'POST', timeoutMs: 120_000, body: JSON.stringify(body) }),
+  // 뺀 메시지를 첨부까지 돌려준다.
+  removeQueued: (id: string, qid: string) =>
+    req<{ item: QueuedMessage; queue: QueueState }>(`/api/sessions/${id}/queue/${encodeURIComponent(qid)}`, { method: 'DELETE' }),
+  // 맨 앞 하나를 지금 보낸다. 잠든 세션은 서버가 깨운다. 일하는 중이면 409다.
+  flushQueue: (id: string) => req<{ ok: true; queue: QueueState }>(`/api/sessions/${id}/queue/flush`, { method: 'POST', timeoutMs: 120_000 }),
+
   // 백그라운드 작업 하나를 멈춘다. 메인 턴 중단(interrupt)과 달리 그 작업만 끝낸다.
   stopBackgroundTask: (id: string, taskId: string) =>
     req<{ ok: true }>(`/api/sessions/${id}/background-tasks/${encodeURIComponent(taskId)}/stop`, { method: 'POST' }),
@@ -537,9 +557,9 @@ export const api = {
   projectCommands: (id: string) => req<ProjectCommandsResponse>(`/api/project/${encodeURIComponent(id)}/commands`),
   saveProjectCommands: (id: string, body: ProjectCommandsSaveBody) =>
     req<ProjectCommandsResponse>(`/api/project/${encodeURIComponent(id)}/commands`, { method: 'PUT', body: JSON.stringify(body) }),
-  // 서버가 최대 60초까지 기다리므로 요청 시간 제한을 그보다 길게 잡는다.
+  // 시작만 하고 바로 돌아온다. 출력과 결과는 commands/stream(SSE)으로 받는다.
   runProjectCommand: (id: string, command: string) =>
-    req<ProjectCommandRunResult>(`/api/project/${encodeURIComponent(id)}/commands/run`, { method: 'POST', body: JSON.stringify({ command }), timeoutMs: 65_000 }),
+    req<{ command: string; startedAt: number }>(`/api/project/${encodeURIComponent(id)}/commands/run`, { method: 'POST', body: JSON.stringify({ command, stream: true }) }),
   cancelProjectCommand: (id: string) =>
     req<{ ok: true; cancelled: boolean }>(`/api/project/${encodeURIComponent(id)}/commands/run`, { method: 'DELETE' }),
   saveProjectNotes: (id: string, body: ProjectNotesSaveBody) =>
@@ -576,10 +596,9 @@ export const api = {
       body: JSON.stringify({ path: folderPath, ...body, ...(sessionId ? { sessionId } : {}) }),
     }),
   runFolderProjectCommand: (folderPath: string, command: string, sessionId?: string) =>
-    req<ProjectCommandRunResult>('/api/project/folder/commands/run', {
+    req<{ command: string; startedAt: number }>('/api/project/folder/commands/run', {
       method: 'POST',
-      body: JSON.stringify({ path: folderPath, command, ...(sessionId ? { sessionId } : {}) }),
-      timeoutMs: 65_000,
+      body: JSON.stringify({ path: folderPath, command, stream: true, ...(sessionId ? { sessionId } : {}) }),
     }),
   cancelFolderProjectCommand: (folderPath: string, sessionId?: string) => {
     const q = new URLSearchParams({ path: folderPath, ...(sessionId ? { sessionId } : {}) })

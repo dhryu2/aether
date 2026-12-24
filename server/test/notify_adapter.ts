@@ -116,6 +116,7 @@ function fakeSession(opts: { name?: string; disposed?: boolean; backgroundTasks?
     title: "컨텍스트 한계 임박",
     body: "배포 작업 컨텍스트 85% 사용 — /compact 또는 정리를 권해요",
     sessionId: "session-1",
+    sessionName: "배포 작업",
     topic: "context",
   });
   const second = considerNotify(s, raw({ kind: "ctx", totalTokens: 90, maxTokens: 100 }), state);

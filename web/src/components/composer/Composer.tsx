@@ -598,7 +598,11 @@ export function Composer({ sessionId }: { sessionId: string }) {
         actions.enqueue(packed.finalText, packed.images, packed.documents, sessionId, false, packed.texts)
         reset()
       }
-      actions.sendQueuedNow(execId)
+      void actions.sendQueuedNow(execId)
+      return true
+    }
+    if (!canSend && queuedFor(s, execId).length > 0) {
+      void actions.sendQueuedNow(execId)
       return true
     }
     submit()

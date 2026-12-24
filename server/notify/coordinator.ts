@@ -59,6 +59,7 @@ export function considerNotify(session: NotifySession, ev: AetherEvent, state: N
         title: st("notify.ctx.title"),
         body: st("notify.ctx.body", { name: session.name?.trim() || session.generatedName?.trim() || st("notify.ctx.fallbackName"), pct: Math.round(pct * 100) }),
         sessionId: session.id,
+        sessionName: displayNameOf(session),
         topic: "context",
       };
     }

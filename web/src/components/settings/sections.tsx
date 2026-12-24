@@ -12,6 +12,7 @@ import { SegmentedControl, Switch } from '../ui'
 import type { AutoResumeSettings } from '@shared/http'
 import { Group, GroupNote, GroupTitle, Sep, TextRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
+import { NotifyChannelsPanel } from './NotifyChannelsPanel'
 
 function hardRefresh() {
   const done = () => location.reload()
@@ -301,6 +302,7 @@ export function PushSection({ hideTitle }: { hideTitle?: boolean }) {
       </Group>
       <GroupNote>{note}</GroupNote>
       <HidePreviewRow />
+      <NotifyChannelsPanel />
     </section>
   )
 }

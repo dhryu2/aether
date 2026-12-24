@@ -1,12 +1,14 @@
-// 프로젝트 패널 「실행」 탭: 한 번만 쓸 명령 입력, 저장한 명령, package.json·Makefile에서 찾은 후보를 실행하고 결과를 보여 준다.
+// 프로젝트 패널 「실행」 탭: 한 번만 쓸 명령 입력, 저장한 명령, 프로젝트 설정 파일에서 찾은 후보를 실행하고 출력을 실시간으로 보여 준다.
 //   실패하면 출력 꼬리를 입력창에 채워 AI에게 고쳐 달라고 할 수 있다. 명령은 서버가 세션 작업 폴더에서 돌리고 한 번에 하나만 돈다.
-import { useCallback, useEffect, useState } from 'react'
+//   화면을 닫아도 실행은 계속되고, 다시 열면 지금까지의 출력부터 이어 보인다.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Copy, Play, Plus, Square, Trash2, X } from 'lucide-react'
 import type { ProjectCommandItem, ProjectCommandRunResult, ProjectCommandsResponse } from '@shared/project'
 import { C, R } from '../../design/tokens'
 import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { useT } from '../../lib/i18n'
-import { addSavedCommand, buildErrorFixPrompt, formatDuration, isCommandSaved, MAX_COMMAND_CHARS, MAX_NAME_CHARS, removeSavedCommand, stripAnsi } from '../../lib/projectCommands'
+import { addSavedCommand, applyRunEvent, buildErrorFixPrompt, formatDuration, isCommandSaved, MAX_COMMAND_CHARS, MAX_NAME_CHARS, removeSavedCommand, stripAnsi, type RunView } from '../../lib/projectCommands'
+import { openCommandStream } from '../../lib/sse'
 import { actions } from '../../lib/store'
 import { Button, IconButton, Spinner } from '../ui'
 import { PanelFailed, PanelNoSession, RowsSkeleton } from './Bits'
@@ -41,8 +43,11 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
   const [data, setData] = useState<ProjectCommandsResponse | null>(null)
   const [loaded, setLoaded] = useState<'loading' | 'ok' | 'failed'>('loading')
   const [tries, setTries] = useState(0)
-  const [running, setRunning] = useState<string | null>(null)
-  const [result, setResult] = useState<ProjectCommandRunResult | null>(null)
+  // starting: 실행을 눌렀지만 스트림이 아직 알려 주지 않은 명령.
+  const [starting, setStarting] = useState<string | null>(null)
+  const [view, setView] = useState<RunView>({ running: null, result: null })
+  const outputRef = useRef<HTMLPreElement>(null)
+  const atBottom = useRef(true)
   const [quick, setQuick] = useState('')
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
@@ -54,7 +59,6 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
       .then((r) => {
         if (!live) return
         setData(r)
-        setRunning(r.running?.command ?? null)
         setLoaded('ok')
       })
       .catch(() => live && setLoaded('failed'))
@@ -62,19 +66,43 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tKey, tries])
 
+  useEffect(() => {
+    let latest: RunView = { running: null, result: null }
+    let timer: number | undefined
+    setView(latest)
+    setStarting(null)
+    const stream = openCommandStream(projectTargetApi.commandStreamUrl(target), (e) => {
+      latest = applyRunEvent(latest, e)
+      if (e.type !== 'chunk') setStarting(null)
+      // 청크가 몰려와도 화면은 0.1초에 한 번만 다시 그린다.
+      timer ??= window.setTimeout(() => { timer = undefined; setView(latest) }, e.type === 'chunk' ? 100 : 0)
+    })
+    return () => { stream.close(); window.clearTimeout(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tKey])
+
+  const result = view.result
+  const running = view.running?.command ?? starting
+  const output = stripAnsi(view.running?.output ?? result?.output ?? '')
+
+  // 사용자가 맨 아래를 보고 있을 때만 새 출력을 따라 내려간다.
+  useLayoutEffect(() => {
+    const el = outputRef.current
+    if (el && atBottom.current) el.scrollTop = el.scrollHeight
+  }, [output])
+
   const notice = (title: string, message?: string) => actions.showNotice({ title, message })
 
   const run = useCallback(async (command: string) => {
     const c = command.trim()
     if (!c) return
-    setResult(null)
-    setRunning(c)
+    setStarting(c)
+    atBottom.current = true
     try {
-      setResult(await projectTargetApi.runCommand(target, c))
+      await projectTargetApi.runCommand(target, c)
     } catch (e) {
+      setStarting(null)
       notice((e as { status?: number }).status === 409 ? t('project.run.busy') : t('project.run.requestFailed'), (e as Error).message)
-    } finally {
-      setRunning(null)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tKey])
@@ -148,7 +176,7 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
               </>
             ) : result && (
               <>
-                <span style={{ fontSize: 13, fontWeight: 700, color: result.cancelled || result.timedOut ? C.attn : result.exitCode === 0 ? C.ok : C.del }}>
+                <span role="status" style={{ fontSize: 13, fontWeight: 700, color: result.cancelled || result.timedOut ? C.attn : result.exitCode === 0 ? C.ok : C.del }}>
                   {result.cancelled ? t('project.run.cancelled') : result.timedOut ? t('project.run.timedOut') : result.exitCode === 0 ? t('project.run.ok') : t('project.run.failed', { code: result.exitCode ?? '-' })}
                 </span>
                 <span style={{ fontSize: 12, color: C.label3 }}>{formatDuration(result.durationMs)}</span>
@@ -159,15 +187,19 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
             )}
           </div>
           <div className="truncate" style={{ ...mono, fontSize: 12, color: C.label2 }}>{busy ? running : result?.command}</div>
-          {!busy && result && (
-            <>
-              <pre style={{ ...mono, margin: 0, maxHeight: 280, overflow: 'auto', fontSize: 12, lineHeight: 1.45, color: C.label, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
-                {stripAnsi(result.output) || t('project.run.noOutput')}
-              </pre>
-              {result.truncated && <div style={{ ...note, fontSize: 12, color: C.label3 }}>{t('project.run.truncated')}</div>}
-              {failed && <Button tone="primary" height={44} fullWidth onClick={() => askAi(result)}>{t('project.run.askAi')}</Button>}
-            </>
+          {(output || (!busy && result)) && (
+            <pre
+              ref={outputRef}
+              tabIndex={0}
+              aria-label={t('project.run.output')}
+              onScroll={(e) => { const el = e.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24 }}
+              style={{ ...mono, margin: 0, maxHeight: 280, overflow: 'auto', fontSize: 12, lineHeight: 1.45, color: C.label, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+            >
+              {output || t('project.run.noOutput')}
+            </pre>
           )}
+          {(busy ? view.running?.truncated : result?.truncated) && <div style={{ ...note, fontSize: 12, color: C.label3 }}>{t('project.run.truncated')}</div>}
+          {!busy && result && failed && <Button tone="primary" height={44} fullWidth onClick={() => askAi(result)}>{t('project.run.askAi')}</Button>}
         </section>
       )}
 

@@ -168,7 +168,7 @@ export function createUpdateChecker(opts: UpdateCheckerOptions) {
     timers = [];
   }
 
-  function status(): Omit<UpdateStatusResponse, "canInstall" | "install" | "rolledBackVersion"> {
+  function status(): Omit<UpdateStatusResponse, "canInstall" | "install" | "rolledBackVersion" | "runningSessions"> {
     if (!base) return { enabled: false, current: opts.current, available: false };
     if (!last) return { enabled: true, current: opts.current, available: false, pageUrl: `${base}/` };
     return {

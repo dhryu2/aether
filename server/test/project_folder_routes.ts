@@ -159,6 +159,54 @@ console.log("\n=== 세션 없는 폴더의 변경·스테이징·커밋·메모�
   check(runRes.json.exitCode === 0 && String(runRes.json.output).includes("folder-ok"), "세션 없이 명령 실행 성공", runRes.json);
 }
 
+console.log("\n=== 실행 출력 스트림과 stream 실행 ===");
+{
+  // 원하는 글자가 올 때까지 SSE를 읽는다.
+  const open = async (urlPath: string) => {
+    const abort = new AbortController();
+    const res = await fetch(`${origin}${urlPath}`, { signal: abort.signal });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let seen = "";
+    return {
+      res,
+      async until(text: string) {
+        while (!seen.includes(text)) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          seen += decoder.decode(value, { stream: true });
+        }
+        return seen.includes(text);
+      },
+      close: () => abort.abort(),
+    };
+  };
+  const post = (url: string, body: object) => req(url, { method: "POST", body: JSON.stringify(body) });
+  const sid = newSession(repoA);
+  sessionManager.restoreFromDisk();
+  const cases = [
+    { label: "폴더", stream: `/api/project/folder/commands/stream?path=${encodeURIComponent(repoNoSess)}`, run: "/api/project/folder/commands/run", extra: { path: repoNoSess } },
+    { label: "세션", stream: `/api/project/${sid}/commands/stream`, run: `/api/project/${sid}/commands/run`, extra: {} },
+  ];
+  for (const c of cases) {
+    const es = await open(c.stream);
+    eq(`${c.label} 스트림 SSE 머리글`, [es.res.status, es.res.headers.get("content-type")?.startsWith("text/event-stream")], [200, true]);
+    check(await es.until("event: snapshot"), `${c.label} 첫 사건은 snapshot`);
+    const started = await post(c.run, { ...c.extra, command: "echo live-ok; sleep 1", stream: true });
+    check(started.status === 202 && started.json.command === "echo live-ok; sleep 1" && typeof started.json.startedAt === "number", `${c.label} stream 실행은 202`, started);
+    eq(`${c.label} 중복 실행 409`, (await post(c.run, { ...c.extra, command: "echo x", stream: true })).status, 409);
+    eq(`${c.label} 빈 명령 400`, (await post(c.run, { ...c.extra, command: " ", stream: true })).status, 400);
+    check(await es.until("event: chunk"), `${c.label} 청크 수신`);
+    check(await es.until("event: done"), `${c.label} done 수신`);
+    es.close();
+    const again = await open(c.stream);
+    check(await again.until("live-ok"), `${c.label} 다시 붙으면 마지막 결과`);
+    again.close();
+  }
+  eq("없는 세션 스트림 404", (await req(`/api/project/${randomUUID()}/commands/stream`)).status, 404);
+  eq("허용 루트 밖 스트림 403", (await req(`/api/project/folder/commands/stream?path=${encodeURIComponent(OUTSIDE)}`)).status, 403);
+}
+
 console.log("\n=== 격리 작업 복사본 폴더는 원본과 메모 공유 ===");
 {
   await req("/api/project/folder/notes", {

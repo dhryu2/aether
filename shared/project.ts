@@ -99,7 +99,7 @@ export type ProjectCommandItem = {
 export type ProjectSuggestedCommand = {
   name: string;
   command: string;
-  source: "package.json" | "Makefile";
+  source: "package.json" | "Makefile" | "Cargo.toml" | "pyproject.toml" | "go.mod" | "justfile";
 };
 
 export type ProjectCommandsResponse = {
@@ -121,11 +121,23 @@ export type ProjectCommandRunResult = {
   signal?: string;
   timedOut: boolean;
   cancelled: boolean;
-  /** stdout과 stderr를 합친 출력. 상한을 넘으면 앞부분만 남는다. */
+  /** stdout과 stderr를 합친 출력. 상한(256KB)을 넘으면 마지막 부분만 남는다. */
   output: string;
   truncated: boolean;
   durationMs: number;
 };
+
+/** 실행 출력 SSE의 사건. 붙는 순간 snapshot 하나를 받고, 이어서 chunk와 done을 받는다. 새 실행이 시작되면 snapshot이 다시 온다. */
+export type ProjectCommandStreamEvent =
+  | {
+      type: "snapshot";
+      /** 도는 명령이 있을 때만. */
+      running?: { command: string; startedAt: number; output: string; truncated: boolean };
+      /** 도는 명령이 없으면 마지막 결과(없으면 대기 상태). */
+      result?: ProjectCommandRunResult;
+    }
+  | { type: "chunk"; text: string }
+  | { type: "done"; result: ProjectCommandRunResult };
 
 export type ProjectTreeResponse = {
   /** 조회한 기준 상대 폴더 경로. 루트면 빈 문자열. */

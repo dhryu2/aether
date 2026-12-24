@@ -56,7 +56,7 @@ import { UPDATE_DONE_KEY } from './updateFlow'
 import { agentEventsOf, commandsAvailableOf, modelInfoOf, turnCompletedOf } from './agentEvents'
 import { createSearchCoordinator } from './searchCoordinator'
 import { Archive, type LucideIcon } from 'lucide-react'
-import type { AetherEvent, ConnState, HandoffRequestBody, UserImage, UserDoc, TextAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
+import type { AetherEvent, ConnState, DocRef, HandoffRequestBody, ImageRef, QueuedMessage, QueuedMessageView, QueueState, UserImage, UserDoc, TextAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
 import { hitTerm, toBrainTab, type CompactedSession, type SearchHit, type BrainTab } from './brain'
 import { openBlockReason } from './searchPalette'
 import type { Locale } from './i18n/types'
@@ -82,8 +82,6 @@ const limitWarningReadFailure = createStorageErrorReporter({ component: 'storage
 const limitWarningWriteFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.limit_warning.write' })
 const paneReadFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.panes.read' })
 const paneWriteFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.panes.write' })
-const queueReadFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.queued.read' })
-const queueWriteFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.queued.write' })
 const deepLinkFailure = createStorageErrorReporter({ component: 'storage', operation: 'web.deeplink.read' })
 // 아래는 기능을 줄여 계속하는 지점이다. 사용자 표시는 그대로 두고 warning으로만 남기며, 반복되는 지점은 연속 실패의 첫 건만 보낸다.
 const commandsLoadFailure = createClientErrorReporter({ component: 'commands', operation: 'web.commands.load', severity: 'warning' })
@@ -173,18 +171,6 @@ export type Notice = {
   /** 알림 오른쪽의 글자 버튼. 누르면 실행하고 알림을 닫는다. 있으면 8초 동안 뜬다. */
   action?: { label: string; onClick: () => void }
 }
-
-// 대기 큐 항목 — qid(안정 id)로 취소/렌더 식별(인덱스 기반이면 flush로 배열이 줄 때 다른 항목 오취소).
-type QueuedItem = {
-  qid: string
-  text: string
-  images?: UserImage[]
-  documents?: UserDoc[]
-  texts?: TextAttachment[]
-  /** 이번 대기 글만 브리프다. 없으면 일반 전송이다. */
-  brief?: boolean
-} // 첨부는 sessionStorage 미러 시 제외(용량)
-let queueSeq = 0
 
 // catch 블록 에러 메시지 표준화 — Error면 .message, 아니면 값 자체를 문자열화.
 const errMsg = (e: unknown) => { reportClientError(e); return String((e as Error).message ?? e) }
@@ -312,7 +298,8 @@ export type State = {
   older: Record<string, { oldestSeq: number; hasOlder: boolean; loading: boolean; prependRev: number }> // 무한스크롤 페이징 — 초기 replay가 꼬리만 온 세션의 미로드 과거 구간 상태(backlog_info로 세팅). prependRev는 과거 이벤트가 실제로 앞에 붙었을 때만 증가한다.
   slashCommands: Record<string, string[]> // 세션 이벤트에서 관측한 명령 이름. REST 카탈로그 갱신 신호·잠든 세션 replay 보조용.
   slashRich: Record<string, SlashCommandInfo[]> // provider adapter가 돌려준 실행 가능 명령 카탈로그. 슬래시 메뉴의 정본.
-  queued: Record<string, QueuedItem[]> // 턴 진행 중 입력한 후속 메시지(클라 큐). idle 전환 시 순차 자동 전송.
+  /** 실행 id별 대기 메시지. 정본은 서버이고, 여기에는 아직 저장 중인 것도 함께 보인다. */
+  queued: Record<string, QueueState>
   answers: Record<string, string[][]> // 제출한 질문 답. 영속은 question_resolved.answers. 이 맵은 SSE보다 먼저 그릴 때 쓴다.
   conn: ConnState
   booting: boolean // 초기 부팅(세션목록 로드 + 첫 세션 활성) 진행 중 — 채팅영역 로드마스크 게이트. init 끝에 false.
@@ -348,7 +335,7 @@ export type State = {
   /** 세션 이름 바꾸기 창(null = 닫힘). id = 실행 id(방 id가 아니다), name = 지금 이름. */
   renameTarget: { id: string; name: string } | null
   /** 앱 안 업데이트 진행 화면(null = 닫힘). 앱 전체를 덮는다. */
-  updateProgress: { fromVersion: string; targetVersion?: string; pageUrl?: string } | null
+  updateProgress: { fromVersion: string; targetVersion?: string; pageUrl?: string; waiting?: boolean } | null
   isNarrow: boolean
   /** 폭 1100 이상. 이때만 칸을 둘 이상 그린다. isNarrow(759)와 별개다. */
   isWide: boolean
@@ -528,7 +515,6 @@ function set(patch: Partial<State>) {
   state = { ...state, ...patch }
   // 오류는 여러 곳에서 set({ error })로 바로 넣는다. 그래서 세는 일은 여기 한 곳에서 한다.
   if (patch.error) state.errorSeq++
-  if ('queued' in patch) saveQueued() // 대기 큐는 클라 전용이라 새로고침 생존을 위해 sessionStorage 미러(탭 한정).
   if ('activeId' in patch || 'sideIds' in patch || 'focusedId' in patch) {
     savePanes()
     // 확대 칸이 아닌 곳으로 포커스가 가거나 칸이 사라지면 확대를 푼다(모든 경로가 이 한 곳을 지난다).
@@ -536,7 +522,6 @@ function set(patch: Partial<State>) {
   }
   emit()
 }
-const QUEUED_KEY = 'aether.queued'
 function savePanes() {
   try {
     const ids = paneIds(state.activeId, state.sideIds)
@@ -594,43 +579,12 @@ function applyChromeFacets(id: string | null) {
   if (!hasP) void actions.fetchPermissionPolicy(id)
 }
 
-/** 저장된 대기열 중 아직 있는 방 id 또는 실행 id만 남긴다. 이미지·문서 항목은 저장 단계에서 이미 빠진다. */
-export function restoreQueuedSnapshot<T>(
-  saved: Record<string, T[] | undefined>,
-  roomIds: readonly string[],
-  execIds: readonly string[],
-): Record<string, T[]> {
-  const allow = new Set<string>([...roomIds, ...execIds.filter((id) => id.length > 0)])
-  const restored: Record<string, T[]> = {}
-  for (const [sid, items] of Object.entries(saved)) {
-    if (allow.has(sid) && Array.isArray(items) && items.length) restored[sid] = items
-  }
-  return restored
-}
-
 /** 되돌린 뒤에 서버가 붙인 조용한 완료를 목록에 넣는다. 이미 있으면 그대로 둔다. */
 export function withRewindIdle(items: ConvoItem[], idleSeq: number | undefined, ts = Date.now()): ConvoItem[] {
   if (!idleSeq || items.some((item) => item.seq === idleSeq)) return items
   return [...items, { seq: idleSeq, ts, kind: 'status', status: 'completed' }]
 }
 
-function saveQueued() {
-  try {
-    // 이미지 첨부 대기항목은 sessionStorage 미러에서 통째로 제외 — base64 용량 초과 방지 +
-    //   ★ 텍스트만 남겨 복원하면 새로고침 후 '이미지 빠진 텍스트'가 몰래 전송되는 오해 유발 → 아예 제외(이미지 대기항목은 휘발).
-    const lean: Record<string, QueuedItem[]> = {}
-    for (const [id, q] of Object.entries(state.queued)) {
-      const keep = q.filter((it) => !it.images?.length && !it.documents?.length)
-      // 글자 파일(texts)은 원문이고 상한이 있어 함께 남긴다. 용량이 넘으면 아래 try/catch가 미러만 생략한다.
-      if (keep.length) lean[id] = keep.map(({ qid, text, brief, texts }) => ({ qid, text, ...(brief === true ? { brief: true } : {}), ...(texts?.length ? { texts } : {}) }))
-    }
-    sessionStorage.setItem(QUEUED_KEY, JSON.stringify(lean))
-    queueWriteFailure.reset()
-  } catch (error) {
-    queueWriteFailure.report(error)
-    /* sessionStorage 불가 환경 — 미러 생략(휘발) */
-  }
-}
 export function getState() {
   return state
 }
@@ -736,9 +690,9 @@ export function deriveTurn(items: ConvoItem[] | undefined, pendingSend: boolean)
   // pendingSend 우선(앱 열린 채 전송 직후 즉시 running). 소실 시(리로드) 대화 꼬리로 폴백 복원.
   return pendingSend || convoEndsInOpenTurn(items) ? 'running' : 'idle'
 }
-/** 실행 id로 그 방의 대기 큐를 본다. 큐는 방 id 기준으로 쌓이고, 대화 화면은 실행 id로 그려진다. */
-export function queuedFor(s: State, execId: string): QueuedItem[] {
-  return s.queued[roomIdForExecution(s.rooms, execId)] ?? s.queued[execId] ?? []
+const NO_QUEUED: QueuedMessageView[] = []
+export function queuedFor(s: State, execId: string): QueuedMessageView[] {
+  return s.queued[execId]?.items ?? NO_QUEUED
 }
 export function sessionTurn(s: State, id: string | null): TurnState {
   if (!id) return 'idle'
@@ -1155,8 +1109,7 @@ function flushIngest() {
   const answers = { ...state.answers }
   let slashChanged = false
   let answersChanged = false
-  const flushIds: string[] = []
-  const explicitFlush = new Set<string>() // 지금 보내기로 시작한 flush — 열린 질문지가 있어도 막지 않는다
+  const flushIds: string[] = [] // 이 탭이 지금 보내기로 멈춘 턴이 끝난 세션
   const endedIds: string[] = [] // 턴이 끝난 세션(정상 종료·중단·크래시 모두) — 모델 목록 조용한 재시도 시점
   for (const id of ids) {
     const evs = pendingEvents[id]
@@ -1164,8 +1117,6 @@ function flushIngest() {
     const arr = (convos[id] ?? []).slice() // 1회 복사 후 mutate(배치 내 O(n))
     let maxSeq = lastSeq[id] ?? 0
     let released = false // result·status → running(pendingSend) 해제
-    let turnDone = false // result만 → 큐 자동 flush(crashed·interrupted·completed는 flush 안 함)
-    let stopFlush = false // 지금 보내기를 누른 탭만, 중단 뒤에 대기 하나를 보낸다
     for (const ev of evs) {
       if (hiddenSeq(id, ev.seq)) {
         if (ev.seq > maxSeq) maxSeq = ev.seq
@@ -1178,15 +1129,8 @@ function flushIngest() {
       }
       arr.push(ev)
       if (ev.seq > maxSeq) maxSeq = ev.seq
-      // 정상 턴 종료(sdk result)만 큐를 자동 발사. status(completed/crashed/interrupted)는 running만 해제하고
-      //   큐는 보류 — replay로 들어온 interrupted나 크래시 직후 대기분이 사용자 동의 없이 자동 전송되는 것 방지.
-      if (turnCompletedOf(ev)) { released = true; turnDone = true }
-      // 압축 같은 명령 작업이 끝나면 그동안 쌓인 대기분을 보낸다. 실패는 크래시와 겹칠 수 있어 보내지 않는다.
-      else if (ev.kind === 'command_operation' && ev.state === 'completed') turnDone = true
-      else if (ev.kind === 'status') {
-        released = true
-        if (ev.status === 'interrupted' && flushAfterStop.has(id)) stopFlush = true
-      }
+      // 대기 메시지는 서버가 턴 끝을 보고 보낸다. 여기서는 진행 중 표시만 푼다.
+      if (turnCompletedOf(ev) || ev.kind === 'status') released = true
       // 슬래시 명령 목록 갱신 — 마지막 관측이 유효(since=0 replay로 새로고침에도 복원).
       const names = commandsAvailableOf(ev)
       if (names) { slashCommands[id] = names; slashChanged = true }
@@ -1198,11 +1142,7 @@ function flushIngest() {
     convos[id] = arr
     lastSeq[id] = maxSeq
     if (released) { pendingSend[id] = false; endedIds.push(id) }
-    if (turnDone || stopFlush) {
-      flushAfterStop.delete(id)
-      flushIds.push(id)
-      if (stopFlush) explicitFlush.add(id)
-    }
+    if (released && flushAfterStop.delete(id)) flushIds.push(id)
   }
   set({
     convos,
@@ -1224,40 +1164,69 @@ function flushIngest() {
     const id = chromeId()
     if (id && endedIds.includes(id)) void actions.fetchModels(id, { quiet: true })
   }
-  // 정상 턴 종료로 idle이 된 세션만 대기 큐 flush(각 메시지=각 턴 순차 자동 전송).
-  for (const id of flushIds) flushQueue(id, explicitFlush.has(id))
+  for (const id of flushIds) void flushQueue(id)
 }
 
-/**
- * 대기열을 비우지 않고 붙들어 둘 때인가. 미해결 권한·질문·계획 카드가 있으면 붙든다.
- * 열린 질문지도 붙든다 — 단 사람이 「지금 보내기」로 명시한 전송(`explicit`)은 붙들지 않는다.
- */
-export function queueFlushHeld(items: ConvoItem[] | undefined, explicit: boolean): boolean {
-  return !!(pendingPermission(items) || pendingQuestion(items) || pendingPlan(items) || (!explicit && pendingQuestionnaire(items)))
+// ── 대기 메시지 ── 정본은 서버다. 서버가 턴 끝에 차례로 보내므로 이 탭이 닫혀 있어도 나간다.
+const serverQueues = new Map<string, QueueState>()
+/** 아직 서버에 저장 중인 메시지. 끝날 때까지 목록 끝에 함께 보인다. */
+const queueAdds = new Map<string, Map<string, { view: QueuedMessageView; done: Promise<void> }>>()
+
+function showQueue(execId: string) {
+  const server = serverQueues.get(execId) ?? { rev: 0, held: false, items: [] }
+  const adding = [...(queueAdds.get(execId)?.values() ?? [])].map((a) => a.view).filter((v) => !server.items.some((it) => it.qid === v.qid))
+  set({ queued: { ...state.queued, [execId]: adding.length ? { ...server, items: [...server.items, ...adding] } : server } })
+}
+/** 서버가 준 목록을 반영한다. 응답과 실시간 알림이 뒤바뀌어 와도 더 새것만 남긴다. fresh는 막 연결해 받은 지금 목록이다. */
+function applyQueue(execId: string, next: QueueState | undefined, fresh = false) {
+  if (!next || !Array.isArray(next.items)) return
+  if (fresh || next.rev > (serverQueues.get(execId)?.rev ?? -1)) serverQueues.set(execId, next)
+  showQueue(execId)
+}
+const queueAddsDone = (execId: string) => Promise.all([...(queueAdds.get(execId)?.values() ?? [])].map((a) => a.done))
+
+/** 맨 앞 하나를 지금 보낸다. 그사이 이미 나갔거나 다른 턴이 돌고 있으면(409 busy·empty) 할 일이 없다. */
+async function flushQueue(execId: string) {
+  try {
+    applyQueue(execId, (await api.flushQueue(execId)).queue)
+  } catch (e) {
+    const code = (e as { code?: string }).code
+    if (code !== 'busy' && code !== 'empty') set({ error: errMsg(e) })
+  }
 }
 
-/** 큐 flush — 해당 세션이 진짜 idle(턴 미진행 + 미해결 권한/질문 카드 없음)일 때만 큐의 다음 1건을 전송. 순차(각 메시지=각 턴). */
-//   execId = 턴이 끝난 실행 id. 큐·보이는 칸은 방 id 기준이라 방 id로 바꿔 본다 — 섞으면 큐가 영영 안 나간다.
-function flushQueue(execId: string, explicit = false) {
-  const id = roomOf(execId)
-  if (!sessionVisible(id)) return // 보이는 칸만(안 보이는 세션은 SSE 미구독 → 전환 복귀 시 replay로 자연 처리)
-  if (state.pendingSend[execId]) return // 아직 턴 진행 중
-  const items = state.convos[execId]
-  if (queueFlushHeld(items, explicit)) return // requires_action(카드 대기) 중엔 보류
-  if (deriveTurn(items, false) === 'operation') return // 명령 작업 중엔 서버가 입력을 거절한다. 끝난 사건이 오면 다시 부른다.
-  const q = state.queued[id]
-  if (!q || q.length === 0) return
-  const next = q[0]
-  set({ queued: { ...state.queued, [id]: q.slice(1) } }) // 낙관적 제거
-  void actions.sendTo(id, next.text, next.images, next.documents, next.brief, next.texts).then((ok) => {
-    // 전송 실패 시 큐 앞으로 되돌림(유실 방지). 자동 재시도는 안 함(무한루프 방지) — 다음 정상 턴 종료 때 재flush.
-    if (!ok) set({ queued: { ...state.queued, [id]: [next, ...(state.queued[id] ?? [])] } })
-  })
+/** 대기 메시지를 빼서 돌려준다. 이미 나갔으면 null이다. */
+async function takeQueued(execId: string, qid: string): Promise<QueuedMessage | null> {
+  await queueAdds.get(execId)?.get(qid)?.done
+  if (!queuedFor(state, execId).some((it) => it.qid === qid)) return null
+  try {
+    const r = await api.removeQueued(execId, qid)
+    applyQueue(execId, r.queue)
+    return r.item
+  } catch (e) {
+    if ((e as { status?: number }).status !== 404) set({ error: errMsg(e) })
+    return null
+  }
 }
 
-// 전송 중이거나 대기열에 보낼 글이 남았으면 자동 새로고침으로 날리지 않는다(첨부는 reloadGuard가 따로 안다).
+/** 예전 화면이 이 탭에 남긴 대기 메시지를 입력창 초안으로 옮기고 지운다. 저절로 보내지는 않는다. */
+function moveOldQueueToDrafts() {
+  try {
+    const raw = sessionStorage.getItem('aether.queued')
+    if (!raw) return
+    sessionStorage.removeItem('aether.queued')
+    for (const [id, items] of Object.entries(JSON.parse(raw) as Record<string, { text?: string }[]>)) {
+      const text = items.map((it) => it.text).filter(Boolean).join('\n\n')
+      if (text && !drafts.get(roomOf(id))) drafts.set(roomOf(id), encodeDraft(blocksFromMessage(text)))
+    }
+  } catch (e) {
+    reportClientError(e, { component: 'storage', operation: 'web.queued.read', severity: 'warning' })
+  }
+}
+
+// 전송 중이거나 대기 메시지를 서버에 저장하는 중이면 자동 새로고침으로 날리지 않는다(첨부는 reloadGuard가 따로 안다).
 function reloadBusy(): boolean {
-  return Object.values(state.pendingSend).some(Boolean) || Object.values(state.queued).some((q) => q.length > 0)
+  return Object.values(state.pendingSend).some(Boolean) || queueAdds.size > 0
 }
 
 // 초기 replay 완료(caught_up) 처리 — 받은 백로그를 동기 드레인한 뒤 로딩 해제.
@@ -1265,6 +1234,7 @@ function reloadBusy(): boolean {
 function markCaughtUp(id: string, info?: CaughtUpInfo) {
   // 한 번 확인된 불일치는 이 빌드가 바뀌기 전에는 해소될 수 없다. 재연결의 우연한 값으로 안내를 숨기지 않는다.
   if (!state.contractMismatch && applyContractReload(info?.contractVersion, AGENT_EVENT_CONTRACT_VERSION, reloadBusy())) set({ contractMismatch: true })
+  applyQueue(id, info?.queue, true)
   if (Array.isArray(info?.hiddenRanges)) set({ rewound: { ...state.rewound, [id]: info.hiddenRanges } })
   const t = loadingTimers[id]
   if (t) { clearTimeout(t); delete loadingTimers[id] }
@@ -1447,6 +1417,7 @@ function attachSideStream(roomId: string) {
     () => { /* 옆 칸 통로는 앱 전체 재연결 가림막을 켜지 않는다 */ },
     (info) => markCaughtUp(id, info),
     (info) => setBacklogInfo(id, info),
+    (queue) => applyQueue(id, queue),
   ))
 }
 function syncSideStreams() {
@@ -1588,6 +1559,7 @@ function dropLocalSessionState(id: string) {
   delete lastSeq[id]
   delete pendingSend[id]
   delete queued[id]
+  serverQueues.delete(id)
   delete loadingConvo[id]
   delete slashCommands[id]
   delete slashRich[id]
@@ -1808,23 +1780,7 @@ export const actions = {
         },
       )
     }
-    // 새로고침 전 대기 큐 복원(sessionStorage 미러) — 실행 id 기준.
-    try {
-      const raw = sessionStorage.getItem(QUEUED_KEY)
-      if (raw) {
-        const saved = JSON.parse(raw) as Record<string, QueuedItem[]>
-        const restored = restoreQueuedSnapshot(
-          saved,
-          state.rooms.map((room) => room.id),
-          state.rooms.map((room) => roomExecutionId(room) ?? ''),
-        )
-        if (Object.keys(restored).length) set({ queued: restored })
-      }
-      queueReadFailure.reset()
-    } catch (error) {
-      queueReadFailure.report(error)
-      /* 복원 실패 — 무시(휘발) */
-    }
+    moveOldQueueToDrafts()
     // 저장된 칸을 복원한다. 목록에 없는 방은 버린다.
     // 저장된 칸이 없으면 아래대로 첫 1대1, 그것도 없으면 빈 화면.
     const alive = alivePaneIds()
@@ -2026,6 +1982,7 @@ export const actions = {
           markCaughtUp(sid, info)
         },
         (info) => setBacklogInfo(sid, info),
+        (queue) => applyQueue(sid, queue),
       )
       // 열기만 해서는 깨우지 않는다. 잠든 세션도 서버가 기억한 모델·명령 목록으로 답한다.
       loadSessionFacets(sid)
@@ -2285,7 +2242,7 @@ export const actions = {
     }
   },
 
-  // 턴 진행 중 입력한 후속 메시지를 큐에 추가(idle 전환 시 자동 전송). Composer가 busy일 때 호출.
+  // 턴 진행 중 입력한 후속 메시지를 서버의 대기 목록에 넣는다. 저장될 때까지도 화면에는 바로 보인다.
   enqueue(
     text: string,
     images?: UserImage[],
@@ -2294,19 +2251,40 @@ export const actions = {
     brief?: boolean,
     texts?: TextAttachment[],
   ) {
-    const id = paneTargetId(sessionId)
+    const roomId = paneTargetId(sessionId)
+    const id = execOf(roomId)
     const trimmed = text.trim()
-    if (!id || (!trimmed && !images?.length && !documents?.length && !texts?.length)) return
+    if (!roomId || !id || (!trimmed && !images?.length && !documents?.length && !texts?.length)) return
     signalScrollBottom(id) // 큐에 넣을 때도 최하단으로(큐 버블이 보이게)
-    const item: QueuedItem = {
-      qid: `q${queueSeq++}`,
-      text: trimmed,
-      images,
-      documents,
-      texts,
-      ...(brief === true ? { brief: true } : {}),
+    // 실패해서 입력창으로 돌아온 글을 다시 넣으면 같은 식별자다. 서버가 두 번 받지 않는다.
+    const qid = pickClientMessageId({ sessionId: roomId, text: trimmed, fill: state.composerFill })
+    const save = async () => {
+      try {
+        const r = await api.enqueueMessage(id, { text: trimmed, images, documents, texts, ...(brief === true ? { brief: true } : {}), clientMessageId: qid })
+        forget()
+        applyQueue(id, r.queue)
+        if (state.composerFill?.clientMessageId === qid) set({ composerFill: null })
+      } catch (e) {
+        forget()
+        showQueue(id)
+        set({
+          error: e instanceof RequestTimeoutError ? t('session.send.timeout') : errMsg(e),
+          composerFill: { id: roomId, text: trimmed, nonce: Date.now(), images, documents, texts, clientMessageId: qid },
+        })
+      }
     }
-    set({ queued: { ...state.queued, [id]: [...(state.queued[id] ?? []), item] } })
+    const forget = () => {
+      const adds = queueAdds.get(id)
+      adds?.delete(qid)
+      if (!adds?.size) queueAdds.delete(id)
+    }
+    const adds = queueAdds.get(id) ?? new Map()
+    queueAdds.set(id, adds)
+    // 앞의 것이 저장된 뒤에 보낸다. 동시에 보내면 큰 첨부가 있는 앞 메시지가 뒤로 밀린다.
+    const before = queueAddsDone(id)
+    const view: QueuedMessageView = { qid, createdAt: Date.now(), text: trimmed, images: images as ImageRef[] | undefined, documents: documents as DocRef[] | undefined, textNames: texts?.map((x) => x.name) }
+    adds.set(qid, { view, done: before.then(save) })
+    showQueue(id)
   },
 
   // 무한스크롤 — oldestSeq 이전 페이지 로드. untilSeq 지정 시 그 seq(약간 위 여유 포함)까지 전 구간(검색 점프용).
@@ -2329,34 +2307,29 @@ export const actions = {
   },
 
   // 대기 중인 글을 입력창으로 되돌리고 줄에서 뺀다. 그림과 문서도 같이 돌아온다.
-  editQueued(execId: string, qid: string) {
-    const id = roomOf(execId)
-    const q = state.queued[id]
-    const item = q?.find((it) => it.qid === qid)
-    if (!item || !q) return
-    set({
-      queued: { ...state.queued, [id]: q.filter((it) => it.qid !== qid) },
-      composerFill: { id, text: item.text, nonce: Date.now(), images: item.images, documents: item.documents, texts: item.texts },
-    })
+  async editQueued(execId: string, qid: string) {
+    const item = await takeQueued(execId, qid)
+    if (item) set({ composerFill: { id: roomOf(execId), text: item.text, nonce: Date.now(), images: item.images, documents: item.documents, texts: item.texts } })
   },
 
-  // 진행 중인 턴을 멈추고, 그 중단이 이 탭에서 온 것일 때만 대기열의 다음 글을 보낸다.
-  // 멈추기 버튼은 대기열을 비우므로 여기선 부르지 않는다.
-  sendQueuedNow(execId: string) {
+  // 대기 메시지를 지금 보낸다. 턴이 돌고 있으면 멈추고, 그 턴이 끝난 것을 보고 보낸다.
+  async sendQueuedNow(execId: string) {
     if (!execId) return
+    await queueAddsDone(execId)
+    if (!queuedFor(state, execId).length) return
+    if (sessionTurn(state, execId) !== 'running') return flushQueue(execId)
     flushAfterStop.add(execId)
-    void api.interrupt(execId).catch(() => {
-      // 공통 API가 실패를 처리했으므로 자동 전송 예약만 취소한다.
+    try {
+      await api.interrupt(execId)
+    } catch {
+      // 공통 API가 실패를 처리했으므로 전송 예약만 취소한다.
       flushAfterStop.delete(execId)
-    })
+    }
   },
 
-  // 대기 큐에서 qid 항목 취소(인덱스 아님 — flush로 배열이 줄어도 정확히 그 항목만 제거).
-  dequeue(sessionId: string, qid: string) {
-    const id = roomOf(sessionId) // 대화 화면은 실행 id를 넘긴다 — 큐는 방 id 기준(방 id는 그대로 돌아온다)
-    const q = state.queued[id]
-    if (!q) return
-    set({ queued: { ...state.queued, [id]: q.filter((it) => it.qid !== qid) } })
+  // 대기 메시지 취소(인덱스 아님 — 목록이 줄어도 정확히 그 항목만 제거).
+  async dequeue(execId: string, qid: string) {
+    await takeQueued(execId, qid)
   },
 
   /** id를 주면 그 세션을 바꾼다. 없으면 포커스 칸. 키보드로 고르면 칸 포커스가 안 옮겨 가므로 칩은 자기 세션을 넘긴다. */
@@ -2561,8 +2534,8 @@ export const actions = {
     } catch {
       /* 이미 끝난 턴일 수 있음 */
     }
-    // Stop = "지금 흐름 중단" → 대기 큐도 비운다(터미널 Esc와 동형 — 멈췄는데 큐가 자동 발사되지 않게).
-    set({ pendingSend: { ...state.pendingSend, [id]: false }, queued: { ...state.queued, [id]: [] } })
+    // 대기 메시지는 지우지 않는다. 서버가 붙들어 두고, 사람이 지금 보내기를 누르거나 다음 턴이 정상으로 끝나면 보낸다.
+    set({ pendingSend: { ...state.pendingSend, [id]: false } })
     pushLocal(id, { seq: localSeq--, ts: Date.now(), kind: 'local_notice', variant: 'stop', detail: t('core.notice.stopped') })
   },
 
@@ -2985,8 +2958,16 @@ export const actions = {
     const was = myHandoffs.has(sessionId)
     myHandoffs.add(sessionId)
     try {
+      const before = state.rooms.find((x) => x.id === roomOf(sessionId))?.handoffTo
       const r = await api.startHandoff(sessionId, body)
       set({ handoffSheet: r.state === 'waiting_limit' ? { sessionId, mode: 'waiting' } : null })
+      // 바로 끝난 넘기기는 '쓰는 중'을 거치지 않아 실시간 갱신만으로는 결과를 알 수 없다. 갱신이 먼저 처리했으면 넘어간다.
+      if (r.state === 'done' && myHandoffs.delete(sessionId)) {
+        await actions.refreshSessions()
+        const room = state.rooms.find((x) => x.id === roomOf(sessionId))
+        if (room?.handoffState === 'copy_ready') void onHandoffResult('copy', room, sessionId)
+        else if (room?.handoffTo && room.handoffTo !== before) void onHandoffResult('swap', room, sessionId)
+      }
       return { ok: true }
     } catch (e) {
       if (!was) myHandoffs.delete(sessionId)

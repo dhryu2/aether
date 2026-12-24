@@ -55,8 +55,9 @@ const hookSource = fs.readFileSync(path.join(here, '../src/components/stream/use
 check('빈 화면 분기에 과거 기록 로더가 실제 마운트됨', /searchingOlderConversation[\s\S]*OlderLoading/.test(streamSource))
 check('훅이 빈 대화 전용 자동 탐색 결정을 실제 사용함', hookSource.includes('emptyHistorySearchCursor({'))
 check('세션 전환 뒤 늦게 끝난 요청이 같은 숫자 cursor의 새 세션 상태를 못 지움', hookSource.includes('ctxRef.current.id !== id'))
-check('서버 응답 대기 중 라이브 이벤트가 앵커를 미리 소비하지 못하게 가드함', hookSource.includes('canApplyPrependAnchor(olderLoading, a != null)'))
-check('응답 도착 커밋에서 보정이 재실행되도록 olderLoading을 의존성에 포함함', hookSource.includes('[frozenKey, itemCount, olderLoading, dispatch]'))
+check('fetchOlder 앵커는 prependRev 증가 전(로딩 중 라이브·실패 커밋)에 소비되지 않게 가드함', hookSource.includes('canApplyPrependAnchor(loadRef.current, olderPrependRev, a != null)'))
+check('실제 prepend 반영 커밋에서 보정이 재실행되도록 olderPrependRev를 의존성에 포함함', hookSource.includes('[frozenKey, itemCount, olderPrependRev, dispatch]'))
+check('로컬 창 확장 전에 서버 과거 로드와 겹치지 않도록 가드함', hookSource.includes('canExpandWindow(loadRef.current, older)'))
 check('실패 멈춤 상태에서 재시도 버튼을 전달함', streamSource.includes('onRetry={paging.retryOlder}'))
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} olderHistorySearch: ${pass} PASS / ${fail} FAIL`)

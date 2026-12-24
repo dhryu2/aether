@@ -137,7 +137,7 @@ export function OlderLoading({ anchorRef, failed, onRetry }: { anchorRef?: Ref<H
           type="button"
           className="press"
           onClick={onRetry}
-          style={{ fontSize: 12, color: C.tint, background: 'none', border: 'none', padding: '4px 6px', cursor: 'pointer' }}
+          style={{ minHeight: 44, minWidth: 44, fontSize: 12, color: C.tint, background: 'none', border: 'none', padding: '4px 6px', cursor: 'pointer' }}
         >
           {t('stream.olderRetry')}
         </button>

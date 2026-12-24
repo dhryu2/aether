@@ -129,6 +129,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
     hasConvo,
     hasOlder: older?.hasOlder,
     olderLoading: older?.loading,
+    olderPrependRev: older?.prependRev,
   })
   const jump = useJumpToSeq({
     ref,

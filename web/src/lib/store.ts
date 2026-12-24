@@ -309,7 +309,7 @@ export type State = {
   pendingSend: Record<string, boolean>
   loadingConvo: Record<string, boolean> // 세션 첫 진입 시 초기 replay(백로그) 로딩 중 여부 — caught_up까지 true(그동안 Stream은 스피너만, 무거운 빌드 스킵).
   rewound: Record<string, HiddenRangeSummary[]> // 되돌려서 숨긴 구간 요약(바깥 범위만). caught_up와 되돌리기 응답으로 채우고, 숨긴 사건 거르기와 접힌 표시줄이 같이 쓴다.
-  older: Record<string, { oldestSeq: number; hasOlder: boolean; loading: boolean }> // 무한스크롤 페이징 — 초기 replay가 꼬리만 온 세션의 미로드 과거 구간 상태(backlog_info로 세팅)
+  older: Record<string, { oldestSeq: number; hasOlder: boolean; loading: boolean; prependRev: number }> // 무한스크롤 페이징 — 초기 replay가 꼬리만 온 세션의 미로드 과거 구간 상태(backlog_info로 세팅). prependRev는 과거 이벤트가 실제로 앞에 붙었을 때만 증가한다.
   slashCommands: Record<string, string[]> // 세션 이벤트에서 관측한 명령 이름. REST 카탈로그 갱신 신호·잠든 세션 replay 보조용.
   slashRich: Record<string, SlashCommandInfo[]> // provider adapter가 돌려준 실행 가능 명령 카탈로그. 슬래시 메뉴의 정본.
   queued: Record<string, QueuedItem[]> // 턴 진행 중 입력한 후속 메시지(클라 큐). idle 전환 시 순차 자동 전송.
@@ -1279,7 +1279,8 @@ const OLDER_PAGE = 300 // 위로 스크롤 페이징 1회 로드량(서버 초�
 
 // backlog_info(초기 replay 꼬리 절단 정보) 수신 — 무한스크롤 페이징 상태 세팅.
 function setBacklogInfo(id: string, info: { oldestSeq: number; hasOlder: boolean }) {
-  set({ older: { ...state.older, [id]: { oldestSeq: info.oldestSeq, hasOlder: info.hasOlder, loading: false } } })
+  const prevRev = state.older[id]?.prependRev ?? 0
+  set({ older: { ...state.older, [id]: { oldestSeq: info.oldestSeq, hasOlder: info.hasOlder, loading: false, prependRev: prevRev } } })
 }
 
 // 이전 페이지 prepend — SSE ingest와 별도 경로(큐 flush·낙관 dedup·lastSeq 갱신 없음). 반환 = 실제로 추가됐는지.
@@ -1291,16 +1292,16 @@ function prependEvents(id: string, events: AetherEvent[], hasOlder: boolean, pag
   const fresh = events.filter((ev) => !sn.has(ev.seq) && !hiddenSeq(id, ev.seq))
   // 다음 조회는 거르고 남은 첫 순번이 아니라, 서버가 읽은 페이지의 첫 순번이다.
   const oldestSeq = nextOlderBoundary(pageOldestSeq, fresh[0]?.seq, o?.oldestSeq ?? 0)
-  const older = { ...state.older, [id]: { oldestSeq, hasOlder, loading: false } }
+  const prevRev = o?.prependRev ?? 0
   if (!fresh.length) {
-    set({ older })
+    set({ older: { ...state.older, [id]: { oldestSeq, hasOlder, loading: false, prependRev: prevRev } } })
     return false
   }
   for (const ev of fresh) sn.add(ev.seq)
   const arr = state.convos[id] ?? []
   set({
     convos: { ...state.convos, [id]: mergeOlderPageEvents(arr, fresh) },
-    older,
+    older: { ...state.older, [id]: { oldestSeq, hasOlder, loading: false, prependRev: prevRev + 1 } },
   })
   return true
 }

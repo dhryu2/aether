@@ -23,7 +23,7 @@ import type { StreamSeg } from '../../lib/streamSegments'
 import { t } from '../../lib/i18n'
 import { captureAnchor, centerOn, clearJumpTerm, createAnchorFixer, findJumpIdx, paintJumpTerm, spinnerRemovalShift, termRanges, type PrependAnchor } from './scrollAnchor'
 import { emptyHistorySearchCursor } from './olderHistorySearch'
-import { canApplyPrependAnchor, canFetchOlder, isOlderStalled, OLDER_IDLE, olderLoadNext, type OlderLoadEvent } from './olderLoadMachine'
+import { canApplyPrependAnchor, canExpandWindow, canFetchOlder, isOlderStalled, OLDER_IDLE, olderLoadNext, type OlderLoadEvent } from './olderLoadMachine'
 
 export const BOTTOM_PX = 8 // 이 거리 이내면 '바닥'으로 보고 자동 추적(재부착 포함). 이탈은 거리 임계치가 아니라 '위로 이동' 자체로 판정
 const INITIAL_WINDOW = 18 // 진입 시 최초로 그리는 최근 세그먼트 수 — 한 번에 그리는 양의 상한(작게 잡아 첫 렌더 비용 최소화)
@@ -32,7 +32,7 @@ const LOAD_OLDER_PX = 300 // 상단에서 이 거리 이내로 스크롤하면 �
 const SKELETON_THRESHOLD = 12 // 이보다 많은 메시지를 가진 세션 전환만 스켈레톤으로 defer(작은 세션은 즉시 렌더 — 플래시 방지)
 
 /** 서버 미로드 과거 구간의 상태(store의 `older[id]`). */
-export type OlderPaging = { oldestSeq: number; hasOlder: boolean; loading: boolean }
+export type OlderPaging = { oldestSeq: number; hasOlder: boolean; loading: boolean; prependRev: number }
 
 /* ─────────────── 세션 전환 자리표시자 ─────────────── */
 
@@ -266,7 +266,7 @@ type OlderCtx = {
   spinnerShown: boolean // 맨 위 '이전 대화' 줄을 그리는 중인가 — 사라질 때 줄어든 높이를 보정한다
 }
 
-export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, frozenKey, hasConvo, hasOlder, olderLoading }: {
+export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, frozenKey, hasConvo, hasOlder, olderLoading, olderPrependRev }: {
   ref: RefObject<HTMLDivElement | null>
   renderId: string | null
   showSkeleton: boolean
@@ -275,6 +275,7 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
   hasConvo: boolean
   hasOlder: boolean | undefined
   olderLoading: boolean | undefined
+  olderPrependRev: number | undefined
 }) {
   const pendingAnchor = useRef<PrependAnchor | null>(null) // 이전 묶음 prepend 직전의 기준점(앵커링용)
   const loadRef = useRef(OLDER_IDLE) // 불러오기 상태(대기·보정·실패 지점) — 전이 규칙은 olderLoadMachine.ts
@@ -311,7 +312,8 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
    *   실패·빈 페이지면 items가 안 변해 앵커 effect가 안 돌므로 앵커와 예약 rAF를 직접 비운다(다음 불러오기 차단 방지).
    */
   const fetchOlder = useCallback((id: string, cursor: number, anchor: PrependAnchor | null) => {
-    dispatch({ type: 'fetch', cursor })
+    const baseRev = getState().older[id]?.prependRev ?? 0
+    dispatch({ type: 'fetch', cursor, prependRev: baseRev })
     if (anchor) pendingAnchor.current = anchor
     void actions.loadOlder(id).then((changed) => {
       if (ctxRef.current.id !== id) return // 그새 다른 세션으로 옮겼다
@@ -370,8 +372,9 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
   useLayoutEffect(() => {
     const el = ref.current
     const a = pendingAnchor.current
-    // 서버 응답을 기다리는 동안(olderLoading=true) 실시간 이벤트가 들어와 itemCount가 바뀌어도 앵커를 소비하지 않는다.
-    if (!el || !canApplyPrependAnchor(olderLoading, a != null) || a == null) return
+    // fetchOlder로 잡은 앵커는 실제로 과거 이벤트가 앞에 붙어 prependRev가 증가했을 때만 소비한다.
+    // (로딩 중 라이브 이벤트나, 실패·빈 페이지로 olderLoading만 false로 내려간 커밋에서는 소비하지 않는다.)
+    if (!el || !canApplyPrependAnchor(loadRef.current, olderPrependRev, a != null) || a == null) return
     const correct = createAnchorFixer(a.top)
     const fix = (): boolean => {
       const n = a.node
@@ -403,7 +406,7 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
         dispatch({ type: 'settled' })
       }
     }
-  }, [frozenKey, itemCount, olderLoading, dispatch])
+  }, [frozenKey, itemCount, olderPrependRev, dispatch])
 
   // 센티널 자동 로드 본체 — 스피너가 뷰포트 상단 선로드 범위(LOAD_OLDER_PX)보다 위면 no-op. 보이면 아래 handleScroll의
   //   로드 블록과 동일하게 로컬 윈도 확장 → 소진 시 서버 loadOlder. 실패 지점은 상태기계가 기억해 자동 무한 재시도를 막는다.
@@ -413,8 +416,11 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
     if (!el || !sn) return
     if (sn.getBoundingClientRect().bottom <= el.getBoundingClientRect().top - LOAD_OLDER_PX) return // 범위 밖 — 불필요
     const { id, start, older } = ctxRef.current
-    if (start > 0) expandWindow(el)
-    else if (id && older && canFetchOlder(loadRef.current, older, true)) fetchOlder(id, older.oldestSeq, captureAnchor(el))
+    if (start > 0) {
+      if (canExpandWindow(loadRef.current, older)) expandWindow(el)
+    } else if (id && older && canFetchOlder(loadRef.current, older, true)) {
+      fetchOlder(id, older.oldestSeq, captureAnchor(el))
+    }
   }, [ref, fetchOlder, expandWindow])
 
   // 상단 센티널 자동 로드 — OlderLoading 스피너가 화면(+선로드 여유) 안에 보이면 스크롤과 무관하게 이전 구간을 로드.
@@ -444,8 +450,11 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
     }
     if (frozenKey == null || loadRef.current.phase !== 'idle' || el.scrollTop > LOAD_OLDER_PX) return
     const { id, start, older } = ctxRef.current
-    if (start > 0) expandWindow(el) // 로컬 윈도 확장 — 앵커 effect가 위치 보정+재검증
-    else if (id && older && canFetchOlder(loadRef.current, older, false)) fetchOlder(id, older.oldestSeq, captureAnchor(el)) // 로컬 소진 → 서버에서 이전 페이지
+    if (start > 0) {
+      if (canExpandWindow(loadRef.current, older)) expandWindow(el) // 로컬 윈도 확장 — 진행 중인 서버 과거 로드와 겹치지 않게 한다
+    } else if (id && older && canFetchOlder(loadRef.current, older, false)) {
+      fetchOlder(id, older.oldestSeq, captureAnchor(el)) // 로컬 소진 → 서버에서 이전 페이지
+    }
   }
 
   /** 실패로 멈춘 지점에서 사용자가 직접 다시 불러오기를 요청한다(스크롤바가 없는 짧은 화면 포함). */
@@ -457,7 +466,7 @@ export function useInfiniteOlder({ ref, renderId, showSkeleton, itemCount, froze
   }, [ref, fetchOlder])
 
   const olderFailed = isOlderStalled(
-    { phase: olderLoading ? 'fetching' : 'idle', cursor: null, failedAt },
+    { ...OLDER_IDLE, phase: olderLoading ? 'fetching' : 'idle', failedAt },
     olderNow,
   )
 

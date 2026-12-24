@@ -62,6 +62,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:brief", file: path.join(TEST_DIR, "..", "..", "web", "test", "brief.test.ts") },
   { name: "web:streamSegments", file: path.join(TEST_DIR, "..", "..", "web", "test", "streamSegments.test.ts") },
   { name: "web:olderHistory", file: path.join(TEST_DIR, "..", "..", "web", "test", "olderHistorySearch.test.ts") },
+  { name: "web:olderLoadMachine", file: path.join(TEST_DIR, "..", "..", "web", "test", "olderLoadMachine.test.ts") },
   { name: "web:questionDisplay", file: path.join(TEST_DIR, "..", "..", "web", "test", "questionDisplay.test.ts") },
   { name: "web:transcriptView", file: path.join(TEST_DIR, "..", "..", "web", "test", "transcriptView.test.ts") },
   { name: "web:boundary", file: path.join(TEST_DIR, "..", "..", "web", "test", "web_boundary.test.ts") },

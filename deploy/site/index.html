@@ -5,16 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="theme-color" content="#ffffff">
-<meta name="description" content="An app you install on your own computer to run AI coding agents from a chat, review diffs, and switch to the terminal anytime.">
+<meta name="description" content="An app you install on your own computer to run AI coding agents from a chat, comment on changed lines, and switch to the terminal anytime.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Aether — Run your AI agents from a chat">
-<meta property="og:description" content="An app you install on your own computer to run AI coding agents from a chat, review diffs, and switch to the terminal anytime.">
+<meta property="og:description" content="An app you install on your own computer to run AI coding agents from a chat, comment on changed lines, and switch to the terminal anytime.">
 <meta property="og:image" content="https://aether.dhryu.dev/og-image.png">
 <meta property="og:image:width" content="1280">
 <meta property="og:image:height" content="640">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Aether — Run your AI agents from a chat">
-<meta name="twitter:description" content="An app you install on your own computer to run AI coding agents from a chat, review diffs, and switch to the terminal anytime.">
+<meta name="twitter:description" content="An app you install on your own computer to run AI coding agents from a chat, comment on changed lines, and switch to the terminal anytime.">
 <meta name="twitter:image" content="https://aether.dhryu.dev/og-image.png">
 <title>Aether — Run your AI agents from a chat</title>
 <link rel="icon" href="icon.png">
@@ -91,7 +91,8 @@ h2{font-size:clamp(30px,3.6vw,44px);line-height:1.18;letter-spacing:-.028em;font
 .term .ok{color:#4ade80}
 .term .dim{color:#a1a1aa}
 .rev-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;background:var(--paper);font-family:var(--mono);font-size:13px}
-.rev-row+.rev-row{margin-top:8px}
+.rev-row+.rev-row,.rev-note+.rev-row{margin-top:8px}
+.rev-note{margin-top:6px;padding:8px 10px;border-radius:10px;background:var(--tint);font-size:13px}
 .diff-n{font-weight:600;white-space:nowrap}
 .diff-n .add{color:var(--ok)}
 .diff-n .del{color:var(--del);margin-left:5px}
@@ -170,7 +171,7 @@ footer{background:var(--tint);padding:0 0 28px}
   <div class="hero">
     <div>
       <h1 data-t="h1">AI agents in a chat, not a terminal</h1>
-      <p class="lead" data-t="lead">Aether is an app you install on your own computer. Hand work to AI agents in a chat window, answer approval requests in place, review diffs beside the chat, and jump into the terminal whenever you need it.</p>
+      <p class="lead" data-t="lead">Aether is an app you install on your own computer. Hand work to AI agents in a chat window, answer approval requests in place, comment on changed lines beside the chat, and jump into the terminal whenever you need it.</p>
       <div class="cta" id="download">
         <a class="btn dl primary" hidden></a>
         <p class="meta" id="primary-meta" hidden></p>
@@ -184,18 +185,18 @@ footer{background:var(--tint);padding:0 0 28px}
 
   <picture class="shot">
     <source media="(prefers-color-scheme: dark)" srcset="hero-en-dark.png">
-    <img src="hero-en-light.png" width="1644" height="1044" data-t-label="windowLabel" alt="Example of the Aether screen. A list of work on the left, and a file edit approval request in the conversation on the right.">
+    <img src="hero-en-light.png" width="1644" height="1197" data-t-label="windowLabel" alt="Example of the Aether screen. A list of work on the left, and a file edit approval request in the conversation on the right.">
   </picture>
 
   <section id="features">
     <h2 data-t="featH">See what the AI is doing without watching a terminal</h2>
     <div class="feats">
       <article class="feat">
-        <div><h3 data-t="f1h">A chat window, not a terminal</h3><p data-t="f1p">Files the AI read and commands it ran appear as cards. When it asks a question or needs approval, you answer right there.</p></div>
+        <div><h3 data-t="f1h">A chat window, not a terminal</h3><p data-t="f1p">Files the AI read and commands it ran appear as cards. When it asks a question, needs approval, or wants you to check something it cannot see, you answer right there. Messages you type while it works wait on the server and are sent in order. A short receipt shows what each turn changed, and you can rewind a conversation together with its files.</p></div>
         <div class="demo ask" aria-hidden="true"><b data-t="f1q">How much of the test suite should I run?</b><ul><li class="on"><span data-t="f1a">Only tests related to the changed files</span></li><li><span data-t="f1b">All tests</span></li></ul></div>
       </article>
       <article class="feat">
-        <div><h3 data-t="f2h">No account, on your own computer</h3><p data-t="f2p">Aether has no account of its own, though you still sign in to the AI tool you use. Conversations are stored on your computer, and you can back them up and restore them in Settings. Aether sends no usage statistics (telemetry). Installed releases contact the download site to check for new versions, and push notifications and voice input use your browser’s services.</p></div>
+        <div><h3 data-t="f2h">No account, on your own computer</h3><p data-t="f2p">Aether has no account of its own, though you still sign in to the AI tool you use. Conversations are stored on your computer, and you can back them up, restore them or export them all as JSON. Aether sends no usage statistics (telemetry). Installed releases contact the download site to check for new versions, push notifications and voice input use your browser’s services, and webhook or ntfy notifications go where you point them. Settings shows which of these are on.</p></div>
         <dl class="demo kv">
           <dt data-t="f2k1">Account</dt><dd data-t="f2v1">None</dd>
           <dt data-t="f2k2">Conversations</dt><dd data-t="f2v2">Your computer</dd>
@@ -204,14 +205,14 @@ footer{background:var(--tint);padding:0 0 28px}
         </dl>
       </article>
       <article class="feat">
-        <div><h3 data-t="f3h">See how long work has waited</h3><p data-t="f3p">The list shows which work is waiting for you and for how long.</p></div>
+        <div><h3 data-t="f3h">See how long work has waited</h3><p data-t="f3p">The list shows which work is waiting for you and for how long. You can also be notified through a webhook or ntfy.</p></div>
         <div class="demo" aria-hidden="true">
           <div class="row on"><b data-t="mS1">Fix the login test</b><small class=wait><svg class="i"><use href="#i-hand"/></svg><span data-t="mS1s">Awaiting approval</span><em data-t="mAge">2 min</em></small><span class="model" data-t="mModel">Model A</span></div>
           <div class="row"><b data-t="mS2">Polish the payment page</b><small><svg class="i"><use href="#i-load"/></svg><span data-t="mS2s">Working</span></small><span class="model" data-t="mModel">Model A</span></div>
         </div>
       </article>
       <article class="feat">
-        <div><h3 data-t="f4h">Several AIs, one window</h3><p data-t="f4p">Choose the AI for each piece of work, and keep several open side by side.</p></div>
+        <div><h3 data-t="f4h">Several AIs, one window</h3><p data-t="f4p">Choose the AI for each piece of work and keep several open side by side, each in its own copy of a Git project if you like. When one hits its usage limit, hand the work to another. ACP-compatible agents can be added in Settings.</p></div>
         <div class="demo panes" aria-hidden="true">
           <div><b data-t="f4a">AI tool A</b><small data-t="mS2">Polish the payment page</small></div>
           <div><b data-t="f4b">AI tool B</b><small data-t="mS3">Tidy the docs</small></div>
@@ -225,14 +226,15 @@ footer{background:var(--tint);padding:0 0 28px}
         </div>
       </article>
       <article class="feat">
-        <div><h3 data-t="f6h">Your project beside the chat</h3><p data-t="f6p">View changes and commit them with Git, browse the file tree and code, run frequent commands and ask the AI to fix errors, and share project notes and a checklist with the AI.</p></div>
+        <div><h3 data-t="f6h">Your project beside the chat</h3><p data-t="f6p">Comment on a changed line and send it back to the AI. Commit, push, open pull requests and pick up failed CI logs. Browse code, run project commands, and share notes and a checklist with the AI.</p></div>
         <div class="demo" aria-hidden="true">
           <div class="rev-row"><span>server/auth/login.ts</span><span class="diff-n"><span class="add">+2</span><span class="del">-1</span></span></div>
+          <div class="rev-note" data-t="f6c">Log only the user id</div>
           <div class="rev-row"><span>server/auth/login.test.ts</span><span class="diff-n"><span class="add">+3</span><span class="del">-1</span></span></div>
         </div>
       </article>
     </div>
-    <div class="phone"><b data-t="phH">Want to use it from your phone?</b><span data-t="phP">By default, Aether opens only on the computer it is installed on. Install Tailscale on the computer and your phone, sign in to the same account, then turn on Use on your phone in Settings to get the same screen in your phone browser—complete with swipe navigation, a Waiting inbox, and a mobile terminal key bar. It will not open while the computer is asleep.</span></div>
+    <div class="phone"><b data-t="phH">Want to use it from your phone?</b><span data-t="phP">By default, Aether opens only on the computer it is installed on. Install Tailscale on the computer and your phone, sign in to the same account, then turn on Use on your phone in Settings to get the same screen in your phone browser—complete with swipe navigation, a Waiting inbox, and a mobile terminal key bar. It will not open while the computer is asleep. If you run Aether on more than one computer, bookmark them and switch between them.</span></div>
   </section>
 
   <section id="install">
@@ -250,8 +252,8 @@ footer{background:var(--tint);padding:0 0 28px}
       <li><h3 data-t="s3h">Initial setup</h3><p data-t="s3p">When you first open the app, the setup page opens in your browser. Follow it and you are ready to go.</p></li>
     </ol>
     <div class="facts">
-      <div><h3 data-t="needH">Before you start</h3><p data-t="need">Aether does not include an AI tool. Install the one you want to use and sign in first.</p></div>
-      <div><h3 data-t="updH">Updates</h3><p data-t="upd">When a new version is out, press Update in Settings under Server info. The app downloads the new version, replaces itself, and reopens. Your conversations and settings are kept, and running sessions stop during the swap.</p></div>
+      <div><h3 data-t="needH">Before you start</h3><p data-t="need">Aether does not include an AI tool. Install the one you want to use and sign in first. There is no Linux installer; on Linux, run it from source as a headless server with systemd.</p></div>
+      <div><h3 data-t="updH">Updates</h3><p data-t="upd">When a new version is out, press Update in Settings under Server info. The app downloads the new version, replaces itself, and reopens. If work is running, you can schedule the update to install once it finishes. Your conversations and settings are kept.</p></div>
       <div id="changes"><h3 data-t="notesH">Changes in this version</h3><div id="notes"></div></div>
     </div>
     <details id="sha-box" hidden><summary data-t="shaSum">Show SHA256 checksums</summary><div id="sha"></div></details>
@@ -294,7 +296,7 @@ var D=JSON.parse(document.getElementById('data').textContent);
 var ko=/^ko/i.test(navigator.language||'');
 // 영어 글은 HTML에 그대로 있다. 한국어 브라우저만 아래 한국어로 바꾼다.
 var KO={
- navFeatures:'기능',navInstall:'설치 방법',navDl:'다운로드',tagline:'채팅으로 다루는 AI 에이전트',fProduct:'제품',fRes:'자료',fChanges:'변경 사항',fIssues:'문제 신고',fTerms:'사용 조건',fProject:'프로젝트',fLicense:'라이선스',fOss:'오픈소스, Apache 2.0 라이선스',h1:'AI 에이전트를 터미널 대신 채팅으로',lead:'Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 채팅 화면에서 AI에게 작업을 맡기고, 승인 요청에 바로 답하고, 대화 옆에서 바뀐 파일을 검토하거나 필요할 때 터미널로 바로 전환할 수 있습니다.',windowLabel:'Aether 화면 예시. 왼쪽에 작업 목록이 있고, 오른쪽 대화에 파일 수정 승인 요청이 떠 있습니다.',mModel:'모델 A',mS1:'로그인 테스트 고치기',mS1s:'승인 대기',mAge:'2분째',mS2:'결제 화면 다듬기',mS2s:'작업 중',mS3:'문서 정리',featH:'터미널을 지켜보지 않아도 AI가 뭘 하는지 보입니다',f1h:'터미널 대신 채팅 화면',f1p:'AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다. AI가 질문하거나 승인을 요청하면 그 자리에서 답하면 됩니다.',f1q:'테스트를 어디까지 실행할까요?',f1a:'변경된 파일 관련 테스트만',f1b:'전체 테스트',f2h:'계정 없이 내 컴퓨터에서',f2p:'Aether에는 회원가입이 없고, 사용하는 AI 도구의 로그인만 필요합니다. 대화 기록은 내 컴퓨터에 저장되며 설정 화면에서 백업과 복원도 할 수 있습니다. Aether는 사용 통계(텔레메트리)를 외부로 보내지 않습니다. 배포된 설치본은 새 버전을 확인하려고 다운로드 사이트에 접속하고, 푸시 알림과 음성 입력은 브라우저의 서비스를 거칩니다.',f2k1:'계정',f2v1:'없음',f2k2:'대화 기록',f2v2:'내 컴퓨터',f2k3:'대화 전달',f2v3:'내가 선택한 AI 서비스',f2k4:'사용 통계 전송',f2v4:'없음',f3h:'얼마나 기다렸는지 목록에서',f3p:'어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다.',f4h:'여러 AI를 한 화면에서',f4p:'작업마다 사용할 AI를 고르고, 여러 작업을 나란히 열어 둘 수 있습니다.',f4a:'AI 도구 A',f4b:'AI 도구 B',f5h:'필요할 땐 바로 터미널로',f5p:'직접 CLI를 다뤄야 할 때는 실행 중인 세션을 내장 터미널 화면으로 전환했다가 끝나면 다시 채팅으로 돌아올 수 있습니다.',f5t1:'대화',f5t2:'터미널',f5cmd:'npm run build',f6h:'대화 옆의 프로젝트 패널',f6p:'바뀐 파일을 보고 Git으로 커밋하고, 파일 트리에서 코드를 열어 보고, 자주 쓰는 명령을 실행해 난 오류를 AI에게 고쳐 달라고 할 수 있습니다. 프로젝트 메모와 체크리스트는 AI와 함께 씁니다.',phH:'폰에서도 쓰고 싶다면',phP:'기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 스와이프 전환, 「기다림」 받은편지함, 모바일 터미널 특수 키 줄도 지원합니다. 컴퓨터가 잠들면 폰에서 열리지 않습니다.',insH:'설치는 세 단계면 끝납니다',s1h:'앱 설치',s1p:'다운로드한 파일을 열고, Aether를 응용 프로그램 폴더로 끌어 넣습니다.',s2h:'보안 경고 넘어가기',s1w:'다운로드한 파일을 실행합니다. 관리자 권한 없이 설치됩니다.',s2p:'Apple과 Microsoft의 인증을 받지 않은 앱이라 처음 실행할 때 보안 경고가 나타납니다.',s2m:'열리지 않으면 「시스템 설정」의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누릅니다.',s2w:'파란색 경고 창에서 「추가 정보」를 누른 뒤 「실행」을 누릅니다.',s3h:'초기 설정',s3p:'앱을 처음 열면 브라우저에 초기 설정 화면이 열립니다. 안내를 따라 마치면 바로 쓸 수 있습니다.',needH:'사전 준비',need:'Aether에는 AI 도구가 포함되어 있지 않습니다. 사용할 AI 도구를 먼저 설치하고 로그인해 두세요.',updH:'업데이트',upd:'새 버전이 나오면 설정의 서버 정보에서 업데이트 버튼을 누르세요. 앱이 새 버전을 받아 스스로 교체하고 다시 열립니다. 대화와 설정은 그대로 유지되고, 교체하는 동안 실행 중인 세션은 멈춥니다.',notesH:'이번 버전 변경 사항',shaSum:'SHA256 체크섬 보기',endH:'계정 없이 설치해서 바로 쓸 수 있습니다'
+ navFeatures:'기능',navInstall:'설치 방법',navDl:'다운로드',tagline:'채팅으로 다루는 AI 에이전트',fProduct:'제품',fRes:'자료',fChanges:'변경 사항',fIssues:'문제 신고',fTerms:'사용 조건',fProject:'프로젝트',fLicense:'라이선스',fOss:'오픈소스, Apache 2.0 라이선스',h1:'AI 에이전트를 터미널 대신 채팅으로',lead:'Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 채팅 화면에서 AI에게 작업을 맡기고, 승인 요청에 바로 답하고, 대화 옆에서 바뀐 줄에 코멘트를 달고, 필요할 때는 터미널로 바로 전환할 수 있습니다.',windowLabel:'Aether 화면 예시. 왼쪽에 작업 목록이 있고, 오른쪽 대화에 파일 수정 승인 요청이 떠 있습니다.',mModel:'모델 A',mS1:'로그인 테스트 고치기',mS1s:'승인 대기',mAge:'2분째',mS2:'결제 화면 다듬기',mS2s:'작업 중',mS3:'문서 정리',featH:'터미널을 지켜보지 않아도 AI가 뭘 하는지 보입니다',f1h:'터미널 대신 채팅 화면',f1p:'AI가 읽은 파일과 실행한 명령이 카드로 표시됩니다. AI가 질문하거나 승인을 요청할 때, 직접 볼 수 없는 것의 확인을 부탁할 때는 그 자리에서 답하면 됩니다. AI가 일하는 중에 적은 메시지는 서버에 저장해 순서대로 보냅니다. 답변마다 바뀐 것을 한 줄로 모아 보여 주고, 대화를 파일까지 함께 되돌릴 수 있습니다.',f1q:'테스트를 어디까지 실행할까요?',f1a:'변경된 파일 관련 테스트만',f1b:'전체 테스트',f2h:'계정 없이 내 컴퓨터에서',f2p:'Aether에는 회원가입이 없고, 사용하는 AI 도구의 로그인만 필요합니다. 대화 기록은 내 컴퓨터에 저장되며 백업과 복원, 전체 JSON 내보내기를 할 수 있습니다. Aether는 사용 통계(텔레메트리)를 외부로 보내지 않습니다. 배포된 설치본은 새 버전을 확인하려고 다운로드 사이트에 접속하고, 푸시 알림과 음성 입력은 브라우저의 서비스를 거치며, 웹훅·ntfy 알림은 내가 정한 곳으로 갑니다. 어떤 연결이 켜져 있는지는 설정에서 볼 수 있습니다.',f2k1:'계정',f2v1:'없음',f2k2:'대화 기록',f2v2:'내 컴퓨터',f2k3:'대화 전달',f2v3:'내가 선택한 AI 서비스',f2k4:'사용 통계 전송',f2v4:'없음',f3h:'얼마나 기다렸는지 목록에서',f3p:'어떤 작업이 얼마나 오래 내 답을 기다리는지 목록에서 바로 확인할 수 있습니다. 웹훅이나 ntfy로도 알림을 받을 수 있습니다.',f4h:'여러 AI를 한 화면에서',f4p:'작업마다 사용할 AI를 고르고 여러 작업을 나란히 열어 둘 수 있습니다. 원하면 Git 프로젝트를 작업마다 따로 복사해 맡깁니다. 한도에 막히면 다른 AI에게 바로 넘기고, ACP 호환 에이전트는 설정에서 등록해 씁니다.',f4a:'AI 도구 A',f4b:'AI 도구 B',f5h:'필요할 땐 바로 터미널로',f5p:'직접 CLI를 다뤄야 할 때는 실행 중인 세션을 내장 터미널 화면으로 전환했다가 끝나면 다시 채팅으로 돌아올 수 있습니다.',f5t1:'대화',f5t2:'터미널',f5cmd:'npm run build',f6c:'로그에는 사용자 번호만 남겨 주세요',f6h:'대화 옆의 프로젝트 패널',f6p:'바뀐 줄에 코멘트를 달아 AI에게 돌려보냅니다. 커밋, push, PR 생성을 하고 실패한 CI 로그를 가져옵니다. 코드를 열어 보고, 프로젝트 명령을 실행하고, 메모와 체크리스트를 AI와 함께 씁니다.',phH:'폰에서도 쓰고 싶다면',phP:'기본 설정에서는 설치한 컴퓨터에서만 열립니다. 컴퓨터와 폰에 Tailscale을 설치해 같은 계정으로 로그인한 뒤, 설정의 「폰에서 쓰기」를 켜면 폰 브라우저에서도 같은 화면을 쓸 수 있습니다. 스와이프 전환, 「기다림」 받은편지함, 모바일 터미널 특수 키 줄도 지원합니다. 컴퓨터가 잠들면 폰에서 열리지 않습니다. 여러 컴퓨터에서 Aether를 쓴다면 주소를 저장해 두고 오갈 수 있습니다.',insH:'설치는 세 단계면 끝납니다',s1h:'앱 설치',s1p:'다운로드한 파일을 열고, Aether를 응용 프로그램 폴더로 끌어 넣습니다.',s2h:'보안 경고 넘어가기',s1w:'다운로드한 파일을 실행합니다. 관리자 권한 없이 설치됩니다.',s2p:'Apple과 Microsoft의 인증을 받지 않은 앱이라 처음 실행할 때 보안 경고가 나타납니다.',s2m:'열리지 않으면 「시스템 설정」의 「개인정보 보호 및 보안」에서 「그래도 열기」를 누릅니다.',s2w:'파란색 경고 창에서 「추가 정보」를 누른 뒤 「실행」을 누릅니다.',s3h:'초기 설정',s3p:'앱을 처음 열면 브라우저에 초기 설정 화면이 열립니다. 안내를 따라 마치면 바로 쓸 수 있습니다.',needH:'사전 준비',need:'Aether에는 AI 도구가 포함되어 있지 않습니다. 사용할 AI 도구를 먼저 설치하고 로그인해 두세요. 리눅스용 설치 파일은 없으며, 소스를 받아 systemd를 쓰는 화면 없는 서버로 실행합니다.',updH:'업데이트',upd:'새 버전이 나오면 설정의 서버 정보에서 업데이트 버튼을 누르세요. 앱이 새 버전을 받아 스스로 교체하고 다시 열립니다. 실행 중인 작업이 있으면 끝난 뒤에 설치하도록 예약할 수 있습니다. 대화와 설정은 그대로 유지됩니다.',notesH:'이번 버전 변경 사항',shaSum:'SHA256 체크섬 보기',endH:'계정 없이 설치해서 바로 쓸 수 있습니다'
 };
 var T=ko?{
  dl:{win:'Windows용 다운로드',mac:'Mac용 다운로드'},

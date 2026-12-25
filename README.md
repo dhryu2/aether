@@ -35,11 +35,14 @@ Aether is an app you install on your own computer. Instead of watching a termina
 ## Features
 
 - **A chat window, with a terminal one click away** — Files the AI read and commands it ran appear as cards. Need the raw CLI? Switch the live session into the built-in terminal view and return to chat anytime.
-- **A project panel beside the chat** — View changes and commit them with Git, browse the file tree and read code, run the commands you use often and ask the AI to fix the errors, and keep project notes and a checklist that the AI can use too.
+- **Check what changed, line by line** — When a turn changes something, a one-line receipt lists the changed files, failed commands and remaining to-dos. Open a diff, comment on a line and send your comments back to the AI.
+- **A project panel beside the chat** — Switch branches, commit, push, open a pull request (with the GitHub CLI) and hand a failed CI log to the AI. Browse the file tree, run your project's commands with live output (up to 30 minutes), and share notes and a checklist with the AI.
 - **No account, on your own computer** — There is no Aether account to sign up for (you still sign in to the AI tool you use). Conversations are stored locally, and you can back them up and restore them in Settings.
-- **No telemetry** — Aether sends no usage statistics. Your conversations go to the AI service you choose, which follows its own data policy. Other outside requests can happen: installed releases contact the download site to check for new versions, and push notifications and voice input use your browser's services.
-- **See how long work has waited** — The list shows which work is waiting for you and for how long, with a dedicated Waiting inbox on mobile.
-- **Several AIs, one window** — Choose the AI for each piece of work and keep several open side by side.
+- **No telemetry** — Aether sends no usage statistics. Your conversations go to the AI service you choose, which follows its own data policy. Other outside requests can happen: installed releases contact the download site to check for new versions, push notifications and voice input use your browser's services, and webhook or ntfy notifications go where you point them. Settings shows which of these are on, and you can export all your conversations as JSON.
+- **See how long work has waited** — The list shows which work is waiting for you and for how long, with a dedicated Waiting inbox on mobile. When the AI needs you to check something it cannot see, such as a real device, it asks with a check card.
+- **Several AIs, one window** — Choose the AI for each piece of work and keep several open side by side. When one hits its usage limit, hand the work to another right away, along with the decisions you made.
+- **Separate copies for parallel work** — Give a task its own copy of a Git project (git worktree). Pick the starting branch, run setup and cleanup scripts you approved, see in advance when two copies touch the same file, and merge the result back.
+- **Keeps going when you step away** — Messages typed while the AI is busy are saved on the server and sent in order, even if you close the screen. Rewind a conversation together with its files, and get notified through a webhook or ntfy.
 
 ## <img src="deploy/readme/chamding-happy.png" alt="" height="32" align="top"> Screenshots
 
@@ -70,9 +73,9 @@ Open work handed to different AIs side by side and follow it together.
 
 ### Your project beside the chat
 
-Open the project panel on desktop to view changed files and commit them, browse the code, run commands, and keep notes and a checklist without leaving the conversation.
+Open the project panel on desktop to read diffs and comment on lines, commit, push and open pull requests, browse the code, run commands, and keep notes without leaving the conversation.
 
-<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/review-en-dark.png"><img src="deploy/readme/review-en-light.png" alt="Three-column desktop layout with a side panel showing an inline file diff beside the chat" width="100%"></picture>
+<picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/review-en-dark.png"><img src="deploy/readme/review-en-light.png" alt="Three-column desktop layout with the project panel showing the branch, a pull request and a file diff with line comments beside the chat" width="100%"></picture>
 
 </td>
 </tr>
@@ -110,6 +113,8 @@ Aether does not include any AI tool. Install the ones you want to use first and 
 - Grok
 - Antigravity
 - Ollama
+
+Other agents that speak ACP (Agent Client Protocol) can be added in Settings and used without a restart.
 
 ## <img src="deploy/readme/chamding.png" alt="" height="32" align="top"> Getting started
 

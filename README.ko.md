@@ -120,7 +120,7 @@ Aether에는 AI 도구가 포함되어 있지 않습니다. 아래 중 쓸 도�
 - **macOS (Apple Silicon):** `.dmg` 파일을 열어 Aether를 응용 프로그램 폴더로 끌어 넣습니다. 처음 열 때 서명되지 않은 앱이라는 경고가 뜨면 시스템 설정 > 개인정보 보호 및 보안에서 「그래도 열기」를 누릅니다.
 - **Windows (64비트):** `.exe` 설치 파일을 실행합니다(관리자 권한 불필요). 파란색 보안 경고 창이 뜨면 「추가 정보」를 누른 뒤 「실행」을 누릅니다. 설치 후에는 작업 표시줄 트레이 아이콘에서 바로 열 수 있습니다.
 
-지원: macOS(Apple Silicon)와 Windows(64비트).
+설치 파일은 macOS(Apple Silicon)와 Windows(64비트)용이 있습니다. 리눅스용 설치 파일은 없으며, 리눅스에서는 소스를 받아 화면 없는 서버로 실행합니다.
 
 ### 소스에서 실행
 
@@ -140,6 +140,27 @@ npm --prefix server start
 ```bash
 npm --prefix server test
 ```
+
+### 리눅스 헤드리스 서버 (systemd)
+
+Node.js 24와 터미널 모듈을 빌드할 도구(`python3`, `make`, `g++`)가 필요합니다. root가 아닌 일반 사용자로 실행합니다.
+
+```bash
+npm --prefix web ci --include=dev
+npm --prefix web run build
+npm --prefix server ci --include=dev
+bash deploy/linux/install-systemd.sh   # --dry-run을 붙이면 유닛 내용만 출력
+loginctl enable-linger "$USER"         # 로그아웃한 뒤에도 계속 실행
+```
+
+처음 켜면 `127.0.0.1`에서만 열리는 첫 설정 화면이 뜹니다. 내 컴퓨터에서 SSH로 포트를 전달한 뒤, 설정 파일에 적힌 주소를 엽니다.
+
+```bash
+ssh -L 8787:127.0.0.1:8787 user@server   # 내 컴퓨터에서
+cat ~/.config/aether/setup-url.txt       # 서버에서
+```
+
+주소의 포트가 다르면 그 포트를 전달합니다. 설정은 `~/.config/aether`, 데이터는 `~/.local/share/aether`에 저장합니다(`XDG_CONFIG_HOME`, `XDG_DATA_HOME`을 따릅니다). 로그는 `journalctl --user -u aether`로 봅니다. 비밀번호를 잊었으면 `server/` 안에서 `node --import tsx start.ts --reset-password`를 실행합니다.
 
 ## 접속 범위와 보안
 

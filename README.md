@@ -120,7 +120,7 @@ Download the installer for your system from <https://aether.dhryu.dev>.
 - **macOS (Apple Silicon):** Open the `.dmg` file and drag Aether into your Applications folder. On first launch, if macOS warns that the app is not signed, open System Settings > Privacy & Security and click "Open Anyway".
 - **Windows (64-bit):** Run the `.exe` installer (no administrator rights needed). If Windows SmartScreen warns you, click "More info" and then "Run anyway". Once installed, Aether runs from the system tray.
 
-Supported: macOS (Apple Silicon) and Windows (64-bit).
+Installers are available for macOS (Apple Silicon) and Windows (64-bit). There is no Linux installer; on Linux, run Aether from source as a headless server.
 
 ### Run from source
 
@@ -140,6 +140,27 @@ Run the tests with:
 ```bash
 npm --prefix server test
 ```
+
+### Linux headless server (systemd)
+
+You need Node.js 24 and build tools for the terminal module (`python3`, `make`, `g++`). Run this as a regular user, not root:
+
+```bash
+npm --prefix web ci --include=dev
+npm --prefix web run build
+npm --prefix server ci --include=dev
+bash deploy/linux/install-systemd.sh   # add --dry-run to only print the unit
+loginctl enable-linger "$USER"         # keep it running after you log out
+```
+
+The service starts with a first-run setup screen that listens only on `127.0.0.1`. To reach it from your own computer, forward the port over SSH, then open the address stored in the setup file:
+
+```bash
+ssh -L 8787:127.0.0.1:8787 user@server   # on your computer
+cat ~/.config/aether/setup-url.txt       # on the server
+```
+
+If the address uses a different port, forward that port instead. Settings are kept in `~/.config/aether` and data in `~/.local/share/aether` (`XDG_CONFIG_HOME` and `XDG_DATA_HOME` are honored). Logs: `journalctl --user -u aether`. To reset a forgotten password, run `node --import tsx start.ts --reset-password` inside `server/`.
 
 ## Access and security
 

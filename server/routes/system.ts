@@ -1,6 +1,8 @@
 /**
  * 시스템 제어 라우트(인증 게이트 뒤 mount). 운영자 전용 — 가장 민감(프로세스 생명주기).
  *   GET  /api/system/info      서버 정보(읽기 전용)
+ *   GET  /api/system/network-policy  지금 설정에서 계산한 외부 연결 현황(주소·토픽·토큰 값은 없음)
+ *   GET  /api/system/export-all      모든 대화 기록 JSON 다운로드(재확인 필요. HEAD는 재확인만 하고 본문 없음)
  *   GET  /api/system/update    새 버전 확인 결과와 앱 안 업데이트 진행 상태(updateUrl이 비면 enabled=false)
  *   POST /api/system/update/check    지금 새 버전 확인
  *   POST /api/system/update/install  앱 안 업데이트 시작(whenIdle이면 작업이 끝난 뒤. 설치할 수 없거나 새 버전이 없으면 400, 진행 중이면 409)
@@ -24,7 +26,7 @@
 import { Router, type Request, type Response } from "express";
 import pkg from "../package.json" with { type: "json" };
 import { config } from "../config";
-import type { BackupListResponse, DbStats, DbVacuumResponse, ServerInfoResponse, ServerLogLevel, ServerLogResponse, UpdateStatusResponse } from "../../shared/http";
+import type { BackupListResponse, DbStats, DbVacuumResponse, ServerInfoResponse, ServerLogLevel, ServerLogResponse, UpdateStatusResponse, NetworkPolicyResponse } from "../../shared/http";
 import { BACKUP_NAME, BackupBusyError, backupRunning, createBackup, listBackups } from "../db/backups";
 import { cancelRestore, RestoreNotFoundError, restoreStatus, scheduleRestore } from "../db/restore";
 import { database, databaseStats, vacuumDatabase } from "../db/sqlite";
@@ -32,10 +34,13 @@ import { disableRemoteAccess, enableRemoteAccess, remoteAccessStatus } from "../
 import { reportError } from "../observability/report";
 import { readServerLog, serverLogDir } from "../observability/serverLog";
 import { requireReauth } from "../auth/reauth";
-import { deliverSecurityPush } from "../push";
+import { deliverSecurityPush, pushActive } from "../push";
+import { readChannels } from "../notify/channels";
+import { listProviders } from "../providers/registry";
+import { writeExport } from "../sessions/exportArchive";
 import { st } from "../i18n";
 import { termsUrl } from "../../shared/terms";
-import { updateChecker } from "../update/check";
+import { normalizeUpdateUrl, updateChecker } from "../update/check";
 import { updateInstaller } from "../update/install";
 
 export const systemRouter = Router();
@@ -66,6 +71,38 @@ systemRouter.get("/info", (_req: Request, res: Response) => {
     ...(config.allowedRoots.length > 0 ? { allowedRoots: config.allowedRoots } : {}),
   };
   res.json(body);
+});
+
+systemRouter.get("/network-policy", async (_req: Request, res: Response) => {
+  const enabled = updateChecker.status().enabled;
+  const base = enabled ? normalizeUpdateUrl(config.updateUrl) : undefined;
+  const { webhook, ntfy } = readChannels();
+  const remote = await remoteAccessStatus();
+  const body: NetworkPolicyResponse = {
+    telemetry: false,
+    updateCheck: { enabled, ...(base ? { host: new URL(base).host } : {}) },
+    webPush: { enabled: pushActive() },
+    externalNotify: {
+      webhook: webhook.enabled,
+      ntfy: ntfy.enabled,
+      includeBody: (webhook.enabled && webhook.includeBody) || (ntfy.enabled && ntfy.includeBody),
+    },
+    remoteAccess: { tailscale: remote.state === "on", ...(remote.state === "unsupported" || (remote.state === "offline" && remote.error) ? { unknown: true as const } : {}) },
+    providers: listProviders().map((p) => p.services.displayName),
+  };
+  res.json(body);
+});
+
+systemRouter.get("/export-all", requireReauth, async (req: Request, res: Response) => {
+  // 화면은 내려받기 전에 HEAD로 재확인만 받는다. 목록은 읽지 않는다.
+  if (req.method === "HEAD") return void res.status(200).end();
+  try {
+    await writeExport(res);
+  } catch (err) {
+    void reportError(err, { component: "session", operation: "session.export" });
+    if (!res.headersSent) throw err;
+    res.destroy(); // 반쪽 파일이 성공으로 보이지 않게 끊는다
+  }
 });
 
 systemRouter.get("/update", (_req: Request, res: Response) => {

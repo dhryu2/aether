@@ -28,7 +28,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function isKind(value: unknown): value is QuestionnaireQuestion["kind"] {
-  return value === "single" || value === "multi" || value === "text";
+  return value === "single" || value === "multi" || value === "text" || value === "check";
 }
 
 /** 글 안의 마지막 질문지 상자. 닫히지 않은 상자는 무시한다. */
@@ -104,6 +104,12 @@ function parseQuestion(item: unknown, seen: Set<string>): { ok: true; question: 
   if (item.kind === "text") {
     const recommended = fitRecommended("text", undefined, item.recommended);
     if (recommended !== undefined) question.recommended = recommended;
+    return { ok: true, question };
+  }
+  if (item.kind === "check") {
+    // 결과는 사람이 확인해 정한다. 모델이 준 선택지와 추천은 버린다. 순서가 뜻이다(첫째 정상, 둘째 이상).
+    // 만든 때의 언어로 저장해 두면 언어를 바꿔도 답 검사가 어긋나지 않는다.
+    question.options = [{ label: pick({ ko: "정상", en: "OK" }) }, { label: pick({ ko: "이상", en: "Problem" }) }];
     return { ok: true, question };
   }
   const options = parseOptions(item.options);
@@ -200,6 +206,16 @@ function normalizeAnswer(question: QuestionnaireQuestion, raw: unknown): { ok: t
 
   const chosen = readChosen(raw);
   if (!chosen.ok) return chosen;
+
+  if (question.kind === "check") {
+    if (raw.custom !== undefined) return fail("확인 항목에는 직접 입력을 쓸 수 없다");
+    if (chosen.labels.length !== 1) return fail("확인 항목은 정상과 이상 중 하나를 고른다");
+    const label = matchLabel(question, chosen.labels[0]);
+    if (!label) return fail("선택지에 없는 답이다");
+    const value: QuestionnaireAnswerValue = { chosen: [label] };
+    if (note.text) value.note = note.text;
+    return { ok: true, value };
+  }
   const custom = readCustom(raw);
   if (!custom.ok) return custom;
   const picked = chosen.labels.length > 0;

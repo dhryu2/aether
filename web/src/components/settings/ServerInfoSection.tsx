@@ -1,7 +1,7 @@
 // 설정 > 서버의 「서버 정보」와 「AI 서비스」 칸.
 // AI 서비스 상태는 provider가 알려 준 중립 이유 낱말만 문구로 바꿔 보여 준다(provider 이름으로 나누지 않는다).
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { BackgroundModelSetting, CredentialState, ModelInfo, ProviderAvailability, ProviderInfo, ServerInfoResponse, UpdateStatusResponse } from '@shared/http'
+import type { BackgroundModelSetting, CredentialState, ModelInfo, NetworkPolicyResponse, ProviderAvailability, ProviderInfo, ServerInfoResponse, UpdateStatusResponse } from '@shared/http'
 import { api } from '../../lib/api'
 import { useDismiss } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
@@ -14,6 +14,7 @@ import { C } from '../../design/tokens'
 import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 import { ProviderCredentialPanel } from './ProviderCredentialPanel'
+import { OtherServersSection } from './OtherServersSection'
 
 type Loaded<T> = T | 'loading' | 'failed'
 
@@ -131,7 +132,50 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
           </Group>
         </div>
       )}
+      <TrustGroup />
+      <OtherServersSection />
     </section>
+  )
+}
+
+/** 지금 설정에서 서버가 밖으로 연결하는 것. 여기 적은 것이 전부라고 단정하지 않는다. */
+function TrustGroup() {
+  const t = useT()
+  const [policy, setPolicy] = useState<Loaded<NetworkPolicyResponse>>('loading')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let alive = true
+    api.networkPolicy().then((r) => alive && setPolicy(r), () => alive && setPolicy('failed'))
+    return () => { alive = false }
+  }, [attempt])
+  const onOff = (on: boolean) => t(on ? 'settings.trust.on' : 'settings.trust.off')
+  const channels = typeof policy === 'string' ? '' : [policy.externalNotify.webhook && t('settings.channels.webhook'), policy.externalNotify.ntfy && t('settings.channels.ntfy')].filter(Boolean).join(', ')
+  return (
+    <div style={{ marginTop: 24 }}>
+      <GroupTitle>{t('settings.trust.title')}</GroupTitle>
+      {policy === 'loading' ? (
+        <SkeletonRows count={6} />
+      ) : policy === 'failed' ? (
+        <LoadFailed text={t('settings.trust.failed')} retryLabel={t('settings.devices.retry')} onRetry={() => { setPolicy('loading'); setAttempt((n) => n + 1) }} />
+      ) : (
+        <>
+          <Group>
+            <ValueRow label={t('settings.trust.telemetry')} value={t('settings.trust.notSent')} />
+            <Sep />
+            <ValueRow label={t('settings.trust.updateCheck')} value={policy.updateCheck.enabled ? (policy.updateCheck.host ?? onOff(true)) : onOff(false)} />
+            <Sep />
+            <ValueRow label={t('settings.trust.webPush')} value={onOff(policy.webPush.enabled)} />
+            <Sep />
+            <ValueRow label={t('settings.channels.title')} value={channels ? `${channels} · ${t(policy.externalNotify.includeBody ? 'settings.trust.withBody' : 'settings.trust.noBody')}` : onOff(false)} />
+            <Sep />
+            <ValueRow label={t('settings.trust.remote')} value={policy.remoteAccess.unknown ? t('settings.trust.unknown') : onOff(policy.remoteAccess.tailscale)} />
+            <Sep />
+            <StackRow label={t('settings.llm.title')} value={<span style={{ fontFamily: 'var(--font-sans)' }}>{policy.providers.join(', ')}</span>} />
+          </Group>
+          <GroupNote>{t('settings.trust.note')}</GroupNote>
+        </>
+      )}
+    </div>
   )
 }
 

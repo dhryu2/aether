@@ -2,6 +2,8 @@
 //   문제 상태(연결 중·재연결·오프라인)에서만 작은 정적 점(+라벨)을 노출. 흐르는 혜성 애니메이션·"연결됨" 텍스트 제거.
 import type { ConnState } from '../lib/types'
 import { useT } from '../lib/i18n'
+import { connDetail } from '../lib/connectionDiagnosis'
+import { useStoreSelector } from '../lib/store'
 import { C } from '../design/tokens'
 import { Dot } from './ui'
 
@@ -15,13 +17,17 @@ const MAP: Record<ConnState, { key: string; color: string } | null> = {
 
 export function ConnectionIndicator({ state, compact }: { state: ConnState; compact?: boolean }) {
   const t = useT()
+  const diag = useStoreSelector((s) => s.connDiagnosis)
   const c = MAP[state]
   if (!c) return null
-  const label = t(c.key)
+  // 자리가 좁아 보이는 글은 짧은 이름이고, 전체 문구는 title·aria-label에 둔다.
+  const label = diag ? `${t(`nav.conn.diag.${diag.kind}`)} (${connDetail(t, diag)})` : t(c.key)
+  const short = diag ? t(`nav.conn.short.${diag.kind}`) : label
+  const asImage = compact || !!diag
   return (
-    <span className="inline-flex items-center" style={{ flexShrink: 0, gap: 5 }} title={label} role={compact ? 'img' : undefined} aria-label={compact ? label : undefined}>
+    <span className="inline-flex items-center" style={{ flexShrink: 0, gap: 5 }} title={label} role={asImage ? 'img' : undefined} aria-label={asImage ? label : undefined}>
       <Dot color={c.color} size={7} />
-      {!compact && <span style={{ fontSize: 12, color: C.label2 }}>{label}</span>}
+      {!compact && <span style={{ fontSize: 12, color: C.label2 }}>{short}</span>}
     </span>
   )
 }

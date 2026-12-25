@@ -1,5 +1,6 @@
 // SSE 클라이언트 — ?since=lastSeq 재연결 + 지수 백오프 + visibilitychange/online 복귀 + half-open 워치독.
 // 백엔드는 since 이후 놓친 이벤트를 replay한 뒤 실시간 합류시킨다(끊김 없는 복원). 중복은 store가 seq로 제거.
+import { createConnDiagnoser, type ConnDiagnosis } from './connectionDiagnosis'
 import { parsePresenceSession, parsePresenceSnapshot } from './attention'
 import { createClientErrorReporter } from './errors'
 import { reconnectAfterRefresh } from './sessionRefresh'
@@ -28,6 +29,7 @@ export function openStream(
   onCaughtUp: (info: CaughtUpInfo) => void, // 초기 백로그 replay 완료 표지(named 이벤트 'caught_up') — 로딩 해제·하단 점프 트리거
   onBacklogInfo: (info: { oldestSeq: number; hasOlder: boolean }) => void, // 초기 replay 꼬리 절단 정보 — 무한스크롤 페이징 상태 세팅
   onQueue: (queue: QueueState) => void, // 대기 메시지가 바뀔 때마다 오는 전체 목록(처음 것은 caught_up에 실린다)
+  onDiagnosis?: (d: ConnDiagnosis | null) => void, // 주면 끊길 때마다 원인을 관측해 알린다(첫 칸 통로만)
 ): StreamHandle {
   let handle: SseHandle | null = null
   let closed = false
@@ -36,6 +38,7 @@ export function openStream(
   let everConnected = false
   let lastRecv = Date.now()
   const bump = () => (lastRecv = Date.now())
+  const diagnoser = onDiagnosis ? createConnDiagnoser(onDiagnosis) : null
   // 손상 프레임은 버리고 스트림을 계속한다. 기능 축소이므로 warning이며, 연속 실패는 첫 건만 남긴다.
   const frameFailure = createClientErrorReporter({ component: 'stream', operation: 'web.stream.frame', session_id: sessionId, severity: 'warning' })
 
@@ -50,6 +53,7 @@ export function openStream(
         backoff = 600
         everConnected = true
         bump()
+        diagnoser?.cancel()
         onConn('connected')
       },
       onMessage: (data) => {
@@ -80,6 +84,7 @@ export function openStream(
         handle = null
         if (closed) return
         onConn(navigator.onLine ? 'reconnecting' : 'offline')
+        diagnoser?.check()
         // 15분 액세스 쿠키가 만료됐을 수 있어 재연결 전에 갱신을 기다린다(공유 요청이라 폭주하지 않는다).
         cancelTimer = reconnectAfterRefresh(backoff, connect)
         backoff = Math.min(Math.round(backoff * 1.8), 10000)
@@ -94,6 +99,7 @@ export function openStream(
     cancelTimer?.()
     backoff = 600
     connect()
+    diagnoser?.check() // 응답 없이 멈춘 연결은 오류가 오지 않는다
   }
 
   const watchdog = setInterval(() => {
@@ -105,8 +111,15 @@ export function openStream(
     if (document.visibilityState !== 'visible') return
     if (Date.now() - lastRecv > STALE_MS) reconnectNow()
   }
-  const onOnline = () => reconnectNow()
-  const onOffline = () => onConn('offline')
+  const onOnline = () => {
+    diagnoser?.cancel()
+    onDiagnosis?.(null) // 오프라인 판정은 지우고 다시 확인한다
+    reconnectNow()
+  }
+  const onOffline = () => {
+    onConn('offline')
+    diagnoser?.check()
+  }
 
   connect()
   document.addEventListener('visibilitychange', onVisible)
@@ -116,6 +129,7 @@ export function openStream(
   return {
     close() {
       closed = true
+      diagnoser?.cancel()
       clearInterval(watchdog)
       cancelTimer?.()
       handle?.close()

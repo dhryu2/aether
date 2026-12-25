@@ -27,6 +27,7 @@ import { onContextMenuFor, menuOf, copyItem } from './contextMenuFor'
 import { WaitAge } from './WaitAge'
 import { C, MS, R, alpha } from '../design/tokens'
 import { HomeGlass } from './shell/HomeHead'
+import { ServerSwitchButton } from './ServerSwitchButton'
 import { HOME_HEAD_H } from './shell/homeLayout'
 import { useScrollCollapse } from './shell/useScrollCollapse'
 
@@ -610,6 +611,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
             >
               <FolderGit2 size={20} aria-hidden style={{ color: s.brainOpen ? C.tint : C.label2 }} />
             </button>
+            <ServerSwitchButton size={36} iconSize={18} />
             <IconButton
               type="button"
               label={t('nav.topbar.settings')}
@@ -913,6 +915,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           <span className="truncate">{t('nav.topbar.brain')}</span>
         </button>
         <span style={{ flex: 1 }} />
+        <ServerSwitchButton size={36} iconSize={19} />
         <IconButton
           type="button"
           label={t('nav.topbar.settings')}

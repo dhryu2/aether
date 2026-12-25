@@ -110,6 +110,10 @@ export const nav: Dict = {
   'nav.outline.edits': { ko: '파일 {n}', en: '{n} files' },
   'nav.outline.error': { ko: '오류', en: 'Error' },
   'nav.conflict.banner': { ko: '같은 파일 수정 감지: {path} ({other})', en: 'Same file edited: {path} ({other})' },
+  'nav.conflict.copyConflict': { ko: '반영하면 충돌해요: {path} ({other})', en: 'Applying will conflict: {path} ({other})' },
+  'nav.conflict.copyOverlap': { ko: '다른 복사본도 같은 파일을 고쳤어요: {path} ({other})', en: 'Another copy edited the same file: {path} ({other})' },
+  'nav.conflict.applyFirst': { ko: '「{name}」부터 반영하는 게 좋아요', en: 'Apply "{name}" first' },
+  'nav.conflict.applyThisFirst': { ko: '이 세션부터 반영하는 게 좋아요', en: 'Apply this session first' },
   'nav.conflict.more': { ko: '외 {n}개', en: '+{n} more' },
   'nav.conflict.openOther': { ko: '옆에 열기', en: 'Open beside' },
   'nav.sidebar.loading': { ko: '불러오는 중…', en: 'Loading…' },
@@ -191,6 +195,8 @@ export const nav: Dict = {
   'nav.topbar.findInSessionTitle': { ko: '이 세션에서 찾기 ({mod}+F)', en: 'Find in this session ({mod}+F)' },
   'nav.topbar.export': { ko: '대화 다운로드', en: 'Download conversation' },
   'nav.topbar.settings': { ko: '설정', en: 'Settings' },
+  'nav.servers.switch': { ko: '다른 서버로 이동', en: 'Go to another server' },
+  'nav.servers.current': { ko: '지금 접속 중', en: 'Connected now' },
 
   // 사용량 칩
   'nav.usage.loadingTitle': { ko: '컨텍스트 사용률 불러오는 중', en: 'Loading context usage' },
@@ -223,6 +229,20 @@ export const nav: Dict = {
   'nav.conn.connecting': { ko: '연결 중', en: 'Connecting' },
   'nav.conn.reconnecting': { ko: '재연결 중', en: 'Reconnecting' },
   'nav.conn.offline': { ko: '오프라인', en: 'Offline' },
+  'nav.conn.diag.offline': { ko: '기기가 인터넷에 연결돼 있지 않아요', en: 'This device is not connected to the internet' },
+  'nav.conn.diag.auth_expired': { ko: '로그인이 만료돼 다시 인증이 필요해요', en: 'Your sign-in expired. Please sign in again' },
+  'nav.conn.diag.server_error': { ko: 'Aether 서버에서 오류가 났어요', en: 'The Aether server returned an error' },
+  'nav.conn.diag.server_unreachable': {
+    ko: '인터넷은 연결돼 있지만 서버에 닿지 않아요. 컴퓨터 잠자기, 서버 중단, 또는 Tailscale·VPN 연결을 확인해 주세요',
+    en: 'You are online, but the server cannot be reached. Check whether the computer is asleep, the server has stopped, or your Tailscale/VPN connection',
+  },
+  'nav.conn.short.offline': { ko: '오프라인', en: 'Offline' },
+  'nav.conn.short.auth_expired': { ko: '로그인 만료', en: 'Signed out' },
+  'nav.conn.short.server_error': { ko: '서버 오류', en: 'Server error' },
+  'nav.conn.short.server_unreachable': { ko: '서버 무응답', en: 'No response' },
+  'nav.conn.detail.status': { ko: '인터넷 연결됨 · 응답 코드 {code}', en: 'Internet connected · response code {code}' },
+  'nav.conn.detail.noResponse': { ko: '인터넷 연결됨 · 응답 없음', en: 'Internet connected · no response' },
+  'nav.conn.detail.offline': { ko: '인터넷 연결 안 됨', en: 'No internet connection' },
 
   // 빈 세션 히어로
   'nav.emptyHero.title': { ko: '{name} 시작', en: 'Start {name}' },

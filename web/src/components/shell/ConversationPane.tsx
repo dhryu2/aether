@@ -1,8 +1,8 @@
 // 대화 칸 하나. 채널 화면(원탁·루틴·게시판)은 걷어냈다. 항상 대화 스트림 하나다.
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
-import { Archive, ChevronLeft, FileWarning, FolderGit2, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
+import { Archive, ChevronLeft, FileWarning, FolderGit2, Info, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
 import { actions, providerName, showProviderTag, useStore } from '../../lib/store'
-import { visibleFileConflicts } from '../../lib/fileConflicts'
+import { visibleFileConflicts, visibleWorktreeConflicts } from '../../lib/fileConflicts'
 import { focusedSessionId, hiddenPaneIds, otherWaitingPanes, visibleCapacity, visibleSessionIds, type PanePlace } from '../../lib/splitPane'
 import { inboxRows } from '../../lib/activityInbox'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
@@ -64,6 +64,13 @@ export function ConversationPane({
   const sessionConflicts = visibleFileConflicts(exec, s.fileConflicts, s.dismissedFileConflicts)
   const firstConflict = sessionConflicts[0]
   const conflictOther = firstConflict?.sessions.find((x) => x.id !== exec)
+  const copyConflicts = visibleWorktreeConflicts(exec, s.worktreeConflicts, s.dismissedFileConflicts)
+  const firstCopy = copyConflicts[0]
+  const copyOther = firstCopy?.sessions.find((x) => x.id !== exec)
+  const openOther = (id: string) => {
+    if (s.isNarrow) actions.selectSession(`dm:${id}`)
+    else actions.openBeside(`dm:${id}`)
+  }
   const sess = room?.sourceSessionId ? s.sessions.find((x) => x.id === room.sourceSessionId) : undefined
   // 상단 제목 섬에 있던 서비스·폴더는 제목에 마우스를 올리면 보인다.
   const headTitle = [title, sess && showProviderTag(s) ? providerName(s, sess.provider) : '', sess?.cwd ?? room?.cwd ?? ''].filter(Boolean).join(' · ')
@@ -314,62 +321,30 @@ export function ConversationPane({
         </div>
       ))}
       {firstConflict && conflictOther && (
-        <div
-          data-file-conflict=""
-          className="flex items-center"
-          style={{
-            flexShrink: 0,
-            gap: 8,
-            padding: '6px 12px',
-            background: C.attnSoft,
-            borderBottom: `0.5px solid ${C.attnBorder}`,
-            fontSize: 12,
-            color: C.attn,
-          }}
-        >
-          <FileWarning size={14} style={{ flexShrink: 0 }} aria-hidden />
-          <span className="truncate" style={{ flex: 1, minWidth: 0 }}>
-            {t('nav.conflict.banner', { path: firstConflict.path, other: conflictOther.title || t('nav.session.untitled') })}
-            {sessionConflicts.length > 1 ? ` ${t('nav.conflict.more', { n: sessionConflicts.length - 1 })}` : ''}
-          </span>
-          <button
-            type="button"
-            className="press"
-            onClick={() => {
-              const otherRoom = `dm:${conflictOther.id}`
-              if (s.isNarrow) actions.selectSession(otherRoom)
-              else actions.openBeside(otherRoom)
-            }}
-            style={{
-              flexShrink: 0,
-              height: 24,
-              padding: '0 8px',
-              border: `0.5px solid ${C.attnBorder}`,
-              borderRadius: R.full,
-              background: C.cell,
-              color: C.attn,
-              fontSize: 11.5,
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            {t('nav.conflict.openOther')}
-          </button>
-          <IconButton
-            type="button"
-            data-file-conflict-close=""
-            label={t('common.close')}
-            title={t('common.close')}
-            onClick={() => exec && actions.dismissFileConflicts(exec, sessionConflicts)}
-            size={24}
-            color={C.attn}
-            lift={false}
-            className="press icon-ghost hit-44"
-            style={{ '--hit-w': '32px' } as CSSProperties}
-          >
-            <X size={14} />
-          </IconButton>
-        </div>
+        <ConflictBanner
+          mark="file"
+          warn
+          text={`${t('nav.conflict.banner', { path: firstConflict.path, other: conflictOther.title || t('nav.session.untitled') })}${sessionConflicts.length > 1 ? ` ${t('nav.conflict.more', { n: sessionConflicts.length - 1 })}` : ''}`}
+          onOpen={() => openOther(conflictOther.id)}
+          onClose={() => exec && actions.dismissFileConflicts(exec, sessionConflicts)}
+        />
+      )}
+      {firstCopy && copyOther && (
+        <ConflictBanner
+          mark="worktree"
+          warn={firstCopy.conflict}
+          wrap
+          text={[
+            t(firstCopy.conflict ? 'nav.conflict.copyConflict' : 'nav.conflict.copyOverlap', { path: firstCopy.path, other: copyOther.title || t('nav.session.untitled') }),
+            copyConflicts.length > 1 ? t('nav.conflict.more', { n: copyConflicts.length - 1 }) : '',
+            '·',
+            firstCopy.suggestedFirstSessionId === exec
+              ? t('nav.conflict.applyThisFirst')
+              : t('nav.conflict.applyFirst', { name: firstCopy.sessions.find((x) => x.id === firstCopy.suggestedFirstSessionId)?.title || t('nav.session.untitled') }),
+          ].filter(Boolean).join(' ')}
+          onOpen={() => openOther(copyOther.id)}
+          onClose={() => exec && actions.dismissWorktreeConflicts(exec, copyConflicts)}
+        />
       )}
       {exec && !room?.terminal && <Stream key={exec} sessionId={exec} />}
       {exec && room?.terminal === 'running' && <TerminalSlot key={exec} sessionId={exec} />}
@@ -409,5 +384,66 @@ export function ConversationPane({
         <Composer key={`composer-${sessionId}`} sessionId={sessionId} />
       )}
     </section>
+  )
+}
+
+/** 대화 상단의 충돌 안내 한 줄. warn이 아니면 정보 색이다. wrap은 긴 글을 자르지 않고 줄을 바꾼다. */
+function ConflictBanner({ mark, warn, wrap, text, onOpen, onClose }: { mark: 'file' | 'worktree'; warn: boolean; wrap?: boolean; text: string; onOpen: () => void; onClose: () => void }) {
+  const t = useT()
+  const ink = warn ? C.attn : C.tint
+  const border = warn ? C.attnBorder : C.tintBorder
+  const Icon = warn ? FileWarning : Info
+  return (
+    <div
+      {...{ [`data-${mark}-conflict`]: '' }}
+      className="flex items-center"
+      style={{
+        flexShrink: 0,
+        gap: 8,
+        padding: '6px 12px',
+        background: warn ? C.attnSoft : C.tintSoft,
+        borderBottom: `0.5px solid ${border}`,
+        fontSize: 12,
+        color: ink,
+      }}
+    >
+      <Icon size={14} style={{ flexShrink: 0 }} aria-hidden />
+      <span className={wrap ? undefined : 'truncate'} style={{ flex: 1, minWidth: 0, overflowWrap: wrap ? 'anywhere' : undefined }}>
+        {text}
+      </span>
+      <button
+        type="button"
+        className="press hit-44"
+        onClick={onOpen}
+        style={{
+          flexShrink: 0,
+          height: 24,
+          padding: '0 8px',
+          border: `0.5px solid ${border}`,
+          borderRadius: R.full,
+          background: C.cell,
+          color: ink,
+          fontSize: 11.5,
+          fontWeight: 600,
+          cursor: 'pointer',
+        }}
+      >
+        {t('nav.conflict.openOther')}
+      </button>
+      <IconButton
+        type="button"
+        {...{ [`data-${mark}-conflict-close`]: '' }}
+        label={t('common.close')}
+        title={t('common.close')}
+        onClick={onClose}
+        size={24}
+        color={ink}
+        lift={false}
+        className="press icon-ghost hit-44"
+        style={{ '--hit-w': '32px' } as CSSProperties}
+      >
+        <X size={14} />
+      </IconButton>
+    </div>
   )
 }

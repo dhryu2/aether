@@ -1,6 +1,7 @@
 /**
  * 작업 검토함 라우트(인증 게이트 뒤).
  *   GET  /api/review               끝난 세션 중 검토할 것이 있는 목록(기록만 읽고 git은 부르지 않는다)
+ *   GET  /api/review/conflicts     최근 세션들의 같은 파일 수정 경고와 작업 복사본 간 충돌 예보
  *   GET  /api/review/recap?project=  같은 프로젝트(폴더)의 최근 세션 5개 요약(새 세션 빈 화면용)
  *   GET  /api/review/trace?session=&path=  그 파일을 고친 같은 프로젝트의 세션 기록(최신이 위)
  *   GET  /api/review/:id/turn?seq=[&leftovers=1]  턴 영수증. seq는 턴을 연 사용자 말의 순번이고, 없으면 가장 최근에 끝난 턴
@@ -21,6 +22,7 @@ import type { FileConflictsResponse, FileTraceEntry, FileTraceResponse, ProjectR
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { folderFileDiffAsync, folderGrepAsync, folderHeadCommit, folderReviewStateAsync, folderUncommittedChanges, isGitRepo, isolatedWorkspaceExists, type FolderReviewState } from "../sessions/isolatedWorkspace";
+import { sharedWorktreeConflicts } from "../sessions/worktreeConflicts";
 import { lastSeqFromDisk, readEventsPage } from "../sessions/persistence";
 import { isHiddenSeq } from "../sessions/rewind";
 import { sessionManager } from "../sessions/SessionManager";
@@ -171,6 +173,15 @@ reviewRouter.get("/conflicts", async (_req: Request, res: Response) => {
       await new Promise((r) => setImmediate(r));
     }
     const body: FileConflictsResponse = { conflicts: detectFileConflicts(records) };
+    try {
+      // 검토를 끝내 변경 목록이 비어도 복사본의 파일은 남으므로 candidates에서 바로 고른다.
+      body.worktreeConflicts = await sharedWorktreeConflicts(() => candidates.flatMap((s) =>
+        s.workspaceSource && path.resolve(s.cwd) !== path.resolve(s.workspaceSource)
+          ? [{ id: s.id, title: s.displayName, provider: s.provider, cwd: s.cwd, workspaceSource: s.workspaceSource, attention: s.attention, lastActivityAt: s.lastActivityAt ?? s.createdAt }]
+          : []));
+    } catch (error) {
+      void reportResponseError(res, error, { component: "routes", operation: "review.conflicts" });
+    }
     res.json(body);
   } catch (error) {
     void reportResponseError(res, error, { component: "routes", operation: "review.conflicts" });

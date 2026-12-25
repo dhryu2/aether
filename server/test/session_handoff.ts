@@ -80,7 +80,7 @@ console.log("\n=== 브리프 규칙 문자열 불변 ===");
   // 질문지 형식 안내를 상수로 뽑아도 브리프 규칙은 글자 하나 달라지면 안 된다(뽑기 전 지문).
   const { createHash } = await import("node:crypto");
   const { briefRules } = await import("../agent-brief/rules");
-  const want = { ko: "b49c43670ed980fd1c737a673f6a6db615ce9948", en: "d3ee8dcfdfcea32dc8a7d7d0261c983aeeb53115" };
+  const want = { ko: "7f1b2d08f07f04c6e6903caa860520511e6c73d1", en: "a8ecfafe9695e1adb267f50c151d7a04232112c2" };
   for (const l of ["ko", "en"] as const) {
     setLocale(l);
     eq(`${l}: briefRules 지문`, createHash("sha1").update(briefRules()).digest("hex"), want[l]);

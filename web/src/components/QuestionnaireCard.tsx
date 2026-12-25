@@ -4,7 +4,7 @@
 //   보낸 뒤나 채팅으로 이어간 뒤에는 모든 줄이 접힌 읽기 전용이다.
 //   바깥 면은 `stream/ActionCard`, 선택지 묶음은 지금 `QuestionCard`의 `choice-group`·`choice-row`·`Mark`를 같이 쓴다.
 import { useEffect, useRef, useState, type Ref, type TextareaHTMLAttributes } from 'react'
-import { ChevronDown, ClipboardList } from 'lucide-react'
+import { Check, ChevronDown, ClipboardList, TriangleAlert } from 'lucide-react'
 import type { QuestionnaireQuestion } from '../lib/types'
 import {
   answerMessageId,
@@ -13,6 +13,7 @@ import {
   clearAnswer,
   draftFromAnswer,
   initialDrafts,
+  isProblem,
   pickOption,
   setCustom,
   swallowEnter,
@@ -23,7 +24,7 @@ import {
 } from '../lib/questionnaire'
 import { actions, useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
-import { C } from '../design/tokens'
+import { C, R } from '../design/tokens'
 import { clearQnSnapshot, scrollToCardEl, setQnSnapshot, useReportQnFooter } from '../lib/questionnaireQuickBar'
 import { Button } from './ui'
 import { Mark } from './QuestionCard'
@@ -44,9 +45,10 @@ const TAG_KEY: Record<RowStatus, string> = {
   recommended: 'session.questionnaire.tagRecommended',
   changed: 'session.questionnaire.tagChanged',
   needed: 'session.questionnaire.tagNeeded',
+  checked: '', // 확인 항목은 고른 단추가 상태를 보여 주므로 표시를 붙이지 않는다.
 }
 // 글자가 뜻을 나르고 색은 거든다(색만으로 추천을 나타내지 않는다).
-const TAG_COLOR: Record<RowStatus, string> = { recommended: C.label2, changed: C.tint, needed: C.attn }
+const TAG_COLOR: Record<RowStatus, string> = { recommended: C.label2, changed: C.tint, needed: C.attn, checked: C.label2 }
 
 function EnterSwallowInput(props: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'rows'>) {
   return (
@@ -150,6 +152,60 @@ function Options({
   )
 }
 
+/** 확인 항목 — 접지 않고 「정상 / 이상」 두 단추를 늘 보인다. 「이상」일 때만 메모 칸이 열린다. */
+function CheckAnswer({ q, draft, narrow, onChange }: { q: QuestionnaireQuestion; draft: Draft; narrow: boolean; onChange: (d: Draft) => void }) {
+  const t = useT()
+  return (
+    <div className="flex flex-col" style={{ gap: 8, paddingBottom: 12 }}>
+      <div role="group" aria-label={q.text} className="flex" style={{ gap: 8 }}>
+        {(q.options ?? []).map((o, i) => {
+          const on = draft.chosen[0] === o.label
+          const Icon = i === 0 ? Check : TriangleAlert
+          const color = i === 0 ? C.ok : C.attn
+          return (
+            <Button
+              key={o.label}
+              tone="gray"
+              grow
+              height={narrow ? 48 : 44}
+              fontSize={15}
+              aria-pressed={on}
+              onClick={() => onChange(pickOption(q, draft, o.label))}
+              style={{
+                flexBasis: 0,
+                border: `2px solid ${on ? color : 'transparent'}`,
+                ...(on && { background: i === 0 ? C.okSoft : C.attnSoft, color, fontWeight: 700 }),
+              }}
+            >
+              <Icon size={16} aria-hidden />
+              {o.label}
+            </Button>
+          )
+        })}
+      </div>
+      {isProblem(q, draft) && (
+        <label className="flex flex-col" style={{ gap: 4 }}>
+          <span style={{ fontSize: 13, color: C.label2 }}>{t('session.questionnaire.memo')}</span>
+          <EnterSwallowInput
+            value={draft.note}
+            onChange={(e) => onChange({ ...draft, note: e.target.value })}
+            style={{
+              width: '100%',
+              minHeight: narrow ? 48 : 44,
+              padding: '10px 12px',
+              border: `1px solid ${C.sep}`,
+              borderRadius: R.field,
+              background: 'transparent',
+              fontSize: 15,
+              color: C.label,
+            }}
+          />
+        </label>
+      )}
+    </div>
+  )
+}
+
 export function QuestionnaireCard({
   sessionId,
   id,
@@ -233,15 +289,19 @@ export function QuestionnaireCard({
     else setFailed(true)
   }
 
+  // 확인 항목의 결과는 모두 답한 뒤에만 말한다. 확인 항목이 있으면 「추천대로」 글은 쓰지 않는다.
   const statusText =
-    view.changed === 0 && view.unanswered === 0
-      ? t('session.questionnaire.allRecommended')
-      : [
-          view.changed > 0 ? t('session.questionnaire.changedCount', { n: view.changed }) : '',
-          view.unanswered > 0 ? t('session.questionnaire.unansweredCount', { n: view.unanswered }) : '',
-        ]
-          .filter(Boolean)
-          .join(' · ')
+    [
+      view.changed > 0 ? t('session.questionnaire.changedCount', { n: view.changed }) : '',
+      view.unanswered > 0 ? t('session.questionnaire.unansweredCount', { n: view.unanswered }) : '',
+      view.checks > 0 && view.unanswered === 0
+        ? view.problems > 0
+          ? t('session.questionnaire.problemCount', { n: view.problems })
+          : t('session.questionnaire.allOk')
+        : '',
+    ]
+      .filter(Boolean)
+      .join(' · ') || t('session.questionnaire.allRecommended')
 
   // 퀵바가 누르는 보내기는 늘 최신 답을 보내야 하므로 렌더마다 최신 submit을 ref에 담고 안정된 함수로 넘긴다.
   const submitRef = useRef(submit)
@@ -264,7 +324,7 @@ export function QuestionnaireCard({
   return (
     <ActionCard pending={!readOnly} result="answer">
       <ActionCardHeader pending={!readOnly} icon={<ClipboardList size={16} />}>
-        <ActionCardTitle title={t('session.questionnaire.title', { n: view.total })} />
+        <ActionCardTitle title={t(view.checks === view.total ? 'session.questionnaire.checkTitle' : 'session.questionnaire.title', { n: view.total })} />
         {!hideAnswers && (
           <span style={{ fontSize: 13, color: C.label2, flexShrink: 0 }}>
             {t('session.questionnaire.progress', { done: view.answered, total: view.total })}
@@ -276,8 +336,12 @@ export function QuestionnaireCard({
         {view.rows.map((row, i) => {
           const open = !readOnly && expanded === row.q.id
           const panelId = `qn-${id}-${row.q.id}`
-          const answerText = hideAnswers ? '' : row.shown || t('session.questionnaire.skipped')
-          const showTag = !hideAnswers && !(readOnly && row.status === 'needed')
+          const check = row.q.kind === 'check'
+          // 읽기 전용 확인 줄은 「이상」의 메모까지 보인다.
+          const memo = isProblem(row.q, row.draft) ? row.draft.note.trim() : ''
+          const shownText = memo ? `${row.shown} · ${t('session.questionnaire.memo')}: ${memo}` : row.shown
+          const answerText = hideAnswers ? '' : shownText || t('session.questionnaire.skipped')
+          const showTag = !hideAnswers && row.status !== 'checked' && !(readOnly && row.status === 'needed')
           const head = (
             <>
               <span aria-hidden style={{ width: 22, flexShrink: 0, fontSize: 13.5, fontWeight: 600, color: C.label3, marginTop: 1 }}>
@@ -290,7 +354,7 @@ export function QuestionnaireCard({
                 {!hideAnswers && (
                   <span style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 8, marginTop: 2 }}>
                     {/* 펼친 동안은 아래 입력란이 답을 보여 주므로 같은 글을 위에 또 그리지 않는다(길어지면 입력란이 밀려 내려간다). */}
-                    {!open && (row.status !== 'needed' || readOnly) && (
+                    {!open && (readOnly || (!check && row.status !== 'needed')) && (
                       <span style={{ fontSize: 14, color: row.status === 'needed' ? C.label3 : C.label2, overflowWrap: 'anywhere' }}>{answerText}</span>
                     )}
                     {showTag && (
@@ -304,7 +368,7 @@ export function QuestionnaireCard({
           const headStyle = { gap: 12, alignItems: 'flex-start', minHeight: narrow ? 48 : 44, padding: '10px 0' } as const
           return (
             <div key={row.q.id} style={i > 0 ? { borderTop: `0.5px solid ${C.sepSoft}` } : undefined}>
-              {readOnly ? (
+              {readOnly || check ? (
                 <div className="flex w-full" style={headStyle}>
                   {head}
                 </div>
@@ -326,6 +390,9 @@ export function QuestionnaireCard({
                     style={{ flexShrink: 0, marginTop: 2, color: C.label3 }}
                   />
                 </button>
+              )}
+              {check && !readOnly && (
+                <CheckAnswer q={row.q} draft={drafts[row.q.id] ?? NO_DRAFT} narrow={narrow} onChange={(next) => change(row.q.id, next)} />
               )}
               {open && (
                 <div id={panelId} className="flex flex-col" style={{ gap: 8, paddingBottom: 12 }}>
@@ -362,7 +429,11 @@ export function QuestionnaireCard({
       </div>
 
       {canRecord && state.status === 'answered' && (
-        <DecisionNoteButton sessionId={sessionId} items={view.rows.flatMap((r) => (r.shown ? [{ question: r.q.text, answer: r.shown }] : []))} />
+        <DecisionNoteButton sessionId={sessionId} items={view.rows.flatMap((r) => {
+          if (!r.shown) return []
+          const memo = isProblem(r.q, r.draft) ? r.draft.note.trim() : ''
+          return [{ question: r.q.text, answer: memo ? `${r.shown} (${t('session.questionnaire.memo')}: ${memo})` : r.shown }]
+        })} />
       )}
       {readOnly ? (
         <ActionCardFooter color={hideAnswers ? C.label3 : C.tint}>

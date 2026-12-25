@@ -530,7 +530,7 @@ export type AetherQuestion = {
 export type QuestionnaireQuestion = {
   id: string;
   text: string;
-  kind: "single" | "multi" | "text";
+  kind: "single" | "multi" | "text" | "check";
   options?: { label: string; description?: string }[];
   recommended?: string | string[];
 };
@@ -673,6 +673,18 @@ export type ServerInfoResponse = {
   termsUrl: string;
   /** 작업 폴더 허용 루트. 설정했을 때만 있다(없으면 제한 없음). */
   allowedRoots?: string[];
+};
+
+/** 지금 설정에서 계산한 외부 연결 현황(GET /api/system/network-policy). 주소·토픽·토큰 값은 싣지 않는다. */
+export type NetworkPolicyResponse = {
+  telemetry: false;
+  updateCheck: { enabled: boolean; host?: string };
+  webPush: { enabled: boolean };
+  externalNotify: { webhook: boolean; ntfy: boolean; includeBody: boolean };
+  /** unknown이면 상태를 확인하지 못한 것이다(이때 tailscale은 false). */
+  remoteAccess: { tailscale: boolean; unknown?: true };
+  /** 등록된 AI 서비스의 표시 이름. */
+  providers: string[];
 };
 
 /** 새 버전 확인 결과(GET /api/system/update). enabled=false면 나머지는 비어 있다. */

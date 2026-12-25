@@ -4,6 +4,8 @@
 //   한 번 드러난 뒤에는 덮개가 걷히는 동안에도 남긴다. 걷히기 시작한 뒤에야 700ms가 차는 경우는 끝내 안 띄운다.
 import { useState } from 'react'
 import { useT } from '../../lib/i18n'
+import { connDetail } from '../../lib/connectionDiagnosis'
+import { useStoreSelector } from '../../lib/store'
 import { useDelayedFlag } from '../../lib/hooks'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
@@ -20,6 +22,8 @@ export function LoadMask({ reconnecting, closing }: { reconnecting: boolean; clo
   const [kept, setKept] = useState(false)
   if (reveal && !kept) setKept(true)
   const showMark = kept && (reveal || !!closing)
+  const observed = useStoreSelector((s) => s.connDiagnosis)
+  const diag = reconnecting ? observed : null
 
   return (
     <div
@@ -36,8 +40,9 @@ export function LoadMask({ reconnecting, closing }: { reconnecting: boolean; clo
         WebkitBackdropFilter: 'blur(8px)',
         pointerEvents: closing ? 'none' : undefined,
       }}
-      aria-busy="true"
-      aria-label={reconnecting ? t('nav.app.loadMask.reconnectingLabel') : t('nav.app.loadMask.loadingLabel')}
+      // 판정 글이 있으면 바깥 이름·busy가 안쪽 알림을 가리지 않게 뺀다.
+      aria-busy={diag ? undefined : 'true'}
+      aria-label={diag ? undefined : reconnecting ? t('nav.app.loadMask.reconnectingLabel') : t('nav.app.loadMask.loadingLabel')}
     >
       {showMark ? (
         // 감싼 상자가 등장 동작을 맡는다 — 마스코트 자신은 기울임에 transform을 쓰므로 둘을 겹치면 서로 덮어쓴다.
@@ -47,8 +52,21 @@ export function LoadMask({ reconnecting, closing }: { reconnecting: boolean; clo
       ) : (
         <div style={{ width: MASCOT_W, height: MASCOT_H }} aria-hidden />
       )}
-      <div style={{ fontSize: 13.5, color: C.label2 }}>
-        {reconnecting ? t('nav.app.loadMask.reconnectingText') : t('nav.app.loadMask.loadingText')}
+      <div style={{ width: '100%', textAlign: 'center' }}>
+        <div style={{ fontSize: 13.5, color: C.label2 }}>
+          {reconnecting ? t('nav.app.loadMask.reconnectingText') : t('nav.app.loadMask.loadingText')}
+        </div>
+        {/* 알림 영역은 먼저 있어야 나중에 채운 글이 읽힌다. */}
+        {reconnecting && (
+          <div role="status" style={{ maxWidth: 368, margin: '0 auto', padding: '0 24px' }}>
+            {diag && (
+              <>
+                <p style={{ fontSize: 15, color: C.label, margin: '12px 0 4px', lineHeight: 1.45, wordBreak: 'keep-all', overflowWrap: 'anywhere' }}>{t(`nav.conn.diag.${diag.kind}`)}</p>
+                <p style={{ fontSize: 13, color: C.label2, margin: 0 }}>{connDetail(t, diag)}</p>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )

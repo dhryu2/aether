@@ -46,7 +46,8 @@ export function clearReauth(tokenId?: string): void {
 /** 고위험 경로 앞에 둔다. password 모드에서 유효한 승인이 없으면 403 reauth_required. 인증 게이트 뒤에서만 쓴다. */
 export const requireReauth: RequestHandler = (req, res, next) => {
   if (!reauthRequired() || reauthExpiresAt(req.auth?.tokenId) !== undefined) return next();
-  res.status(403).json({ error: st("routes.auth.reauthRequired"), code: "reauth_required" });
+  // HEAD 응답은 본문이 없어 화면이 이유를 헤더로 읽는다.
+  res.set("X-Aether-Code", "reauth_required").status(403).json({ error: st("routes.auth.reauthRequired"), code: "reauth_required" });
 };
 
 /** 스위치가 꺼져 있으면 이 맥 안 루프백 직접 연결이 아닌 요청을 403 remote_disabled로 막는다. */

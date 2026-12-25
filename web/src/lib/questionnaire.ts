@@ -179,7 +179,7 @@ export function questionnaireView(items: readonly ConvoItem[]): QuestionnaireVie
 /** 질문 하나에 대한 지금 답. 고른 선택지, 직접 쓴 글, 덧붙일 말. */
 export type Draft = { chosen: string[]; custom: string; note: string }
 export type Drafts = Record<string, Draft>
-export type RowStatus = 'recommended' | 'changed' | 'needed'
+export type RowStatus = 'recommended' | 'changed' | 'needed' | 'checked'
 
 /** 처음 상태 — 추천을 미리 고른다. 추천이 없으면 비워 둔다(「답 필요」). */
 export function initialDrafts(questions: readonly QuestionnaireQuestion[]): Drafts {
@@ -219,7 +219,13 @@ export function matchesRecommendation(q: QuestionnaireQuestion, draft: Draft): b
 
 export function rowStatus(q: QuestionnaireQuestion, draft: Draft): RowStatus {
   if (!hasAnswer(draft)) return 'needed'
+  if (q.kind === 'check') return 'checked'
   return matchesRecommendation(q, draft) ? 'recommended' : 'changed'
+}
+
+/** 확인 항목에서 「이상」을 골랐는가. 선택지 순서가 뜻이다(첫째 정상, 둘째 이상). */
+export function isProblem(q: QuestionnaireQuestion, draft: Draft): boolean {
+  return q.kind === 'check' && draft.chosen.length > 0 && draft.chosen[0] === q.options?.[1]?.label
 }
 
 /** 접힌 줄에 보일 지금 답. */
@@ -232,7 +238,10 @@ export type CardView = {
   answered: number
   changed: number
   unanswered: number
-  /** 바꾼 것이나 답 안 한 것이 하나라도 있으면 「이대로 보내기」, 아니면 「보내기」. */
+  /** 확인 항목 수와 그중 「이상」 수. */
+  checks: number
+  problems: number
+  /** 확인 항목이 있거나, 바꾼 것이나 답 안 한 것이 하나라도 있으면 「이대로 보내기」, 아니면 「보내기」. */
   asIs: boolean
   rows: { q: QuestionnaireQuestion; draft: Draft; status: RowStatus; shown: string }[]
 }
@@ -244,7 +253,10 @@ export function cardView(questions: readonly QuestionnaireQuestion[], drafts: Dr
   })
   const changed = rows.filter((r) => r.status === 'changed').length
   const unanswered = rows.filter((r) => r.status === 'needed').length
-  return { total: rows.length, answered: rows.length - unanswered, changed, unanswered, asIs: changed > 0 || unanswered > 0, rows }
+  const checks = rows.filter((r) => r.q.kind === 'check').length
+  const problems = rows.filter((r) => isProblem(r.q, r.draft)).length
+  const asIs = checks > 0 || changed > 0 || unanswered > 0
+  return { total: rows.length, answered: rows.length - unanswered, changed, unanswered, checks, problems, asIs, rows }
 }
 
 // ── 답 고르기 ──
@@ -252,6 +264,8 @@ export function cardView(questions: readonly QuestionnaireQuestion[], drafts: Dr
 /** 선택지를 누른다. single은 하나만(직접 입력은 비운다), multi는 켜고 끈다(선택지 순서로 둔다). */
 export function pickOption(q: QuestionnaireQuestion, draft: Draft, label: string): Draft {
   if (q.kind === 'single') return { ...draft, chosen: [label], custom: '' }
+  // 확인 항목은 고른 단추를 다시 누르면 풀린다. 메모는 남긴다.
+  if (q.kind === 'check') return { ...draft, chosen: draft.chosen[0] === label ? [] : [label] }
   const on = draft.chosen.includes(label) ? draft.chosen.filter((x) => x !== label) : [...draft.chosen, label]
   const order = (q.options ?? []).map((o) => o.label)
   return { ...draft, chosen: [...on].sort((a, b) => order.indexOf(a) - order.indexOf(b)) }
@@ -279,10 +293,13 @@ export function buildAnswers(questions: readonly QuestionnaireQuestion[], drafts
       continue
     }
     const custom = d.custom.trim()
-    const note = d.note.trim()
+    // 「정상」으로 바꾼 확인 항목의 메모는 화면에만 남기고 보내지 않는다.
+    const note = q.kind === 'check' && !isProblem(q, d) ? '' : d.note.trim()
     const value: QuestionnaireAnswerValue = {}
     if (q.kind === 'text') {
       value.custom = custom
+    } else if (q.kind === 'check') {
+      value.chosen = [d.chosen[0]]
     } else if (q.kind === 'single') {
       if (custom) value.custom = custom
       else value.chosen = [d.chosen[0]]

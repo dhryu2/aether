@@ -30,7 +30,7 @@ import type {
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse, SessionDecisionsResponse, TurnFileDiffResponse, TurnReceiptResponse } from '@shared/brain'
 import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse, ProjectBranchesResponse, ProjectCheckoutBody, ProjectPushBody, ProjectPushResponse, ProjectPrResponse, ProjectPrCreateBody, ProjectPrCreateResponse, ProjectCiLogResponse, WorktreeSetup, WorktreeSetupResponse } from '@shared/project'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse } from '@shared/http'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, NetworkPolicyResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 import { requestReauth } from './reauth'
@@ -171,14 +171,15 @@ async function reqOnce<T>(url: string, init?: ReqInit): Promise<T> {
     err.status = res.status
     const retryAfter = Number(res.headers.get('Retry-After'))
     if (Number.isFinite(retryAfter) && retryAfter > 0) (err as Error & { retryAfter?: number }).retryAfter = retryAfter // 429일 때 다시 시도할 수 있는 초
-    if (typeof body?.code === 'string') err.code = body.code // 서버가 거절 사유를 코드로 줄 때(터미널 전환 등)
+    const code = body?.code ?? res.headers.get('X-Aether-Code') // HEAD는 본문이 없어 헤더로 온다
+    if (typeof code === 'string') err.code = code // 서버가 거절 사유를 코드로 줄 때(터미널 전환 등)
     if (typeof body?.expected === 'number') err.expected = body.expected // 입력 순번이 어긋났을 때 서버가 기대하는 순번
     reportApiResponseError(err, res)
     throw err
   }
   const resource = `${init?.method ?? 'GET'} ${url.split('?')[0]}`
   try {
-    const body = res.status === 204 ? (undefined as T) : ((await res.json()) as T)
+    const body = res.status === 204 || init?.method === 'HEAD' ? (undefined as T) : ((await res.json()) as T)
     decodeFailures.delete(resource)
     return body
   } catch (e) {
@@ -264,6 +265,9 @@ export const api = {
   setLocale: (locale: 'ko' | 'en') => req<{ ok: true }>('/api/locale', { method: 'POST', body: JSON.stringify({ locale }) }),
 
   systemInfo: () => req<ServerInfoResponse>('/api/system/info'),
+  networkPolicy: () => req<NetworkPolicyResponse>('/api/system/network-policy'),
+  /** 내려받기 전에 재확인만 받는다. 파일은 브라우저가 링크로 직접 받는다. */
+  checkExportAll: () => req<void>('/api/system/export-all', { method: 'HEAD' }),
   systemUpdate: () => req<UpdateStatusResponse>('/api/system/update'),
   remoteAccess: () => req<RemoteAccessResponse>('/api/system/remote-access'),
   enableRemoteAccess: () => req<RemoteAccessResponse>('/api/system/remote-access', { method: 'POST' }),

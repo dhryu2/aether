@@ -2,9 +2,12 @@
  * 파일 충돌 배너 닫기 상태(순수 함수) 시험.
  *   실행: npx tsx web/test/fileConflicts.test.ts
  */
-import type { FileConflict } from '../../shared/brain'
+import type { FileConflict, WorktreeConflict } from '../../shared/brain'
 import {
   addDismissedConflicts,
+  addDismissedWorktreeConflicts,
+  visibleWorktreeConflicts,
+  worktreeToken,
   conflictToken,
   parseDismissedConflicts,
   serializeDismissedConflicts,
@@ -72,6 +75,24 @@ function makeConflict(path: string, seqA: number, seqB: number): FileConflict {
   check('저장 상한 200개에서 최근 항목만 남긴다', loaded.length === 200 && loaded[0] === 'tok-50' && loaded[199] === 'tok-249', { len: loaded.length, first: loaded[0], last: loaded[199] })
   check('깨진 JSON은 빈 배열로 안전하게 읽는다', parseDismissedConflicts('{broken').length === 0)
   check('비문자열 항목은 걸러낸다', parseDismissedConflicts(JSON.stringify(['ok', 123, '', null])).join(',') === 'ok')
+}
+
+{
+  // 복사본 간 예보: 정렬, 닫기, 겹침에서 충돌로 바뀜, 같은 폴더 토큰과의 분리.
+  const make = (path: string, conflict: boolean): WorktreeConflict => ({
+    path,
+    workspaceSource: '/repo/alpha',
+    conflict,
+    sessions: makeConflict(path, 10, 5).sessions,
+    suggestedFirstSessionId: 'sess-b',
+  })
+  const all = [make('a.ts', false), make('b.ts', true)]
+  check('실제 충돌이 겹침보다 앞에 보인다', visibleWorktreeConflicts('sess-a', all, []).map((c) => c.path).join() === 'b.ts,a.ts')
+  check('관련 없는 세션과 세션 없음은 비어 있다', visibleWorktreeConflicts('sess-c', all, []).length === 0 && visibleWorktreeConflicts(undefined, all, []).length === 0)
+  const dismissed = addDismissedWorktreeConflicts([], 'sess-a', all)
+  check('닫으면 숨겨진다', visibleWorktreeConflicts('sess-a', all, dismissed).length === 0)
+  check('겹침이 충돌로 바뀌면 다시 보인다', visibleWorktreeConflicts('sess-a', [make('a.ts', true)], dismissed).length === 1)
+  check('같은 폴더 충돌 토큰과 섞이지 않는다', worktreeToken('sess-a', make('a.ts', false)) !== conflictToken('sess-a', { cwd: '/repo/alpha', path: 'a.ts', sessions: make('a.ts', false).sessions }))
 }
 
 console.log(`\n결과: ${pass} 통과, ${fail} 실패`)

@@ -706,9 +706,9 @@ function* changesSince(root: string, cwd: string, env: NodeJS.ProcessEnv, base: 
   return out;
 }
 
-/** merge가 있으면 원 폴더도 바꾼 파일이라 합쳐야 한다. merge.base는 갈라지기 전 상태다. blocked는 원 폴더가 무시하는 경로라 옮기지 않는 파일이다. undo는 반영했던 변경을 복사본에서 되돌린 것이라, 복사본을 버려도 잃는 내용이 없다. */
-type PlannedChange = { rel: string; undo: boolean; blocked?: boolean; now: FileState | null; merge?: { base: FileState | null; ours: FileState | null } };
-type ApplyPlan = { root: string; /** root 기준으로 연 폴더의 위치. 연 폴더가 저장소 맨 위면 "". */ prefix: string; env: NodeJS.ProcessEnv; todo: PlannedChange[]; memo: CopyMemo };
+/** merge가 있으면 원 폴더도 바꾼 파일이라 합쳐야 한다. merge.base는 갈라지기 전 상태다. blocked는 원 폴더가 무시하는 경로라 옮기지 않는 파일이다. undo는 반영했던 변경을 복사본에서 되돌린 것이라, 복사본을 버려도 잃는 내용이 없다. landed는 이 파일을 전에 한 번 반영했다는 뜻이다. */
+type PlannedChange = { rel: string; undo: boolean; landed?: boolean; blocked?: boolean; now: FileState | null; merge?: { base: FileState | null; ours: FileState | null } };
+type ApplyPlan = { root: string; /** root 기준으로 연 폴더의 위치. 연 폴더가 저장소 맨 위면 "". */ prefix: string; env: NodeJS.ProcessEnv; todo: PlannedChange[]; memo: CopyMemo; /** 복사본을 비교한 기준 커밋(커밋이 없으면 빈 트리). */ base: string };
 
 /** 복사본이 실제로 바꾼 것 중 원 폴더에 아직 없는 것만 고른다. 아무것도 쓰지 않는다. */
 function* planApply(cwd: string, workspaceSource: string): GitSteps<ApplyPlan> {
@@ -739,7 +739,7 @@ function* planApply(cwd: string, workspaceSource: string): GitSteps<ApplyPlan> {
   if (!hasBase) base = (yield* step({ args: ["hash-object", "-t", "tree", "--stdin"], cwd: workspaceSource, env: plain, input: "" })).text.trim(); // 커밋 없이 시작했으면 빈 트리와 비교한다
 
   const copy = yield* changesSince(cwd, cwd, yield* envSteps(cwd), base);
-  const plan: ApplyPlan = { root, prefix, env: plain, todo: [], memo: { created, applied: {} } };
+  const plan: ApplyPlan = { root, prefix, env: plain, todo: [], memo: { created, applied: {} }, base };
   const rels = [...new Set([...copy.keys(), ...Object.keys(applied)])];
   if (!rels.length) return plan;
   const env = plan.env = yield* envSteps(workspaceSource);
@@ -776,13 +776,78 @@ function* planApply(cwd: string, workspaceSource: string): GitSteps<ApplyPlan> {
     // 지난번에 반영한 내용이 원 폴더에 남아 있는가. 사용자가 버렸으면 반영하지 않은 것으로 보고 기준점부터 다시 비교한다.
     const had = !!last && !!landed && !!ours && (stateKey(ours.now) === landed || (yield* sourceHad(rel, landed)));
     if (mine) plan.memo.applied![rel] = had && stateKey(now) === last ? [last, landed] : [stateKey(now), stateKey(now)];
-    const change = { rel, undo: !mine, now };
+    const change = { rel, undo: !mine, landed: had, now };
     if (!ours) plan.todo.push(change);
     else if (sameState(ours.now, now) || (had && stateKey(now) === last)) continue;
     else if (had && stateKey(ours.now) === last) plan.todo.push(change);
     else if (mine || had) plan.todo.push({ ...change, merge: { base: had ? fromKey(last) : before, ours: ours.now } });
   }
   return plan;
+}
+
+/** 복사본 하나의 반영 전 변경. files의 키는 저장소 맨 위 기준 경로, now가 null이면 삭제, mtime은 삭제면 0이다. */
+export type CopyChanges = { cwd: string; base: string; /** 원 저장소 맨 위와 그곳의 보호 환경. 기준 내용을 꺼낼 때 쓴다. */ root: string; env: NodeJS.ProcessEnv; files: Map<string, { now: FileState | null; mtime: number; landed: boolean }> };
+
+/** 복사본이 바꿨고 원 폴더에 아직 없는 것. 아무것도 쓰지 않는다. 복사본이 사라졌거나 읽지 못하면 던진다. */
+export async function workspaceCopyChanges(cwd: string, workspaceSource: string): Promise<CopyChanges> {
+  // 연결이 끊긴 폴더에서 git을 돌리면 상위 저장소를 읽으므로 먼저 거른다.
+  if (!isolatedWorkspaceExists(cwd) || !isLinkedWorktree(cwd) || samePath(cwd, workspaceSource)) throw new Error("not a workspace copy");
+  const plan = await runStepsAsync(planApply(cwd, workspaceSource));
+  const files: CopyChanges["files"] = new Map();
+  for (const { rel, blocked, now, landed } of plan.todo) {
+    if (blocked) continue;
+    files.set(rel, { now, landed: landed === true, mtime: now ? Math.floor(fs.lstatSync(path.join(cwd, rel), { throwIfNoEntry: false })?.mtimeMs ?? 0) : 0 });
+  }
+  return { cwd, base: plan.base, root: plan.root, env: plan.env, files };
+}
+
+const PREVIEW_MERGE_MAX = 5 * 1024 * 1024;
+
+/** 가상 합치기에 쓸 복사본 파일 내용. 너무 크면 null이다. */
+function readCopyFile(cwd: string, rel: string): Buffer | null {
+  assertPlainPath(cwd, rel);
+  const file = path.join(cwd, rel);
+  const seen = fs.lstatSync(file);
+  if (!seen.isFile()) throw new Error(rel);
+  if (seen.size > PREVIEW_MERGE_MAX) return null;
+  const fd = openChecked(file, seen, rel);
+  try { return fs.readFileSync(fd); } finally { fs.closeSync(fd); }
+}
+
+/** 줄바꿈만 다른 것을 충돌로 보지 않게 LF로 맞춘다. 실제 반영도 git 저장 모양끼리 비교한다. */
+const toLf = (data: Buffer) => (data.includes("\r\n") ? Buffer.from(data.toString("latin1").replaceAll("\r\n", "\n"), "latin1") : data);
+
+function* copyConflictSteps(a: CopyChanges, b: CopyChanges, rel: string): GitSteps<boolean> {
+  const x = a.files.get(rel)!;
+  const y = b.files.get(rel)!;
+  if (sameState(x.now, y.now)) return false; // 둘 다 삭제했거나 결과가 같다
+  if (!isRegular(x.now) || !isRegular(y.now)) return true;
+  let base = a.base;
+  if (a.base !== b.base) {
+    // 전에 반영한 변경은 상대의 기준 커밋에 이미 들어 있을 수 있다. 공통 조상과 비교하면 되돌린 것을 못 보고, 이어 고친 것을 충돌로 오해한다.
+    if (x.landed !== y.landed) base = x.landed ? b.base : a.base;
+    else base = (yield { args: ["merge-base", a.base, b.base], cwd: a.root, env: a.env }).stdout.toString().trim();
+  }
+  const before = base ? yield { args: ["cat-file", "--filters", `${base}:${rel}`], cwd: a.root, env: a.env } : undefined;
+  if (before?.status !== 0) return true; // 기준이 없는 새 파일끼리는 실제 반영도 합치지 않는다
+  const ours = readCopyFile(a.cwd, rel);
+  const theirs = readCopyFile(b.cwd, rel);
+  if (!ours || !theirs) return true;
+  // 저장소에는 아무것도 쓰지 않는다. 임시 폴더의 파일끼리만 합쳐 본다.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "aether-merge-"));
+  try {
+    const files = [ours, before.stdout, theirs].map((data, i) => {
+      const file = path.join(dir, String(i));
+      fs.writeFileSync(file, toLf(data), { mode: 0o600 });
+      return file;
+    });
+    return (yield { args: ["merge-file", "-p", ...files], cwd: dir, env: guardEnv() }).status !== 0; // 양수는 겹친 곳 수, 255는 이진 파일 등
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+/** 두 복사본이 함께 바꾼 파일 하나를 가상으로 합쳐 충돌이 나는지 본다. */
+export function copiesConflictOn(a: CopyChanges, b: CopyChanges, rel: string): Promise<boolean> {
+  return runStepsAsync(copyConflictSteps(a, b, rel));
 }
 
 /** 검사 때 본 파일이 맞는지 확인하며 연다. 링크 따라가기를 막고(NOFOLLOW), 바꿔치기된 FIFO에서 멈추지 않게(NONBLOCK) 한다. 윈도우에는 두 플래그가 없어 0이고 dev·ino 대조가 같은 일을 한다. */

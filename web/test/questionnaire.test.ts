@@ -397,6 +397,25 @@ async function main() {
     eq('저장소: 다시 열린 질문지가 열린 질문지로 잡힌다', pendingQuestionnaire(getState().convos[sid])?.id, 'qn-r')
   }
 
+  console.log('\n──────── 확인 항목(check) ────────')
+  {
+    const ck: QuestionnaireQuestion = { id: 'c1', text: '알림이 울리나?', kind: 'check', options: [{ label: '정상' }, { label: '이상' }] }
+    const d0 = initialDrafts([ck])
+    eq('확인: 처음은 비어 있다', d0.c1, { chosen: [], custom: '', note: '' })
+    eq('확인: 처음은 답 필요', rowStatus(ck, d0.c1), 'needed')
+    const bad = { ...pickOption(ck, d0.c1, '이상'), note: ' 소리 없음 ' }
+    eq('확인: 이상 + 메모를 보낸다', buildAnswers([ck], { c1: bad }), { c1: { chosen: ['이상'], note: '소리 없음' } })
+    const good = pickOption(ck, bad, '정상')
+    eq('확인: 정상으로 바꾸면 메모는 화면에만 남는다', [good.note, buildAnswers([ck], { c1: good })], [' 소리 없음 ', { c1: { chosen: ['정상'] } }])
+    eq('확인: 다시 누르면 풀린다', buildAnswers([ck], { c1: pickOption(ck, good, '정상') }), { c1: { skipped: true } })
+    const v = cardView([ck], { c1: bad })
+    eq('확인: 집계', [v.rows[0].status, v.changed, v.unanswered, v.checks, v.problems, v.asIs], ['checked', 0, 0, 1, 1, true])
+    eq('확인: 모두 정상이어도 「이대로 보내기」 쪽', [cardView([ck], { c1: good }).problems, cardView([ck], { c1: good }).asIs], [0, true])
+    const one: QuestionnaireQuestion = { id: 's', text: '하나', kind: 'single', options: [{ label: '이상' }, { label: 'B' }], recommended: '이상' }
+    const mix = cardView([one, ck], initialDrafts([one, ck]))
+    eq('확인: 섞인 질문지 — 기존 항목은 추천 그대로, 이상 수에 넣지 않는다', [mix.rows[0].status, mix.unanswered, mix.checks, mix.problems], ['recommended', 1, 1, 0])
+  }
+
   console.log('\n──────── 글 입력 칸 Enter ────────')
   {
     eq('Enter는 삼킨다(카드를 보내지 않는다)', swallowEnter({ key: 'Enter', isComposing: false, keyCode: 13 }), true)

@@ -283,6 +283,10 @@ export const session: Dict = {
   'session.questionnaire.unansweredCount': { ko: '{n}개 건너뜀', en: '{n} unanswered' },
   'session.questionnaire.sent': { ko: '전송됨', en: 'Sent' },
   'session.questionnaire.continued': { ko: '채팅으로 계속함', en: 'Continued in chat' },
+  'session.questionnaire.checkTitle': { ko: '직접 확인할 항목 {n}개', en: '{n} to check' },
+  'session.questionnaire.memo': { ko: '메모', en: 'Memo' },
+  'session.questionnaire.problemCount': { ko: '이상 {n}개', en: '{n} with problems' },
+  'session.questionnaire.allOk': { ko: '모두 정상', en: 'All OK' },
   'session.questionnaire.pending': { ko: '질문지 만드는 중…', en: 'Preparing the questions…' },
   'session.questionnaire.sendFailed': { ko: '보내지 못했어요. 다시 보내 주세요.', en: 'Could not send. Please send again.' },
 

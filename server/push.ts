@@ -36,6 +36,9 @@ export function pushEnabled(): boolean {
   return !!(vapidPublic() && vapidPrivate());
 }
 
+/** 지금 실제로 보낼 기기가 있는가. */
+export const pushActive = (): boolean => pushEnabled() && liveSubs().length > 0;
+
 /** 구독에 쓸 공개키. 비밀키가 없으면 비활성으로 본다. */
 export function vapidPublicIfEnabled(): string | undefined {
   return pushEnabled() ? vapidPublic() : undefined;

@@ -8,6 +8,7 @@ import { refreshOrExpire } from './sessionRefresh'
 import { authHeaders } from './clientAuth'
 import { pickClientMessageId } from './clientMessageId'
 import { applyContractReload } from './contractReload'
+import type { ConnDiagnosis } from './connectionDiagnosis'
 import { openPresenceStream, openStream, type CaughtUpInfo, type StreamHandle } from './sse'
 import { mergePresenceSnapshot, mergePresenceUpdate, mergeRoomPresenceSnapshot, mergeRoomPresenceUpdate } from './attention'
 import { handoffTransition, type HandoffTransition } from './handoff'
@@ -16,12 +17,13 @@ import { blocksFromMessage, encodeDraft } from './composerBlocks'
 import { executionId as roomExecutionId, executionIdFor, findRoom, roomIdForExecution } from './workspaceRooms'
 import { searchRequestUrl } from './searchFilters'
 import { AGENT_EVENT_CONTRACT_VERSION } from '../../../shared/agentEvent'
-import type { FileConflict } from '@shared/brain'
+import type { FileConflict, WorktreeConflict } from '@shared/brain'
 import {
   DISMISSED_CONFLICTS_KEY,
   addDismissedConflicts,
   parseDismissedConflicts,
   serializeDismissedConflicts,
+  addDismissedWorktreeConflicts,
 } from './fileConflicts'
 import { startSameWorkFanout } from './fanoutStart'
 import { groupSessions, projectKey } from './sessionGroups'
@@ -302,6 +304,7 @@ export type State = {
   queued: Record<string, QueueState>
   answers: Record<string, string[][]> // 제출한 질문 답. 영속은 question_resolved.answers. 이 맵은 SSE보다 먼저 그릴 때 쓴다.
   conn: ConnState
+  connDiagnosis: ConnDiagnosis | null // 첫 칸 통로가 끊긴 동안 관측한 상태. 연결되거나 칸이 바뀌면 지운다.
   booting: boolean // 초기 부팅(세션목록 로드 + 첫 세션 활성) 진행 중 — 채팅영역 로드마스크 게이트. init 끝에 false.
   reconnectMask: boolean // 재연결(비연결)이 RECONNECT_MASK_DELAY 이상 지속 — 채팅영역 로드마스크(짧은 blip 제외). setConn이 켜고, 연결되거나 첫 칸이 없어지면 내린다.
   contractMismatch: boolean // 서버가 보낸 계약 버전이 이 빌드와 다름 — 새로고침 전까지 유지하는 안내 상태.
@@ -348,6 +351,8 @@ export type State = {
   brainTab: BrainTab
   /** 다중 세션이 같은 폴더의 같은 파일을 함께 고쳤을 때의 경고 목록. */
   fileConflicts: FileConflict[]
+  /** 작업 복사본 간 충돌 예보. 닫기 목록은 위와 같이 쓴다. */
+  worktreeConflicts: WorktreeConflict[]
   /** 사용자가 대화 상단 배너에서 닫은 파일 충돌 토큰 목록(기기별 localStorage 영속). */
   dismissedFileConflicts: string[]
   searchOpen: boolean // 지난 대화 검색 팝업(세션 목록 머리의 검색 아이콘, Cmd/Ctrl+K)
@@ -421,6 +426,7 @@ let state: State = {
   queued: {},
   answers: {},
   conn: 'connecting',
+  connDiagnosis: null,
   booting: true,
   reconnectMask: false,
   contractMismatch: false,
@@ -454,6 +460,7 @@ let state: State = {
   brainOpen: false,
   brainTab: 'changes',
   fileConflicts: [],
+  worktreeConflicts: [],
   dismissedFileConflicts: loadDismissedFileConflicts(),
   searchOpen: false,
   brainOpenNonce: 0,
@@ -488,6 +495,16 @@ const loadingTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 const CAUGHT_UP_FALLBACK_MS = 20000 // caught_up 신호 누락(구버전 백엔드 등) 시 무한 스피너 방지용 강제 해제(순수 방어). 긴 세션의 정상 복원이 6초를 넘길 수 있어 20초로 둔다 — 일찍 풀면 복원 과정이 화면에 그대로 보인다
 const RECONNECT_MASK_DELAY = 500 // 비연결이 이 시간 이상 지속돼야 재연결 마스크 노출(짧은 네트워크 blip엔 안 뜸)
 let reconnectMaskTimer: ReturnType<typeof setTimeout> | null = null
+
+let conflictTimer: ReturnType<typeof setTimeout> | null = null
+/** 턴이 끝나면 파일이 바뀌었을 수 있어 충돌 목록을 다시 본다. 여러 세션이 함께 끝나도 한 번만 부른다. */
+function refreshConflictsSoon() {
+  if (conflictTimer) clearTimeout(conflictTimer)
+  conflictTimer = setTimeout(() => {
+    conflictTimer = null
+    void actions.refreshFileConflicts()
+  }, 1500)
+}
 // 모델 목록 조회 실패 시 쉬었다 다시 묻는 간격(ms). 목록 취득 자체가 1초 가까이 걸리는 것이 실측이라
 //   첫 실패로 단정하지 않는다. 마지막 시도까지 실패해야 '실패'로 본다.
 const MODEL_RETRY_DELAYS = [500, 1500, 4000]
@@ -1464,6 +1481,7 @@ function applyReconnectMaskDecision(nextActiveId: string | null) {
     reconnectMaskTimer = null
   }
   if (decided.reconnectMask !== state.reconnectMask) set({ reconnectMask: decided.reconnectMask })
+  if (!nextActiveId && state.connDiagnosis) set({ connDiagnosis: null })
 }
 
 /** 새로고침된 목록에 없는 방을 칸에서 빼고, 그에 붙은 통로도 닫는다. */
@@ -1775,8 +1793,10 @@ export const actions = {
         (row) => {
           // 실시간 갱신의 id는 실행 id다. 사이드바는 방 목록을, 입력창 위 백그라운드 띠는 세션 목록을 본다.
           const before = state.rooms
+          const wasRunning = state.sessions.find((x) => x.id === row.id)?.attention === 'running'
           set({ rooms: mergeRoomPresenceUpdate(state.rooms, row), sessions: mergePresenceUpdate(state.sessions, row) })
           reactToHandoff(before, state.rooms)
+          if (wasRunning && row.attention !== 'running') refreshConflictsSoon()
         },
       )
     }
@@ -1894,6 +1914,7 @@ export const actions = {
     if (conn === 'connected') {
       if (reconnectMaskTimer) { clearTimeout(reconnectMaskTimer); reconnectMaskTimer = null }
       if (state.reconnectMask) set({ reconnectMask: false })
+      if (state.connDiagnosis) set({ connDiagnosis: null })
       if (reconnected) void actions.reconcileActiveSession()
       return
     }
@@ -1904,6 +1925,12 @@ export const actions = {
         if (state.conn !== 'connected' && state.activeId) set({ reconnectMask: true })
       }, RECONNECT_MASK_DELAY)
     }
+  },
+
+  setConnDiagnosis(d: ConnDiagnosis | null) {
+    const prev = state.connDiagnosis
+    if (prev?.kind === d?.kind && prev?.httpStatus === d?.httpStatus && prev?.online === d?.online) return // 같은 판정으로 다시 그리지 않는다
+    set({ connDiagnosis: d })
   },
 
   setActive(id: string, opts?: { focus?: boolean }) {
@@ -1941,7 +1968,7 @@ export const actions = {
     const fresh = !everCaughtUp.has(streamKey)
     const asleep = room.kind === 'dm' && !!room.sourceSessionId && isSessionAsleep(state.sessions, room.sourceSessionId)
 
-    const patch: Partial<State> = { activeId: id, drawerOpen: false, permissionPolicy: null }
+    const patch: Partial<State> = { activeId: id, drawerOpen: false, permissionPolicy: null, connDiagnosis: null }
     if (!keepFocus) patch.focusedId = id
     if (asleep) {
       patch.availableModels = null
@@ -1983,6 +2010,7 @@ export const actions = {
         },
         (info) => setBacklogInfo(sid, info),
         (queue) => applyQueue(sid, queue),
+        (d) => actions.setConnDiagnosis(d),
       )
       // 열기만 해서는 깨우지 않는다. 잠든 세션도 서버가 기억한 모델·명령 목록으로 답한다.
       loadSessionFacets(sid)
@@ -3012,13 +3040,22 @@ export const actions = {
   async refreshFileConflicts() {
     try {
       const r = await api.reviewConflicts()
-      set({ fileConflicts: r.conflicts })
+      set({ fileConflicts: r.conflicts, worktreeConflicts: r.worktreeConflicts ?? [] })
     } catch {
       /* 옛 서버 또는 일시 오류 무시 */
     }
   },
   dismissFileConflicts(sessionId: string, conflicts: readonly FileConflict[]) {
     const next = addDismissedConflicts(state.dismissedFileConflicts, sessionId, conflicts)
+    set({ dismissedFileConflicts: next })
+    try {
+      localStorage.setItem(DISMISSED_CONFLICTS_KEY, serializeDismissedConflicts(next))
+    } catch {
+      /* localStorage 불가 — 이 탭 한정 */
+    }
+  },
+  dismissWorktreeConflicts(sessionId: string, conflicts: readonly WorktreeConflict[]) {
+    const next = addDismissedWorktreeConflicts(state.dismissedFileConflicts, sessionId, conflicts)
     set({ dismissedFileConflicts: next })
     try {
       localStorage.setItem(DISMISSED_CONFLICTS_KEY, serializeDismissedConflicts(next))

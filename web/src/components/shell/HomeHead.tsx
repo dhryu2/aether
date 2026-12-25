@@ -10,6 +10,7 @@ import { useT } from '../../lib/i18n'
 import { C } from '../../design/tokens'
 import { IconButton } from '../ui'
 import { ConnectionIndicator } from '../ConnectionIndicator'
+import { ServerSwitchButton } from '../ServerSwitchButton'
 import { preloadSettings } from './preloadSettings'
 import { HOME_HEAD_H } from './homeLayout'
 import { MOBILE_TOP_TABS } from './useHomeTabSwipe'
@@ -44,6 +45,7 @@ export function HomeHead() {
           )
         })}
       </div>
+      <ServerSwitchButton size={44} iconSize={21} />
       <IconButton
         type="button"
         label={t('nav.session.new')}

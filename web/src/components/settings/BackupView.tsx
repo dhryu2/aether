@@ -114,6 +114,8 @@ export function BackupView() {
         <div role="status" aria-live="polite" style={{ fontSize: 13, color: C.label2, padding: message ? '8px 16px 0' : 0 }}>{message}</div>
       </section>
 
+      <ExportAll />
+
       <DbSize blocked={busy || !!data?.running} />
 
       {state.phase === 'loading' && (
@@ -162,6 +164,41 @@ export function BackupView() {
         </section>
       )}
     </div>
+  )
+}
+
+/** 모든 대화 기록 내보내기. 먼저 재확인을 받고, 파일은 브라우저가 링크로 직접 받는다(메모리에 올리지 않는다). */
+function ExportAll() {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  const download = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await api.checkExportAll()
+      const link = document.createElement('a')
+      link.href = '/api/system/export-all'
+      link.download = ''
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    } catch (e) {
+      setError(t((e as { code?: string }).code === 'reauth_required' ? 'settings.backup.export.reauth' : 'settings.backup.export.failed'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section>
+      <Button tone="gray" height={44} onClick={download} busy={busy} style={{ width: '100%' }}>
+        {t('settings.backup.export')}
+      </Button>
+      {error && <div role="alert" style={{ fontSize: 13, color: C.del, padding: '8px 16px 0' }}>{error}</div>}
+      <GroupNote>{t('settings.backup.export.note')}</GroupNote>
+    </section>
   )
 }
 

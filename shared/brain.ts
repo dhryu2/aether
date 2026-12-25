@@ -231,4 +231,16 @@ export type FileConflict = {
   sessions: FileConflictSession[];
 };
 
-export type FileConflictsResponse = { conflicts: FileConflict[] };
+/** 같은 원 폴더에서 갈라진 작업 복사본들이 같은 파일을 고쳤을 때의 예보. */
+export type WorktreeConflict = {
+  /** 저장소 맨 위 기준 표시 경로. */
+  path: string;
+  workspaceSource: string;
+  /** 반영하면 실제로 충돌하는지. false면 같은 파일을 고쳤을 뿐 합쳐진다. */
+  conflict: boolean;
+  /** seq는 그 복사본 파일의 수정 시각(ms, 삭제면 0)이다. 내용이 바뀌면 닫은 배너를 다시 보이게 한다. */
+  sessions: FileConflictSession[];
+  suggestedFirstSessionId: string;
+};
+
+export type FileConflictsResponse = { conflicts: FileConflict[]; worktreeConflicts?: WorktreeConflict[] };

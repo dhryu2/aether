@@ -51,7 +51,9 @@ export function DiffCommentBar({ scope, onFill, style }: { scope: string; onFill
         }}
       >
         <MessageSquare size={15} aria-hidden />
-        <span className="tabular-nums">{t('stream.diffComment.fill', { n: list.length })}</span>
+        <span className="tabular-nums">
+          {list.length === 1 ? t('stream.diffComment.fillOne') : t('stream.diffComment.fill', { n: list.length })}
+        </span>
       </Button>
       <Button tone="gray" height={height} paddingX={14} style={armed ? { color: C.del } : undefined} onClick={() => (armed ? clearDiffComments(scope) : setArmed(true))}>
         {t(armed ? 'stream.diffComment.clearConfirm' : 'stream.diffComment.clear')}

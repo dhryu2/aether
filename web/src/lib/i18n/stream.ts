@@ -175,6 +175,7 @@ export const stream: Dict = {
   'stream.diffComment.cancel': { ko: '취소', en: 'Cancel' },
   'stream.diffComment.remove': { ko: '삭제', en: 'Delete' },
   'stream.diffComment.moved': { ko: '지금 내용에 없는 줄의 지적이에요', en: 'This comment is on a line that is no longer shown' },
+  'stream.diffComment.fillOne': { ko: '지적 1건 입력창에 채우기', en: 'Put 1 comment in the message box' },
   'stream.diffComment.fill': { ko: '지적 {n}건 입력창에 채우기', en: 'Put {n} comments in the message box' },
   'stream.diffComment.clear': { ko: '모두 지우기', en: 'Clear all' },
   'stream.diffComment.clearConfirm': { ko: '한 번 더 누르면 지워요', en: 'Press again to clear' },

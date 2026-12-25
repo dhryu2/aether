@@ -31,6 +31,7 @@ import { fsRouter } from "./routes/fs";
 import { filesRouter } from "./routes/files";
 import { sessionsRouter } from "./routes/sessions";
 import { providersRouter } from "./routes/providers";
+import { customAcpRouter } from "./routes/customAcp";
 import { searchRouter } from "./routes/search";
 import { reviewRouter } from "./routes/review";
 import { projectRouter } from "./routes/project";
@@ -185,6 +186,7 @@ app.use("/api/presence", presenceRouter);
 
 // provider 모델·effort 카탈로그(D12) — 프론트가 모델 어휘를 하드코딩하지 않게 한다.
 app.use("/api/providers", createAuthMiddleware(selectStrategy()));
+app.use("/api/providers/custom-acp", customAcpRouter);
 app.use("/api/providers", providersRouter);
 
 // 과거이력 검색 — 동일 인증 게이트 뒤(보호). 검색 비활성이면 미등록. 검색 파일은 만들지 않는다.

@@ -7,7 +7,7 @@ import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createSetupApp, type SetupAppOptions } from "./app";
 import { adminToken, announceListening } from "../supervision";
-import { openBrowser, writeShortcut } from "./desktop";
+import { openBrowser, writeSetupUrlFile, writeShortcut } from "./desktop";
 
 const TRIES = 20;
 
@@ -45,6 +45,8 @@ export async function startSetupServer(
   const openUrl = `${url}?setup=${setupToken}`;
   writeShortcut(o.paths.configDir, port, process.platform, `?setup=${setupToken}`);
   o.log(`첫 설정 서버가 ${url} 에서 기다립니다.`); // 일회용 값은 로그에 남기지 않는다
+  const urlFile = writeSetupUrlFile(o.paths.configDir, openUrl);
+  if (urlFile) o.log(`첫 설정 주소는 이 파일에 있습니다(소유자만 읽음): ${urlFile}`);
   announceListening(port, true);
   if (process.env.AETHER_SETUP_NO_BROWSER !== "1") openBrowser(openUrl);
   return server;

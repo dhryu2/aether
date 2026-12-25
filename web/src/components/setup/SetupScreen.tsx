@@ -27,7 +27,7 @@ import { Button, IconButton, IconSwap, Spinner } from '../ui'
 import { AiStatus, ConsentList, FIELD_H, Section, TextField } from './SetupFields'
 import { probeHealth, SetupWait } from './SetupWait'
 
-type Defaults = { port: number; dataDir: string; projectRoot: string; termsUrl: string }
+type Defaults = { port: number; dataDir: string; projectRoot: string; termsUrl: string; canPickFolder?: boolean }
 // 버튼을 비워 두고 크기·색만 정한다. CSS all 초기화는 초점 표시까지 지우므로 쓰지 않는다.
 const plainButton = { background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer' } as const
 
@@ -336,7 +336,7 @@ export function SetupScreen() {
             <TextField
               id={ids.projectRoot} label={t('setup.projectRoot.label')} hint={t('setup.projectRoot.hint')} error={errOf('projectRoot')}
               height={h} mono value={v.projectRoot} onChange={(x) => set('projectRoot', x)} onBlur={blurCheck('projectRoot')}
-              after={browseBtn}
+              after={defaults.canPickFolder === false ? undefined : browseBtn}
             />
           </Section>
 

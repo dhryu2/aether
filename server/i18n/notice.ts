@@ -330,6 +330,26 @@ export const notice: Dict = {
   },
   "notice.antigravity.permission.bypassSandbox": { ko: "샌드박스 밖에서 실행해요", en: "Runs outside the sandbox" },
 
+  // 외부 ACP 에이전트 세션
+  "notice.acp.notInstalled": { ko: "{name}의 실행 파일 {command}을(를) 찾지 못했어요.", en: "Could not find {command}, the executable for {name}." },
+  "notice.acp.versionMismatch": { ko: "{name}이(가) Aether와 같은 ACP 버전을 지원하지 않아요.", en: "{name} does not support the ACP version Aether uses." },
+  "notice.acp.timeout": { ko: "{name}이(가) 제때 응답하지 않았어요({method}).", en: "{name} did not respond in time ({method})." },
+  "notice.acp.exited": { ko: "{name} 프로세스가 종료됐어요: {detail}", en: "The {name} process ended: {detail}" },
+  "notice.acp.authRequired": { ko: "{name}에 로그인이 필요해요. 터미널에서 로그인한 뒤 다시 시도해 주세요. (authentication required: {detail})", en: "{name} needs you to sign in. Sign in from a terminal, then try again. (authentication required: {detail})" },
+  "notice.acp.notReady": { ko: "{name} 세션이 아직 준비되지 않았어요.", en: "The {name} session is not ready yet." },
+  "notice.acp.noSessionId": { ko: "{name}이(가) 세션 식별자를 돌려주지 않았어요.", en: "{name} did not return a session id." },
+  "notice.acp.noResume": { ko: "{name}은(는) 지난 대화를 이어 갈 수 없어요. 새 세션을 시작해 주세요.", en: "{name} cannot continue this conversation. Start a new session." },
+  "notice.acp.noTerminal": { ko: "{name}은(는) 터미널 인자가 등록되지 않아 터미널로 열 수 없어요.", en: "{name} has no terminal arguments, so it cannot be opened in the terminal." },
+  "notice.acp.modelUnknown": { ko: '"{model}"은(는) {name}에서 고를 수 있는 모델이 아니에요.', en: '"{model}" is not a model {name} offers.' },
+  "notice.acp.effortUnavailable": { ko: "{name}은(는) 강도를 따로 고르지 않아요.", en: "{name} has no separate effort setting." },
+  "notice.acp.noUsageYet": { ko: "아직 사용량 정보를 받지 못했어요.", en: "No usage information yet." },
+  "notice.acp.stopped": { ko: "에이전트가 답을 끝내지 못하고 멈췄어요({reason}).", en: "The agent stopped before finishing its answer ({reason})." },
+  "notice.acp.distillEmpty": { ko: "{name} 백그라운드 작업이 빈 결과를 돌려줬어요.", en: "{name} background work returned an empty result." },
+  "notice.acp.tool.generic": { ko: "도구 실행", en: "Run tool" },
+  "notice.acp.tool.command": { ko: "명령 실행", en: "Run command" },
+  "notice.acp.tool.fileChange": { ko: "파일 변경", en: "Change files" },
+  "notice.acp.widerScope": { ko: "이 허용은 한 번만이 아니라 {name}이(가) 정한 범위({option})로 적용돼요.", en: "This approval applies to a wider scope chosen by {name} ({option}), not just this once." },
+
   // 영속단 축소/redact(디스크 전용 — 라이브/SSE는 원본)
   "notice.persist.redactedResult": { ko: "[비밀 정보라 저장하지 않음]", en: "[redacted: secret-path result — shown live only]" },
   "notice.persist.clampMark": { ko: "…[Aether: {origLen}자 중 {keptK}K자만 저장]", en: "…[Aether: kept {keptK}K of {origLen} chars]" },

@@ -30,7 +30,7 @@ import type {
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse, SessionDecisionsResponse, TurnFileDiffResponse, TurnReceiptResponse } from '@shared/brain'
 import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse, ProjectBranchesResponse, ProjectCheckoutBody, ProjectPushBody, ProjectPushResponse, ProjectPrResponse, ProjectPrCreateBody, ProjectPrCreateResponse, ProjectCiLogResponse, WorktreeSetup, WorktreeSetupResponse } from '@shared/project'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, NetworkPolicyResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse } from '@shared/http'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, NetworkPolicyResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse, CustomAcpAgent, CustomAcpAgentsResponse, CreateCustomAcpAgentRequest } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 import { requestReauth } from './reauth'
@@ -323,6 +323,12 @@ export const api = {
   listProviders: () => req<ProvidersResponse>('/api/providers'),
   // 지금 고를 수 있는 서비스인지(프로그램 설치, 로그인, 모델 서버). 새 세션 창이 열릴 때마다 묻는다.
   providerAvailability: () => req<ProviderAvailabilityResponse>('/api/providers/availability'),
+  // 사용자가 등록한 외부 ACP 에이전트. 등록과 삭제는 바로 적용되므로 부른 쪽이 서비스 목록을 다시 받는다.
+  customAcpAgents: () => req<CustomAcpAgentsResponse>('/api/providers/custom-acp'),
+  addCustomAcpAgent: (agent: CreateCustomAcpAgentRequest) =>
+    req<CustomAcpAgent>('/api/providers/custom-acp', { method: 'POST', body: JSON.stringify(agent) }),
+  deleteCustomAcpAgent: (id: string) =>
+    req<{ ok: true }>(`/api/providers/custom-acp/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   // AI 서비스의 인증 방식(구독/API 키). 방식을 고르는 서비스만 응답에 있다. 바꾸면 열린 세션도 하던 응답을 마친 뒤 새 방식으로 다시 뜬다.
   providerCredentials: () => req<ProviderCredentialsResponse>('/api/provider-credentials'),
   putCredentialMode: (provider: string, mode: CredentialMode) =>

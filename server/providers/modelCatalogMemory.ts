@@ -32,7 +32,8 @@ type CatalogMemory = {
 
 const memory = new Map<ProviderId, CatalogMemory>();
 const empty = (): CatalogMemory => ({ version: 1, skeleton: null, rows: {}, names: {} });
-const file = (provider: ProviderId) => path.join(config.dataDir, `model-catalog-${provider}.json`);
+// 콜론은 윈도우 파일 이름에 쓸 수 없다.
+const file = (provider: ProviderId) => path.join(config.dataDir, `model-catalog-${provider.replace(":", "-")}.json`);
 
 const optStr = (v: unknown) => v === undefined || typeof v === "string";
 const optBool = (v: unknown) => v === undefined || typeof v === "boolean";
@@ -193,6 +194,12 @@ export function mergeModelList(provider: ProviderId, current: readonly RuntimeMo
   for (const cur of current) push(withName(cur, m.names, live));
   for (const value of Object.keys(m.rows)) if (!byValue.has(value)) push(rememberedRow(value));
   return out;
+}
+
+/** 등록이 지워진 provider의 기억을 버린다. */
+export function forgetModelList(provider: ProviderId): void {
+  memory.delete(provider);
+  fs.rmSync(file(provider), { force: true });
 }
 
 /** 시험 전용 — 메모리 사본을 지운다(재시작 흉내). */

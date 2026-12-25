@@ -20,11 +20,16 @@ import { claudeServices, isValidClaudeResumeKey } from "./claude/services";
 import { codexServices, isValidCodexResumeKey } from "./codex/services";
 import { grokServices, isValidGrokResumeKey } from "./grok/services";
 import { antigravityServices, isValidAntigravityResumeKey } from "./antigravity/services";
+import { acpCodecFor } from "./acp/codec";
+import { addAcpAgent, isAcpProviderId, readAcpAgents, removeAcpAgent, type AcpConfigError } from "./acp/config";
+import { acpProviderEntry } from "./acp/index";
+import type { CustomAcpAgent } from "../../shared/http";
 import { ollamaBackend } from "./ollama/backend";
 import { isValidOllamaResumeKey, ollamaServices } from "./ollama/services";
 import type { ProviderEventCodec } from "../sessions/codec/types";
 import { bindBackgroundServicesLookup } from "./backgroundDistill";
-import { bindDistillPinLookup } from "./distillModel";
+import { bindDistillPinLookup, forgetModel, resetDistillModelMemory } from "./distillModel";
+import { forgetModelList } from "./modelCatalogMemory";
 import type { AgentRuntime, ProviderAvailability, ProviderId, ProviderServices, RuntimeStartOptions } from "./types";
 
 export type ProviderEntry = {
@@ -120,6 +125,37 @@ const PROVIDERS: Partial<Record<ProviderId, ProviderEntry>> = {
   },
 };
 
+/** 지금 등록된 외부 ACP 에이전트. 등록표와 항상 같이 바뀐다. */
+const customAgents = new Map<string, CustomAcpAgent>();
+
+function registerCustomAgent(agent: CustomAcpAgent): void {
+  const entry = acpProviderEntry(agent);
+  PROVIDERS[agent.id] = { ...entry, codec: withAetherEvents(entry.codec) };
+  customAgents.set(agent.id, agent);
+}
+for (const agent of readAcpAgents()) registerCustomAgent(agent);
+
+export const listCustomAgents = (): CustomAcpAgent[] => [...customAgents.values()];
+
+/** 검사하고 저장한 뒤 바로 등록한다. 재시작 없이 목록에 나온다. */
+export function addCustomAgent(raw: unknown): { value: CustomAcpAgent } | { error: AcpConfigError } {
+  const added = addAcpAgent(raw);
+  if ("value" in added) registerCustomAgent(added.value);
+  return added;
+}
+
+/** 저장소와 등록표에서 지운다. 같은 식별자를 다시 등록할 때 옛 모델 목록이 섞이지 않게 기억도 지운다. 없으면 false. */
+export function removeCustomAgent(id: string): boolean {
+  if (!customAgents.has(id)) return false;
+  removeAcpAgent(id);
+  forgetModel(id);
+  resetDistillModelMemory(id);
+  forgetModelList(id);
+  customAgents.delete(id);
+  delete PROVIDERS[id];
+  return true;
+}
+
 /**
  * 계약 검증용 임시 등록(테스트 전용) — 반환 함수로 원복한다.
  *
@@ -179,8 +215,10 @@ export async function providerAvailability(entry: ProviderEntry): Promise<Provid
 /**
  * 세션 인스턴스가 없는 저수준 경로(디스크 replay·검색 백필·꼬리 판정)에서 codec을 고를 때 쓴다.
  * 디스크에서 읽은 값이면 호출부가 storedProviderId를 거친다. 등록되지 않은 이름이면 providerEntry가 throw한다.
+ * 외부 에이전트는 등록을 지워도 해석 방법이 같으므로, 지난 대화를 계속 읽을 수 있게 codec을 준다.
  */
 export function codecFor(id: string): ProviderEventCodec {
+  if (!PROVIDERS[id] && isAcpProviderId(id)) return withAetherEvents(acpCodecFor(id));
   return providerEntry(id).codec;
 }
 

@@ -41,7 +41,7 @@ const KNOWLEDGE_NEUTRAL = ["knowledge/types.ts", "knowledge/tools.ts", "knowledg
  * provider 원본 이벤트 모양(`kind === "sdk"`·`msg.type`)을 검사해도 되는 곳.
  * provider 구현 자리 + 테스트(원본 fixture를 손으로 짜는 게 일이라 이 검사의 대상이 아니다).
  */
-const RAW_SHAPE_IMPL_DIRS = ["sessions/codec", "sessions/normalize", "providers/claude", "providers/grok", "providers/antigravity", "test"];
+const RAW_SHAPE_IMPL_DIRS = ["sessions/codec", "sessions/normalize", "providers/claude", "providers/grok", "providers/antigravity", "providers/acp", "test"];
 /** 유니온 태그 정의 자체(`RawProviderEventBody`)라 원본 모양이 나올 수밖에 없다. */
 const RAW_SHAPE_IMPL_FILES = ["types.ts"];
 /**
@@ -398,6 +398,7 @@ const MODEL_SPAWN_SITES = [
   "codex/terminal.ts",
   "providers/grok/terminal.ts",
   "providers/antigravity/terminal.ts",
+  "providers/acp/transport.ts", // 외부 ACP 에이전트 프로세스를 띄우는 한곳
 ];
 // 터미널 어댑터는 화면과 기록 읽기 프로세스의 환경을 각자의 환경 함수로 거른다.
 const TERMINAL_ENV_FN: Record<string, RegExp> = {
@@ -405,6 +406,7 @@ const TERMINAL_ENV_FN: Record<string, RegExp> = {
   "codex/terminal.ts": /\bmodelEnv\s*\(/,
   "providers/grok/terminal.ts": /\bgrokChildEnv\s*\(/,
   "providers/antigravity/terminal.ts": /\bantigravityChildEnv\s*\(/,
+  "providers/acp/terminal.ts": /\bmodelEnv\s*\(/,
 };
 const terminalEnvMissing = Object.entries(TERMINAL_ENV_FN).filter(([rel, re]) => !re.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8")))).map(([rel]) => rel);
 check(terminalEnvMissing.length === 0, `각 어댑터 terminal.ts가 자기 환경 함수를 부른다 (빠진 곳: ${terminalEnvMissing.join(", ") || "없음"})`);
@@ -441,6 +443,9 @@ const grokStdioSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "pro
 check(/env\s*:\s*opts\.env\s*\?\?\s*modelEnv\s*\(\)/.test(grokStdioSource), "grok stdio spawn의 env 기본값이 걸러진 환경이다(잊어도 비밀이 안 샌다)");
 const antigravityStdioSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "providers/antigravity/transport.ts"), "utf8"));
 check(/env\s*:\s*opts\.env\s*\?\?\s*modelEnv\s*\(\)/.test(antigravityStdioSource), "agy stdio spawn의 env 기본값이 걸러진 환경이다(잊어도 비밀이 안 샌다)");
+const acpStdioSource = stripComments(fs.readFileSync(path.join(SERVER_DIR, "providers/acp/transport.ts"), "utf8"));
+const acpSpawns = acpStdioSource.match(/\bspawn\s*\([^\n]*/g) ?? [];
+check(acpSpawns.length === 1 && /env\s*:\s*modelEnv\s*\(\)/.test(acpSpawns[0]) && /shell\s*:\s*false/.test(acpSpawns[0]), "외부 ACP 에이전트는 한 자리에서만, 걸러진 환경으로 셸 없이 띄운다");
 
 // ── 4a-2. 질문 카드를 켜는 스위치와 codex 버전 핀(D5.4 · 위험 R1/R14 · 8g) ──
 // 질문 카드는 개발 중 표시가 붙은 기능 위에 서 있다. 우리가 매번 켜는 설정 문자열과, 그 문자열이
@@ -518,7 +523,8 @@ function isAntigravityAdapterPath(rel: string): boolean {
   return ANTIGRAVITY_ADAPTER_PREFIXES.some((p) => rel === p || rel.startsWith(p + path.sep) || rel === `${p}.ts`);
 }
 /** ACP를 말하는 어댑터. 이 안에서만 ACP 메서드 이름이 나와도 된다. */
-const isAcpAdapterPath = (rel: string) => isGrokAdapterPath(rel) || isAntigravityAdapterPath(rel);
+const isGenericAcpPath = (rel: string) => rel.split(path.sep).join("/").startsWith("providers/acp/");
+const isAcpAdapterPath = (rel: string) => isGrokAdapterPath(rel) || isAntigravityAdapterPath(rel) || isGenericAcpPath(rel);
 
 // ── 4a-2. 지식 도구 창구는 중립이고, 어댑터끼리 서로의 폴더를 가져오지 않는다 ──
 // 창구가 Codex 폴더에 있을 때 Grok 실행부가 그 폴더를 import해 어댑터 간 결합이 생겼다. 다시 그리되지 않게 고정한다.
@@ -572,6 +578,11 @@ check(antigravityFiles.length >= 4, `Antigravity 어댑터 파일을 찾았다 (
 const antigravityToOthers = antigravityFiles.flatMap((rel) => importsInto(rel, [...CODEX_SIDE, ...GROK_SIDE]).map((r) => `${rel} -> ${r}`));
 check(antigravityToOthers.length === 0, `Antigravity 어댑터가 Codex·Grok 폴더를 import하지 않는다 (위반: ${antigravityToOthers.join(", ") || "없음"})`);
 const othersToAntigravity = [...grokFiles, ...claudeFiles].flatMap((rel) => importsInto(rel, ANTIGRAVITY_SIDE).map((r) => `${rel} -> ${r}`));
+const genericAcpFiles = files.filter(isGenericAcpPath);
+const acpToOthers = genericAcpFiles.flatMap((rel) => importsInto(rel, [...CODEX_SIDE, ...GROK_SIDE, ...ANTIGRAVITY_SIDE, "providers/claude"]).map((r) => `${rel} -> ${r}`));
+check(genericAcpFiles.length >= 4 && acpToOthers.length === 0, `외부 ACP 어댑터가 다른 어댑터 폴더를 import하지 않는다 (위반: ${acpToOthers.join(", ") || "없음"})`);
+const acpRawEnv = genericAcpFiles.filter((rel) => /\bprocess\s*\.\s*env\b/.test(stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))));
+check(acpRawEnv.length === 0, `외부 ACP 어댑터에 process.env 직접 참조가 없다 (위반: ${acpRawEnv.join(", ") || "없음"})`);
 check(othersToAntigravity.length === 0, `Grok·Claude 어댑터가 Antigravity 폴더를 import하지 않는다 (위반: ${othersToAntigravity.join(", ") || "없음"})`);
 
 // ── 4a-3. Grok에 넘기는 환경 이름·CLI 플래그는 공식 목록에만 있다(10h · 8i 교훈) ──
@@ -773,7 +784,7 @@ const claudeLiteralOffenders = CLAUDE_FREE_COMMON.filter(
 check(claudeLiteralOffenders.length === 0, `공통 파일에 "claude" 문자열 0건 (위반 또는 없음: ${claudeLiteralOffenders.join(", ") || "없음"})`);
 
 // ── 6c. index.ts는 provider 구현 폴더를 직접 import하지 않는다(부팅 정리는 services.cleanupAtBoot로 부른다) ──
-const PROVIDER_DIR_IMPORT_RE = /providers\/(claude|codex|grok|antigravity|ollama)\//;
+const PROVIDER_DIR_IMPORT_RE = /providers\/(claude|codex|grok|antigravity|ollama|acp)\//;
 check(
   importsFromSource('import { a } from "./providers/codex/distill";').some((i) => PROVIDER_DIR_IMPORT_RE.test(i.spec)) &&
     !importsFromSource('import { a } from "./providers/registry";').some((i) => PROVIDER_DIR_IMPORT_RE.test(i.spec)),

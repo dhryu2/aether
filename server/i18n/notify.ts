@@ -21,6 +21,7 @@ export const notify: Dict = {
   "notify.security.unknownDevice": { ko: "알 수 없는 기기", en: "an unknown device" },
 
   // 잠금화면 미리보기 숨기기 — 본문 대신 보내는 상태 요약
+  "notify.security.acpAdded": { ko: "외부 ACP 에이전트 {name}이(가) 등록됐어요", en: "External ACP agent {name} was added" },
   "notify.security.channelsChanged": { ko: "외부 알림(웹훅·ntfy) 설정이 바뀌었어요", en: "External notification (webhook or ntfy) settings were changed" },
 
   // 외부 알림 출구(웹훅·ntfy)

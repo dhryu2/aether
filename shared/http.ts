@@ -80,7 +80,7 @@ export type TerminalPhase = "starting" | "running" | "stopping";
 /** 터미널 전환이 막힌 이유. */
 export type TerminalBlockReason =
   | "busy" | "waiting" | "background" | "no_resume_key" | "archived" | "isolated" | "handoff"
-  | "auto_resume" | "transitioning" | "limit" | "unavailable" | "history_unavailable" | "launch_failed";
+  | "auto_resume" | "transitioning" | "limit" | "unsupported" | "unavailable" | "history_unavailable" | "launch_failed";
 export type TerminalErrorCode = TerminalBlockReason | "terminal_active" | "terminal_inactive" | "input_gap" | "not_participant";
 export type TerminalErrorResponse = { error: string; code: TerminalErrorCode; expected?: number };
 export type TerminalStartRequest = { clientId: string; cols: number; rows: number };
@@ -139,6 +139,20 @@ export type ProviderAvailabilityResponse = { availability: Record<string, Provid
 /** 세션이 뜰 때 받아 저장해 둔 provider별 모델 목록. 프로그램을 띄우지 않고 저장본만 읽는다. */
 export type RememberedModelsResponse = { models: Record<string, ModelInfo[]> };
 export type ProvidersResponse = { providers: ProviderList };
+
+/** 사용자가 등록한 외부 ACP(Agent Client Protocol) 에이전트. 명령은 셸을 거치지 않고 인자 배열로 실행한다. */
+export type CustomAcpAgent = {
+  /** `acp:<이름>` — 소문자·숫자·하이픈 1~32자 */
+  id: string;
+  displayName: string;
+  /** 실행 파일 이름이나 절대 경로 */
+  command: string;
+  args: string[];
+  /** 터미널로 열 때 명령 뒤에 붙일 인자. `{sessionId}`는 이어 갈 세션 식별자로 바뀐다. 없으면 터미널로 열 수 없다. */
+  terminalArgs?: string[];
+};
+export type CustomAcpAgentsResponse = { agents: CustomAcpAgent[] };
+export type CreateCustomAcpAgentRequest = Omit<CustomAcpAgent, "args"> & { args?: string[] };
 
 export type UsageWindow = {
   key: string;

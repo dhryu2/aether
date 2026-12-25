@@ -14,6 +14,7 @@ import { C } from '../../design/tokens'
 import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 import { ProviderCredentialPanel } from './ProviderCredentialPanel'
+import { CustomAcpPanel } from './CustomAcpPanel'
 import { OtherServersSection } from './OtherServersSection'
 
 type Loaded<T> = T | 'loading' | 'failed'
@@ -571,6 +572,7 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
           })}
         </Group>
       )}
+      <CustomAcpPanel onChanged={() => setAttempt((n) => n + 1)} />
       <SearchSummaryRow />
       <TitleSummaryRow />
       <BackgroundModelRow providers={providers} availability={availability} />

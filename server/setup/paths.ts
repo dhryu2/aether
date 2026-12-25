@@ -33,6 +33,10 @@ export function appPaths(
     configDir = path.join(env.APPDATA?.trim() || path.join(home, "AppData", "Roaming"), "Aether");
     // 로밍 프로필이 SQLite를 동기화하지 않도록 데이터만 LOCALAPPDATA에 둔다.
     defaultDataDir = path.join(env.LOCALAPPDATA?.trim() || path.join(home, "AppData", "Local"), "Aether", "data");
+  } else if (platform === "linux") {
+    // XDG 기본 위치: 설정과 데이터를 따로 둔다.
+    configDir = path.join(env.XDG_CONFIG_HOME?.trim() || path.join(home, ".config"), "aether");
+    defaultDataDir = path.join(env.XDG_DATA_HOME?.trim() || path.join(home, ".local", "share"), "aether");
   } else {
     configDir = path.join(home, "Library", "Application Support", "Aether");
     defaultDataDir = path.join(configDir, "data");

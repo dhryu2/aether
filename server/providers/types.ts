@@ -370,6 +370,8 @@ export type TerminalHistory = { events: TerminalHistoryEvent[]; cursor: string }
 export class TerminalCursorLostError extends Error {}
 /** 터미널 뷰: provider의 대화형 화면을 띄울 명령과, 그동안 쌓인 기록을 가져오는 방법. */
 export interface ProviderTerminal {
+  /** 대화형 화면이 없는 provider. 세션을 잠재우기 전에 이유를 알려 준다. */
+  readonly unsupported?: true;
   launch(o: TerminalLaunchOptions): Promise<TerminalLaunch>;
   history(o: { resumeKey: string; cwd: string }, since: string | undefined, timeoutMs: number): Promise<TerminalHistory>;
 }

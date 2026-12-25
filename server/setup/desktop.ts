@@ -7,13 +7,15 @@ import path from "node:path";
 import { promisify } from "node:util";
 
 /** 셸 없이 기본 브라우저를 연다. 실패해도 서버는 계속 돈다(주소는 start.log에 남는다). */
-export function openBrowser(url: string, platform: NodeJS.Platform = process.platform): void {
+export function openBrowser(url: string, platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): void {
+  // 화면이 없는 리눅스(헤드리스 서버)에서는 열 곳이 없다. 주소는 writeSetupUrlFile이 남긴 파일로 확인한다.
+  if (platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY) return;
   const [cmd, args] =
     platform === "win32" ? ["rundll32", ["url.dll,FileProtocolHandler", url]] as const
     : platform === "darwin" ? ["open", [url]] as const
     : ["xdg-open", [url]] as const;
   try {
-    spawn(cmd, [...args], { detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref();
+    spawn(cmd, [...args], { env, detached: true, stdio: "ignore", windowsHide: true }).on("error", () => {}).unref();
   } catch {
     // 브라우저를 못 열어도 첫 설정은 주소로 직접 들어가 진행할 수 있다.
   }
@@ -76,10 +78,15 @@ if($p){$p}else{exit 2}`;
 
 type PickRun = (cmd: string, args: string[], options: { signal?: AbortSignal; windowsHide: boolean; encoding: "utf8" }) => Promise<{ stdout: string }>;
 
+/** 이 컴퓨터에서 폴더 창을 띄울 수 있는가. 화면은 이 값만 보고 찾아보기 버튼을 둔다. */
+export function canPickFolder(platform: NodeJS.Platform = process.platform): boolean {
+  return platform === "darwin" || platform === "win32";
+}
+
 /** 이 컴퓨터의 기본 폴더 창을 띄운다. 고른 경로를 돌려주고, 취소면 null, 창을 못 띄우면 throw한다. */
 export async function pickFolder(signal?: AbortSignal, platform: NodeJS.Platform = process.platform, run: PickRun = promisify(execFile)): Promise<string | null> {
   const options = { signal, windowsHide: true, encoding: "utf8" } as const;
-  if (platform !== "darwin" && platform !== "win32") throw new Error("unsupported platform");
+  if (!canPickFolder(platform)) throw new Error("unsupported platform");
   try {
     const { stdout } = platform === "darwin"
       ? await run("osascript", ["-e", "activate", "-e", "POSIX path of (choose folder)"], options)
@@ -93,14 +100,28 @@ export async function pickFolder(signal?: AbortSignal, platform: NodeJS.Platform
   }
 }
 
-/** <설정 폴더>/Aether.url(맥은 Aether.webloc)을 현재 포트로 다시 쓴다. query(예: "?setup=값")가 있으면 주소 끝에 붙이고 파일을 0600으로 둔다. 실패는 삼킨다. */
+/** <설정 폴더>/Aether.url(맥은 Aether.webloc)을 현재 포트로 다시 쓴다. query(예: "?setup=값")가 있으면 주소 끝에 붙이고 파일을 0600으로 둔다. 실패는 삼킨다. 리눅스에는 바로가기를 만들지 않는다. */
 export function writeShortcut(configDir: string, port: number, platform: NodeJS.Platform = process.platform, query = ""): string | undefined {
+  if (platform === "linux") return undefined;
   const url = `http://127.0.0.1:${port}/${query}`;
   const mac = platform === "darwin";
   const file = path.join(configDir, mac ? "Aether.webloc" : "Aether.url");
   const body = mac
     ? `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>URL</key><string>${url}</string></dict></plist>\n`
     : `[InternetShortcut]\r\nURL=${url}\r\n`;
+  return writeOwnerFile(configDir, file, body);
+}
+
+/** 리눅스의 첫 설정 주소 파일 이름. 일회용 값이 들어 있어 설정이 끝나면 지운다. */
+export const SETUP_URL_FILE = "setup-url.txt";
+
+/** 바로가기가 없는 리눅스에서 첫 설정 주소를 전하는 0600 파일. 일회용 값을 로그에 남기지 않기 위한 것이다. 다른 OS에서는 아무것도 하지 않는다. */
+export function writeSetupUrlFile(configDir: string, url: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  if (platform !== "linux") return undefined;
+  return writeOwnerFile(configDir, path.join(configDir, SETUP_URL_FILE), `${url}\n`);
+}
+
+function writeOwnerFile(configDir: string, file: string, body: string): string | undefined {
   try {
     fs.mkdirSync(configDir, { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`; // 0600 임시 파일에 쓴 뒤 바꿔 넣어, 644로 있던 파일에 값이 먼저 쓰이지 않게 한다

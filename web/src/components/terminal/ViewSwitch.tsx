@@ -16,7 +16,7 @@ type View = 'chat' | 'terminal'
 // 문구가 있는 서버 사유 코드. 그 밖의 오류는 일반 문구를 보인다.
 const BLOCKED_CODES = new Set<string>([
   'busy', 'waiting', 'background', 'no_resume_key', 'archived', 'isolated', 'handoff', 'auto_resume', 'transitioning',
-  'limit', 'unavailable', 'history_unavailable', 'launch_failed', 'terminal_active', 'terminal_inactive',
+  'limit', 'unavailable', 'history_unavailable', 'launch_failed', 'terminal_active', 'terminal_inactive', 'unsupported',
 ])
 
 /** 터미널을 여는 순간의 크기 추정. 터미널 창이 뜨면 실제 크기로 곧 맞춘다. */

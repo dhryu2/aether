@@ -612,8 +612,8 @@ class SessionManager {
           continue;
         }
         // codec은 meta의 provider로 고른다(D2.6) — 세션 인스턴스가 없는 복원 경로라 이 방법뿐이다.
-        //   등록되지 않은 provider면 providerEntry가 throw → 아래 catch가 corrupted로 격리(조용한 오독 방지).
-        const codec = providerEntry(storedProviderId(meta.provider)).codec;
+        //   등록되지 않은 provider면 codecFor가 throw → 아래 catch가 corrupted로 격리(조용한 오독 방지).
+        const codec = codecFor(storedProviderId(meta.provider));
         const info = store.tailInfo(id, codec);
         // 미완 턴(백엔드 재시작/크래시로 종료 이벤트 없이 끊김) → 합성 status:interrupted를 1회 영속.
         //   재연결 클라가 이 status를 받아 'running' 고착을 자동 해제한다(프론트 ingest가 kind:"status"면 pendingSend 해제).
@@ -937,7 +937,7 @@ class SessionManager {
     if (!UUID_RE.test(id)) throw new RewindError("missing");
     const meta = store.loadMeta(id);
     if (!meta) throw new RewindError("missing");
-    const codec = providerEntry(storedProviderId(meta.provider)).codec;
+    const codec = codecFor(storedProviderId(meta.provider));
     const cwd = meta.cwd;
     const plan = cwd ? await snapshotPlanOf(id, cwd, seq, (at) => this.folderActiveSince({ id, cwd }, at)) : null;
     return previewRewind(meta, seq, (event) => codec.normalize(event), plan);
@@ -968,7 +968,7 @@ class SessionManager {
     }
     const meta = this.disk.get(id)?.meta ?? store.loadMeta(id);
     if (!meta?.cwd) throw new RewindError("missing");
-    const codec = providerEntry(storedProviderId(meta.provider)).codec;
+    const codec = codecFor(storedProviderId(meta.provider));
     // 디스크 칸은 깨진 세션을 { id }만 담으려고 Partial이다. cwd가 있으면 저장된 메타 전체를 되돌린다.
     const cwd = meta.cwd;
     rewindTarget(store.readEventsSince(id, 0), seq, parseHiddenRanges(meta.hiddenRanges)); // 되돌릴 수 없는 순번이면 파일을 건드리기 전에 던진다
@@ -984,6 +984,11 @@ class SessionManager {
     if (this.handoffMeta(id)?.handoffJob?.state === "asking") this.dropAskingHandoff(id);
     this.cancelAutoResume(id);
     return result;
+  }
+
+  /** 이 provider의 실행기나 터미널이 지금 떠 있는가. */
+  isProviderInUse(provider: ProviderId): boolean {
+    return this.all().some((s) => s.provider === provider && !s.isEnded) || [...this.terminals.keys()].some((id) => this.providerOf(id) === provider);
   }
 
   /** 전체 live 세션(graceful shutdown 순회용). */
@@ -1321,6 +1326,7 @@ class SessionManager {
     if (!m) return undefined;
     if (this.isArchived(id)) return "archived";
     if (live ? !!live.isolation : !!restoreIsolation(m.isolation)) return "isolated";
+    if (this.terminalUnsupported(id)) return "unsupported";
     if (this.rewindsInFlight.has(id) || !store.diaryAcceptsInput(id)) return "busy";
     if (live) {
       if (live.pendingPermissions().length || live.pendingQuestionList().length || live.pendingPlanList().length) return "waiting";
@@ -1334,6 +1340,14 @@ class SessionManager {
     const plan = m.autoResume;
     if (plan && (plan.at !== undefined || !plan.gaveUp)) return "auto_resume";
     return undefined;
+  }
+
+  private terminalUnsupported(id: string): boolean {
+    try {
+      return !!providerEntry(storedProviderId(this.providerOf(id))).services.terminal.unsupported;
+    } catch {
+      return false; // 등록되지 않은 provider는 진입 과정이 이유를 남기고 거절한다
+    }
   }
 
   private writeTerminalMeta(id: string, terminal: SessionMeta["terminal"]) {

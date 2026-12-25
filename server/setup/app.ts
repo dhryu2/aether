@@ -7,13 +7,15 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import helmet from "helmet";
 import crypto from "node:crypto";
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import pkg from "../package.json" with { type: "json" };
 import { st } from "../i18n";
 import { termsUrl } from "../../shared/terms";
 import { providersRouter } from "../routes/providers";
 import { createStaticAddon } from "../routes/static";
-import { pickFolder, writeShortcut } from "./desktop";
+import { canPickFolder, pickFolder, SETUP_URL_FILE, writeShortcut } from "./desktop";
 import type { AppPaths } from "./paths";
 import { defaultSaveDeps, saveSetup, type SaveDeps } from "./save";
 
@@ -75,7 +77,7 @@ export function createSetupApp(opts: SetupAppOptions): Express {
   });
 
   app.get("/api/setup/defaults", (_req, res) => {
-    res.json({ port: getPort(), dataDir: paths.defaultDataDir, projectRoot: os.homedir(), termsUrl: termsUrl((pkg as { aetherUpdateUrl?: string }).aetherUpdateUrl) });
+    res.json({ port: getPort(), dataDir: paths.defaultDataDir, projectRoot: os.homedir(), termsUrl: termsUrl((pkg as { aetherUpdateUrl?: string }).aetherUpdateUrl), canPickFolder: canPickFolder() });
   });
 
   let picking = false;
@@ -124,6 +126,7 @@ export function createSetupApp(opts: SetupAppOptions): Express {
       return;
     }
     writeShortcut(paths.configDir, r.saved.port);
+    fs.rmSync(path.join(paths.configDir, SETUP_URL_FILE), { force: true }); // 다 쓴 일회용 값은 남기지 않는다
     saved = true;
     res.json({ ok: true, port: r.saved.port });
     finishUp();

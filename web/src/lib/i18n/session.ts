@@ -465,6 +465,7 @@ export const session: Dict = {
   'session.terminal.blocked.auto_resume': { ko: '자동 재개가 예약돼 있어요. 예약을 취소하면 터미널로 열 수 있어요.', en: 'Auto-resume is scheduled. Cancel it to open the terminal.' },
   'session.terminal.blocked.transitioning': { ko: '화면을 바꾸는 중이에요. 잠시 뒤 다시 눌러 주세요.', en: 'Already switching views. Try again in a moment.' },
   'session.terminal.blocked.limit': { ko: '열 수 있는 터미널 수를 넘었어요. 다른 세션의 터미널을 닫고 다시 눌러 주세요.', en: "Too many terminals are open. Close another session's terminal and try again." },
+  'session.terminal.blocked.unsupported': { ko: '이 AI 서비스는 터미널로 열 수 없어요.', en: "This AI service can't open in the terminal." },
   'session.terminal.blocked.unavailable': { ko: '이 컴퓨터에서 터미널 기능을 불러오지 못했어요.', en: "The terminal feature couldn't load on this computer." },
   'session.terminal.blocked.history_unavailable': { ko: '대화 기록을 읽지 못해 터미널을 열지 않았어요. 잠시 뒤 다시 시도해 주세요.', en: "Couldn't read the conversation history, so the terminal didn't open. Try again shortly." },
   'session.terminal.blocked.launch_failed': { ko: '터미널 프로그램을 시작하지 못했어요. 설치와 로그인 상태를 확인해 주세요.', en: "Couldn't start the terminal program. Check that it's installed and signed in." },

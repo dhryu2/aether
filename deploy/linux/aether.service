@@ -1,0 +1,17 @@
+# Aether 서버의 systemd 사용자 유닛 템플릿. @...@ 자리는 install-systemd.sh가 채운다.
+[Unit]
+Description=Aether server
+
+[Service]
+Type=simple
+WorkingDirectory=@WORKDIR@
+ExecStart="@NODE@" --import tsx start.ts
+Environment="PATH=@PATH@"
+Environment=AETHER_SUPERVISED=1
+Environment=AETHER_SETUP_NO_BROWSER=1
+# 첫 설정 저장과 화면의 서버 재시작은 코드 1로 끝나므로 on-failure로 다시 뜬다.
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

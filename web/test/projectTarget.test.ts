@@ -6,10 +6,12 @@ import type { ProjectListItem } from '../../shared/project'
 import type { SessionListItem, WorkspaceRoom } from '../src/lib/types'
 import {
   mergeProjectListWithRooms,
+  projectTargetApi,
   resolveMobileProjectBack,
   targetKey,
   worktreeChoices,
 } from '../src/lib/projectTarget'
+import { ciFixPrompt } from '../src/lib/projectChanges'
 
 let pass = 0
 let fail = 0
@@ -122,6 +124,37 @@ function makeProject(over: Partial<ProjectListItem>): ProjectListItem {
   check('폴더 대상 키', targetKey({ kind: 'folder', folderPath: '/repo/a', rootPath: '/repo/a', execId: null, roomId: null }) === 'f:/repo/a:')
   check('null 대상 키', targetKey(null) === '')
 }
+
+{
+  const text = ciFixPrompt('고쳐 주세요', { title: 'CI: test', url: 'https://example.com/run/1' }, 'a\n````\nb\n')
+  check('CI 요청 글은 로그 안의 백틱보다 긴 울타리를 쓴다', text.includes('`````\na\n````\nb\n`````'), text)
+  check('CI 요청 글에 요청 문장과 실행 주소가 있다', text.startsWith('고쳐 주세요') && text.includes('https://example.com/run/1'))
+}
+
+async function apiPaths() {
+  const seen: string[] = []
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    seen.push(`${init?.method ?? 'GET'} ${url} ${(init?.body as string) ?? ''}`.trim())
+    return new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  const sess = { kind: 'session', execId: 's1', roomId: null } as const
+  const dir = { kind: 'folder', folderPath: '/repo/a', rootPath: '/repo/a', execId: null, roomId: null } as const
+  await projectTargetApi.branches(sess)
+  await projectTargetApi.push(dir, { branch: 'x', setUpstream: true })
+  await projectTargetApi.pr(dir)
+  await projectTargetApi.ciFailedLog(sess)
+  await projectTargetApi.saveWorktreeSetup(dir, { copyPaths: ['.env'] })
+  const want = [
+    'GET /api/project/s1/git/branches',
+    'POST /api/project/folder/git/push {"path":"/repo/a","branch":"x","setUpstream":true}',
+    'GET /api/project/folder/git/pr?path=%2Frepo%2Fa',
+    'POST /api/project/s1/git/ci-failed-log {}',
+    'PUT /api/project/folder/worktree-setup {"path":"/repo/a","copyPaths":[".env"]}',
+  ]
+  check('원격 Git API 경로와 본문', JSON.stringify(seen) === JSON.stringify(want), seen)
+}
+
+await apiPaths()
 
 console.log(`\n${pass} 통과, ${fail} 실패`)
 if (fail) process.exit(1)

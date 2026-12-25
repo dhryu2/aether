@@ -3,6 +3,10 @@ import type {
   ProjectCommandsSaveBody,
   ProjectListItem,
   ProjectNotesSaveBody,
+  ProjectCheckoutBody,
+  ProjectPrCreateBody,
+  ProjectPushBody,
+  WorktreeSetup,
 } from '@shared/project'
 import { api } from './api'
 import { folderName, normalizeFolder } from './sessionGroups'
@@ -59,6 +63,22 @@ export const projectTargetApi = {
     t.kind === 'session'
       ? api.projectCommit(t.execId, message)
       : api.folderProjectCommit(t.folderPath, message),
+  branches: (t: ProjectTarget) =>
+    t.kind === 'session' ? api.projectBranches(t.execId) : api.folderProjectBranches(t.folderPath),
+  checkout: (t: ProjectTarget, body: ProjectCheckoutBody) =>
+    t.kind === 'session' ? api.projectCheckout(t.execId, body) : api.folderProjectCheckout(t.folderPath, body),
+  push: (t: ProjectTarget, body: ProjectPushBody) =>
+    t.kind === 'session' ? api.projectPush(t.execId, body) : api.folderProjectPush(t.folderPath, body),
+  pr: (t: ProjectTarget) =>
+    t.kind === 'session' ? api.projectPr(t.execId) : api.folderProjectPr(t.folderPath),
+  createPr: (t: ProjectTarget, body: ProjectPrCreateBody) =>
+    t.kind === 'session' ? api.createProjectPr(t.execId, body) : api.createFolderProjectPr(t.folderPath, body),
+  ciFailedLog: (t: ProjectTarget) =>
+    t.kind === 'session' ? api.projectCiFailedLog(t.execId) : api.folderProjectCiFailedLog(t.folderPath),
+  worktreeSetup: (t: ProjectTarget) =>
+    t.kind === 'session' ? api.projectWorktreeSetup(t.execId) : api.folderWorktreeSetup(t.folderPath),
+  saveWorktreeSetup: (t: ProjectTarget, body: WorktreeSetup) =>
+    t.kind === 'session' ? api.saveProjectWorktreeSetup(t.execId, body) : api.saveFolderWorktreeSetup(t.folderPath, body),
   notes: (t: ProjectTarget) =>
     t.kind === 'session'
       ? api.projectNotes(t.execId)

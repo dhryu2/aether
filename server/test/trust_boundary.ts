@@ -77,6 +77,7 @@ const INPUT_TABLE: Record<string, Record<string, InputClass>> = {
     purge: "C", // DELETE /:id. 항상 검색 글자까지 지우는 완전 삭제다. purge는 없거나 1만 받고 그 밖은 400
     archived: "C", // 보관·해제 토글. boolean만 받고, 일하는 중·대기 중이면 서버가 거절
     isolateWorkspace: "C", // 새 작업 창 토글. git이 아니면 서버가 거절
+    baseBranch: "C", // 복사본의 시작 브랜치. isolateWorkspace와 함께만 받고, 이름 규칙과 실제 커밋인지는 서버가 검사
     planId: "id", // 우리가 발급한 계획 카드 식별자
     message: "A", // 계획 수정 요청에 사용자가 직접 적은 글
     text: "A", // 대화 텍스트

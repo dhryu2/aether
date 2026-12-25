@@ -29,8 +29,8 @@ import type {
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
-import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse } from '@shared/project'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse } from '@shared/http'
+import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse, ProjectBranchesResponse, ProjectCheckoutBody, ProjectPushBody, ProjectPushResponse, ProjectPrResponse, ProjectPrCreateBody, ProjectPrCreateResponse, ProjectCiLogResponse, WorktreeSetup, WorktreeSetupResponse } from '@shared/project'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 import { requestReauth } from './reauth'
@@ -337,9 +337,11 @@ export const api = {
 
   listSessions: () => req<WorkspaceListResponse>('/api/sessions'),
 
-  createSession: (body: { cwd?: string; provider: string; model?: string; resume?: string; permissionMode?: PermissionMode; isolateWorkspace?: boolean; name?: string }) =>
+  createSession: (body: { cwd?: string; provider: string; model?: string; resume?: string; permissionMode?: PermissionMode; isolateWorkspace?: boolean; baseBranch?: string; name?: string }) =>
     req<{ id: string; cwd: string; model: string }>('/api/sessions', {
       method: 'POST',
+      // 복사본은 준비 명령이 끝나야 답이 온다.
+      ...(body.isolateWorkspace ? { timeoutMs: 180_000 } : {}),
       body: JSON.stringify(body),
     }),
 
@@ -439,17 +441,19 @@ export const api = {
     req<{ ok: true }>(`/api/sessions/${id}/background-tasks/${encodeURIComponent(taskId)}/stop`, { method: 'POST' }),
 
   rewindPreview: (id: string, seq: number) =>
-    req<{ restore: string[]; skipped: { path: string; reason: string }[]; unbacked?: string[] }>(`/api/sessions/${id}/rewind-preview?seq=${seq}`),
+    // 옛 서버 응답에는 unbacked 같은 칸이 없을 수 있다.
+    req<Omit<RewindPreviewResponse, 'unbacked'> & { unbacked?: string[] }>(`/api/sessions/${id}/rewind-preview?seq=${seq}`),
 
   rewind: (id: string, seq: number, restoreFiles = false) =>
-    req<{ restored: string[]; skipped: { path: string; reason: string }[]; after: number; until: number; idleSeq?: number; hiddenRanges?: HiddenRangeSummary[] }>(
+    req<{ restored: string[]; skipped: { path: string; reason: string }[]; after: number; until: number; idleSeq?: number; hiddenRanges?: HiddenRangeSummary[]; sharedCwd?: true }>(
       `/api/sessions/${id}/rewind`,
-      { method: 'POST', body: JSON.stringify({ seq, restoreFiles }) },
+      // 파일이 많으면 하나씩 되돌리느라 오래 걸린다. 먼저 끊으면 서버는 되돌렸는데 화면은 실패로 보인다.
+      { method: 'POST', timeoutMs: restoreFiles ? REQUEST_TIMEOUT_MAX_MS : undefined, body: JSON.stringify({ seq, restoreFiles }) },
     ),
 
   // 삭제는 항상 완전 삭제다. 검색 글자까지 지운다.
   deleteSession: (id: string) =>
-    req<{ ok: true; existed: boolean }>(`/api/sessions/${id}?purge=1`, { method: 'DELETE' }),
+    req<{ ok: true; existed: boolean }>(`/api/sessions/${id}?purge=1`, { method: 'DELETE', timeoutMs: 60_000 }), // 복사본의 정리 명령(30초까지)을 기다린다
 
   renameSession: (id: string, name: string) =>
     req<{ ok: true; name: string }>(`/api/sessions/${id}/name`, { method: 'POST', body: JSON.stringify({ name }) }),
@@ -508,6 +512,7 @@ export const api = {
   discardWorkspace: (id: string, force = false) =>
     req<{ ok: true }>(`/api/sessions/${id}/workspace/discard`, {
       method: 'POST',
+      timeoutMs: 60_000, // 정리 명령(30초까지)을 기다린다
       body: JSON.stringify(force ? { force: true } : {}),
     }),
 
@@ -604,6 +609,35 @@ export const api = {
     const q = new URLSearchParams({ path: folderPath, ...(sessionId ? { sessionId } : {}) })
     return req<{ ok: true; cancelled: boolean }>(`/api/project/folder/commands/run?${q.toString()}`, { method: 'DELETE' })
   },
+  projectBranches: (id: string) => req<ProjectBranchesResponse>(`/api/project/${encodeURIComponent(id)}/git/branches`),
+  folderProjectBranches: (folderPath: string) =>
+    req<ProjectBranchesResponse>(`/api/project/folder/git/branches?path=${encodeURIComponent(folderPath)}`),
+  projectCheckout: (id: string, body: ProjectCheckoutBody) =>
+    req<{ ok: true }>(`/api/project/${encodeURIComponent(id)}/git/checkout`, { method: 'POST', body: JSON.stringify(body) }),
+  folderProjectCheckout: (folderPath: string, body: ProjectCheckoutBody) =>
+    req<{ ok: true }>('/api/project/folder/git/checkout', { method: 'POST', body: JSON.stringify({ path: folderPath, ...body }) }),
+  projectPush: (id: string, body: ProjectPushBody) =>
+    req<ProjectPushResponse>(`/api/project/${encodeURIComponent(id)}/git/push`, { method: 'POST', timeoutMs: 120_000, body: JSON.stringify(body) }),
+  folderProjectPush: (folderPath: string, body: ProjectPushBody) =>
+    req<ProjectPushResponse>('/api/project/folder/git/push', { method: 'POST', timeoutMs: 120_000, body: JSON.stringify({ path: folderPath, ...body }) }),
+  projectPr: (id: string) => req<ProjectPrResponse>(`/api/project/${encodeURIComponent(id)}/git/pr`, { timeoutMs: 60_000 }),
+  folderProjectPr: (folderPath: string) =>
+    req<ProjectPrResponse>(`/api/project/folder/git/pr?path=${encodeURIComponent(folderPath)}`, { timeoutMs: 60_000 }),
+  createProjectPr: (id: string, body: ProjectPrCreateBody) =>
+    req<ProjectPrCreateResponse>(`/api/project/${encodeURIComponent(id)}/git/pr`, { method: 'POST', timeoutMs: 60_000, body: JSON.stringify(body) }),
+  createFolderProjectPr: (folderPath: string, body: ProjectPrCreateBody) =>
+    req<ProjectPrCreateResponse>('/api/project/folder/git/pr', { method: 'POST', timeoutMs: 60_000, body: JSON.stringify({ path: folderPath, ...body }) }),
+  projectCiFailedLog: (id: string) =>
+    req<ProjectCiLogResponse>(`/api/project/${encodeURIComponent(id)}/git/ci-failed-log`, { method: 'POST', timeoutMs: 60_000, body: '{}' }),
+  folderProjectCiFailedLog: (folderPath: string) =>
+    req<ProjectCiLogResponse>('/api/project/folder/git/ci-failed-log', { method: 'POST', timeoutMs: 60_000, body: JSON.stringify({ path: folderPath }) }),
+  projectWorktreeSetup: (id: string) => req<WorktreeSetupResponse>(`/api/project/${encodeURIComponent(id)}/worktree-setup`),
+  folderWorktreeSetup: (folderPath: string) =>
+    req<WorktreeSetupResponse>(`/api/project/folder/worktree-setup?path=${encodeURIComponent(folderPath)}`),
+  saveProjectWorktreeSetup: (id: string, body: WorktreeSetup) =>
+    req<WorktreeSetupResponse>(`/api/project/${encodeURIComponent(id)}/worktree-setup`, { method: 'PUT', body: JSON.stringify(body) }),
+  saveFolderWorktreeSetup: (folderPath: string, body: WorktreeSetup) =>
+    req<WorktreeSetupResponse>('/api/project/folder/worktree-setup', { method: 'PUT', body: JSON.stringify({ path: folderPath, ...body }) }),
   folderProjectStage: (folderPath: string, body: { paths?: string[]; all?: boolean }) =>
     req<ProjectGitActionResponse>('/api/project/folder/git/stage', { method: 'POST', body: JSON.stringify({ path: folderPath, ...body }) }),
   folderProjectUnstage: (folderPath: string, body: { paths?: string[]; all?: boolean }) =>

@@ -18,6 +18,20 @@ export type CaughtUpInfo = { contractVersion?: unknown; hiddenRanges?: HiddenRan
 /** 되돌려서 숨긴 대화 구간 하나. messages는 그 안의 사용자 말 개수다. */
 export type HiddenRangeSummary = { after: number; until: number; messages: number };
 
+/** 되돌리기 확인창이 보여 줄 파일. */
+export type RewindPreviewResponse = {
+  /** 되돌릴 파일. 지울 파일(removes)도 들어 있다. */
+  restore: string[];
+  skipped: { path: string; reason: string }[];
+  unbacked: string[];
+  /** 그 말 직전에 찍은 작업 폴더 스냅샷으로 되돌린다. 자동 승인 편집과 셸 명령이 바꾼 파일도 들어 있다. */
+  snapshot?: true;
+  /** 그 뒤에 새로 생겨서 되돌리면 지워지는 파일. */
+  removes?: string[];
+  /** 스냅샷은 있지만 같은 폴더에서 다른 세션도 작업해, 승인 기록만으로 되돌린다. */
+  sharedCwd?: true;
+};
+
 /** `backlog_info` — 초기 replay가 꼬리를 잘랐을 때 무한스크롤 상태. */
 export type BacklogInfo = { oldestSeq: number; hasOlder: boolean };
 
@@ -618,7 +632,7 @@ export type AetherEvent =
       seq: number;
       ts: number;
       kind: "notice";
-      notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered" | "terminal_started" | "terminal_ended";
+      notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered" | "terminal_started" | "terminal_ended" | "workspace_setup" | "workspace_setup_failed";
       detail?: string;
       events?: AgentEvent[];
     }

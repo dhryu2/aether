@@ -3,7 +3,7 @@ import { rejectRequest, reportResponseError } from '../observability/http';
 import { reportError } from "../observability/report";
 /**
  * 세션 액션 라우트 (SSE 스트림은 stream.ts에 분리).
- *   POST   /api/sessions                  세션 생성 {cwd?, model?, resume?, permissionMode?}
+ *   POST   /api/sessions                  세션 생성 {cwd?, model?, resume?, permissionMode?, isolateWorkspace?, baseBranch?(복사본일 때만)}
  *   GET    /api/sessions                  세션 목록
  *   POST   /api/sessions/:id/message      턴 입력 {text, brief?}
  *   GET    /api/sessions/:id/queue        대기 메시지 목록
@@ -158,6 +158,16 @@ function reauthForUnattended(req: Request, res: Response, mode: PermissionMode):
   return pass;
 }
 
+/** 만드는 사이 브라우저가 떠나 주인이 없는 세션을 지운다. 응답할 곳이 없어 실패는 기록만 한다. */
+async function dropAbandoned(id: string): Promise<void> {
+  try {
+    await sessionManager.teardownCopy(id);
+    sessionManager.delete(id);
+  } catch (err) {
+    void reportError(err, { component: "routes", operation: "session.create.cleanup", session_id: id });
+  }
+}
+
 /**
  * 세션 생성.
  *
@@ -168,13 +178,15 @@ function reauthForUnattended(req: Request, res: Response, mode: PermissionMode):
 sessionsRouter.post("/", async (req: Request, res: Response) => {
   // provider(모델 제공자)는 세션을 만들 때 한 번만 정하고 그 세션이 끝날 때까지 바뀌지 않는다(§0.1-2).
   //   값 검증은 등록표가 한다 — 등록되지 않은 이름은 다른 provider로 넘기지 않고 명시적으로 거부한다(§0.1-4).
-  const { cwd, provider, model, resume, permissionMode, isolateWorkspace, name } = req.body ?? {};
+  const { cwd, provider, model, resume, permissionMode, isolateWorkspace, name, baseBranch } = req.body ?? {};
   const wanted = typeof model === "string" ? model.trim() : "";
   if (permissionMode !== undefined && !PERMISSION_MODES.includes(permissionMode)) return res.status(400).json({ error: st("routes.sessions.permissionModeInvalid") });
   if (permissionMode !== undefined && !reauthForUnattended(req, res, permissionMode)) return;
 
   // ── 형식 가드 — 프로세스를 띄우기 전에 걸러낸다(모양이 틀린 값은 물어볼 필요가 없다). ──
   if (wanted && !isWellFormedName(wanted)) return res.status(400).json({ error: st("routes.sessions.modelMalformed") });
+  // 시작 브랜치는 작업 복사본에서만 뜻이 있다. 원 폴더의 브랜치를 바꾸는 것으로 오해하지 않게 거절한다.
+  if (baseBranch !== undefined && (typeof baseBranch !== "string" || isolateWorkspace !== true)) return res.status(400).json({ error: st("routes.sessions.baseBranchInvalid") });
   const parsedIso = parseIsolation(req.body ?? {});
   if ("error" in parsedIso) return res.status(400).json({ error: parsedIso.error });
   const isolation = parsedIso.isolation;
@@ -204,19 +216,6 @@ sessionsRouter.post("/", async (req: Request, res: Response) => {
   // 격리 세션은 Claude만 지원한다 — 다른 provider는 전역 설정을 끊는 수단이 없어 조용히 무시하지 않고 거부한다.
   if (isolation && !listProviders().find((e) => e.id === chosen)?.services.isolatedSession) return res.status(400).json({ error: st("routes.sessions.isolatedUnsupported") });
 
-  // ── 모델 미지정 = 계정 기본 모델. 확인할 것이 없으니 기다리지 않는다. ──
-  if (!wanted) {
-    try {
-      const s = sessionManager.create({ cwd, provider: chosen, model, resume, permissionMode, isolateWorkspace, name, isolation }); // create가 model/resume/cwd/name 타입 정규화
-      return res.status(201).json({ id: s.id, cwd: s.cwd, provider: s.provider, model: s.model ?? "" });
-    } catch (err) {
-      if (err instanceof WorkspaceCopyError) return res.status(400).json({ error: err.message }); // 경로·git 출력이 없는 문구라 그대로 보여도 된다
-      void reportError(err, { component: "routes", operation: "session.create.start" }); console.error("[aether] 세션 생성 실패:", err); // 상세는 서버에만(경로 경계 미노출 — fs.ts와 동일 정책)
-      return res.status(400).json({ error: st("routes.sessions.createFailed") });
-    }
-  }
-
-
   // 응답을 보내기 전에 브라우저가 떠나면(새로고침·이탈) 방금 띄운 세션이 주인 없이 남는다.
   //   그러면 새로고침할 때마다 모델 프로세스가 하나씩 쌓인다 → 끊긴 사실을 기억해 두고 아래에서 지운다.
   // ⚠️ 요청(req) 쪽 close가 아니라 응답(res) 쪽 close를 본다. 요청 스트림은 본문을 다 읽은 정상 요청에서도
@@ -226,9 +225,23 @@ sessionsRouter.post("/", async (req: Request, res: Response) => {
     if (!res.writableFinished) clientGone = true; // 응답을 다 보낸 뒤의 정상 close와 구분
   });
 
+  // ── 모델 미지정 = 계정 기본 모델. 확인할 것이 없으니 기다리지 않는다. ──
+  if (!wanted) {
+    try {
+      const s = await sessionManager.start({ cwd, provider: chosen, resume, permissionMode, isolateWorkspace, name, isolation, baseBranch }); // create가 resume/cwd/name 타입 정규화
+      if (clientGone) return void (await dropAbandoned(s.id)); // 복사본 준비 명령이 도는 동안 떠났을 수 있다
+      return res.status(201).json({ id: s.id, cwd: s.cwd, provider: s.provider, model: s.model ?? "" });
+    } catch (err) {
+      if (err instanceof WorkspaceCopyError) return res.status(400).json({ error: err.message }); // 경로·git 출력이 없는 문구라 그대로 보여도 된다
+      void reportError(err, { component: "routes", operation: "session.create.start" }); console.error("[aether] 세션 생성 실패:", err); // 상세는 서버에만(경로 경계 미노출 — fs.ts와 동일 정책)
+      return res.status(400).json({ error: st("routes.sessions.createFailed") });
+    }
+  }
+
+
   let s: LiveSession;
   try {
-    s = await sessionManager.createChecked({ cwd, provider: chosen, resume, permissionMode, isolateWorkspace, name, isolation }, wanted);
+    s = await sessionManager.start({ cwd, provider: chosen, resume, permissionMode, isolateWorkspace, name, isolation, baseBranch }, wanted);
   } catch (err) {
     if (err instanceof SessionReadyTimeoutError) {
       void reportResponseError(res, err, { component: "routes", operation: "session.create.wait" }); console.error("[aether] 세션 준비 대기 초과:", err.message);
@@ -244,10 +257,7 @@ sessionsRouter.post("/", async (req: Request, res: Response) => {
     return res.status(400).json({ error: st("routes.sessions.createFailed") });
   }
 
-  if (clientGone) {
-    sessionManager.delete(s.id);
-    return;
-  }
+  if (clientGone) return void (await dropAbandoned(s.id));
   res.status(201).json({ id: s.id, cwd: s.cwd, provider: s.provider, model: s.model ?? "" });
 });
 
@@ -703,11 +713,11 @@ sessionsRouter.post("/:id/wake", async (req: Request, res: Response) => {
   res.json({ ok: true, alreadyAwake: false });
 });
 
-sessionsRouter.get("/:id/rewind-preview", (req: Request, res: Response) => {
+sessionsRouter.get("/:id/rewind-preview", async (req: Request, res: Response) => {
   const seq = Number(req.query.seq);
   if (!Number.isInteger(seq) || seq <= 0) return res.status(400).json({ error: st("routes.sessions.rewindBadSeq") });
   try {
-    res.json(sessionManager.rewindPreview(String(req.params.id), seq));
+    res.json(await sessionManager.rewindPreview(String(req.params.id), seq));
   } catch (err) {
     if (err instanceof RewindError) {
       return res.status(err.code === "missing" ? 404 : 400).json({ error: st(`routes.sessions.rewind.${err.code}`) });
@@ -1080,14 +1090,14 @@ sessionsRouter.post("/:id/workspace/apply", (req: Request, res: Response) => {
   }
 });
 
-sessionsRouter.post("/:id/workspace/discard", (req: Request, res: Response) => {
+sessionsRouter.post("/:id/workspace/discard", async (req: Request, res: Response) => {
   const id = String(req.params.id);
   if (!sessionManager.get(id) && !sessionManager.hasDiskSession(id)) {
     return res.status(404).json({ error: st("routes.common.sessionNotFound") });
   }
   try {
     // force는 확인 창을 통과한 요청만 보낸다. 본문 없는 호출은 더러운 복사본을 그대로 거절한다.
-    sessionManager.discardWorkspace(id, req.body?.force === true);
+    await sessionManager.discardWorkspace(id, req.body?.force === true);
     res.json({ ok: true });
   } catch (err) {
     void reportError(err, { component: "routes", operation: "session.workspace.discard", session_id: id });
@@ -1118,10 +1128,12 @@ sessionsRouter.post("/:id/archive", (req: Request, res: Response) => {
 // 세션 영구 삭제(라이브 종료 + 디스크 제거). 멱등 — 이미 없으면 existed:false로 ok 반환.
 // 복사본에 변경이 있어도 삭제면 그 복사본을 버린다. 폴더를 지우지 못하면 세션은 남기고 이유를 돌려준다.
 // 삭제는 항상 완전 삭제다(검색 글자까지). purge는 없거나 1만 받고 그 밖의 값은 400.
-sessionsRouter.delete("/:id", (req: Request, res: Response) => {
+sessionsRouter.delete("/:id", async (req: Request, res: Response) => {
   const raw = req.query.purge;
   if (raw !== undefined && raw !== "1") return res.status(400).json({ error: st("routes.sessions.deletePurgeInvalid") });
+  if (sessionManager.rewindInFlight(String(req.params.id))) return res.status(409).json({ error: st("routes.sessions.rewind.busy") });
   try {
+    await sessionManager.teardownCopy(String(req.params.id));
     const existed = sessionManager.delete(String(req.params.id), { purge: true });
     res.json({ ok: true, existed });
   } catch (err) {

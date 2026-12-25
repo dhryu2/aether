@@ -2774,9 +2774,9 @@ export const actions = {
    * 팝업을 닫고 화면 구석에 알림을 띄우면 사용자는 적었던 이름도 잃고 고칠 자리도 잃는다.
    * 그래서 성공했을 때만 팝업을 닫고, 실패는 부르는 쪽(팝업)이 자기 안에 표시한다.
    */
-  async createSession(cwd: string | undefined, opts: { provider: string; model?: string; isolateWorkspace?: boolean; name?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
+  async createSession(cwd: string | undefined, opts: { provider: string; model?: string; isolateWorkspace?: boolean; baseBranch?: string; name?: string }): Promise<{ ok: true } | { ok: false; error: string }> {
     try {
-      const r = await api.createSession({ cwd, provider: opts.provider, model: opts.model, isolateWorkspace: opts.isolateWorkspace, name: opts.name })
+      const r = await api.createSession({ cwd, provider: opts.provider, model: opts.model, isolateWorkspace: opts.isolateWorkspace, baseBranch: opts.baseBranch, name: opts.name })
       set({ modalOpen: false, modalCwd: null })
       await actions.refreshSessions()
       actions.selectSession(`dm:${r.id}`)
@@ -2796,6 +2796,7 @@ export const actions = {
       providers: string[]
       prompt: string
       isolateWorkspace?: boolean
+      baseBranch?: string
       name?: string
     },
   ): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -2807,6 +2808,7 @@ export const actions = {
       base: {
         cwd,
         isolateWorkspace: opts.isolateWorkspace,
+        baseBranch: opts.baseBranch,
         name: opts.name,
       },
       create: (input) => api.createSession(input),
@@ -3160,15 +3162,20 @@ export const actions = {
       paths.length > 3 ? `${paths.slice(0, 3).join(', ')} ${t('session.rewind.moreFiles', { n: paths.length - 3 })}` : paths.join(', ')
     // 안내는 두 줄까지: 대화에 일어나는 일, 파일에 일어나는 일.
     const skippedPaths = preview.skipped.map((item) => item.path)
-    const filesLine = preview.restore.length
-      ? t('session.rewind.filesNote', { files: fileList(preview.restore) }) + (skippedPaths.length ? t('session.rewind.skippedCount', { n: skippedPaths.length }) : '')
+    // 지울 파일은 아래에서 따로 알리므로 '되돌릴 수 있는 파일'에서는 뺀다.
+    const removes = (preview.snapshot && preview.removes) || []
+    const restored = preview.restore.filter((path) => !removes.includes(path))
+    const filesLine = restored.length
+      ? t('session.rewind.filesNote', { files: fileList(restored) }) + (skippedPaths.length ? t('session.rewind.skippedCount', { n: skippedPaths.length }) : '')
       : skippedPaths.length
         ? t('session.rewind.skippedNote', { files: fileList(skippedPaths) })
-        : t('session.rewind.filesKept')
+        : removes.length ? '' : t('session.rewind.filesKept')
     // 옛 서버 응답에는 unbacked가 없다.
     const unbackedCount = preview.unbacked?.length ?? 0
     const unbackedLine = unbackedCount ? t('session.rewind.unbackedCount', { n: unbackedCount }) : ''
-    const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine + unbackedLine]
+    const removesLine = removes.length ? t('session.rewind.removes', { n: removes.length, files: fileList(removes) }) : ''
+    const scopeLine = preview.snapshot ? t('session.rewind.snapshot') : preview.sharedCwd ? t('session.rewind.sharedCwd') : ''
+    const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine + unbackedLine, removesLine, scopeLine]
     const run = (restoreFiles: boolean) => {
       void actions.rewind(execId, seq, restoreFiles, message)
     }
@@ -3202,6 +3209,9 @@ export const actions = {
           title: t('session.rewind.skippedTitle'),
           message: result.skipped.map((item) => item.path).join(', '),
         })
+      } else if (result.sharedCwd) {
+        // 확인창을 띄운 사이 다른 세션이 같은 폴더에서 일을 시작했을 수 있다.
+        actions.showNotice({ title: t('session.rewind.skippedTitle'), message: t('session.rewind.sharedCwd') })
       }
     } catch (e) {
       set({ error: errMsg(e) })

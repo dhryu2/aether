@@ -1,22 +1,35 @@
 /**
- * 프로젝트 패널의 Git 작업: 상태 읽기, 파일 diff, 스테이징, 되돌리기, 커밋.
+ * 프로젝트 패널의 Git 작업: 상태 읽기, 파일 diff, 스테이징, 되돌리기, 커밋, 브랜치 전환, push, PR.
  * 모든 git 호출은 훅·fsmonitor·필터가 막힌 보호 환경에서 배열 인자로 돌리고, 경로 앞에는 `--`를 둔다.
- * 경로는 작업 폴더(cwd) 기준 상대 경로다. push는 구현하지 않는다.
+ * 경로는 작업 폴더(cwd) 기준 상대 경로다. push는 접속과 사용자 인증만 풀어 준 전용 실행기로 돌리고, 강제 push는 없다.
+ * PR과 CI 로그는 이 컴퓨터에 설치되고 로그인된 GitHub CLI(gh)를 부른다. 토큰은 다루지 않는다.
  */
+import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import type { MutationPreview } from "../../shared/http";
-import type { ProjectChangesResponse, ProjectGitCommit, ProjectGitFile, ProjectGitStatusCode } from "../../shared/project";
+import type { ProjectBranchesResponse, ProjectChangesResponse, ProjectCiLogResponse, ProjectGitCommit, ProjectGitFile, ProjectGitStatusCode, ProjectPrResponse } from "../../shared/project";
 import { config } from "../config";
-import { guardedGitRunner, isGitRepoAsync } from "./isolatedWorkspace";
+import { findOnPath } from "../providers/installed";
+import { gitEnvAsync, guardedGitRunner, isGitRepoAsync, pushGitRunner } from "./isolatedWorkspace";
 import { countLines, parseUnifiedDiff, patch, readBefore } from "./mutationPreview";
 import { isSensitiveRealSync, resolveFileUnderCwd, sensitiveIdsSync } from "./safePath";
 import { canonPath, isSecretTarget } from "./workspaceFiles";
 
+const execFileP = promisify(execFile);
+
+type ProjectGitErrorKey =
+  | "routes.files.pathInvalid"
+  | `routes.project.${"messageEmpty" | "nothingStaged" | "protectedPath" | "discardFailed" | "gitFailed" | "bodyInvalid" | "commandBusy" | "notGit"}`
+  | `routes.project.${"branchInvalid" | "branchNotFound" | "branchExists" | "branchDirty" | "checkoutFailed" | "checkoutFilter" | "branchChanged"}`
+  | `routes.project.${"pushNoBranch" | "pushNoRemote" | "pushNeedsUpstream" | "pushUnsafeConfig" | "pushRejected" | "pushBlockedRemote" | "pushFailed"}`
+  | `routes.project.${"ghUnavailable" | "prPushFirst" | "prExists" | "prFailed" | "ciLogFailed"}`;
+
 /** 라우트가 문구 키와 상태 코드로 바꿔 답하는 오류. */
 export class ProjectGitError extends Error {
-  constructor(readonly status: 400 | 409, readonly key: "routes.files.pathInvalid" | "routes.project.messageEmpty" | "routes.project.nothingStaged" | "routes.project.protectedPath" | "routes.project.discardFailed" | "routes.project.gitFailed" | "routes.project.bodyInvalid" | "routes.project.commandBusy") {
+  constructor(readonly status: 400 | 409, readonly key: ProjectGitErrorKey) {
     super(key);
   }
 }
@@ -214,4 +227,193 @@ export async function commitProjectChanges(cwd: string, message: string): Promis
   if (nothing) throw new ProjectGitError(409, "routes.project.nothingStaged");
   await run(["commit", "-q", "--no-gpg-sign", "-m", text], { timeout: 30_000 });
   return (await run(["rev-parse", "HEAD"])).trim();
+}
+
+type Run = (args: string[], opts?: { timeout?: number; maxBuffer?: number }) => Promise<string>;
+
+const branchExists = (run: Run, name: string) => run(["show-ref", "--verify", "--quiet", `refs/heads/${name}`]).then(() => true, () => false);
+
+/** 브랜치 이름으로 쓸 수 있는 글자인가. `@{-1}`처럼 다른 이름으로 풀리는 표기는 거른다. */
+export async function validBranchName(run: Run, name: unknown): Promise<boolean> {
+  if (typeof name !== "string" || !name || name.length > 200 || name.startsWith("-")) return false;
+  return run(["check-ref-format", "--branch", name]).then((out) => out.replace(/\r?\n$/, "") === name, () => false);
+}
+
+const currentBranch = async (run: Run) => (await run(["branch", "--show-current"])).trim();
+
+/** 지금 push하면 갈 곳. 이름이 같은 원격 브랜치만 이어진 것으로 본다(다른 이름의 브랜치에 실수로 올리지 않게). */
+async function pushTarget(run: Run, branch: string): Promise<ProjectBranchesResponse["push"]> {
+  const soft = (args: string[]) => run(args).then((v) => v.trim(), () => "");
+  const remotes = (await soft(["remote"])).split("\n").filter(Boolean);
+  const [own, merge] = await Promise.all([soft(["config", "--get", `branch.${branch}.remote`]), soft(["config", "--get", `branch.${branch}.merge`])]);
+  const remote = remotes.includes(own) ? own : remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : "";
+  if (!remote) return undefined;
+  const tracked = remote === own && merge === `refs/heads/${branch}` && (await soft(["rev-parse", "--verify", "-q", "@{u}"])) !== "";
+  const ahead = Number(await soft(["rev-list", "--count", "HEAD", "--not", ...(tracked ? ["@{u}"] : [`--remotes=${remote}`])]));
+  return { remote, branch, needsUpstream: !tracked, ahead: Number.isFinite(ahead) ? ahead : 0 };
+}
+
+export async function listProjectBranches(cwd: string): Promise<ProjectBranchesResponse> {
+  if (!(await isGitRepoAsync(cwd))) return { isGit: false, branches: [] };
+  const run = await guardedGitRunner(cwd);
+  const [refs, current] = await Promise.all([run(["for-each-ref", "--sort=-committerdate", "--format=%(refname)", "refs/heads"]), currentBranch(run)]);
+  const push = current ? await pushTarget(run, current) : undefined;
+  return {
+    isGit: true,
+    ...(current ? { current } : {}),
+    branches: refs.split("\n").filter(Boolean).map((r) => r.slice("refs/heads/".length)),
+    ...(push ? { push } : {}),
+  };
+}
+
+/**
+ * 저장소 설정의 변환 필터(암호화 등)를 쓰는 브랜치인가. 그 필터는 막아 두었으므로 전환하면 변환되지 않은 내용이 풀린다.
+ * shortcut: 필터 이름까지 맞춰 보지 않아, 막힌 필터가 하나라도 있고 .gitattributes에 filter가 있으면 거절한다. 전역 필터만 쓰는 저장소까지 걸리면 이름을 비교한다.
+ */
+async function usesBlockedFilter(run: Awaited<ReturnType<typeof guardedGitRunner>>, refs: string[]): Promise<boolean> {
+  const blocked = await run(["config", "--get-regexp", "^filter\\..*\\.(smudge|process)$", "^$"]).then((v) => v.trim() !== "", () => false);
+  if (!blocked) return false;
+  for (const ref of refs) {
+    const names = (await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", ref], { maxBuffer: 128 * 1024 * 1024 })).split("\0");
+    for (const name of names) {
+      if (path.posix.basename(name) === ".gitattributes" && /\bfilter=/.test(await run(["cat-file", "-p", `${ref}:${name}`]))) return true;
+    }
+  }
+  return false;
+}
+
+/** 브랜치를 바꾸거나 새로 만든다. 커밋 안 된 변경(새 파일 포함)이 있으면 섞이지 않게 거절한다. */
+export async function checkoutProjectBranch(cwd: string, opts: { branch: string; create?: boolean }): Promise<void> {
+  if (!(await isGitRepoAsync(cwd))) throw new ProjectGitError(409, "routes.project.notGit");
+  const run = await guardedGitRunner(cwd);
+  if (!(await validBranchName(run, opts.branch))) throw new ProjectGitError(400, "routes.project.branchInvalid");
+  const exists = await branchExists(run, opts.branch);
+  if (opts.create && exists) throw new ProjectGitError(409, "routes.project.branchExists");
+  if (!opts.create && !exists) throw new ProjectGitError(409, "routes.project.branchNotFound");
+  if ((await run(["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"])).length) throw new ProjectGitError(409, "routes.project.branchDirty");
+  if (!opts.create && (await usesBlockedFilter(run, ["HEAD", `refs/heads/${opts.branch}`]))) throw new ProjectGitError(409, "routes.project.checkoutFilter");
+  try {
+    await run(["switch", "-q", "--no-guess", "--no-overwrite-ignore", "--no-recurse-submodules", ...(opts.create ? ["-c"] : []), opts.branch], { timeout: 60_000 });
+  } catch {
+    throw new ProjectGitError(409, "routes.project.checkoutFailed"); // 다른 작업 복사본이 쓰는 브랜치 등
+  }
+}
+
+/** 현재 브랜치를 같은 이름의 원격 브랜치로 올린다. 원격에 없는 커밋이 앞서 있으면 덮지 않고 거절된다. */
+export async function pushProjectBranch(cwd: string, opts: { setUpstream?: boolean; branch?: string } = {}): Promise<{ remote: string; branch: string }> {
+  if (!(await isGitRepoAsync(cwd))) throw new ProjectGitError(409, "routes.project.notGit");
+  const run = await guardedGitRunner(cwd);
+  const branch = await currentBranch(run);
+  if (!branch) throw new ProjectGitError(409, "routes.project.pushNoBranch");
+  if (opts.branch !== undefined && opts.branch !== branch) throw new ProjectGitError(409, "routes.project.branchChanged");
+  const target = await pushTarget(run, branch);
+  if (!target) throw new ProjectGitError(409, "routes.project.pushNoRemote");
+  if (target.needsUpstream && !opts.setUpstream) throw new ProjectGitError(409, "routes.project.pushNeedsUpstream");
+  const push = await pushGitRunner(cwd);
+  if (!push) throw new ProjectGitError(409, "routes.project.pushUnsafeConfig");
+  const ref = `refs/heads/${branch}`;
+  try {
+    // 참조를 직접 적어 저장소 설정의 push 규칙(`+`로 시작하는 강제 규칙 포함)을 쓰지 않는다.
+    await push(["push", "--quiet", "--no-signed", "--no-follow-tags", "--recurse-submodules=no", ...(target.needsUpstream ? ["--set-upstream"] : []), "--", target.remote, `${ref}:${ref}`]);
+  } catch (error) {
+    const text = String((error as { stderr?: unknown }).stderr ?? "");
+    if (/transport '.*' not allowed/.test(text)) throw new ProjectGitError(409, "routes.project.pushBlockedRemote");
+    throw new ProjectGitError(409, /\[(remote )?rejected\]/.test(text) ? "routes.project.pushRejected" : "routes.project.pushFailed");
+  }
+  return { remote: target.remote, branch };
+}
+
+const GH_LOG_MAX_BYTES = 64 * 1024;
+
+/** gh 실행기. 없으면 null. gh가 안에서 부르는 git도 보호 환경에서 돌고, 스스로 push하지 못한다. */
+async function ghRunner(cwd: string): Promise<Run | null> {
+  const bin = findOnPath("gh");
+  if (!bin || !(await isGitRepoAsync(cwd))) return null;
+  const env = { ...(await gitEnvAsync(cwd)), GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
+  return async (args, opts = {}) =>
+    (await execFileP(bin, args, { cwd, encoding: "utf8", timeout: opts.timeout ?? 20_000, env, maxBuffer: opts.maxBuffer ?? 16 * 1024 * 1024 })).stdout;
+}
+
+/** 로그인하지 않았거나(종료 코드 4) GitHub 저장소가 아니어서 실패했는가. 오류가 아니라 "쓸 수 없음"이다. */
+function ghNotUsable(error: unknown): boolean {
+  const e = error as { code?: unknown; stderr?: unknown };
+  return e.code === 4 || /gh auth login|known GitHub host|no git remotes found/i.test(String(e.stderr ?? ""));
+}
+
+type GhCheck = { status?: string; conclusion?: string; state?: string };
+
+/** 체크 하나의 결과. 실행(status·conclusion)과 옛 상태 알림(state) 두 모양이 섞여 온다. */
+function checkResult(c: GhCheck): "passed" | "failed" | "pending" {
+  if (c.state === undefined && c.status !== "COMPLETED") return "pending";
+  const result = c.state ?? c.conclusion ?? "";
+  if (/^(SUCCESS|NEUTRAL|SKIPPED)$/.test(result)) return "passed";
+  return /^(PENDING|EXPECTED)$/.test(result) ? "pending" : "failed";
+}
+
+export async function readProjectPr(cwd: string): Promise<ProjectPrResponse> {
+  const gh = await ghRunner(cwd);
+  if (!gh) return { available: false };
+  let out: string;
+  try {
+    out = await gh(["pr", "view", "--json", "number,title,url,state,isDraft,statusCheckRollup"]);
+  } catch (error) {
+    if (ghNotUsable(error)) return { available: false };
+    // 브랜치에 PR이 없을 때도 실패로 끝난다. 브랜치 없이 커밋에 서 있을 때도 같다.
+    if (/no (open )?pull requests? found|not on any branch/i.test(String((error as { stderr?: unknown }).stderr ?? ""))) return { available: true, pr: null };
+    throw error;
+  }
+  const pr = JSON.parse(out) as { number: number; title: string; url: string; state: string; isDraft?: boolean; statusCheckRollup?: GhCheck[] | null };
+  if (pr.state !== "OPEN") return { available: true, pr: null };
+  const checks = { total: 0, passed: 0, failed: 0, pending: 0 };
+  for (const c of pr.statusCheckRollup ?? []) {
+    checks.total++;
+    checks[checkResult(c)]++;
+  }
+  return { available: true, pr: { number: pr.number, title: pr.title, url: pr.url, isDraft: pr.isDraft === true, checks } };
+}
+
+export async function createProjectPr(cwd: string, body: { title: string; body: string; draft?: boolean; base?: string }): Promise<{ url: string }> {
+  const gh = await ghRunner(cwd);
+  if (!gh) throw new ProjectGitError(409, "routes.project.ghUnavailable");
+  const run = await guardedGitRunner(cwd);
+  if (!body.title.trim()) throw new ProjectGitError(400, "routes.project.bodyInvalid");
+  if (body.base !== undefined && !(await validBranchName(run, body.base))) throw new ProjectGitError(400, "routes.project.branchInvalid");
+  const branch = await currentBranch(run);
+  if (!branch) throw new ProjectGitError(409, "routes.project.pushNoBranch");
+  const target = await pushTarget(run, branch);
+  if (!target || target.needsUpstream || target.ahead > 0) throw new ProjectGitError(409, "routes.project.prPushFirst");
+  try {
+    const out = await gh(["pr", "create", `--title=${body.title.trim()}`, `--body=${body.body}`, ...(body.draft ? ["--draft"] : []), ...(body.base ? [`--base=${body.base}`] : [])], { timeout: 60_000 });
+    return { url: /https:\/\/\S+/.exec(out)?.[0] ?? "" };
+  } catch (error) {
+    if (ghNotUsable(error)) throw new ProjectGitError(409, "routes.project.ghUnavailable");
+    throw new ProjectGitError(409, /already exists/i.test(String((error as { stderr?: unknown }).stderr ?? "")) ? "routes.project.prExists" : "routes.project.prFailed");
+  }
+}
+
+/** 이 브랜치에서 가장 최근에 실패한 GitHub Actions 실행의 실패 로그 끝부분. */
+export async function readFailedCiLog(cwd: string): Promise<ProjectCiLogResponse> {
+  const gh = await ghRunner(cwd);
+  if (!gh) return { available: false };
+  const branch = await currentBranch(await guardedGitRunner(cwd));
+  if (!branch) throw new ProjectGitError(409, "routes.project.pushNoBranch");
+  try {
+    const runs = JSON.parse(await gh(["run", "list", `--branch=${branch}`, "--status=failure", "--limit=1", "--json=databaseId,displayTitle,workflowName,url"])) as { databaseId: number; displayTitle?: string; workflowName?: string; url?: string }[];
+    const last = runs[0];
+    if (!last) return { available: true, run: null, log: "", truncated: false };
+    // shortcut: 로그 전체를 받은 뒤 끝만 남긴다. 64MB가 넘는 로그는 실패로 답한다. 그런 로그가 실제로 나오면 흘려 받으며 자른다.
+    const raw = Buffer.from((await gh(["run", "view", String(last.databaseId), "--log-failed"], { timeout: 60_000, maxBuffer: 64 * 1024 * 1024 })).replace(/\x1b\[[0-9;]*[A-Za-z]/g, ""));
+    const truncated = raw.length > GH_LOG_MAX_BYTES;
+    let start = truncated ? raw.length - GH_LOG_MAX_BYTES : 0;
+    while (truncated && start < raw.length && (raw[start] & 0xc0) === 0x80) start++; // 글자 중간에서 자르지 않는다
+    return {
+      available: true,
+      run: { id: last.databaseId, title: [last.workflowName, last.displayTitle].filter(Boolean).join(": "), url: last.url ?? "" },
+      log: raw.toString("utf8", start),
+      truncated,
+    };
+  } catch (error) {
+    if (ghNotUsable(error)) return { available: false };
+    throw new ProjectGitError(409, "routes.project.ciLogFailed");
+  }
 }

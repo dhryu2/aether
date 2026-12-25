@@ -59,6 +59,21 @@ async function main() {
   eq('기록 없는 파일 변경 수를 알린다', getState().dialog?.message.includes('기록되지 않은 파일 변경 2개'), true)
   actions.closeDialog()
 
+  // 스냅샷 되감기는 범위와 한계, 지워질 파일을 알린다.
+  api.rewindPreview = async () => ({ restore: ['a.ts', 'n1', 'n2', 'n3', 'n4'], skipped: [], unbacked: [], snapshot: true, removes: ['n1', 'n2', 'n3', 'n4'] })
+  await actions.requestRewind(sid, 1, { text: 'A 검토해줘' })
+  const snap = getState().dialog?.message ?? ''
+  eq('스냅샷 범위와 한계를 알린다', snap.includes('이 메시지 직전 상태로 되돌려요') && snap.includes('.gitignore'), true)
+  eq('지워질 파일을 개수와 이름으로 알린다', snap.includes('새로 생긴 파일 4개는 지워요: n1, n2, n3 외 1개'), true)
+  eq('지울 파일은 되돌릴 파일 목록에서 뺀다', snap.includes('되돌릴 수 있는 파일: a.ts\n'), true)
+  eq('파일까지 되돌리기를 고를 수 있다', !!getState().dialog?.secondary, true)
+  actions.closeDialog()
+
+  api.rewindPreview = async () => ({ restore: ['a.ts'], skipped: [], unbacked: [], sharedCwd: true })
+  await actions.requestRewind(sid, 1, { text: 'A 검토해줘' })
+  eq('함께 쓰는 폴더는 승인 기록만 되돌린다고 알린다', getState().dialog?.message.includes('같은 폴더에서 다른 세션도 작업해서'), true)
+  actions.closeDialog()
+
   // 복원할 파일이 없으면 하나만 묻고 파일은 건드리지 않는다.
   api.rewindPreview = async () => ({ restore: [], skipped: [] })
   drafts.set(sid, '')

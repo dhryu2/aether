@@ -23,13 +23,13 @@ import * as store from "./persistence";
 import { ensureLettersBeforeDelete } from "../search/rebuildLetter";
 import { codecFor, providerEntry, storedProviderId } from "../providers/registry";
 import { HOLD_EVENT_KINDS, orphanHoldResolves, orphanHoldWaiting } from "./orphanHolds";
-import { applyIsolatedWorkspace, discardIsolatedWorkspace, folderHeadCommit, folderUncommittedChanges, isManagedWorkspacePath, isolatedWorkspaceExists, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
+import { applyIsolatedWorkspace, assertCopyDiscardable, discardIsolatedWorkspace, folderHeadCommit, folderUncommittedChanges, isLinkedWorktree, isManagedWorkspacePath, isolatedWorkspaceExists, prepareIsolatedWorkspace, workspaceCopyState } from "./isolatedWorkspace";
 import { lastWorkPreview } from "./workPreview";
 import type { ProviderEventCodec } from "./codec/types";
-import type { ProviderId } from "../providers/types";
+import type { IsolatedWorkspace, ProviderId } from "../providers/types";
 import { restoreIsolation, type Isolation } from "./isolation";
 import { stripMutationForPersist, type AetherEvent, type AetherEventBody, type DerivedStatus, type SessionEffort, type SessionListItem, type SessionMeta } from "../types";
-import { PERMISSION_MODES, type SlashCommandInfo, type AutoResumePlan, type HandoffFields, type HandoffJob, type HandoffSource, type PermissionMode, type PresenceSession, type TerminalBlockReason, type TerminalPhase, type TerminalStartRequest, type TerminalStopResponse } from "../../shared/http";
+import { PERMISSION_MODES, type SlashCommandInfo, type AutoResumePlan, type HandoffFields, type HandoffJob, type HandoffSource, type PermissionMode, type PresenceSession, type RewindPreviewResponse, type TerminalBlockReason, type TerminalPhase, type TerminalStartRequest, type TerminalStopResponse } from "../../shared/http";
 import { computeAttention, isStickyAttentionKind, type TurnOutcome } from "./attention";
 import { changedFiles, handoffForceWriteText, handoffRequest, handoffTurnAwaitsWork, handoffTurnOutcome, HANDOFF_ASK_ROUNDS_MAX, HANDOFF_CLIENT_ID_PREFIX, latestTodoItems, limitResetsAt, pickHandoffText, recentUserTexts, skeletonHandoff, withHandoffFrame } from "./handoff";
 import { autoResumeStoppedIntent, waitingFromPending, type NotifyIntent } from "../notify/worthNotifying";
@@ -40,7 +40,9 @@ import { filterUserMsgForPersist } from "./persistFilter";
 import { getPtyHost, sweepOrphans } from "./terminal/ptyHost";
 import { TERMINAL_LIMITS, TerminalRun } from "./terminal/terminalRun";
 import { TerminalCursorLostError } from "../providers/types";
-import { forgetRewoundLetters, parseHiddenRanges, previewRewind, rewindDisk, RewindError, sessionWasRewound, type HiddenRange, type RewindOutcome } from "./rewind";
+import { dropSnapshots, foldersOverlap, markShared, restoreSnapshot, snapshotPlanOf } from "./turnSnapshot";
+import { setupWorkspaceCopy, teardownWorkspaceCopy } from "./worktreeConfig";
+import { forgetRewoundLetters, parseHiddenRanges, previewRewind, rewindDisk, RewindError, rewindTarget, sessionWasRewound, type HiddenRange, type RewindOutcome } from "./rewind";
 
 /** 보관한 세션을 읽기 전용 기록으로 정리하기까지의 시간. */
 const ARCHIVE_COMPACT_MS = 30 * 24 * 3600_000;
@@ -92,6 +94,9 @@ function copyListFields(workspaceSource: string | undefined): Pick<SessionListIt
   if (!workspaceSource) return { isolated: false };
   return { isolated: true, workspaceSource };
 }
+
+/** 세션보다 먼저 만들어 둔 작업 복사본. 준비 명령을 끝낸 뒤 이 id로 세션을 띄운다. */
+type PreparedCopy = IsolatedWorkspace & { id: string };
 
 function optionalName(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
@@ -188,6 +193,8 @@ class SessionManager {
   };
   /** 되돌리기가 진행 중인 세션. 실행기가 끝난 뒤에도 끝날 때까지 이 세션의 입력을 막는다. */
   private rewindsInFlight = new Set<string>();
+  /** 도는 중인 복사본 정리 명령. */
+  private teardowns = new Map<string, Promise<void>>();
   /** 터미널 상태 기계. 슬롯이 있으면 대화 실행기가 뜨지 않는다(getOrResume이 막는다). */
   private terminals = new Map<string, TerminalSlot>();
   private shuttingDownTerminals = false;
@@ -234,7 +241,7 @@ class SessionManager {
     this.onLive = fn;
   }
 
-  create(opts: { cwd?: string; provider: string; model?: string; resume?: string; permissionMode?: PermissionMode; isolateWorkspace?: boolean; name?: string; effort?: SessionEffort; isolation?: Isolation }): LiveSession {
+  create(opts: { cwd?: string; provider: string; model?: string; resume?: string; permissionMode?: PermissionMode; isolateWorkspace?: boolean; copy?: PreparedCopy; name?: string; effort?: SessionEffort; isolation?: Isolation }): LiveSession {
     // 입력 정규화(단일 chokepoint): 빈문자열/비문자열 model·resume·cwd가 runtime options로 새지 않게.
     // (빈 model이 ?? 폴백을 우회하던 결함 + 비문자열 무검증 통과 차단.)
     const cwd = resolveWorkFolder(typeof opts.cwd === "string" ? opts.cwd : undefined); // 작업 폴더 검증(공용 — fs/list와 동일 의미론)
@@ -253,16 +260,16 @@ class SessionManager {
     // 정해진 네 값만 받는다. 미지정이면 어댑터가 새 세션의 시작 모드를 정한다.
     const permissionMode = PERMISSION_MODES.find((m) => m === opts.permissionMode);
     const isolateWorkspace = opts.isolateWorkspace === true;
-    const id = randomUUID();
-    let workCwd = cwd;
-    let workspaceSource: string | undefined;
-    if (isolateWorkspace) {
+    const id = opts.copy?.id ?? randomUUID();
+    let workCwd = opts.copy?.cwd ?? cwd;
+    let workspaceSource = opts.copy?.workspaceSource;
+    if (isolateWorkspace && !opts.copy) {
       const iso = prepareIsolatedWorkspace(cwd, id, optionalName(opts.name));
       workCwd = iso.cwd;
       workspaceSource = iso.workspaceSource;
     }
     const baseCommit = folderHeadCommit(workCwd);
-    const session = new LiveSession({ id, cwd: workCwd, name: optionalName(opts.name), provider, model, resume, permissionMode, workspaceSource, baseCommit, effort: opts.effort, isolation: opts.isolation, eventLog: adoptEventLog(id), onTitleChange: this.onTitleChange, onIdle: this.onIdle });
+    const session = new LiveSession({ id, cwd: workCwd, name: optionalName(opts.name), provider, model, resume, permissionMode, workspaceSource, baseCommit, effort: opts.effort, isolation: opts.isolation, eventLog: adoptEventLog(id), onTitleChange: this.onTitleChange, onIdle: this.onIdle, folderActiveSince: this.folderActiveSince });
     this.sessions.set(session.id, session);
     this.disk.delete(session.id);
     this.onLive?.(session);
@@ -300,7 +307,7 @@ class SessionManager {
    *
    * resume(잠든 세션 복원)은 이 경로를 쓰지 않는다 — 저장된 모델은 저장될 때 이미 확인됐다.
    */
-  async createChecked(opts: { cwd?: string; provider: string; resume?: string; permissionMode?: PermissionMode; isolateWorkspace?: boolean; name?: string; isolation?: Isolation }, model: string): Promise<LiveSession> {
+  async createChecked(opts: { cwd?: string; provider: string; resume?: string; permissionMode?: PermissionMode; isolateWorkspace?: boolean; copy?: PreparedCopy; name?: string; isolation?: Isolation }, model: string): Promise<LiveSession> {
     // ★ 구성 시 model을 넘기지 않는다(위 ①). create가 config.claudeDefaultModel을 채울 수는 있는데,
     //   그건 운영자가 설정한 값이라 확인 대상이 아니고 아래 setModel이 곧바로 덮어쓴다.
     const session = this.create({ ...opts, model: undefined });
@@ -312,6 +319,7 @@ class SessionManager {
       await session.setModelWithin(model, Math.max(1, deadline - Date.now()));
     } catch (err) {
       try {
+        await this.teardownCopy(session.id);
         this.delete(session.id);
       } catch (cleanupErr) {
         void reportError(cleanupErr, { component: "session", operation: "session.create.cleanup", session_id: session.id }); console.error("[aether] 생성 실패 뒤 복사본 정리 실패:", cleanupErr);
@@ -320,6 +328,39 @@ class SessionManager {
       if (err instanceof SessionReadyTimeoutError) throw err;
       throw new ModelRejectedError(String((err as Error)?.message ?? err));
     }
+    return session;
+  }
+
+  /**
+   * 사용자가 새 세션을 시작한다. 복사본에서 일하기를 골랐으면 복사본을 만들고, 저장된 준비 설정을 끝낸 뒤에 실행기를 띄운다.
+   * 준비 명령이 실패해도 세션은 시작하고 이유를 대화에 남긴다. model이 있으면 이름을 확인하며 만든다.
+   */
+  async start(opts: Parameters<SessionManager["createChecked"]>[0] & { baseBranch?: string }, model?: string): Promise<LiveSession> {
+    const { baseBranch, ...rest } = opts;
+    let copy: PreparedCopy | undefined;
+    let setup: Awaited<ReturnType<typeof setupWorkspaceCopy>>;
+    if (opts.isolateWorkspace === true) {
+      providerEntry(opts.provider); // 없는 provider면 복사본을 만들기 전에 거절한다
+      const source = resolveWorkFolder(typeof opts.cwd === "string" ? opts.cwd : undefined);
+      const id = randomUUID();
+      copy = { id, ...prepareIsolatedWorkspace(source, id, optionalName(opts.name), { baseRef: baseBranch }) };
+      setup = await setupWorkspaceCopy(source, copy.cwd);
+    }
+    let session: LiveSession;
+    try {
+      session = model ? await this.createChecked({ ...rest, copy }, model) : this.create({ ...rest, copy });
+    } catch (error) {
+      if (copy && isolatedWorkspaceExists(copy.cwd)) {
+        await teardownWorkspaceCopy(copy.workspaceSource, copy.cwd);
+        try {
+          discardIsolatedWorkspace(copy.cwd, copy.workspaceSource, { force: true });
+        } catch (cleanupErr) {
+          void reportError(cleanupErr, { component: "session", operation: "session.create.cleanup", session_id: copy.id });
+        }
+      }
+      throw error;
+    }
+    if (setup) session.noticeWorkspaceSetup(setup.failed, setup.detail);
     return session;
   }
 
@@ -348,9 +389,23 @@ class SessionManager {
     applyIsolatedWorkspace(realCwd, resolveWorkFolder(target.workspaceSource, { existing: true }));
   }
 
-  discardWorkspace(id: string, force = false): void {
+  /** 복사본을 버리기 전에 저장된 정리 명령을 돌린다. 복사본이 없거나 명령이 없으면 아무것도 하지 않는다. 같은 세션의 요청이 겹치면 한 번만 돈다. */
+  teardownCopy(id: string): Promise<void> {
+    const running = this.teardowns.get(id);
+    if (running) return running;
+    const target = this.workspaceTarget(id);
+    if (!target) return Promise.resolve();
+    const work = teardownWorkspaceCopy(target.workspaceSource, target.cwd).finally(() => this.teardowns.delete(id));
+    this.teardowns.set(id, work);
+    return work;
+  }
+
+  async discardWorkspace(id: string, force = false): Promise<void> {
     const target = this.workspaceTarget(id);
     if (!target) throw new Error(st("notice.workspace.missing"));
+    // 거절될 버리기라면 정리 명령부터 돌리지 않는다.
+    if (!force && isolatedWorkspaceExists(target.cwd) && isLinkedWorktree(target.cwd)) assertCopyDiscardable(target.cwd, target.workspaceSource);
+    await this.teardownCopy(id);
     discardIsolatedWorkspace(target.cwd, target.workspaceSource, { force });
   }
 
@@ -452,6 +507,7 @@ class SessionManager {
     }
     const next = archived ? Date.now() : undefined;
     if (archived) this.cancelAutoResume(id); // 보관하면 예약을 지운다. 풀어도 되살리지 않는다
+    if (archived) dropSnapshots(id); // 보관을 풀고 되돌리면 승인 기록만 쓴다
     if (live) {
       live.setArchived(next);
       this.emitPresence(this.toPresenceFromLive(live));
@@ -706,7 +762,7 @@ class SessionManager {
         throw classifyError(new Error(st("notice.session.isolatedWorkspaceMissing")), "user_action");
       }
       const session = new LiveSession({
-        onTitleChange: this.onTitleChange, onIdle: this.onIdle,
+        onTitleChange: this.onTitleChange, onIdle: this.onIdle, folderActiveSince: this.folderActiveSince,
         id,
         cwd: live.cwd, // 이미 검증된 real 경로
         name: live.name, // rename 표시 이름 유지(재생성 후에도 동일) — metaSnapshot drift 방지
@@ -759,7 +815,7 @@ class SessionManager {
     const workspaceSource = typeof entry.meta.workspaceSource === "string" && entry.meta.workspaceSource.trim() ? entry.meta.workspaceSource : undefined;
     const rewound = sessionWasRewound(entry.meta);
     const session = new LiveSession({
-      onTitleChange: this.onTitleChange, onIdle: this.onIdle,
+      onTitleChange: this.onTitleChange, onIdle: this.onIdle, folderActiveSince: this.folderActiveSince,
       id, // 사건 순번 연속
       cwd, // 재검증된 real 경로(심볼릭 탈출 차단)
       name: entry.meta.name, // rename 표시 이름 복원(meta 영속본) — metaSnapshot drift 방지
@@ -822,13 +878,43 @@ class SessionManager {
     return this.rewindsInFlight.has(id);
   }
 
+  /** 이 시각 뒤로 같은 폴더(품거나 품긴 폴더 포함)에서 다른 세션이 일했거나 지금 일하는 중인가. */
+  private folderActiveSince = (self: { id: string; cwd: string }, since: number): boolean => {
+    // 말을 한 번도 받지 않은 새 세션은 파일을 건드리지 않았다.
+    const worked = (id: string, cwd: string | undefined, active: boolean, at: number | undefined) =>
+      id !== self.id && !!cwd && (active || this.terminals.has(id) || (at ?? 0) > since) && foldersOverlap(cwd, self.cwd) && (this.terminals.has(id) || store.countUserMessages(id, 0, Number.MAX_SAFE_INTEGER) > 0);
+    for (const s of this.sessions.values()) if (worked(s.id, s.cwd, !s.isEnded && (s.isTurnOpen || s.hasPendingInput || s.backgroundTasks.length > 0), s.lastActivityAt)) return true;
+    for (const [id, e] of this.disk) if (worked(id, e.meta.cwd, false, e.meta.lastActivityAt ?? e.lastActivityAt)) return true;
+    return false;
+  };
+
+  /** 지울 세션이 일한 폴더를 함께 쓰는 세션들의 스냅샷에 표시한다. 지운 뒤에는 folderActiveSince가 이 세션을 볼 수 없다. */
+  private markFolderWork(id: string): void {
+    const live = this.sessions.get(id);
+    const entry = this.disk.get(id);
+    const cwd = live?.cwd ?? entry?.meta.cwd;
+    if (!cwd || store.countUserMessages(id, 0, Number.MAX_SAFE_INTEGER) === 0) return;
+    const until = live?.isTurnOpen ? Date.now() : (live?.lastActivityAt ?? entry?.meta.lastActivityAt ?? entry?.lastActivityAt ?? 0);
+    const others = [...this.sessions.values(), ...[...this.disk].map(([other, e]) => ({ id: other, cwd: e.meta.cwd }))];
+    for (const other of others) {
+      if (other.id === id || !other.cwd || !foldersOverlap(other.cwd, cwd)) continue;
+      try {
+        markShared(other.id, until);
+      } catch (error) {
+        void reportError(error, { component: "session", operation: "session.snapshot.mark", severity: "warning", session_id: other.id });
+      }
+    }
+  }
+
   /** 되돌리기 확인창이 보여 줄 파일 목록. */
-  rewindPreview(id: string, seq: number): ReturnType<typeof previewRewind> {
+  async rewindPreview(id: string, seq: number): Promise<RewindPreviewResponse> {
     if (!UUID_RE.test(id)) throw new RewindError("missing");
     const meta = store.loadMeta(id);
     if (!meta) throw new RewindError("missing");
     const codec = providerEntry(storedProviderId(meta.provider)).codec;
-    return previewRewind(meta, seq, (event) => codec.normalize(event));
+    const cwd = meta.cwd;
+    const plan = cwd ? await snapshotPlanOf(id, cwd, seq, (at) => this.folderActiveSince({ id, cwd }, at)) : null;
+    return previewRewind(meta, seq, (event) => codec.normalize(event), plan);
   }
 
   /** 고른 사용자 말부터 대화를 숨기고, restoreFiles면 저장해 둔 파일도 되돌린다. 진행 중이면 거절한다. */
@@ -836,7 +922,7 @@ class SessionManager {
     if (!UUID_RE.test(id)) throw new RewindError("missing");
     if (this.terminals.has(id)) throw new RewindError("busy");
     // 먼저 검사해야 두 번째 요청의 finally가 첫 요청의 표시를 지우지 않는다.
-    if (this.rewindsInFlight.has(id)) throw new RewindError("busy");
+    if (this.rewindsInFlight.has(id) || this.teardowns.has(id)) throw new RewindError("busy");
     this.rewindsInFlight.add(id);
     try {
       return await this.rewindInner(id, seq, restoreFiles);
@@ -858,7 +944,13 @@ class SessionManager {
     if (!meta?.cwd) throw new RewindError("missing");
     const codec = providerEntry(storedProviderId(meta.provider)).codec;
     // 디스크 칸은 깨진 세션을 { id }만 담으려고 Partial이다. cwd가 있으면 저장된 메타 전체를 되돌린다.
-    const result = rewindDisk(meta as SessionMeta, seq, (event) => codec.normalize(event), restoreFiles);
+    const cwd = meta.cwd;
+    rewindTarget(store.readEventsSince(id, 0), seq, parseHiddenRanges(meta.hiddenRanges)); // 되돌릴 수 없는 순번이면 파일을 건드리기 전에 던진다
+    const plan = restoreFiles ? await snapshotPlanOf(id, cwd, seq, (at) => this.folderActiveSince({ id, cwd }, at)) : null;
+    const snapshot = plan && !plan.sharedCwd ? await restoreSnapshot(cwd, plan) : undefined;
+    const latest = this.disk.get(id)?.meta ?? store.loadMeta(id); // 기다리는 사이 이름 등이 바뀌었을 수 있다
+    if (!latest?.cwd) throw new RewindError("missing");
+    const result = { ...rewindDisk(latest as SessionMeta, seq, (event) => codec.normalize(event), restoreFiles, snapshot), ...(plan?.sharedCwd ? { sharedCwd: true as const } : {}) };
     await forgetRewoundLetters(id, result);
     const saved = store.loadMeta(id);
     const entry = this.disk.get(id);
@@ -883,6 +975,7 @@ class SessionManager {
     if (!UUID_RE.test(id)) return false;
     const target = this.workspaceTarget(id);
     if (target) discardIsolatedWorkspace(target.cwd, target.workspaceSource, { force: true });
+    this.markFolderWork(id);
     projectCommandRunner.cancel(id); // 「실행」 탭 명령이 지워진 세션 폴더에서 계속 돌지 않게
     // 터미널이 열려 있으면 기록을 가져오지 않고 끈다. 슬롯을 먼저 지워 진행 중인 진입·복귀가 이 세션에 더 쓰지 못하게 한다.
     const termSlot = this.terminals.get(id);

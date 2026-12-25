@@ -174,7 +174,9 @@ export function ModelBlock({
   value,
   disabled,
   onChange,
+  sessionOpt = 'new-session-model',
 }: {
+  sessionOpt?: string
   label: string
   defaultLabel: string
   emptyNote: string
@@ -232,7 +234,7 @@ export function ModelBlock({
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
-        data-session-opt="new-session-model"
+        data-session-opt={sessionOpt}
         onClick={() => setOpen((o) => !o)}
         className="press-row"
         style={{

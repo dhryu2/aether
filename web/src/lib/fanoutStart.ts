@@ -7,6 +7,7 @@ export type FanoutCreateInput = {
   cwd?: string
   model?: string
   isolateWorkspace?: boolean
+  baseBranch?: string
   name?: string
 }
 

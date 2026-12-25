@@ -39,6 +39,8 @@ export const stream: Dict = {
   'stream.notice.resumed': { ko: '이전 대화를 이어서 재개했어요.', en: 'Resumed the previous conversation.' },
   'stream.notice.terminalStarted': { ko: '터미널 화면으로 전환했어요.', en: 'Switched to the terminal view.' },
   'stream.notice.terminalEnded': { ko: '터미널 화면을 닫았어요.', en: 'Closed the terminal view.' },
+  'stream.notice.workspaceSetup': { ko: '복사본 준비를 마쳤어요.', en: 'The copy is ready.' },
+  'stream.notice.workspaceSetupFailed': { ko: '복사본 준비를 끝내지 못했어요.', en: "The copy setup didn't finish." },
   'stream.notice.newSession': { ko: '새로 시작해요.', en: 'Starting a new session.' },
   'stream.notice.crashed': { ko: '세션이 비정상 종료됐어요.', en: 'The session terminated unexpectedly.' },
   'stream.notice.interrupted': {

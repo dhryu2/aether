@@ -23,7 +23,7 @@ function NoticeLine({ icon, iconColor, strong, children }: { icon: ReactNode; ic
       <span className="inline-flex" style={{ color: iconColor, flexShrink: 0, marginTop: 3 }}>
         {icon}
       </span>
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0 flex-1" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
         {children}
       </span>
     </div>
@@ -52,6 +52,8 @@ const NOTICE: Record<BannerVariant, NoticeLook> = {
   terminal_started: { kind: 'record' },
   terminal_ended: { kind: 'record' },
   permission_lowered: { kind: 'line', icon: <TriangleAlert size={15} />, iconColor: C.attn, strong: true },
+  workspace_setup: { kind: 'line', icon: <Check size={15} />, iconColor: C.label3, strong: false },
+  workspace_setup_failed: { kind: 'line', icon: <TriangleAlert size={15} />, iconColor: C.attn, strong: true },
   distill_model: { kind: 'line', icon: <ArrowLeftRight size={15} />, iconColor: C.label3, strong: false },
 }
 

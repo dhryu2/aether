@@ -29,7 +29,7 @@ export function isHiddenQuestionTool(name: string | undefined): boolean {
 }
 
 /** NoticeBanner가 아는 색 변형. */
-export type BannerVariant = 'resumed' | 'no_context' | 'stop' | 'model' | 'warn' | 'distill_model' | 'permission_lowered' | 'terminal_started' | 'terminal_ended'
+export type BannerVariant = 'resumed' | 'no_context' | 'stop' | 'model' | 'warn' | 'distill_model' | 'permission_lowered' | 'terminal_started' | 'terminal_ended' | 'workspace_setup' | 'workspace_setup_failed'
 
 /**
  * 화면 조각 하나. `convo`는 "이게 대화 내용인가"(빈 세션 안내를 띄울지 판정) — 배너류는 false다.
@@ -372,7 +372,11 @@ export function buildStreamSegments({ items, turn, providerName, answers, t, vie
                 ? t('stream.notice.terminalStarted')
                 : it.notice === 'terminal_ended'
                   ? t('stream.notice.terminalEnded')
-                  : t('stream.notice.newSession')),
+                  : it.notice === 'workspace_setup'
+                    ? t('stream.notice.workspaceSetup')
+                    : it.notice === 'workspace_setup_failed'
+                      ? t('stream.notice.workspaceSetupFailed')
+                      : t('stream.notice.newSession')),
         })
       }
       continue

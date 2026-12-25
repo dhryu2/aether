@@ -72,7 +72,7 @@ export type AetherEventBody =
   /** provider-native 명령의 시작·완료. 명령의 의미는 runtime이, 표시·영속은 공통 계층이 맡는다. */
   | { kind: "command_operation"; operationId: string; state: "started" | "completed" | "failed"; detail: string; blocksInput: boolean }
   // distill_model = 배경 작업이 쓸 경량 모델을 새로 골랐다는 안내.
-  | { kind: "notice"; notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered" | "terminal_started" | "terminal_ended"; detail?: string }
+  | { kind: "notice"; notice: "resumed" | "no_context" | "auth_expired" | "distill_model" | "permission_lowered" | "terminal_started" | "terminal_ended" | "workspace_setup" | "workspace_setup_failed"; detail?: string }
   /** 할 일 도구가 남긴 목록 전체. 마지막 사건이 유효하다. 밖으로는 codec이 `plan_update`로 바꿔 내보낸다. */
   | { kind: "todo_list"; items: TodoItem[] }
   | { kind: "ctx"; totalTokens: number; maxTokens: number } // 매 턴 후 getContextUsage로 갱신하는 현재 컨텍스트 점유량

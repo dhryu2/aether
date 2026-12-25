@@ -31,6 +31,7 @@ import { executionId } from '../../lib/workspaceRooms'
 import { Button, Collapse, IconButton, IconSwap } from '../ui'
 import { PanelFailed, PanelNoSession, PanelState, RowLine, RowsSkeleton } from './Bits'
 import { ProjectDiff } from './ProjectDiff'
+import { ProjectGitRemote } from './ProjectGitRemote'
 import { useBrainChrome } from './useBrainChrome'
 import type { ProjectChanges } from './useProjectChanges'
 
@@ -76,6 +77,7 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
   const [armed, setArmed] = useState<string | null>(null)
   const [message, setMessage] = useState('')
   const [recentOpen, setRecentOpen] = useState(false)
+  const [refresh, setRefresh] = useState(0)
 
   // 되돌리기 확인은 몇 초 뒤 저절로 취소된다.
   useEffect(() => {
@@ -141,13 +143,25 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
           color={C.label2}
           lift={false}
           className="press icon-ghost hit-44"
-          onClick={() => void pc.reload()}
+          onClick={() => { setRefresh((n) => n + 1); void pc.reload() }}
         >
           <RefreshCw size={16} className={pc.loading ? 'spin' : undefined} />
         </IconButton>
       </div>
       {(total > 0 || data.sessionFiles.length > 0) && <ReviewButton execId={target.execId} />}
       {pc.failed && <div style={{ ...note, color: C.attn }}>{t('project.staleFailed')}</div>}
+      {data.isGit && (
+        <ProjectGitRemote
+          pc={pc}
+          target={target}
+          refresh={refresh}
+          clean={total === 0}
+          lastSubject={data.recentCommits[0]?.subject ?? ''}
+          pending={pending}
+          run={run}
+          onSendToChat={onSendToChat}
+        />
+      )}
 
       {data.isGit ? (
         <>

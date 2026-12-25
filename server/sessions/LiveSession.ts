@@ -39,6 +39,7 @@ import {
   type HiddenRange,
   type RewindOutcome,
 } from "./rewind";
+import { canSnapshot, restoreSnapshot, saveSnapshot, snapshotPlanOf, takeSnapshot, type TakenSnapshot } from "./turnSnapshot";
 import { providerEntry } from "../providers/registry";
 import { currentDistillModel, pickGeneration } from "../providers/distillModel";
 import type {
@@ -286,6 +287,10 @@ export class LiveSession {
   private readonly onTitleChange?: (session: LiveSession) => void;
   /** 턴이나 입력을 막던 일이 끝나 다음 말을 받을 수 있을 때. 대기 메시지를 보내는 계기다. */
   private readonly onIdle?: (session: LiveSession, turnEnded: boolean) => void;
+  /** 이 시각 뒤로 같은 폴더에서 다른 세션이 일했는가. Infinity면 지금 일하는 중인지만 본다. */
+  private readonly folderActiveSince?: (session: LiveSession, since: number) => boolean;
+  /** 스냅샷이 시간을 넘긴 폴더다. 말을 보낼 때마다 기다리게 하지 않으려고 더 찍지 않는다. */
+  private snapshotOff = false;
   private readonly services: ProviderServices; // 이 세션의 백그라운드 지능(distill) — provider를 따른다(D6)
   readonly codec: ProviderEventCodec; // 이 세션 이벤트의 수명주기 판정 일체(D2.6)
   private readonly persistFilter: ProviderPersistFilter; // 세션 1개의 영속 축소기(시크릿 추적 상태 보유)
@@ -347,6 +352,7 @@ export class LiveSession {
     generatedName?: string;
     onTitleChange?: (session: LiveSession) => void;
     onIdle?: (session: LiveSession, turnEnded: boolean) => void;
+    folderActiveSince?: (session: LiveSession, since: number) => boolean;
     provider: ProviderId;
     model?: string;
     accountDefaultModel?: string;
@@ -379,6 +385,7 @@ export class LiveSession {
     this.generatedName = opts.generatedName;
     this.onTitleChange = opts.onTitleChange;
     this.onIdle = opts.onIdle;
+    this.folderActiveSince = opts.folderActiveSince;
     this.model = opts.model;
     this.accountDefaultModel = opts.accountDefaultModel;
     this.observedModel = opts.observedModel?.trim() || undefined;
@@ -702,13 +709,49 @@ export class LiveSession {
       images: images?.map((im) => ({ media_type: im.media_type, data: readMediaBase64(this.id, im.ref) })),
       documents: documents?.map((d) => ({ name: d.name, media_type: d.media_type, data: readMediaBase64(this.id, d.ref) })),
     };
-    const committed = this.commitUserTurn(text, images, documents, texts, id || undefined, undefined, opts?.sentBy);
-    if (committed) {
-      return committed.then(() => {
-        this.deliver(id || undefined, runtimeInput);
-      });
+    const commit = () => this.commitUserTurn(text, images, documents, texts, id || undefined, undefined, opts?.sentBy);
+    if (!this.wantsSnapshot()) return commit().then(() => this.deliver(id || undefined, runtimeInput));
+    return this.takeTurnSnapshot().then(async (taken) => {
+      await commit();
+      this.keepSnapshot(taken);
+      this.deliver(id || undefined, runtimeInput);
+    });
+  }
+
+  private wantsSnapshot(): boolean {
+    return !this.snapshotOff && !this.isolation && canSnapshot(this.cwd);
+  }
+
+  /**
+   * 턴이 파일을 바꾸기 전의 작업 폴더를 찍는다. 찍지 못해도 말은 보내야 하므로 null을 돌려준다.
+   * 말을 기록하기 전에 부른다. 찍는 사이 실행기가 끝났으면 던지고, 기록이 없으므로 같은 말을 그대로 다시 보낼 수 있다.
+   */
+  private async takeTurnSnapshot(): Promise<TakenSnapshot | null> {
+    if (!this.wantsSnapshot()) return null;
+    const taken = await this.tryTakeSnapshot();
+    if (this.disposed || this.ended) throw new Error(st("routes.sessions.sessionGone"));
+    return taken;
+  }
+
+  private async tryTakeSnapshot(): Promise<TakenSnapshot | null> {
+    try {
+      return await takeSnapshot(this.id, this.cwd, { shared: this.folderActiveSince?.(this, Infinity) });
+    } catch (error) {
+      if ((error as { killed?: boolean }).killed) this.snapshotOff = true;
+      if (!this.disposed) failuresFor(this).report(error, { component: "session", operation: "session.snapshot.take", severity: "warning", session_id: this.id });
+      return null;
     }
-    this.deliver(id || undefined, runtimeInput);
+  }
+
+  /** 찍어 둔 상태를 방금 기록한 사용자 말에 붙인다. */
+  private keepSnapshot(taken: TakenSnapshot | null) {
+    if (!taken || this.disposed) return;
+    try {
+      saveSnapshot(this.id, this.lastUserMsgSeq, taken);
+      failuresFor(this).clear("session.snapshot.take");
+    } catch (error) {
+      failuresFor(this).report(error, { component: "session", operation: "session.snapshot.take", severity: "warning", session_id: this.id });
+    }
   }
 
   /**
@@ -756,8 +799,9 @@ export class LiveSession {
     const checked = validateQuestionnaireAnswers(open.questions, answers);
     if (!checked.ok) return { ok: false, status: 400, error: checked.error };
     const text = buildQuestionnaireAnswerText(open.questions, checked.answers);
-    const committed = this.commitUserTurn(text, undefined, undefined, undefined, clientMessageId, { id: open.id, answers: checked.answers });
-    if (committed) await committed;
+    const taken = await this.takeTurnSnapshot();
+    await this.commitUserTurn(text, undefined, undefined, undefined, clientMessageId, { id: open.id, answers: checked.answers });
+    this.keepSnapshot(taken);
     this.deliver(clientMessageId, { text: `${text}\n${questionnaireFollowupHint()}` });
     return { ok: true };
   }
@@ -1359,6 +1403,7 @@ export class LiveSession {
     }
     return this.serialInput(async () => {
       // 턴이 시작됐는지는 실행 뒤에야 안다. 시작된 턴의 끝이 먼저 올 수 있어 미리 올리고, 시작이 아니면 되돌린다.
+      const taken = await this.takeTurnSnapshot(); // 명령은 실행하는 순간 턴이 시작되므로 먼저 찍는다
       this.openTurns += 1;
       let result: SessionCommandResult;
       try {
@@ -1369,8 +1414,8 @@ export class LiveSession {
       }
       if (result.accepted && result.startsTurn) {
         const commandText = `/${command.name}${rawArgs ? ` ${rawArgs}` : ""}`;
-        const committed = this.commitUserTurn(commandText);
-        if (committed) await committed;
+        await this.commitUserTurn(commandText);
+        this.keepSnapshot(taken);
       } else {
         this.openTurns = Math.max(0, this.openTurns - 1);
       }
@@ -1808,6 +1853,10 @@ export class LiveSession {
   noticeResumed(detail?: string) {
     this.ingest({ kind: "notice", notice: "resumed", detail });
   }
+  /** 작업 복사본 준비 결과를 대화에 남긴다. */
+  noticeWorkspaceSetup(failed: boolean, detail: string) {
+    this.ingest({ kind: "notice", notice: failed ? "workspace_setup_failed" : "workspace_setup", detail });
+  }
   noticeNoContext(detail?: string) {
     this.ingest({ kind: "notice", notice: "no_context", detail });
   }
@@ -2009,6 +2058,7 @@ export class LiveSession {
     if (this.rewinding) throw new RewindError("busy");
     if (
       this.turnOpen ||
+      this.isTakingInput || // 보내는 중인 말이 꺼지는 실행기로 들어간다
       this.pending.size ||
       this.pendingQuestions.size ||
       this.pendingPlans.size ||
@@ -2028,7 +2078,9 @@ export class LiveSession {
       const events = store.readEventsSince(this.id, 0);
       let until = target.until;
       for (const event of events) if (event.seq > until) until = event.seq;
-      const files = rewindFiles(this.id, this.cwd, events, target.after, until, restoreFiles, (event) => this.codec.normalize(event));
+      const plan = restoreFiles ? await snapshotPlanOf(this.id, this.cwd, seq, (at) => this.folderActiveSince?.(this, at) === true) : null;
+      const snapshot = plan && !plan.sharedCwd ? await restoreSnapshot(this.cwd, plan) : undefined;
+      const files = rewindFiles(this.id, this.cwd, events, target.after, until, restoreFiles, (event) => this.codec.normalize(event), snapshot);
       this.hiddenRanges = [...this.hiddenRanges, { after: target.after, until }];
       this.reseedText = buildReseed(linesForReseed(events, this.hiddenRanges, (event) => this.codec.normalize(event)), files);
       this.rewound = true;
@@ -2053,6 +2105,7 @@ export class LiveSession {
         after: target.after,
         until,
         ...(idleSeq ? { idleSeq } : {}),
+        ...(plan?.sharedCwd ? { sharedCwd: true as const } : {}),
       };
     } finally {
       // 진행 중 표시는 SessionManager의 rewindsInFlight가 맡는다. 끝난 객체에 이 표시가 남으면 다음 되돌리기와 자동 재개가 막힌다.

@@ -61,6 +61,76 @@ export type ProjectFileDiffResponse = {
 
 export type ProjectGitActionResponse = { ok: true; commitHash?: string };
 
+export type ProjectBranchesResponse = {
+  isGit: boolean;
+  /** 현재 브랜치. 브랜치 없이 커밋에 직접 서 있으면 없다. */
+  current?: string;
+  /** 로컬 브랜치 이름(최근 커밋 순). */
+  branches: string[];
+  /** 지금 push하면 갈 곳. 원격이 없거나 정할 수 없으면 없다. */
+  push?: {
+    remote: string;
+    branch: string;
+    /** 원격에 같은 이름으로 처음 올리는 경우. push 요청에 setUpstream: true가 필요하다. */
+    needsUpstream: boolean;
+    /** 원격에 아직 없는 커밋 수. */
+    ahead: number;
+  };
+};
+
+export type ProjectCheckoutBody = { branch: string; create?: boolean };
+
+export type ProjectPushBody = {
+  setUpstream?: boolean;
+  /** 사용자가 확인한 브랜치. 그 사이 현재 브랜치가 바뀌었으면 서버가 409로 거절한다. */
+  branch?: string;
+};
+
+export type ProjectPushResponse = { ok: true; remote: string; branch: string };
+
+export type ProjectPullRequest = {
+  number: number;
+  title: string;
+  url: string;
+  isDraft: boolean;
+  checks: { total: number; passed: number; failed: number; pending: number };
+};
+
+/** GitHub CLI가 없거나 로그인하지 않았거나 GitHub 저장소가 아니면 available: false. */
+export type ProjectPrResponse = { available: false } | { available: true; pr: ProjectPullRequest | null };
+
+export type ProjectPrCreateBody = { title: string; body: string; draft?: boolean; base?: string };
+
+export type ProjectPrCreateResponse = { ok: true; url: string };
+
+export type ProjectCiLogResponse =
+  | { available: false }
+  | {
+      available: true;
+      /** 이 브랜치에서 가장 최근에 실패한 실행. 없으면 null. */
+      run: { id: number; title: string; url: string } | null;
+      /** 실패 로그의 마지막 부분(최대 64KB). */
+      log: string;
+      truncated: boolean;
+    };
+
+/** 작업 복사본을 만들 때와 버릴 때 할 일. 사용자가 저장한 것만 실행한다. */
+export type WorktreeSetup = {
+  /** 원 폴더에서 복사본으로 복사할 파일이나 폴더(원 폴더 기준 상대 경로). */
+  copyPaths: string[];
+  setupCommand?: string;
+  teardownCommand?: string;
+};
+
+export type WorktreeSetupResponse = {
+  /** 정규화된 프로젝트 경로의 짧은 식별자(절대 경로는 노출하지 않는다). */
+  projectKey: string;
+  /** 사용자가 승인해 저장한 설정. 이것만 실행한다. */
+  saved: WorktreeSetup | null;
+  /** 저장소의 `.aether/worktree.json`이 제안하는 설정. 저장하기 전에는 실행하지 않는다. */
+  suggested?: WorktreeSetup;
+};
+
 export type ProjectTreeEntry = {
   /** 항목 이름(파일명 또는 폴더명). */
   name: string;

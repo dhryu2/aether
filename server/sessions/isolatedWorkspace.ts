@@ -133,8 +133,8 @@ function gitBytes(args: string[], cwd: string, env: NodeJS.ProcessEnv, opts: { i
   return r;
 }
 
-/** gitEnv의 비동기판. 읽기 경로(목록)가 이벤트 루프를 막지 않게 한다. */
-async function gitEnvAsync(cwd: string): Promise<NodeJS.ProcessEnv> {
+/** gitEnv의 비동기판. 읽기 경로(목록)가 이벤트 루프를 막지 않게 한다. git을 부르는 다른 프로그램(gh)에 줄 때도 쓴다. */
+export async function gitEnvAsync(cwd: string): Promise<NodeJS.ProcessEnv> {
   const { stdout } = await execFileP(gitBin(), FILTER_LIST_ARGS, { cwd, timeout: 15_000, env: guardEnv(), encoding: "buffer" });
   return guardedEnvFrom(stdout);
 }
@@ -147,6 +147,42 @@ export async function guardedGitRunner(cwd: string) {
   const env = await gitEnvAsync(cwd);
   return async (args: string[], opts: { timeout?: number; maxBuffer?: number } = {}): Promise<string> =>
     (await execFileP(gitBin(), ["--literal-pathspecs", ...args], { cwd, encoding: "utf8", timeout: opts.timeout ?? 8_000, env, maxBuffer: opts.maxBuffer ?? 16 * 1024 * 1024 })).stdout;
+}
+
+/** guardedGitRunner와 같지만 출력을 바이트 그대로 돌려준다(파일 내용을 읽을 때). */
+export async function guardedGitBytes(cwd: string) {
+  const env = await gitEnvAsync(cwd);
+  return async (args: string[]): Promise<Buffer> =>
+    (await execFileP(gitBin(), args, { cwd, encoding: "buffer", timeout: 60_000, env, maxBuffer: 256 * 1024 * 1024 })).stdout;
+}
+
+/** push할 때만 사용자 설정을 그대로 쓰는 인증 항목. */
+const PUSH_AUTH_KEYS = new Set(["core.sshCommand", "credential.helper", "core.askPass"]);
+/** 저장소 안의 설정이 정하면 push를 거절하는 항목. 프로그램을 실행하거나 사용자의 인증 정보를 가로챌 수 있다. */
+const PUSH_LOCAL_DENY = /^(core\.(sshcommand|askpass|gitproxy)|credential\.(.*\.)?helper|http\.(.*\.)?(proxy|sslverify|sslcainfo|sslcapath|curloptresolve)|remote\..*\.(proxy|receivepack|vcs))$/i;
+
+/**
+ * push 전용 실행기. 훅, 필터, 외부 diff, 서명은 계속 막고, 원격 접속(https, ssh)과 사용자 전역 설정의 인증만 푼다.
+ * 저장소 설정이 인증이나 접속 경로를 바꿔 놓았으면 null이다. 로컬 경로 원격은 시험에서만 환경변수로 연다.
+ */
+export async function pushGitRunner(cwd: string) {
+  const { stdout } = await execFileP(gitBin(), FILTER_LIST_ARGS, { cwd, timeout: 15_000, env: guardEnv(), encoding: "buffer" });
+  const env = guardedEnvFrom(stdout);
+  const fields = stdout.toString("utf8").split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    if ((fields[i] === "local" || fields[i] === "worktree") && PUSH_LOCAL_DENY.test(fields[i + 1])) return null;
+  }
+  for (let i = 0; i < Number(env.GIT_CONFIG_COUNT); i++) {
+    if (!PUSH_AUTH_KEYS.has(env[`GIT_CONFIG_KEY_${i}`] ?? "")) continue;
+    // 번호가 비면 git이 오류를 내므로 덮어쓰기만 없앤다.
+    env[`GIT_CONFIG_KEY_${i}`] = "aether.guard";
+    env[`GIT_CONFIG_VALUE_${i}`] = "1";
+  }
+  env.GIT_ALLOW_PROTOCOL = process.env.AETHER_TEST_FILE_PUSH === "1" ? "https:ssh:file" : "https:ssh";
+  env.GIT_TERMINAL_PROMPT = "0"; // 답할 사람이 없는 터미널 질문에서 멈추지 않게 한다
+  env.LC_ALL = "C"; // 거절 이유를 글로 가리려고 문구를 고정한다
+  return async (args: string[]): Promise<string> =>
+    (await execFileP(gitBin(), args, { cwd, encoding: "utf8", timeout: 120_000, env, maxBuffer: 16 * 1024 * 1024 })).stdout;
 }
 
 // configCwd: 조건부 include는 위치에 따라 달라지므로 필터가 실제로 도는 폴더 기준으로 목록을 읽는다.
@@ -451,10 +487,24 @@ export function branchNameForWork(sessionId: string, name?: string): string {
   return `aether/${slug || "work"}-${short}`;
 }
 
-export function prepareIsolatedWorkspace(sourceCwd: string, sessionId: string, name?: string): IsolatedWorkspace {
+/** 시작점으로 고른 브랜치나 커밋을 커밋 번호로 바꾼다. 로컬 브랜치를 먼저 찾는다. 이름이 잘못됐거나 없으면 던진다. */
+function resolveBaseRef(sourceCwd: string, baseRef: string): string {
+  try {
+    // 브랜치 이름으로 쓸 수 있는 글자만 받아 `HEAD~1`이나 `@{-1}` 같은 표기와 옵션을 거른다. 커밋 번호도 이 검사를 통과한다.
+    if (git(["check-ref-format", "--branch", baseRef], sourceCwd) !== baseRef) throw new Error("base ref");
+    for (const ref of [`refs/heads/${baseRef}`, baseRef]) {
+      try { return git(["rev-parse", "--verify", "-q", "--end-of-options", `${ref}^{commit}`], sourceCwd); } catch { /* 다음 후보 */ }
+    }
+  } catch { /* 아래에서 같은 문구로 던진다 */ }
+  throw new WorkspaceCopyError(st("notice.workspace.baseInvalid"));
+}
+
+/** 작업 복사본을 만든다. baseRef를 주면 그 브랜치나 커밋에서, 없으면 원 폴더의 HEAD에서 갈라진다. */
+export function prepareIsolatedWorkspace(sourceCwd: string, sessionId: string, name?: string, opts?: { baseRef?: string }): IsolatedWorkspace {
   const repo = gitRepoState(sourceCwd);
   if (repo === "no_git") throw new WorkspaceCopyError(st("notice.workspace.gitMissing"));
   if (repo === "not_repo") throw new WorkspaceCopyError(st("notice.workspace.notGit"));
+  const base = opts?.baseRef === undefined ? undefined : resolveBaseRef(sourceCwd, opts.baseRef);
   const dest = isolatedPath(sessionId);
   if (fs.existsSync(dest)) throw new Error(st("notice.workspace.createFailed"));
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -463,7 +513,8 @@ export function prepareIsolatedWorkspace(sourceCwd: string, sessionId: string, n
     let hasHead = true;
     try { git(["rev-parse", "--verify", "-q", "HEAD"], sourceCwd); } catch { hasHead = false; }
     if (hasHead) {
-      git(["worktree", "add", "--no-checkout", "-b", branch, dest], sourceCwd);
+      // 이름이 아니라 커밋 번호를 넘겨, 고른 브랜치가 새 브랜치의 업스트림으로 이어지지 않게 한다.
+      git(["worktree", "add", "--no-checkout", "-b", branch, dest, ...(base ? [base] : [])], sourceCwd);
       git(["reset", "--hard", "-q", "--no-recurse-submodules"], dest); // 체크아웃은 새 복사본 기준의 필터 목록으로 한다
     } else {
       git(["worktree", "add", "-b", branch, dest], sourceCwd); // 커밋이 없으면 --no-checkout과 --orphan이 충돌한다. 체크아웃할 파일도 없다.
@@ -891,6 +942,21 @@ export function applyIsolatedWorkspace(cwd: string, workspaceSource: string): vo
   if (conflicts.length) throw new Error(`${st("notice.workspace.applyConflict")}: ${conflicts.slice(0, 5).join(", ")}${conflicts.length > 5 ? ` (+${conflicts.length - 5})` : ""}`);
 }
 
+/** 원 폴더에 반영하지 않은 변경이 있거나 확인하지 못하면 던진다. */
+export function assertCopyDiscardable(cwd: string, workspaceSource: string): void {
+  const copyStatus = porcelain(cwd);
+  if (copyStatus === null) throw new Error(st("notice.workspace.gitCheckFailed"));
+  if (copyStatus.length) throw new Error(st("notice.workspace.discardDirty"));
+  let pending: boolean;
+  try {
+    pending = runStepsSync(planApply(cwd, workspaceSource)).todo.some((c) => !c.undo); // 복사본 안에서 커밋한 변경은 status에 안 보인다
+  } catch (error) {
+    failures.report(error, { component: "session", operation: "session.workspace.inspect", severity: "warning" }, `plan:${cwd}`);
+    throw new Error(st("notice.workspace.gitCheckFailed"));
+  }
+  if (pending) throw new Error(st("notice.workspace.discardDirty"));
+}
+
 /**
  * 복사본 폴더를 치운다. force가 아니면 반영하지 않은 변경이 있을 때 거절한다.
  * force는 세션 삭제와, 사용자가 확인한 버리기만 쓴다. 원 폴더 자체는 어느 경우에도 지우지 않는다.
@@ -899,19 +965,7 @@ export function discardIsolatedWorkspace(cwd: string, workspaceSource: string, o
   const force = opts?.force === true;
   if (!fs.existsSync(cwd)) return;
   if (!isLinkedWorktree(cwd) || samePath(cwd, workspaceSource)) return;
-  if (!force) {
-    const copyStatus = porcelain(cwd);
-    if (copyStatus === null) throw new Error(st("notice.workspace.gitCheckFailed"));
-    if (copyStatus.length) throw new Error(st("notice.workspace.discardDirty"));
-    let pending: boolean;
-    try {
-      pending = runStepsSync(planApply(cwd, workspaceSource)).todo.some((c) => !c.undo); // 복사본 안에서 커밋한 변경은 status에 안 보인다
-    } catch (error) {
-      failures.report(error, { component: "session", operation: "session.workspace.inspect", severity: "warning" }, `plan:${cwd}`);
-      throw new Error(st("notice.workspace.gitCheckFailed"));
-    }
-    if (pending) throw new Error(st("notice.workspace.discardDirty"));
-  }
+  if (!force) assertCopyDiscardable(cwd, workspaceSource);
   let branch = "";
   try {
     branch = git(["rev-parse", "--abbrev-ref", "HEAD"], cwd);

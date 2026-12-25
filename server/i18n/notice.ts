@@ -86,6 +86,11 @@ export const notice: Dict = {
     en: "Could not check the folder state with git, so nothing was done.",
   },
   "notice.workspace.createFailed": { ko: "작업 폴더 분리에 실패했어요.", en: "Failed to isolate the workspace." },
+  "notice.workspace.baseInvalid": { ko: "시작할 브랜치를 찾지 못했어요.", en: "Could not find the branch to start from." },
+  "notice.workspace.setupDone": { ko: "작업 복사본을 준비했어요: {command}", en: "The work copy is ready: {command}" },
+  "notice.workspace.copyMissed": { ko: "복사하지 못한 파일이 있어요: {paths}", en: "Some files were not copied: {paths}" },
+  "notice.workspace.setupFailed": { ko: "복사본 준비 명령이 실패했어요(종료 코드 {code}): {command}", en: "The work copy setup command failed (exit code {code}): {command}" },
+  "notice.workspace.setupTimeout": { ko: "복사본 준비 명령이 {seconds}초 안에 끝나지 않아 멈췄어요: {command}", en: "The work copy setup command did not finish in {seconds}s and was stopped: {command}" },
   "notice.workspace.sourceDirty": {
     ko: "원본 폴더에 다른 변경이 있어 적용할 수 없어요.",
     en: "The original folder has other changes, so apply was refused.",

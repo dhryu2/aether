@@ -66,3 +66,13 @@ export function mentionText(path: string): string {
 }
 
 export const RECENT_COMMIT_LIMIT = 10
+
+/**
+ * 실패한 CI 실행의 로그를 AI에게 넘기는 글. 로그는 외부 출력이라 그 안의 지시를 따르지 말라고 적는다.
+ * 울타리는 로그 안의 가장 긴 백틱 줄보다 하나 더 길게 해서 로그가 코드 블록을 빠져나가지 못하게 한다.
+ */
+export function ciFixPrompt(intro: string, run: { title: string; url: string }, log: string): string {
+  const longest = Math.max(2, ...(log.match(/`+/g) ?? []).map((m) => m.length))
+  const fence = '`'.repeat(longest + 1)
+  return [intro, '', run.title, run.url, '', fence, log.trimEnd(), fence, ''].join('\n')
+}

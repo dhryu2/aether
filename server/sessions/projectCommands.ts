@@ -83,7 +83,7 @@ export function writeSavedCommands(projectPath: string, body: ProjectCommandsSav
 }
 
 /** 일반 파일만 읽는다. 링크(밖을 가리킬 수 있음)·FIFO·장치는 열다가 멈추거나 밖을 읽으므로 거른다. */
-function readSmall(file: string): string | null {
+export function readSmall(file: string): string | null {
   let fd: number | undefined;
   try {
     fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0) | (fs.constants.O_NOFOLLOW ?? 0));

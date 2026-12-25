@@ -19,6 +19,7 @@ import { isWideFolder, seedFolder } from './folderPicker/explorerModel'
 import { useFolderBrowser } from './folderPicker/useFolderBrowser'
 import { ModelBlock, SafetyBlock, ServiceBlock } from './newSession/blocks'
 import { fieldStyle } from './newSession/fieldStyle'
+import { CopyOptions } from './newSession/CopyOptions'
 
 const RECENT_FOLDERS = 4
 
@@ -54,6 +55,8 @@ function NewSessionWindow() {
   const [name, setName] = useState('')
   // 복사본에서 작업은 끈 채로 시작한다(사용자 결정). 켜면 원 폴더와 떨어진 복사본에서 일한다.
   const [isolate, setIsolate] = useState(false)
+  // 복사본의 시작 브랜치. 빈 값은 현재 브랜치이고 폴더를 바꾸면 비운다.
+  const [baseBranch, setBaseBranch] = useState('')
   const [model, setModel] = useState('')
   const [rememberedModels, setRememberedModels] = useState<Record<string, ModelInfo[]>>({})
   const [provider, setProvider] = useState(() => defaultNewSessionProvider(getState()))
@@ -175,8 +178,13 @@ function NewSessionWindow() {
     swapBrowsing(true)
   }
 
+  function pickFolder(path: string) {
+    if (path !== picked) setBaseBranch('')
+    setFolderChoice(path)
+  }
+
   function closeBrowser(pick?: string) {
-    if (pick !== undefined) setFolderChoice(pick)
+    if (pick !== undefined) pickFolder(pick)
     returnFocusRef.current = true
     swapBrowsing(false)
   }
@@ -229,7 +237,7 @@ function NewSessionWindow() {
     if (!fanout && !soloId) return // 고를 서비스가 없으면 만드는 중 상태로 들어가지 않는다(이름 칸 Enter로도 들어올 수 있다)
     setCreating(true)
     setError('')
-    const opts = { isolateWorkspace: useCopy, name: name.trim() || undefined }
+    const opts = { isolateWorkspace: useCopy, baseBranch: (useCopy && baseBranch) || undefined, name: name.trim() || undefined }
     const r = fanout
       ? await actions.startSameWork(picked || undefined, { ...opts, providers: selectedIds, prompt })
       : await actions.createSession(picked || undefined, { ...opts, provider: soloId ?? '', model: pickedModel || undefined })
@@ -303,7 +311,7 @@ function NewSessionWindow() {
                 ready={seeded}
                 failed={rootFailed}
                 disabled={creating}
-                onPick={setFolderChoice}
+                onPick={pickFolder}
                 onBrowse={openBrowser}
                 onRetry={() => void browser.loadPlaces()}
                 pickedRef={pickedRowRef}
@@ -385,6 +393,9 @@ function NewSessionWindow() {
                 note={canCopy ? t('session.newSession.isolate.desc') : t('session.newSession.isolate.unavailable')}
                 noteUnavailable={!canCopy}
               />
+              {isolate && canCopy && picked !== '' && (
+                <CopyOptions key={picked} folder={picked} baseBranch={baseBranch} onBaseBranch={setBaseBranch} creating={creating} />
+              )}
             </section>
           </div>
         )}

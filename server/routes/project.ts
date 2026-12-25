@@ -11,6 +11,7 @@
  *   POST /api/project/folder/git/unstage          { path, paths? | all? }
  *   POST /api/project/folder/git/discard          { path, file, untracked? }
  *   POST /api/project/folder/git/commit           { path, message }
+ *   (아래 세션 기준의 git/branches·checkout·push·pr·ci-failed-log와 worktree-setup도 같은 이름으로 있다. path를 함께 보낸다)
  *   GET/PUT /api/project/folder/notes             ?path= / { path, markdown, todos }
  *   GET/PUT /api/project/folder/commands          ?path=&sessionId= / { path, saved, sessionId? }
  *   POST/DELETE /api/project/folder/commands/run  { path, command, sessionId?, stream? } / ?path=&sessionId=
@@ -23,12 +24,19 @@
  *   POST /api/project/:id/git/unstage  { paths? | all? }
  *   POST /api/project/:id/git/discard  { path, untracked? }
  *   POST /api/project/:id/git/commit   { message }   → { ok, commitHash }
+ *   GET  /api/project/:id/git/branches            로컬 브랜치와 push할 곳
+ *   POST /api/project/:id/git/checkout { branch, create? }  커밋 안 된 변경이 있으면 409
+ *   POST /api/project/:id/git/push     { setUpstream?, branch? }  비밀번호 재확인. 강제 push는 없다
+ *   GET  /api/project/:id/git/pr       현재 브랜치의 열린 PR(gh가 없으면 available: false)
+ *   POST /api/project/:id/git/pr       { title, body, draft?, base? }  비밀번호 재확인
+ *   POST /api/project/:id/git/ci-failed-log       가장 최근 실패한 CI 실행의 실패 로그 끝부분
+ *   GET/PUT /api/project/:id/worktree-setup       작업 복사본 준비 설정(저장한 것과 저장소의 제안)
  *   GET/PUT /api/project/:id/notes     { markdown, todos } 프로젝트 메모. 데이터 폴더에만 저장한다
  *   GET/PUT /api/project/:id/commands  저장한 명령 + 프로젝트 설정 파일에서 찾은 후보 + 실행 중인 명령
  *   POST/DELETE /api/project/:id/commands/run  { command, stream? } 실행(최대 30분) / 실행 중인 명령 중단
  *     stream: true면 시작만 하고 202로 답한다. 아니면 끝날 때까지 기다려 결과를 답한다.
  *   GET  /api/project/:id/commands/stream  실행 출력 SSE(snapshot·chunk·done). 연결은 다음 실행까지 이어진다
- * 경로는 모두 작업 폴더 기준이고, 폴더 밖이면 400이다. push는 없다.
+ * 경로는 모두 작업 폴더 기준이고, 폴더 밖이면 400이다.
  */
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
@@ -40,6 +48,8 @@ import type {
   ProjectFileDiffResponse,
   ProjectGitActionResponse,
   ProjectListResponse,
+  ProjectPrCreateResponse,
+  ProjectPushResponse,
 } from "../../shared/project";
 import { registerLiveStream } from "../auth/liveStreams";
 import { requireReauth, requireRemoteAllowed } from "../auth/reauth";
@@ -47,8 +57,9 @@ import { config } from "../config";
 import { endIfRevoked } from "../middleware/auth";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
-import { commitProjectChanges, discardProjectPath, isHomeFolder, ProjectGitError, readProjectGitDiff, readProjectGitStatus, stageProjectPaths, unstageProjectPaths } from "../sessions/projectGit";
+import { checkoutProjectBranch, commitProjectChanges, createProjectPr, discardProjectPath, isHomeFolder, listProjectBranches, ProjectGitError, pushProjectBranch, readFailedCiLog, readProjectGitDiff, readProjectGitStatus, readProjectPr, stageProjectPaths, unstageProjectPaths } from "../sessions/projectGit";
 import { parseNotesBody, projectNotesKey, readProjectNotes, writeProjectNotes } from "../sessions/projectNotes";
+import { parseWorktreeSetup, worktreeSetupResponse, writeWorktreeSetup } from "../sessions/worktreeConfig";
 import { detectSuggestedCommands, parseCommandsBody, projectCommandRunner, readSavedCommands, writeSavedCommands } from "../sessions/projectCommands";
 import { addPinnedProject, removePinnedProject } from "../sessions/projectPins";
 import { listProjects } from "../sessions/projectList";
@@ -264,6 +275,39 @@ function streamCommands(req: Request, res: Response, runKey: string) {
   if (closed) unsubscribe();
 }
 
+const bodyOf = (req: Request): Record<string, unknown> => (req.body && typeof req.body === "object" ? (req.body as Record<string, unknown>) : {});
+const badBody = () => new ProjectGitError(400, "routes.project.bodyInvalid");
+const MAX_PR_TITLE = 256;
+const MAX_PR_BODY = 60_000;
+
+/** 브랜치, push, PR, 복사본 준비 설정. 폴더 기준과 세션 기준 주소가 같은 처리기를 쓴다. */
+const REMOTE_GIT = {
+  branches: (cwd: string) => listProjectBranches(cwd),
+  checkout: async (cwd: string, b: Record<string, unknown>) => {
+    if (typeof b.branch !== "string" || (b.create !== undefined && typeof b.create !== "boolean")) throw badBody();
+    await checkoutProjectBranch(cwd, { branch: b.branch, create: b.create === true });
+    return { ok: true } satisfies ProjectGitActionResponse;
+  },
+  push: async (cwd: string, b: Record<string, unknown>) => {
+    if ((b.setUpstream !== undefined && typeof b.setUpstream !== "boolean") || (b.branch !== undefined && typeof b.branch !== "string")) throw badBody();
+    return { ok: true, ...(await pushProjectBranch(cwd, { setUpstream: b.setUpstream === true, branch: b.branch as string | undefined })) } satisfies ProjectPushResponse;
+  },
+  pr: (cwd: string) => readProjectPr(cwd),
+  createPr: async (cwd: string, b: Record<string, unknown>) => {
+    const { title, body = "", draft, base } = b;
+    if (typeof title !== "string" || title.length > MAX_PR_TITLE || typeof body !== "string" || body.length > MAX_PR_BODY) throw badBody();
+    if ((draft !== undefined && typeof draft !== "boolean") || (base !== undefined && typeof base !== "string")) throw badBody();
+    return { ok: true, ...(await createProjectPr(cwd, { title, body, draft: draft === true, base })) } satisfies ProjectPrCreateResponse;
+  },
+  ciLog: (cwd: string) => readFailedCiLog(cwd),
+};
+
+/** 준비 설정은 원본 폴더 기준이다. 저장하면 복사본을 만들 때 명령이 실행되므로 「실행」 탭과 같은 스위치와 재확인을 거친다. */
+function putWorktreeSetup(root: string, req: Request) {
+  writeWorktreeSetup(root, parseWorktreeSetup(bodyOf(req)));
+  return worktreeSetupResponse(root);
+}
+
 // ── 프로젝트 목록 및 고정 폴더 ──
 projectRouter.get("/list", async (_req, res) => {
   try {
@@ -343,6 +387,54 @@ projectRouter.post("/folder/git/commit", folderMutation("commit", (cwd, b) => {
   if (typeof b.message !== "string" || b.message.length > MAX_MESSAGE_LEN) throw new ProjectGitError(400, "routes.project.bodyInvalid");
   return commitProjectChanges(cwd, b.message);
 }));
+
+projectRouter.get("/folder/git/branches", (req, res) =>
+  withFolder(req, res, "project.folder.branches", async ({ cwd }) => {
+    res.json(await REMOTE_GIT.branches(cwd));
+  }),
+);
+
+projectRouter.post("/folder/git/checkout", (req, res) =>
+  withFolder(req, res, "project.folder.checkout", async ({ cwd }) => {
+    res.json(await REMOTE_GIT.checkout(cwd, bodyOf(req)));
+  }),
+);
+
+projectRouter.post("/folder/git/push", requireReauth, (req, res) =>
+  withFolder(req, res, "project.folder.push", async ({ cwd }) => {
+    res.json(await REMOTE_GIT.push(cwd, bodyOf(req)));
+  }),
+);
+
+projectRouter.get("/folder/git/pr", (req, res) =>
+  withFolder(req, res, "project.folder.pr", async ({ cwd }) => {
+    res.json(await REMOTE_GIT.pr(cwd));
+  }),
+);
+
+projectRouter.post("/folder/git/pr", requireReauth, (req, res) =>
+  withFolder(req, res, "project.folder.pr.create", async ({ cwd }) => {
+    res.json(await REMOTE_GIT.createPr(cwd, bodyOf(req)));
+  }),
+);
+
+projectRouter.post("/folder/git/ci-failed-log", (req, res) =>
+  withFolder(req, res, "project.folder.ci_log", async ({ cwd }) => {
+    res.json(await REMOTE_GIT.ciLog(cwd));
+  }),
+);
+
+projectRouter.get("/folder/worktree-setup", (req, res) =>
+  withFolder(req, res, "project.folder.worktree_setup.read", async ({ notesRoot }) => {
+    res.json(worktreeSetupResponse(notesRoot));
+  }),
+);
+
+projectRouter.put("/folder/worktree-setup", requireRemoteAllowed("remoteShellCommands"), requireReauth, (req, res) =>
+  withFolder(req, res, "project.folder.worktree_setup.write", async ({ notesRoot }) => {
+    res.json(putWorktreeSetup(notesRoot, req));
+  }),
+);
 
 projectRouter.get("/folder/notes", (req, res) =>
   withFolder(req, res, "project.folder.notes.read", async ({ notesRoot }) => {
@@ -425,6 +517,54 @@ projectRouter.post("/:id/git/commit", mutation("commit", (cwd, b) => {
 
 /** 메모는 원본 폴더 기준이라 작업 복사본 세션도 원본과 같은 메모를 본다. */
 const notesPath = (item: Item) => item.workspaceSource || item.cwd;
+
+projectRouter.get("/:id/git/branches", (req, res) =>
+  withSession(req, res, "project.branches", async (item) => {
+    res.json(await REMOTE_GIT.branches(item.cwd));
+  }),
+);
+
+projectRouter.post("/:id/git/checkout", (req, res) =>
+  withSession(req, res, "project.checkout", async (item) => {
+    res.json(await REMOTE_GIT.checkout(item.cwd, bodyOf(req)));
+  }),
+);
+
+projectRouter.post("/:id/git/push", requireReauth, (req, res) =>
+  withSession(req, res, "project.push", async (item) => {
+    res.json(await REMOTE_GIT.push(item.cwd, bodyOf(req)));
+  }),
+);
+
+projectRouter.get("/:id/git/pr", (req, res) =>
+  withSession(req, res, "project.pr", async (item) => {
+    res.json(await REMOTE_GIT.pr(item.cwd));
+  }),
+);
+
+projectRouter.post("/:id/git/pr", requireReauth, (req, res) =>
+  withSession(req, res, "project.pr.create", async (item) => {
+    res.json(await REMOTE_GIT.createPr(item.cwd, bodyOf(req)));
+  }),
+);
+
+projectRouter.post("/:id/git/ci-failed-log", (req, res) =>
+  withSession(req, res, "project.ci_log", async (item) => {
+    res.json(await REMOTE_GIT.ciLog(item.cwd));
+  }),
+);
+
+projectRouter.get("/:id/worktree-setup", (req, res) =>
+  withSession(req, res, "project.worktree_setup.read", async (item) => {
+    res.json(worktreeSetupResponse(notesPath(item)));
+  }),
+);
+
+projectRouter.put("/:id/worktree-setup", requireRemoteAllowed("remoteShellCommands"), requireReauth, (req, res) =>
+  withSession(req, res, "project.worktree_setup.write", async (item) => {
+    res.json(putWorktreeSetup(notesPath(item), req));
+  }),
+);
 
 projectRouter.get("/:id/notes", (req, res) =>
   withSession(req, res, "project.notes.read", async (item) => {

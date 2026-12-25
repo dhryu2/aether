@@ -40,6 +40,7 @@ import { filterUserMsgForPersist } from "./persistFilter";
 import { getPtyHost, sweepOrphans } from "./terminal/ptyHost";
 import { TERMINAL_LIMITS, TerminalRun } from "./terminal/terminalRun";
 import { TerminalCursorLostError } from "../providers/types";
+import { DECISION_EVENT_KINDS, extractSessionDecisions, type SessionDecision } from "./decisions";
 import { dropSnapshots, foldersOverlap, markShared, restoreSnapshot, snapshotPlanOf } from "./turnSnapshot";
 import { setupWorkspaceCopy, teardownWorkspaceCopy } from "./worktreeConfig";
 import { forgetRewoundLetters, parseHiddenRanges, previewRewind, rewindDisk, RewindError, rewindTarget, sessionWasRewound, type HiddenRange, type RewindOutcome } from "./rewind";
@@ -887,6 +888,31 @@ class SessionManager {
     for (const [id, e] of this.disk) if (worked(id, e.meta.cwd, false, e.meta.lastActivityAt ?? e.lastActivityAt)) return true;
     return false;
   };
+
+  /** 이 시각 구간에 같은 폴더(품거나 품긴 폴더 포함)에서 다른 세션이 일했는가. 열려 있는 터미널은 무엇을 하는지 기록이 없어 일한 것으로 본다. */
+  folderSharedBetween(self: { id: string; cwd: string }, from: number, to: number): boolean {
+    const others = new Map<string, { cwd?: string; at?: number }>();
+    for (const [id, e] of this.disk) others.set(id, { cwd: e.meta.cwd, at: e.meta.lastActivityAt ?? e.lastActivityAt });
+    for (const s of this.sessions.values()) others.set(s.id, { cwd: s.cwd, at: s.isTurnOpen ? Infinity : s.lastActivityAt });
+    for (const [id, o] of others) {
+      if (id === self.id || !o.cwd || !foldersOverlap(o.cwd, self.cwd)) continue;
+      if (this.terminals.has(id)) return true;
+      if ((o.at ?? 0) < from) continue;
+      try {
+        if (store.hasWorkBetween(id, from, to)) return true;
+      } catch {
+        return true; // 읽지 못하는 세션은 일하지 않았다고 말할 수 없다
+      }
+    }
+    return false;
+  }
+
+  /** 이 세션에서 사람이 직접 고른 결정(최신이 위). */
+  decisionsOf(id: string): SessionDecision[] {
+    const live = this.sessions.get(id);
+    const events = live ? live.replaySince(0) : store.readEventsOfKinds(id, DECISION_EVENT_KINDS);
+    return extractSessionDecisions(events, this.hiddenRangesOf(id), this.codecOf(id));
+  }
 
   /** 지울 세션이 일한 폴더를 함께 쓰는 세션들의 스냅샷에 표시한다. 지운 뒤에는 folderActiveSince가 이 세션을 볼 수 없다. */
   private markFolderWork(id: string): void {
@@ -2097,6 +2123,7 @@ class SessionManager {
       cwd: live.workspaceSource ?? live.cwd,
       focus: job.focus,
       reason,
+      decisions: extractSessionDecisions(events, live.hiddenRanges, live.codec),
       userTexts: recentUserTexts(events),
       todo: latestTodoItems(events, live.codec),
       files: changedFiles(events, live.codec),
@@ -2115,7 +2142,7 @@ class SessionManager {
   private finishHandoff(live: LiveSession, job: HandoffJob, rawText: string, source: HandoffSource) {
     const id = live.id;
     // 모델이 쓴 글에만 사람이 적은 글 원문과 이전 세션 표시를 붙인다. 뼈대는 이미 둘 다 담고 있다.
-    const text = source === "model" ? withHandoffFrame(rawText, { focus: job.focus, name: this.autoResumeNameOf(id).name, id }) : rawText;
+    const text = source === "model" ? withHandoffFrame(rawText, { focus: job.focus, name: this.autoResumeNameOf(id).name, id, decisions: this.decisionsOf(id) }) : rawText;
     if (job.copyOnly) return this.endHandoffJob(id, { ...job, state: "copy_ready", result: { text, source } });
     try {
       const sameAi = !job.provider || job.provider === live.provider;

@@ -9,6 +9,7 @@ import { pick } from "../i18n";
 import { QUESTIONNAIRE_FORMAT_EN, QUESTIONNAIRE_FORMAT_KO } from "../agent-brief/rules";
 import { findQuestionnaireBlock } from "../agent-brief/questionnaire";
 import { isBlockedRateLimit, resetsAtMs } from "../notify/worthNotifying";
+import { formatDecisions, type SessionDecision } from "./decisions";
 import type { TodoItem } from "../../shared/agentEvent";
 import type { AetherEvent } from "../types";
 
@@ -102,11 +103,18 @@ export function handoffForceWriteText(): string {
   });
 }
 
-/** 모델이 쓴 인계서에 사람이 적은 글 원문(맨 위)과 이전 세션 표시(맨 끝)를 붙인다. */
-export function withHandoffFrame(text: string, i: { focus?: string; name: string; id: string }): string {
+/** 사람이 카드와 질문지에서 직접 고른 답의 절. 결정이 없으면 빈 글이다. */
+function decisionsSection(decisions: readonly SessionDecision[] | undefined): string {
+  if (!decisions?.length) return "";
+  return pick({ ko: "사람이 정한 결정 (출처 포함, 최신순)", en: "Decisions made by the person (with sources, newest first)" }) + "\n" + formatDecisions(decisions);
+}
+
+/** 모델이 쓴 인계서에 사람이 적은 글 원문(맨 위), 사람이 정한 결정과 이전 세션 표시(맨 끝)를 붙인다. */
+export function withHandoffFrame(text: string, i: { focus?: string; name: string; id: string; decisions?: readonly SessionDecision[] }): string {
   const focus = i.focus?.trim();
   const head = focus ? pick({ ko: "사람이 적은 요청 (원문)", en: "Request written by the person (verbatim)" }) + "\n" + focus + "\n\n" : "";
-  const tail = pick({
+  const decided = decisionsSection(i.decisions);
+  const tail = (decided && "\n\n" + decided) + pick({
     ko: "\n\n이전 세션: " + i.name + " (" + i.id + ")\n과거 검색 도구가 있으면 세부 내용은 이 세션을 찾아 읽는다.",
     en: "\n\nPrevious session: " + i.name + " (" + i.id + ")\nIf a past-search tool is available, find and read this session for details.",
   });
@@ -219,6 +227,8 @@ export type SkeletonInput = {
   focus?: string;
   /** 모델이 쓰지 못한 이유 한 줄. */
   reason: string;
+  /** 사람이 직접 고른 결정(최신이 위). */
+  decisions?: readonly SessionDecision[];
   userTexts: string[];
   todo: TodoItem[] | null;
   files: string[];
@@ -240,6 +250,8 @@ export function skeletonHandoff(i: SkeletonInput): string {
     L("과거 검색 도구(`session_search`)로 이전 세션을 찾아 읽고 시작하라.", "Start by finding and reading the previous session with the past-search tool (`session_search`)."),
   ];
   if (i.focus?.trim()) out.push("", `${L("다음에 할 일", "What to do next")}: ${i.focus.trim()}`);
+  const decided = decisionsSection(i.decisions);
+  if (decided) out.push("", decided);
   if (i.userTexts.length) {
     out.push("", L("사람의 최근 말 (원문)", "Recent messages from the person (verbatim)"));
     i.userTexts.forEach((t, n) => out.push(`${n + 1}. ${t}`));
@@ -250,6 +262,8 @@ export function skeletonHandoff(i: SkeletonInput): string {
   }
   if (i.files.length) out.push("", L("바뀐 파일 (세션 기록)", "Changed files (session record)"), ...i.files.map((f) => `- ${f}`));
   if (i.gitChanges?.length) out.push("", L("커밋 안 된 변경", "Uncommitted changes"), ...i.gitChanges.map((f) => `- ${f}`));
-  out.push("", L("위 내용을 정한 것이라고 단정하지 말고 먼저 확인하라.", "Do not assume the above is settled. Verify it first."));
+  out.push("", decided
+    ? L("「사람이 정한 결정」 말고는 정한 것이라고 단정하지 말고 먼저 확인하라.", "Except for the decisions made by the person, do not assume the above is settled. Verify it first.")
+    : L("위 내용을 정한 것이라고 단정하지 말고 먼저 확인하라.", "Do not assume the above is settled. Verify it first."));
   return cut(out.join("\n"));
 }

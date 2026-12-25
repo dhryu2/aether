@@ -281,6 +281,7 @@ export const routes: Dict = {
   "routes.files.notDir": { ko: "폴더가 아니에요", en: "That is not a folder" },
   "routes.files.notFile": { ko: "파일이 아니에요", en: "That is not a file" },
   "routes.files.readFailed": { ko: "파일을 읽지 못했어요", en: "Could not read the file" },
+  "routes.review.turnNotFound": { ko: "완료된 턴을 찾을 수 없어요", en: "No completed turn found" },
   "routes.review.pathInvalid": { ko: "이 세션에서 바뀐 파일이 아니에요", en: "That file was not changed in this session" },
   "routes.review.seqInvalid": { ko: "seq가 올바르지 않아요", en: "seq is invalid" },
   "routes.search.failed": { ko: "검색에 실패했어요", en: "Search failed" },

@@ -22,6 +22,7 @@ import { ResponseCopy, answerContextMenu } from './ResponseCopy'
 import { PlanNote } from './PlanNote'
 import { ReasoningNote } from './ReasoningNote'
 import { ResultFooter } from './ResultFooter'
+import { TurnReceiptCard } from './TurnReceiptCard'
 import { WorkNote } from './WorkNote'
 import { ToolRun } from './ToolRun'
 import { TeamRun } from './TeamRun'
@@ -70,15 +71,17 @@ function renderSeg(seg: StreamSeg, sessionId: string, readOnly = false): ReactNo
     case 'permission':
       return <PermissionCard req={seg.req} resolved={seg.resolved} />
     case 'question':
-      return <QuestionCard req={seg.req} resolved={seg.resolved} skipped={seg.skipped} savedAnswers={seg.savedAnswers} />
+      return <QuestionCard sessionId={readOnly ? undefined : sessionId} req={seg.req} resolved={seg.resolved} skipped={seg.skipped} savedAnswers={seg.savedAnswers} />
     case 'questionnaire':
-      return <QuestionnaireCard sessionId={sessionId} id={seg.id} questions={seg.questions} state={seg.state} />
+      return <QuestionnaireCard sessionId={sessionId} id={seg.id} questions={seg.questions} state={seg.state} canRecord={!readOnly} />
     case 'questionnairePending':
       return <QuestionnairePendingCard />
     case 'choice':
       return <ChoiceBubble labels={seg.labels} />
     case 'result':
       return <ResultFooter turn={seg.turn} ts={seg.ts} />
+    case 'receipt':
+      return <TurnReceiptCard sessionId={sessionId} turnSeq={seg.turnSeq} endSeq={seg.endSeq} hint={seg.hint} />
     case 'commandOutput':
       return <CommandOutput text={seg.text} />
     case 'operation':

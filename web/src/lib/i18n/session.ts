@@ -260,6 +260,9 @@ export const session: Dict = {
   'session.question.submit': { ko: '답변 보내기', en: 'Send answer' },
   'session.question.answered': { ko: '✓ 답변함', en: '✓ Answered' },
   'session.question.skipped': { ko: '건너뜀', en: 'Moved on' },
+  'session.decision.save': { ko: '프로젝트 메모에 결정 기록', en: 'Save decision to project notes' },
+  'session.decision.saved': { ko: '프로젝트 메모에 기록했어요', en: 'Saved to project notes' },
+  'session.decision.failed': { ko: '메모에 기록하지 못했어요. 다시 눌러 주세요', en: 'Could not save to the notes. Please try again' },
   'session.question.choiceEcho': { ko: '선택한 답: {answer}', en: 'Chose: {answer}' },
 
   // QuestionnaireCard — 브리프 질문지(추천이 채워진 검토지)
@@ -396,7 +399,10 @@ export const session: Dict = {
   'fileViewer.back': { ko: '파일 목록으로', en: 'Back to files' },
   'fileViewer.trace': { ko: '이 파일을 수정한 세션', en: 'Sessions that edited this file' },
   'fileViewer.traceScanning': { ko: '기록을 검색하는 중이에요', en: 'Scanning the record' },
-  'fileViewer.traceEmpty': { ko: '이 파일을 수정한 기록이 없어요. 셸 명령으로 수정한 내역은 찾지 않아요', en: "No recorded edits. Edits made by shell commands aren't found" },
+  'fileViewer.traceEmpty': { ko: '이 파일을 수정한 기록이 없어요. 오래전에 명령으로 수정한 내역은 찾지 못할 수 있어요', en: 'No recorded edits. Older edits made by shell commands may not be found' },
+  'fileViewer.traceDecision': { ko: '결정', en: 'Decision' },
+  'fileViewer.traceApproval': { ko: '승인', en: 'Approved' },
+  'fileViewer.traceSecret': { ko: '비밀 파일', en: 'Secret file' },
   'fileViewer.tracePartial': { ko: '기록이 많아 일부만 보여요', en: 'Showing part of the record' },
   'fileViewer.backToFile': { ko: '파일로 돌아가기', en: 'Back to the file' },
   // 터미널 뷰 — 대화 | 터미널 스위치, 터미널 창, 전환 진행 화면. provider·명령 이름은 넣지 않는다.

@@ -144,6 +144,13 @@ export function countKindInSeqRange(sessionId: string, kind: string, after: numb
   return Number(row.n);
 }
 
+/** 이 시각 구간에 일한 흔적이 있는가. 상태 알림처럼 일하지 않아도 남는 사건은 세지 않는다. */
+export function hasWorkBetween(sessionId: string, fromTs: number, toTs: number): boolean {
+  return !!database()
+    .prepare("SELECT 1 FROM session_event WHERE session_id = ? AND ts >= ? AND ts <= ? AND kind NOT IN ('status', 'notice', 'ctx', 'questionnaire_skipped') LIMIT 1")
+    .get(sessionId, fromTs, toTs);
+}
+
 /** 최신 행부터 거꾸로(+seq는 색인을 못 쓰게 막아 기본키 역순으로 읽게 한다. 색인을 쓰면 앞 행을 전부 읽고 정렬한다) 하나씩 넘긴다. 호출부가 필요한 만큼 읽고 멈추면 나머지는 읽지 않는다. before가 있으면 그 순번 미만만. */
 export function eventRowsNewestFirst(sessionId: string, before?: number): Generator<StoredSessionEvent> {
   return before === undefined ? queryRows(sessionId, "", "DESC") : queryRows(sessionId, "AND +seq < ?", "DESC", before);

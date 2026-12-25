@@ -33,6 +33,7 @@ export const handoff: Dict = {
   'handoff.limit.nowNote': { ko: '막힌 AI를 부르지 않고 대화 기록으로 초안을 만들어 바로 넘겨요. 이 세션의 자동 이어 가기 예약은 취소돼요.', en: 'Hands off right away with a draft made from the conversation record, without calling the blocked AI. The scheduled auto-continue for this session is canceled.' },
   'handoff.limit.copyNote': { ko: '막힌 AI를 부르지 않고 대화 기록으로 복사할 글을 바로 만들어요.', en: 'Makes the text to copy from the conversation record right away, without calling the blocked AI.' },
   'handoff.limit.waitNote': { ko: '한도가 풀리면 이 AI가 인계서를 쓰고 같은 AI의 새 세션을 만들어요.', en: 'When the limit lifts, this AI writes the handoff and a new session opens with the same AI.' },
+  'handoff.decisions': { ko: '이 세션에서 직접 답한 결정 {n}건도 인계서에 함께 들어가요', en: 'The handoff also includes {n} decisions you made in this session' },
   'handoff.to.label': { ko: '대상', en: 'Receiver' },
   'handoff.to.same': { ko: '같은 AI · 같은 폴더', en: 'Same AI · same folder' },
   'handoff.to.copyOnly': { ko: '다른 컴퓨터에서 사용 (복사만)', en: 'Use on another computer (copy only)' },

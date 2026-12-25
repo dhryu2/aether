@@ -9,12 +9,12 @@ import { actions, useStore } from '../lib/store'
 import { api } from '../lib/api'
 import { useT } from '../lib/i18n'
 import { rankFiles } from '../lib/fileMention'
-import { relTime } from '../lib/format'
 import type { FileTraceResponse } from '@shared/brain'
 import { C, FONT, R, Z } from '../design/tokens'
 import { Button, ModalCard, ModalHeader, ModalShell, Skeleton } from './ui'
 import { CodeBlock } from './Markdown'
 import { fieldStyle } from './newSession/fieldStyle'
+import { TraceEntry } from './TraceEntry'
 
 const MAX_ROWS = 100
 const HIGHLIGHT_MAX = 100_000 // 이보다 길면 색 입히기를 끈다(폰에서 느려진다)
@@ -192,24 +192,7 @@ function FileTrace({ sessionId, path }: { sessionId: string; path: string }) {
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
       {res.partial && <div style={note}>{t('fileViewer.tracePartial')}</div>}
       {res.entries.length === 0 && <div style={{ ...note, color: C.label3 }}>{t('fileViewer.traceEmpty')}</div>}
-      {res.entries.map((e) => (
-        <button
-          key={`${e.sessionId}:${e.seq}`}
-          type="button"
-          className="press-row"
-          onClick={() => open(e.sessionId, e.prompt?.seq ?? e.seq)}
-          style={{ display: 'flex', flexDirection: 'column', gap: 3, minHeight: narrow ? 44 : 34, padding: '8px 10px', border: 'none', borderRadius: R.sm, textAlign: 'left', cursor: 'pointer', color: C.label, background: 'transparent' }}
-        >
-          <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}>
-            <span className="truncate" style={{ minWidth: 0, flex: 1, fontSize: 14, fontWeight: 600 }}>{e.title || t('brain.review.untitled')}</span>
-            <span style={{ flexShrink: 0, fontSize: 12, color: C.label3 }}>{relTime(e.at)}</span>
-          </span>
-          {e.prompt && <span style={{ fontSize: 13, lineHeight: 1.4, color: C.label2, overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{e.prompt.text}</span>}
-          {e.commands.slice(0, 3).map((c) => (
-            <span key={c.seq} className="truncate" style={{ fontFamily: FONT.mono, fontVariantLigatures: 'none', fontSize: 12, color: C.label3 }}>{c.text}</span>
-          ))}
-        </button>
-      ))}
+      {res.entries.map((e) => <TraceEntry key={`${e.sessionId}:${e.seq}`} entry={e} narrow={narrow} onOpen={(seq) => open(e.sessionId, seq)} />)}
     </div>
   )
 }

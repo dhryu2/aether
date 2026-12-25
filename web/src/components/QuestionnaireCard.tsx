@@ -28,6 +28,7 @@ import { clearQnSnapshot, scrollToCardEl, setQnSnapshot, useReportQnFooter } fro
 import { Button } from './ui'
 import { Mark } from './QuestionCard'
 import { AutoGrowInput } from './AutoGrowInput'
+import { DecisionNoteButton } from './DecisionNoteButton'
 import { ActionCard, ActionCardFooter, ActionCardHeader, ActionCardTitle } from './stream/ActionCard'
 
 /**
@@ -154,11 +155,14 @@ export function QuestionnaireCard({
   id,
   questions,
   state,
+  canRecord = true,
 }: {
   sessionId: string
   id: string
   questions: QuestionnaireQuestion[]
   state: QuestionnaireState
+  /** 되돌린 대화에서는 메모에 남기는 버튼을 그리지 않는다. */
+  canRecord?: boolean
 }) {
   const t = useT()
   const narrow = useStore().isNarrow
@@ -357,6 +361,9 @@ export function QuestionnaireCard({
         })}
       </div>
 
+      {canRecord && state.status === 'answered' && (
+        <DecisionNoteButton sessionId={sessionId} items={view.rows.flatMap((r) => (r.shown ? [{ question: r.q.text, answer: r.shown }] : []))} />
+      )}
       {readOnly ? (
         <ActionCardFooter color={hideAnswers ? C.label3 : C.tint}>
           {skippedAll ? t('session.questionnaire.skipped') : continued ? t('session.questionnaire.continued') : t('session.questionnaire.sent')}

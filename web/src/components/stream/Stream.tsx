@@ -13,7 +13,7 @@ import { sessionWorkTitle } from '../../lib/workTitle'
 import { useT } from '../../lib/i18n'
 import { useExitAnim } from '../../lib/hooks'
 import { C, MS } from '../../design/tokens'
-import { buildStreamSegments, withRewoundMarkers, type StreamSeg } from '../../lib/streamSegments'
+import { buildStreamSegments, withRewoundMarkers, withTurnReceipts, type StreamSeg } from '../../lib/streamSegments'
 import {
   ChatLoadingMask,
   NoticeBanner,
@@ -107,8 +107,8 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
     [showSkeleton, items, turn, provName, answers, view, t],
   )
   const segs: StreamSeg[] = useMemo(
-    () => (built ? withRewoundMarkers(built.segs, cardsOnly ? [] : rewound ?? [], older) : []),
-    [built, cardsOnly, rewound, older],
+    () => (built ? withRewoundMarkers(cardsOnly ? built.segs : withTurnReceipts(built.segs, items), cardsOnly ? [] : rewound ?? [], older) : []),
+    [built, items, cardsOnly, rewound, older],
   )
   // 첫 말까지 되돌려도 표시줄이 있으면 빈 세션 안내가 가리지 않는다.
   const hasConvo = (built?.hasConvo ?? false) || segs.some((x) => x.kind === 'rewound')

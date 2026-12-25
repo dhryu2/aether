@@ -1875,6 +1875,16 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
     box-shadow: 2px 0 8px color-mix(in srgb, var(--c-del) 35%, transparent);
   }
 }
+/* 보여 줄 것이 없는 턴 결과 카드의 빈 자리가 간격을 차지하지 않게 한다. */
+[data-seg='receipt']:empty { display: none; }
+
+/* 줄마다 지적을 달 수 있는 diff. 줄 전체가 눌리는 자리다. 색은 변경 종류를 나타내므로 바탕 위에 한 겹만 덮는다. */
+.diff-commentable .diff-row { cursor: pointer; }
+.diff-commentable .diff-row[aria-expanded='true'] { background-image: linear-gradient(var(--c-fill), var(--c-fill)); }
+.diff-commentable .diff-row:focus-visible { outline: 2px solid var(--c-tint-fill); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) {
+  .diff-commentable .diff-row:hover { background-image: linear-gradient(var(--c-fill), var(--c-fill)); }
+}
 
 /* 마크다운(어시스턴트 버블 본문) */
 .md {

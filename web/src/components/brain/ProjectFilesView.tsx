@@ -12,7 +12,6 @@ import { C, FONT, R } from '../../design/tokens'
 import { api } from '../../lib/api'
 import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { rankFiles } from '../../lib/fileMention'
-import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { codeLanguage, formatBytes, modifiedDirSet, modifiedFileSet } from '../../lib/projectFiles'
 import { mentionText, splitPath } from '../../lib/projectChanges'
@@ -20,6 +19,7 @@ import { actions } from '../../lib/store'
 import { CodeBlock } from '../Markdown'
 import { IconButton, Skeleton } from '../ui'
 import { PanelFailed, PanelNoSession, PanelState, RowsSkeleton } from './Bits'
+import { TraceEntry } from '../TraceEntry'
 import { useBrainChrome } from './useBrainChrome'
 import type { ProjectChanges } from './useProjectChanges'
 
@@ -312,19 +312,15 @@ function Trace({ execId, path, docked }: { execId: string; path: string; docked:
       {res.partial && <div style={{ ...note, padding: '8px 12px' }}>{t('fileViewer.tracePartial')}</div>}
       {res.entries.length === 0 && <div style={{ ...note, color: C.label3, padding: '8px 12px' }}>{t('fileViewer.traceEmpty')}</div>}
       {res.entries.map((e) => (
-        <button
+        <TraceEntry
           key={`${e.sessionId}:${e.seq}`}
-          type="button"
-          className="press-row"
-          onClick={() => {
+          entry={e}
+          narrow
+          onOpen={(seq) => {
             if (!docked) actions.closeBrain() // 모바일은 프로젝트 화면을 벗어나야 대화가 보인다
-            actions.openSessionAt(e.sessionId, e.prompt?.seq ?? e.seq)
+            actions.openSessionAt(e.sessionId, seq)
           }}
-          style={{ display: 'flex', alignItems: 'baseline', gap: 8, minHeight: 44, padding: '8px 12px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', color: C.label }}
-        >
-          <span className="truncate" style={{ minWidth: 0, flex: 1, fontSize: 14, fontWeight: 600 }}>{e.title || t('brain.review.untitled')}</span>
-          <span style={{ flexShrink: 0, fontSize: 12, color: C.label3 }}>{relTime(e.at)}</span>
-        </button>
+        />
       ))}
     </div>
   )

@@ -232,6 +232,21 @@ async function headTree(run: Run, m: Manifest): Promise<Map<string, { mode: stri
   return out;
 }
 
+/** 커밋에 든 내용을 체크아웃할 때의 모양으로 읽는다. 저장소가 정한 변환 필터(암호화 등)는 막아 두었으므로, 그런 파일은 잘못된 내용을 쓰지 않게 던진다. */
+function committedReader(run: Run, bytes: Awaited<ReturnType<typeof guardedGitBytes>>, m: Manifest): (rel: string) => Promise<Buffer> {
+  return async (rel) => {
+    const filter = list(await run(["check-attr", "-z", "filter", "--", rel]))[2];
+    if (filter && filter !== "unspecified" && filter !== "unset") {
+      const smudge = await run(["config", "--get", `filter.${filter}.smudge`]).then((v) => v.trim(), () => undefined);
+      if (smudge === "") throw new Error("blocked filter");
+    }
+    return bytes(["cat-file", "--filters", `${m.head}:${m.prefix}${rel}`]);
+  };
+}
+
+/** 찍을 때 무시하던 파일이거나 무시하던 폴더 안의 파일인가. */
+const ignoredBy = (ignored: ReadonlySet<string>, rel: string) => ignored.has(rel) || rel.split("/").some((_, i, segs) => i > 0 && ignored.has(`${segs.slice(0, i).join("/")}/`));
+
 /**
  * 스냅샷으로 되돌리려면 무엇을 쓰고 지워야 하는지 정한다. 아무것도 바꾸지 않는다. 그 순번의 스냅샷이 없거나 읽지 못하면 null이다.
  * sharedSince는 "이 시각 뒤로 같은 폴더에서 다른 세션이 일했는가"를 답한다. 그랬으면 되돌리지 않는다(남의 작업을 덮는다).
@@ -251,17 +266,9 @@ export async function planSnapshot(id: string, cwd: string, seq: number, sharedS
   const deletes: SnapshotNote[] = [];
   const skipped: SnapshotPlan["skipped"] = [];
   const note = (rel: string, extra: Partial<SnapshotNote>): SnapshotNote => ({ seq, path: rel, before: null, isCreate: false, ok: true, wholeFile: true, ...extra });
-  /** 커밋에 든 내용을 체크아웃할 때의 모양으로 읽는다. 저장소가 정한 변환 필터(암호화 등)는 막아 두었으므로, 그런 파일은 잘못된 내용을 쓰지 않게 던진다. */
-  const committedBytes = async (rel: string) => {
-    const filter = list(await run(["check-attr", "-z", "filter", "--", rel]))[2];
-    if (filter && filter !== "unspecified" && filter !== "unset") {
-      const smudge = await run(["config", "--get", `filter.${filter}.smudge`]).then((v) => v.trim(), () => undefined);
-      if (smudge === "") throw new Error("blocked filter");
-    }
-    return bytes(["cat-file", "--filters", `${m.head}:${m.prefix}${rel}`]);
-  };
+  const committedBytes = committedReader(run, bytes, m);
   const ignored = new Set(m.ignored);
-  const wasIgnored = (rel: string) => ignored.has(rel) || rel.split("/").some((_, i, segs) => i > 0 && ignored.has(`${segs.slice(0, i).join("/")}/`));
+  const wasIgnored = (rel: string) => ignoredBy(ignored, rel);
   /** 대소문자만 다른 옛 이름. 대소문자를 가리지 않는 디스크에서는 두 이름이 같은 파일이라 지우면 원래 파일이 사라진다. */
   const fold = (rel: string) => rel.normalize("NFC").toLowerCase();
   let existed: Map<string, string> | undefined;
@@ -343,6 +350,137 @@ export async function snapshotPlanOf(...args: Parameters<typeof planSnapshot>): 
     return null;
   }
 }
+
+/** 한 턴에서 모으는 변경 파일의 상한. */
+const MAX_TURN_CHANGES = 500;
+/** 턴 끝 사건이 기록되는 시각과 파일 시각이 조금 어긋나도 받아들이는 여유. */
+const TURN_END_SLACK_MS = 2_000;
+
+export type SnapshotChange = {
+  /** 작업 폴더 기준 상대 경로. */
+  path: string;
+  /** 비밀 파일. 내용은 읽지 않는다. */
+  secret?: true;
+  isCreate?: true;
+  isDelete?: true;
+  /** 턴 앞뒤의 내용. 파일이 없었으면 null, 읽을 수 없으면 던진다. */
+  before: () => Promise<Buffer | null>;
+  after: () => Promise<Buffer | null>;
+};
+export type SnapshotTurn = {
+  /** 턴을 연 사용자 말의 순번. */
+  seq: number;
+  /** 다음 사용자 말의 순번. 마지막 턴이면 없다. */
+  nextSeq?: number;
+  /** 턴이 끝난 시각(ms). */
+  endAt: number;
+};
+export type SnapshotTurnChanges = { shared: true } | { shared?: undefined; changes: SnapshotChange[]; truncated: boolean };
+
+type FileState = { read: () => Promise<Buffer>; hash?: string; oid?: string; sig?: string } | { skip: SkipReason; sig: string } | null;
+
+/**
+ * 한 턴 동안 바뀐 파일. 턴 직전 스냅샷과 턴 직후 상태(다음 말의 스냅샷, 마지막 턴이면 지금 폴더)를 견준다.
+ * 셸 명령이 바꾼 파일도 나온다. 스냅샷이 없어 견줄 수 없으면 null, 같은 폴더에서 다른 세션이 함께 일했으면 shared다.
+ * 턴이 끝난 뒤에 고친 파일은 파일 시각으로 걸러 낸다.
+ * shortcut: 지운 파일에는 시각이 남지 않아, 턴이 끝나고 다음 말 전에 사람이 지운 파일도 이 턴의 변경으로 나온다. 문제가 되면 턴이 끝날 때도 스냅샷을 찍는다.
+ * only를 주면 그 경로 하나만 본다.
+ */
+export async function snapshotTurnChanges(id: string, cwd: string, turn: SnapshotTurn, sharedDuring: (from: number, to: number) => boolean, only?: string): Promise<SnapshotTurnChanges | null> {
+  const m = readManifest(id, turn.seq);
+  if (!m || !canSnapshot(cwd)) return null;
+  const laterSeq = snapshotSeqs(id).find((s) => s > turn.seq);
+  // 다음 말이 있는데 그 말의 스냅샷이 없으면 이 턴이 끝난 상태를 알 수 없다.
+  if (turn.nextSeq !== undefined && (laterSeq === undefined || laterSeq > turn.nextSeq)) return null;
+  const next = laterSeq === undefined ? undefined : readManifest(id, laterSeq);
+  if (next === null || (next && next.prefix !== m.prefix)) return null;
+  const until = turn.endAt + TURN_END_SLACK_MS;
+  if (m.shared || sharedDuring(m.at, until)) return { shared: true };
+  if (only !== undefined && next && next.head === m.head && !Object.hasOwn(m.files, only) && !Object.hasOwn(next.files, only)) return { changes: [], truncated: false };
+
+  const base = fs.realpathSync.native(cwd);
+  const run = await guardedGitRunner(base);
+  const bytes = await guardedGitBytes(base);
+  const trees = new Map<string | null, ReturnType<typeof headTree>>();
+  const treeOf = (x: Manifest) => {
+    if (!trees.has(x.head)) trees.set(x.head, headTree(run, x));
+    return trees.get(x.head)!;
+  };
+  const committedNames = async (x: Manifest) => {
+    if (x.head === m.head) return [];
+    if (!m.head) return [...(await treeOf(x)).keys()];
+    if (!x.head) return [...(await treeOf(m)).keys()];
+    return list(await run(["--no-optional-locks", "diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", "--relative", m.head, x.head, "--", "."], { timeout: GIT_TIMEOUT_MS }));
+  };
+  const stateIn = async (x: Manifest, rel: string): Promise<FileState> => {
+    const e = Object.hasOwn(x.files, rel) ? x.files[rel] : undefined;
+    if (e) return "absent" in e ? null : "skip" in e ? e : { hash: e.hash, sig: e.sig, read: () => fs.promises.readFile(blobOf(id, e.hash)) };
+    const c = (await treeOf(x)).get(rel);
+    if (!c) return null;
+    return c.mode.startsWith("100") ? { oid: c.oid, read: () => committedReader(run, bytes, x)(rel) } : { skip: "outside", sig: c.oid };
+  };
+  const stateNow = (rel: string): FileState => {
+    const file = path.join(base, rel);
+    const s = lstat(file);
+    if (!s) return null;
+    const sig = sigOf(s);
+    if (isSecretPath(rel)) return { skip: "secret", sig };
+    if (!s.isFile()) return { skip: "outside", sig };
+    if (s.size > BigInt(MAX_FILE_BYTES)) return { skip: "truncated", sig };
+    return { sig, read: () => fs.promises.readFile(file) };
+  };
+  const hashOf = async (s: Exclude<FileState, { skip: SkipReason } | null>) => s.hash ?? createHash("sha256").update(await s.read()).digest("hex");
+  let commitAt: Promise<number> | undefined;
+  /** 턴이 끝나기 전에 바뀐 것인가. 파일 시각을 먼저 보고, 커밋에만 남은 상태면 커밋 시각을 본다. */
+  const inTurn = async (rel: string, after: FileState): Promise<boolean> => {
+    if (after === null) return true;
+    const known = "sig" in after && after.sig?.includes(":") ? after.sig : undefined;
+    if (known) return changedAtMs(known) <= until;
+    const s = lstat(path.join(base, rel));
+    if (s && Number(s.ctimeMs) <= until) return true;
+    commitAt ??= run(["log", "-1", "--format=%ct", next!.head!]).then((v) => Number(v.trim()) * 1000);
+    const at = await commitAt;
+    return at >= m.at - 1000 && at <= until; // 커밋 시각은 초 단위로 잘린다
+  };
+
+  const names = new Set([...Object.keys(m.files), ...(next ? [...Object.keys(next.files), ...(await committedNames(next))] : await changedPaths(run, m.head))]);
+  const ignored = new Set(m.ignored);
+  const changes: SnapshotChange[] = [];
+  let truncated = false;
+  for (const rel of only === undefined ? [...names].sort((a, b) => a.localeCompare(b)) : names.has(only) ? [only] : []) {
+    const secret = isSecretPath(rel);
+    const before = await stateIn(m, rel);
+    const after = next ? await stateIn(next, rel) : stateNow(rel);
+    if (before === null && (after === null || ignoredBy(ignored, rel))) continue;
+    const skipped = (s: FileState) => (s && "skip" in s ? s : undefined);
+    const [a, b] = [skipped(before), skipped(after)];
+    if (!secret && (a?.skip === "outside" || b?.skip === "outside")) continue; // 링크와 다른 저장소는 내용을 견줄 수 없다
+    if (a && b && a.sig === b.sig) continue;
+    if (!secret && !a && !b && before && after) {
+      try {
+        const [x, y] = [before as Exclude<FileState, { skip: SkipReason } | null>, after as Exclude<FileState, { skip: SkipReason } | null>];
+        if (x.oid && y.oid ? x.oid === y.oid : (await hashOf(x)) === (await hashOf(y))) continue;
+      } catch {
+        continue; // 내용을 읽지 못하면 바뀌었다고 말하지 않는다
+      }
+    }
+    if (!(await inTurn(rel, after))) continue;
+    if (changes.length >= MAX_TURN_CHANGES) { truncated = true; break; }
+    const reader = (s: FileState) => async () => {
+      if (s === null) return null;
+      if (secret || "skip" in s) throw new Error("unreadable");
+      return s.read();
+    };
+    changes.push({ path: rel, ...(secret ? { secret: true as const } : {}), ...(before === null ? { isCreate: true as const } : {}), ...(after === null ? { isDelete: true as const } : {}), before: reader(before), after: reader(after) });
+  }
+  return { changes, truncated };
+}
+
+/** 파일 표식(sigOf)에 적힌 ctime(ms). 내용을 쓰면 반드시 바뀌는 시각이다. */
+const changedAtMs = (sig: string) => Number(BigInt(sig.slice(sig.lastIndexOf(":") + 1)) / 1_000_000n);
+
+/** 스냅샷이 하나라도 있는 세션인가. */
+export const hasSnapshots = (id: string): boolean => snapshotSeqs(id).length > 0;
 
 export type SnapshotResult = { restored: string[]; skipped: SnapshotPlan["skipped"]; covers: SnapshotPlan["covers"] };
 

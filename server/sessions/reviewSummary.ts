@@ -15,6 +15,9 @@ import type { ReviewSummary } from "../../shared/brain";
 const COMMAND_MAX = 1000;
 const PROMPT_MAX = 300;
 
+/** 파일을 바꿀 수 있는 도구 호출인가. 읽기와 검색만 뺀다(MCP나 하위 작업은 무엇을 바꿨는지 기록에 없다). */
+export const mayChangeFiles = (ev: AgentEvent): boolean => ev.type === "tool_call" && ev.toolKind !== "file_read" && ev.toolKind !== "search" && ev.toolKind !== "web";
+
 export function summarizeReview(events: readonly AgentEvent[]): ReviewSummary {
   // 도구 결과: toolId → 오류 여부. 같은 id의 마지막 결과가 유효하다.
   const results = new Map<string, boolean>();

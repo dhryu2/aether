@@ -71,7 +71,11 @@ export type StreamSeg = { key: string; seq: number; convo: boolean } & (
   | { kind: 'operation'; state: 'started' | 'completed' | 'failed'; text: string }
   /** 되돌려서 숨긴 구간의 접힌 표시줄. 서버가 준 숨김 요약에서 만들고, 눌러야 숨긴 대화가 펼쳐진다. */
   | { kind: 'rewound'; after: number; until: number; messages: number }
+  /** 끝난 턴의 결과 카드. 숫자는 화면에 있는 기록만 센 어림값이고, 카드가 서버에 물어 바로잡는다. */
+  | { kind: 'receipt'; turnSeq: number; endSeq: number; hint: ReceiptHint }
 )
+
+export type ReceiptHint = { files: number; failed: number; todos: number }
 
 /** 자동 재시도 진행 표시(꼬리에만 뜨는 라이브 인디케이터 — 히스토리에 쌓지 않는다). */
 export type RetryInfo = { attempt?: number; max?: number; error?: string }
@@ -698,4 +702,49 @@ export function withRewoundMarkers(
     out.splice(at < 0 ? out.length : at, 0, marker)
   }
   return out
+}
+
+/**
+ * 끝난 턴마다 결과 카드 자리를 끼운다. 자리는 그 턴의 마지막 결과 조각 바로 뒤다(뒤에서 이어진 일로 결과가 둘이면 나중 것).
+ * 턴을 연 말이 아직 안 불러온 위쪽에 있거나, 도구도 쓰지 않고 남은 할 일도 없는 턴이면 넣지 않는다.
+ */
+export function withTurnReceipts(segs: StreamSeg[], items: readonly ConvoItem[]): StreamSeg[] {
+  const at = new Map<number, { turnSeq: number; hint: ReceiptHint }>() // 마지막 결과의 순번 → 그 턴
+  let todos = 0
+  let turn: { seq: number; end?: number; worked: boolean; calls: Map<string, { files?: string[]; bash?: true; err?: boolean }> } | null = null
+  const flush = () => {
+    if (!turn || turn.end === undefined || (!turn.worked && !todos)) return
+    const calls = [...turn.calls.values()]
+    const bash = calls.filter((c) => c.bash && c.err !== undefined)
+    // 마지막으로 성공한 명령 뒤의 실패만 센다(서버의 요약과 같은 기준).
+    const failed = bash.slice(bash.map((c) => c.err).lastIndexOf(false) + 1).length
+    at.set(turn.end, { turnSeq: turn.seq, hint: { files: new Set(calls.flatMap((c) => (c.err === true ? [] : c.files ?? []))).size, failed, todos } })
+  }
+  for (const it of items) {
+    if (it.kind === 'user_msg') {
+      flush()
+      turn = { seq: it.seq, worked: false, calls: new Map() }
+      continue
+    }
+    if (!isWire(it)) continue
+    for (const ae of agentEventsOf(it) ?? []) {
+      if (ae.type === 'plan_update') {
+        if (!ae.subtaskOf) todos = ae.items.filter((x) => x.status !== 'completed').length
+      } else if (!turn) continue
+      else if (ae.type === 'turn_completed') turn.end = it.seq
+      else if (ae.type === 'tool_result') {
+        const call = turn.calls.get(ae.toolId)
+        if (call) call.err = ae.isError === true
+      } else if (ae.type === 'tool_call') {
+        if (ae.toolKind !== 'file_read' && ae.toolKind !== 'search' && ae.toolKind !== 'web') turn.worked = true
+        turn.calls.set(ae.toolId, ae.toolKind === 'file_change' ? { files: ae.paths } : ae.toolKind === 'bash' ? { bash: true } : {})
+      }
+    }
+  }
+  flush()
+  if (!at.size) return segs
+  return segs.flatMap((seg): StreamSeg[] => {
+    const found = seg.kind === 'result' ? at.get(seg.seq) : undefined
+    return found ? [seg, { key: `receipt:${found.turnSeq}`, seq: seg.seq, convo: true, kind: 'receipt', turnSeq: found.turnSeq, endSeq: seg.seq, hint: found.hint }] : [seg]
+  })
 }

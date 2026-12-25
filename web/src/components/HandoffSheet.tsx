@@ -82,6 +82,15 @@ function FormWindow({ sessionId }: { sessionId: string }) {
   const [folder, setFolder] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [decisions, setDecisions] = useState(0)
+  // 안내 한 줄이다. 못 읽어도 넘기기는 그대로 되고, 서버가 결정을 직접 모아 넣는다.
+  useEffect(() => {
+    let alive = true
+    api.sessionDecisions(sessionId).then((r) => alive && setDecisions(r.decisions.length)).catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [sessionId])
 
   // 복사본에서 일하던 세션은 원 폴더에서 이어 간다(복사본은 이 세션과 함께 사라진다).
   const defaultFolder = item?.workspaceSource || item?.cwd || ''
@@ -182,6 +191,9 @@ function FormWindow({ sessionId }: { sessionId: string }) {
               onChange={(e) => setFocus(e.target.value)}
               style={{ ...fieldStyle(), minHeight: 88, padding: '12px 16px', resize: 'vertical', lineHeight: 1.45 }}
             />
+            {decisions > 0 && (
+              <p role="status" style={{ margin: '8px 0 0', padding: '0 16px', fontSize: 13, color: C.label2, lineHeight: 1.45 }}>{t('handoff.decisions', { n: decisions })}</p>
+            )}
           </section>
 
           <section>

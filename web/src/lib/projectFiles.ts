@@ -34,7 +34,8 @@ export function formatBytes(n: number): string {
 /** 입력창에 쓰던 글 뒤에 토큰을 공백 하나로 이어 붙인다. 쓰던 글이 비어 있으면 토큰만 돌려준다. */
 export function appendMention(current: string, token: string): string {
   const base = current.replace(/\s+$/, '')
-  return base ? `${base} ${token}` : token
+  // 여러 줄 글은 쓰던 글과 한 줄에 붙이지 않는다.
+  return base ? `${base}${token.includes('\n') ? '\n\n' : ' '}${token}` : token
 }
 
 export const HIGHLIGHT_MAX = 100_000 // 이보다 길면 색 입히기를 끈다(폰에서 느려진다)

@@ -25,7 +25,7 @@ import {
 import { database, transaction } from "../db/sqlite";
 import { deleteLetterRows, deleteLetterSession } from "../db/sessionLetter";
 import { removeSessionFromAudit } from "../db/searchAudit";
-import { countKindInSeqRange, deleteSessionRows, eventRowsInSeqRange, eventRowsNewestFirst, eventRowsOfKindNewestFirst, eventRowsOfKinds, firstEventSeq, storedRowEvent } from "../db/sessionEvents";
+import { countKindInSeqRange, deleteSessionRows, eventRowsInSeqRange, eventRowsNewestFirst, eventRowsOfKindNewestFirst, eventRowsOfKinds, firstEventSeq, hasWorkBetween as rowsHaveWorkBetween, storedRowEvent } from "../db/sessionEvents";
 import type { ProviderEventCodec } from "./codec/types";
 import type { AetherEvent, SessionMeta } from "../types";
 
@@ -149,6 +149,12 @@ export function firstUserMessageText(id: string): string | null {
   return null;
 }
 
+/** 사람 말(user_msg)의 순번을 최신부터 하나씩 넘긴다. 숨긴 순번 걸러내기는 호출부 몫이다. */
+export function* userMessageSeqsNewestFirst(id: string): Generator<number> {
+  assertReadable(id);
+  for (const row of eventRowsOfKindNewestFirst(id, "user_msg")) yield row.seq;
+}
+
 /** 사람 말(user_msg)이 한 번이라도 저장됐는가. */
 export function hasUserMessage(id: string): boolean {
   assertReadable(id);
@@ -207,6 +213,12 @@ export function readEventsPage(id: string, before: number, limit: number, from?:
 export function countUserMessages(id: string, after: number, until: number): number {
   assertReadable(id);
   return countKindInSeqRange(id, "user_msg", after, until);
+}
+
+/** 이 시각 구간에 세션이 일했는가. */
+export function hasWorkBetween(id: string, fromTs: number, toTs: number): boolean {
+  assertReadable(id);
+  return rowsHaveWorkBetween(id, fromTs, toTs);
 }
 
 /** 숨긴 구간의 사건을 앞에서부터 limit개까지 읽는다. 더 있으면 truncated. */

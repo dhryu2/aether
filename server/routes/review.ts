@@ -3,6 +3,8 @@
  *   GET  /api/review               끝난 세션 중 검토할 것이 있는 목록(기록만 읽고 git은 부르지 않는다)
  *   GET  /api/review/recap?project=  같은 프로젝트(폴더)의 최근 세션 5개 요약(새 세션 빈 화면용)
  *   GET  /api/review/trace?session=&path=  그 파일을 고친 같은 프로젝트의 세션 기록(최신이 위)
+ *   GET  /api/review/:id/turn?seq=[&leftovers=1]  턴 영수증. seq는 턴을 연 사용자 말의 순번이고, 없으면 가장 최근에 끝난 턴
+ *   GET  /api/review/:id/turn/diff?seq=&path=  그 턴에서 바뀐 파일 하나의 변경 내용(기록 → 턴 스냅샷 → 커밋 안 된 git 변경). path는 영수증 목록에 든 파일만
  *   GET  /api/review/:id[?git=0]   상세. git 상태는 ?git=0이면 건너뛴다
  *   GET  /api/review/:id/diff?path=  바뀐 파일 하나의 변경 내용(기록 → 없으면 커밋 안 된 git 변경). path는 요약의 바뀐 파일 목록에 든 값만
  *   POST /api/review/:id/done      { seq }  검토 완료 위치 저장
@@ -15,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import { Router, type Request, type Response } from "express";
 import type { AgentEvent } from "../../shared/agentEvent";
-import type { FileConflictsResponse, FileTraceEntry, FileTraceResponse, ProjectRecapResponse, ProjectRecapSession, ReviewDetailResponse, ReviewFileDiffResponse, ReviewLeftover, ReviewListResponse, ReviewMarkResponse, ReviewRequestResponse, ReviewRow, ReviewSessionHead, ReviewSummary } from "../../shared/brain";
+import type { FileConflictsResponse, FileTraceEntry, FileTraceResponse, ProjectRecapResponse, ProjectRecapSession, ReviewDetailResponse, ReviewFileDiffResponse, ReviewLeftover, ReviewListResponse, ReviewMarkResponse, ReviewRequestResponse, ReviewRow, ReviewSessionHead, ReviewSummary, TurnFileDiffResponse, TurnReceiptResponse } from "../../shared/brain";
 import { st } from "../i18n";
 import { reportResponseError, rejectRequest } from "../observability/http";
 import { folderFileDiffAsync, folderGrepAsync, folderHeadCommit, folderReviewStateAsync, folderUncommittedChanges, isGitRepo, isolatedWorkspaceExists, type FolderReviewState } from "../sessions/isolatedWorkspace";
@@ -28,7 +30,11 @@ import { recentUserTexts } from "../sessions/handoff";
 import { reviewRequestText } from "../sessions/reviewRequest";
 import { listProviders, providerAvailability } from "../providers/registry";
 import { deletedFileStems, removedDefinitions } from "../sessions/reviewLeftovers";
-import { createFileTouches, type FileTouch } from "../sessions/fileTrace";
+import { createFileTouches, type FileTouch, type TraceTurn } from "../sessions/fileTrace";
+import { buildTurnReceipt, latestCompletedTurn, readTurn, snapshotPreview, type SessionTurn } from "../sessions/turnReceipt";
+import { hasSnapshots, snapshotTurnChanges } from "../sessions/turnSnapshot";
+import type { AetherEvent } from "../types";
+import type { ProviderEventCodec } from "../sessions/codec/types";
 import { isSensitiveRealSync, resolveFileUnderCwd, resolveWorkFolder, sensitiveIdsSync } from "../sessions/safePath";
 import { fileEditPreview } from "../sessions/fileEdits";
 import { canonPath, isSecretTarget } from "../sessions/workspaceFiles";
@@ -185,6 +191,28 @@ async function gitFileDiff(cwd: string, abs: string): Promise<MutationPreview | 
   return Promise.race([folderFileDiffAsync(cwd, abs), timeout]);
 }
 
+/** 기록에서 찾은 파일 하나의 변경 미리보기. 비밀이면 redacted다. want는 호출부가 바뀐 파일 목록으로 이미 확인한 값이다. */
+function recordPreviews(cwd: string, want: string, raw: readonly AetherEvent[], codec: ProviderEventCodec): "redacted" | MutationPreview[] {
+  const target = path.resolve(cwd, want);
+  // 비밀 판정은 요청 글자만 보지 않는다: 링크를 푼 실제 경로, 저장소 내부(.git), 이름이 바뀐 쪽의 경로도 본다.
+  const secret = (p: string) => isSecretTarget(cwd, p);
+  if (secret(want) || isSensitiveRealSync(canonPath(target), sensitiveIdsSync())) return "redacted";
+  // 같은 도구 호출의 뒤 사건이 앞 사건의 내용을 통째로 대체한다(시작·완료가 둘 다 내용을 싣는 경우). 처음 나온 순서는 유지한다.
+  const byTool = new Map<string, FileEdit[]>();
+  for (const ev of raw) {
+    const group = new Map<string, FileEdit[]>();
+    for (const e of codec.fileEdits(ev)) group.set(e.toolId, [...(group.get(e.toolId) ?? []), e]);
+    for (const [toolId, edits] of group) byTool.set(toolId, edits);
+  }
+  // 실패한 도구 호출은 뺀다(요약과 같은 기준: 같은 id의 마지막 결과).
+  const failed = new Map<string, boolean>();
+  for (const e of raw.flatMap((ev) => codec.normalize(ev))) if (e.type === "tool_result") failed.set(e.toolId, e.isError === true);
+  const mine = [...byTool.values()].flat().filter((e) => [e.path, e.movePath].some((p) => p && path.resolve(cwd, p) === target));
+  // 이름을 바꾼 쪽 중 하나라도 비밀이면 어느 쪽 이름으로 물어도 내용을 주지 않는다(실패한 호출 포함 — 보수적으로).
+  if (mine.some((e) => [e.path, e.movePath].some((p) => p && secret(p)))) return "redacted";
+  return mine.filter((e) => failed.get(e.toolId) !== true).map((e) => fileEditPreview(e, want));
+}
+
 reviewRouter.get("/:id/diff", async (req: Request, res: Response) => {
   const id = String(req.params.id);
   if (!SESSION_ID_RE.test(id) || (!sessionManager.get(id) && !sessionManager.hasDiskSession(id))) {
@@ -204,32 +232,13 @@ reviewRouter.get("/:id/diff", async (req: Request, res: Response) => {
       const body: ReviewFileDiffResponse = { path: want, source, edits, partial };
       res.json(body);
     };
-    const target = path.resolve(item.cwd, want);
-    const real = canonPath(target);
-    // 비밀 판정은 요청 글자만 보지 않는다: 링크를 푼 실제 경로, 저장소 내부(.git), 이름이 바뀐 쪽의 경로도 본다.
-    const secret = (p: string) => isSecretTarget(item.cwd, p);
-    const redacted = () => done("record", [{ kind: "edit", path: want, redacted: true }]);
-    if (secret(want) || isSensitiveRealSync(real, sensitiveIdsSync())) return redacted();
-
-    // 같은 도구 호출의 뒤 사건이 앞 사건의 내용을 통째로 대체한다(시작·완료가 둘 다 내용을 싣는 경우). 처음 나온 순서는 유지한다.
-    const byTool = new Map<string, FileEdit[]>();
-    for (const ev of raw) {
-      const group = new Map<string, FileEdit[]>();
-      for (const e of codec.fileEdits(ev)) group.set(e.toolId, [...(group.get(e.toolId) ?? []), e]);
-      for (const [toolId, edits] of group) byTool.set(toolId, edits);
-    }
-    // 실패한 도구 호출은 뺀다(요약과 같은 기준: 같은 id의 마지막 결과).
-    const failed = new Map<string, boolean>();
-    for (const e of raw.flatMap((ev) => codec.normalize(ev))) if (e.type === "tool_result") failed.set(e.toolId, e.isError === true);
-    const mine = [...byTool.values()].flat().filter((e) => [e.path, e.movePath].some((p) => p && path.resolve(item.cwd, p) === target));
-    // 이름을 바꾼 쪽 중 하나라도 비밀이면 어느 쪽 이름으로 물어도 내용을 주지 않는다(실패한 호출 포함 — 보수적으로).
-    if (mine.some((e) => [e.path, e.movePath].some((p) => p && secret(p)))) return redacted();
-    const previews = mine.filter((e) => failed.get(e.toolId) !== true).map((e) => fileEditPreview(e, want));
+    const previews = recordPreviews(item.cwd, want, raw, codec);
+    if (previews === "redacted") return done("record", [{ kind: "edit", path: want, redacted: true }]);
     const usable = previews.filter((p) => p.hunks?.length || p.truncated);
     if (previews.some((p) => p.hunks?.length)) return done("record", usable);
 
     // 기록에 쓸 만한 내용이 없으면 커밋 안 된 변경을 대신 보여 준다.
-    const fromGit = await gitFileDiff(item.cwd, real);
+    const fromGit = await gitFileDiff(item.cwd, canonPath(path.resolve(item.cwd, want)));
     if (fromGit && (fromGit.hunks?.length || fromGit.truncated || fromGit.binary)) return done("git", [{ ...fromGit, path: want }]);
     done("none", usable);
   } catch (error) {
@@ -301,16 +310,19 @@ reviewRouter.get("/recap", async (req: Request, res: Response) => {
 
 // 세션 하나의 "파일 → 고친 턴" 지도. 칸은 세션 id 하나이고 마지막 순번이 같으면 다시 훑지 않는다(다르면 덮어쓴다).
 //   열쇠 규칙은 세션의 cwd·workspaceSource에만 달려 있어 값에 넣지 않는다.
-const traceCache = new Map<string, { lastSeq: number; map: Map<string, FileTouch[]> }>();
+//   되감기는 순번을 늘리지 않고 숨긴 구간만 바꾸므로 그 구간도 같은지 본다.
+type Traced = { map: Map<string, FileTouch[]>; turns: TraceTurn[] };
+const traceCache = new Map<string, Traced & { lastSeq: number; hidden: string }>();
 
 /**
  * 세션 기록을 오래된 것부터 2,000건씩 읽어 파일별로 고친 턴을 모은다. 숨긴 구간은 뺀다.
  * 경로 열쇠: 기록의 경로를 세션 cwd 기준 절대 경로로 풀고, 복사본 세션이면 cwd 아래를 원본 폴더 아래로 옮긴 뒤 실제 경로로 푼다.
  * shortcut: 사용자가 저장소의 하위 폴더를 골라 복사본을 만든 세션은 옮긴 경로가 어긋날 수 있다. 어긋나면 그 세션의 기록은 이 파일에서 안 보인다.
  */
+const traceSource = (item: Item) => (item.workspaceSource && path.resolve(item.workspaceSource) !== path.resolve(item.cwd) ? path.resolve(item.workspaceSource) : null);
 function traceKeyOf(item: Item): (p: string) => string {
   const cwd = path.resolve(item.cwd);
-  const source = item.workspaceSource && path.resolve(item.workspaceSource) !== cwd ? path.resolve(item.workspaceSource) : null;
+  const source = traceSource(item);
   return (p) => {
     const abs = path.resolve(item.cwd, p);
     return canonPath(source && abs.startsWith(cwd + path.sep) ? path.join(source, abs.slice(cwd.length + 1)) : abs);
@@ -318,28 +330,49 @@ function traceKeyOf(item: Item): (p: string) => string {
 }
 
 /** 제한 시간(deadline) 안에 다 못 읽으면 지금까지 모은 것과 complete:false를 주고 캐시에 넣지 않는다. */
-async function traceOf(item: Item, deadline: number): Promise<{ map: Map<string, FileTouch[]>; complete: boolean }> {
+async function traceOf(item: Item, deadline: number): Promise<Traced & { complete: boolean }> {
   const diskLast = lastSeqFromDisk(item.id);
-  const hit = traceCache.get(item.id);
-  if (hit && hit.lastSeq === diskLast) return { map: hit.map, complete: true };
-  const touches = createFileTouches(traceKeyOf(item));
-  const codec = sessionManager.codecOf(item.id);
   const ranges = sessionManager.hiddenRangesOf(item.id);
+  const hidden = JSON.stringify(ranges);
+  const hit = traceCache.get(item.id);
+  if (hit && hit.lastSeq === diskLast && hit.hidden === hidden) return { map: hit.map, turns: hit.turns, complete: true };
+  const touches = createFileTouches(traceKeyOf(item), item.cwd);
+  const codec = sessionManager.codecOf(item.id);
   for (let from = 1; from <= diskLast; from += TRACE_PAGE) {
     if (from > 1) {
       await new Promise((r) => setImmediate(r)); // 긴 기록도 2,000건마다 다른 요청에 차례를 넘긴다
-      if (Date.now() > deadline) return { map: touches.result(), complete: false };
+      if (Date.now() > deadline) return { map: touches.result(), turns: touches.turns().slice(0, -1), complete: false }; // 끝까지 읽지 못한 마지막 턴은 견줄 끝을 모른다
     }
     const page = readEventsPage(item.id, from + TRACE_PAGE, TRACE_PAGE, from);
     for (const ev of page.events) {
       if (ranges.length && isHiddenSeq(ev.seq, ranges)) continue;
+      touches.addControl(ev, codec);
       for (const e of codec.normalize(ev)) touches.add(e);
     }
   }
-  const out = touches.result();
-  traceCache.set(item.id, { lastSeq: diskLast, map: out });
+  const out = { map: touches.result(), turns: touches.turns() };
+  traceCache.set(item.id, { lastSeq: diskLast, hidden, ...out });
   if (traceCache.size > CACHE_MAX) traceCache.delete(traceCache.keys().next().value as string);
-  return { map: out, complete: true };
+  return { ...out, complete: true };
+}
+
+/**
+ * 수정 기록은 없지만 턴 앞뒤 폴더 상태를 견주면 이 파일이 바뀐 턴(셸 명령으로 고친 경우 등). target은 traceKeyOf의 열쇠다.
+ * 스냅샷은 세션마다 최근 30개뿐이라 그보다 오래된 턴은 찾지 못한다.
+ */
+async function snapshotTouches(item: Item, traced: Traced, target: string, deadline: number): Promise<{ touches: FileTouch[]; complete: boolean }> {
+  const out: FileTouch[] = [];
+  if (!hasSnapshots(item.id)) return { touches: out, complete: true };
+  const rel = path.relative(canonPath(traceSource(item) ?? item.cwd), target);
+  if (!rel || rel.startsWith("..") || path.isAbsolute(rel)) return { touches: out, complete: true };
+  const known = new Set((traced.map.get(target) ?? []).map((t) => t.prompt?.seq));
+  for (const turn of traced.turns) {
+    if (!turn.mayChange || known.has(turn.seq)) continue;
+    if (Date.now() > deadline) return { touches: out, complete: false };
+    const got = await snapshotTurnChanges(item.id, item.cwd, turn, (from, to) => sessionManager.folderSharedBetween({ id: item.id, cwd: item.cwd }, from, to), rel);
+    if (got && !got.shared && got.changes.length) out.push(turn.touch);
+  }
+  return { touches: out, complete: true };
 }
 
 reviewRouter.get("/trace", async (req: Request, res: Response) => {
@@ -375,9 +408,9 @@ reviewRouter.get("/trace", async (req: Request, res: Response) => {
       try {
         const traced = await traceOf(item, deadline);
         if (!traced.complete) partial = true;
-        for (const t of traced.map.get(target) ?? []) {
-          entries.push({ sessionId: item.id, title: item.displayName, at: t.at, seq: t.seq, ...(t.prompt ? { prompt: t.prompt } : {}), commands: t.commands });
-        }
+        const fromSnapshots = await snapshotTouches(item, traced, target, deadline);
+        if (!fromSnapshots.complete) partial = true;
+        for (const t of [...(traced.map.get(target) ?? []), ...fromSnapshots.touches]) entries.push({ sessionId: item.id, title: item.displayName, ...t });
       } catch (error) {
         void reportResponseError(res, error, { component: "routes", operation: "review.trace.session", session_id: item.id });
       }
@@ -392,9 +425,8 @@ reviewRouter.get("/trace", async (req: Request, res: Response) => {
   }
 });
 
-/** 이 세션이 성공시킨 파일 수정 조각(순번 포함)과 셸 명령 글. 지운 이름 찾기가 쓴다. */
-function sessionWork(id: string, reviewedSeq: number) {
-  const { codec, raw } = readRange(id, reviewedSeq, lastSeqFromDisk(id));
+/** 이 사건들에서 성공한 파일 수정 조각(순번 포함)과 셸 명령 글. 지운 이름 찾기가 쓴다. */
+function workOf({ codec, raw }: { codec: ProviderEventCodec; raw: readonly AetherEvent[] }) {
   const failed = new Map<string, boolean>();
   const commands: string[] = [];
   for (const e of raw.flatMap((ev) => codec.normalize(ev))) {
@@ -413,9 +445,9 @@ function sessionWork(id: string, reviewedSeq: number) {
 }
 
 /** 지운 파일·정의의 이름이 저장소에 아직 남은 곳. git 상태를 읽은 경우에만 부른다. */
-async function leftoversOf(item: Item, id: string, files: string[], state: FolderReviewState): Promise<{ leftovers: ReviewLeftover[]; incomplete: boolean }> {
-  const { edits, commands } = sessionWork(id, sessionManager.reviewedSeqOf(id) ?? 0);
-  const stems = deletedFileStems(state.deleted, files, commands);
+async function leftoversOf(item: Item, work: Parameters<typeof workOf>[0], files: string[], deleted: readonly string[]): Promise<{ leftovers: ReviewLeftover[]; incomplete: boolean }> {
+  const { edits, commands } = workOf(work);
+  const stems = deletedFileStems(deleted, files, commands);
   const defs = removedDefinitions(edits).filter((d) => !stems.includes(d.name));
   const found = await folderGrepAsync(item.cwd, [...stems, ...defs.map((d) => d.name)], (rel) => isSecretTarget(item.cwd, rel));
   if (!found) return { leftovers: [], incomplete: false };
@@ -425,6 +457,94 @@ async function leftoversOf(item: Item, id: string, files: string[], state: Folde
   ].filter((l) => l.hits.length > 0);
   return { leftovers, incomplete: found.incomplete };
 }
+
+/** 요청이 가리키는 턴. 없는 세션이나 턴이면 응답을 보내고 null을 돌려준다. */
+function turnOf(req: Request, res: Response): { id: string; item: Item; turn: SessionTurn; codec: ProviderEventCodec } | null {
+  const id = String(req.params.id);
+  const item = SESSION_ID_RE.test(id) ? sessionManager.list().find((s) => s.id === id) : undefined;
+  if (!item) {
+    rejectRequest(res, 404, { error: st("routes.common.sessionNotFound") });
+    return null;
+  }
+  const rawSeq = req.query.seq;
+  const seq = rawSeq === undefined ? undefined : Number(rawSeq);
+  if (seq !== undefined && (!Number.isInteger(seq) || seq < 1)) {
+    rejectRequest(res, 400, { error: st("routes.review.seqInvalid") });
+    return null;
+  }
+  const codec = sessionManager.codecOf(id);
+  const ranges = sessionManager.hiddenRangesOf(id);
+  const turn = seq === undefined ? latestCompletedTurn(id, ranges, codec) : readTurn(id, seq, ranges, codec);
+  if (!turn) {
+    rejectRequest(res, 404, { error: st("routes.review.turnNotFound") });
+    return null;
+  }
+  return { id, item, turn, codec };
+}
+
+/** 턴 앞뒤 폴더 상태를 견준다. git이 실패해도 기록으로 만든 영수증은 보여야 하므로 null로 넘긴다. */
+async function turnSnapshotOf(res: Response, item: Item, turn: SessionTurn) {
+  try {
+    return await snapshotTurnChanges(item.id, item.cwd, turn, (from, to) => sessionManager.folderSharedBetween({ id: item.id, cwd: item.cwd }, from, to));
+  } catch (error) {
+    void reportResponseError(res, error, { component: "routes", operation: "review.turn.snapshot", severity: "warning", session_id: item.id });
+    return null;
+  }
+}
+
+reviewRouter.get("/:id/turn", async (req: Request, res: Response) => {
+  try {
+    const found = turnOf(req, res);
+    if (!found) return;
+    const { id, item, turn, codec } = found;
+    const snap = await turnSnapshotOf(res, item, turn);
+    const body: TurnReceiptResponse = buildTurnReceipt(id, item.cwd, turn, snap, sessionManager.hiddenRangesOf(id), codec);
+    if (req.query.leftovers === "1") {
+      const files = body.changedFiles.map((f) => canonPath(path.resolve(item.cwd, f.path)));
+      const state = await gitState(item.cwd, files);
+      const removed = snap && !snap.shared ? snap.changes.filter((c) => c.isDelete).map((c) => canonPath(path.resolve(item.cwd, c.path))) : [];
+      const left = state ? await leftoversOf(item, { codec, raw: turn.raw }, files, [...new Set([...state.deleted.map(canonPath), ...removed])]) : { leftovers: [], incomplete: false };
+      body.leftovers = left.leftovers;
+      if (left.incomplete) body.leftoversIncomplete = true;
+    }
+    res.json(body);
+  } catch (error) {
+    void reportResponseError(res, error, { component: "routes", operation: "review.turn", session_id: String(req.params.id) });
+    res.status(500).json({ error: st("routes.review.readFailed") });
+  }
+});
+
+reviewRouter.get("/:id/turn/diff", async (req: Request, res: Response) => {
+  try {
+    const found = turnOf(req, res);
+    if (!found) return;
+    const { id, item, turn, codec } = found;
+    const snap = await turnSnapshotOf(res, item, turn);
+    const receipt = buildTurnReceipt(id, item.cwd, turn, snap, sessionManager.hiddenRangesOf(id), codec);
+    // 영수증이 말한 파일만 읽는다. 같은 파일을 가리키는 상대·절대 경로는 모두 받는다.
+    const raw = req.query.path;
+    const file = typeof raw === "string" && raw ? receipt.changedFiles.find((f) => path.resolve(item.cwd, f.path) === path.resolve(item.cwd, raw)) : undefined;
+    if (!file) return rejectRequest(res, 400, { error: st("routes.review.pathInvalid") });
+    const done = (source: TurnFileDiffResponse["source"], edits: MutationPreview[]) => {
+      const body: TurnFileDiffResponse = { path: file.path, source, edits };
+      res.json(body);
+    };
+    const previews = recordPreviews(item.cwd, file.path, turn.raw, codec);
+    if (file.redacted || previews === "redacted") return done(file.source, [{ kind: "edit", path: file.path, redacted: true }]);
+    const usable = previews.filter((p) => p.hunks?.length || p.truncated);
+    if (usable.some((p) => p.hunks?.length)) return done("record", usable);
+    const real = canonPath(path.resolve(item.cwd, file.path));
+    const change = snap && !snap.shared ? snap.changes.find((c) => canonPath(path.resolve(item.cwd, c.path)) === real) : undefined;
+    const fromSnapshot = change && (await snapshotPreview(change, file.path));
+    if (fromSnapshot) return done("snapshot", [fromSnapshot]);
+    const fromGit = await gitFileDiff(item.cwd, real);
+    if (fromGit && (fromGit.hunks?.length || fromGit.truncated || fromGit.binary)) return done("git", [{ ...fromGit, path: file.path }]);
+    done("none", usable);
+  } catch (error) {
+    void reportResponseError(res, error, { component: "routes", operation: "review.turn.diff", session_id: String(req.params.id) });
+    res.status(500).json({ error: st("routes.review.readFailed") });
+  }
+});
 
 reviewRouter.get("/:id", async (req: Request, res: Response) => {
   const id = String(req.params.id);
@@ -450,7 +570,7 @@ reviewRouter.get("/:id", async (req: Request, res: Response) => {
     }
     const dirty = state.dirty.map(canonPath);
     const covers = (g: string, f: string) => g === f || (g.endsWith("/") && f.startsWith(g));
-    const left = await leftoversOf(item, id, files, state);
+    const left = await leftoversOf(item, readRange(id, sessionManager.reviewedSeqOf(id) ?? 0, lastSeqFromDisk(id)), files, state.deleted);
     const unrecorded = dirty
       .filter((g) => !files.some((f) => covers(g, f)))
       .slice(0, MAX_UNRECORDED)

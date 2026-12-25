@@ -3082,9 +3082,11 @@ export const actions = {
     set({ kSearch: next })
     if (next.query.trim()) void actions.runSearch(next.query, next.sort)
   },
+  /** sessionId는 방 id와 실행 id를 모두 받는다. 방을 고를 때는 방 id, 이동할 자리는 Stream이 쓰는 실행 id로 바꿔 넘긴다. */
   openSessionAt(sessionId: string, seq: number, hit?: SearchHit) {
+    const roomId = roomOf(hit?.sessionId ?? sessionId)
     // 열 수 없는 세션이면 검색 창을 그대로 두고 까닭만 알린다.
-    const blocked = openBlockReason(findRoom(state.rooms, hit?.sessionId ?? sessionId))
+    const blocked = openBlockReason(findRoom(state.rooms, roomId))
     if (blocked) {
       actions.showNotice({ title: t(blocked === 'corrupted' ? 'brain.search.openCorrupted' : 'brain.search.openMissing') })
       return
@@ -3095,9 +3097,8 @@ export const actions = {
       searchOpen: false,
       kSearch: { query: '', sort: 'relevance', results: [], status: 'idle', fromTs: '', toTs: '' },
     })
-    const roomId = hit?.sessionId ?? sessionId
     actions.selectSession(roomId)
-    set({ jumpToSeq: { id: roomId, seq, nonce: Date.now(), fromSearch: hit ? true : undefined, term: hit ? hitTerm(hit) : undefined } })
+    set({ jumpToSeq: { id: execOf(roomId) ?? roomId, seq, nonce: Date.now(), fromSearch: hit ? true : undefined, term: hit ? hitTerm(hit) : undefined } })
   },
 
   // 세션 내 찾기 바(Cmd/Ctrl+F) — 지금 클릭한 세션 대화 안에서 검색·점프.

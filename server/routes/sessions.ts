@@ -48,6 +48,7 @@ import { PermissionModeConflictError, PermissionModeUnavailableError, SessionRea
 import { dataDirBytes, diaryAcceptsInput, readEventsPage, readHiddenEvents } from "../sessions/persistence";
 import { toWireEvent } from "../sessions/wireEvent";
 import { availableProviders, listProviders, providerAvailability } from "../providers/registry";
+import type { SessionDecisionsResponse } from "../../shared/brain";
 import type { QuestionAnswer } from "../providers/types";
 import type { SessionEffort, ImageRef, DocRef, UserImage, UserDoc, TextAttachment, AetherQuestion } from "../types";
 import { isMediaRef, mediaPath, saveMedia } from "../sessions/sessionMedia";
@@ -331,6 +332,19 @@ sessionsRouter.get("/:id/events", async (req: Request, res: Response) => {
     res.json({ events, hasOlder: page.hasOlder, oldestSeq });
   } catch (err) {
     void reportResponseError(res, err, { component: "routes", operation: "session.events.read", session_id: req.params.id as string });
+    res.status(500).json({ error: st("routes.sessions.eventsReadFailed") });
+  }
+});
+
+// 이 세션에서 사람이 질문 카드와 질문지로 직접 고른 결정(최신이 위). 넘기기 때 인계서에 함께 실린다.
+sessionsRouter.get("/:id/decisions", (req: Request, res: Response) => {
+  const id = String(req.params.id);
+  if (!sessionManager.get(id) && !sessionManager.hasDiskSession(id)) return res.status(404).json({ error: st("routes.common.sessionNotFound") });
+  try {
+    const body: SessionDecisionsResponse = { decisions: sessionManager.decisionsOf(id) };
+    res.json(body);
+  } catch (err) {
+    void reportResponseError(res, err, { component: "routes", operation: "session.decisions.read", session_id: id });
     res.status(500).json({ error: st("routes.sessions.eventsReadFailed") });
   }
 });

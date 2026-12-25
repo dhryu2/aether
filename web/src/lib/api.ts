@@ -28,7 +28,7 @@ import type {
   BackgroundModelChoicesResponse,
 } from './types'
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
-import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse } from '@shared/brain'
+import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse, SessionDecisionsResponse, TurnFileDiffResponse, TurnReceiptResponse } from '@shared/brain'
 import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse, ProjectBranchesResponse, ProjectCheckoutBody, ProjectPushBody, ProjectPushResponse, ProjectPrResponse, ProjectPrCreateBody, ProjectPrCreateResponse, ProjectCiLogResponse, WorktreeSetup, WorktreeSetupResponse } from '@shared/project'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
@@ -657,6 +657,14 @@ export const api = {
   /** 이 파일(세션 작업 폴더 기준 경로)을 고친 같은 프로젝트의 세션들. 첫 조회가 8초까지 걸릴 수 있다. */
   reviewTrace: (id: string, path: string) =>
     req<FileTraceResponse>(`/api/review/trace?session=${encodeURIComponent(id)}&path=${encodeURIComponent(path)}`),
+
+  /** 턴 영수증. seq는 턴을 연 사용자 말의 순번이다. leftovers면 지운 이름이 남은 곳까지 찾는다(느릴 수 있다). */
+  turnReceipt: (id: string, seq: number, opts: { leftovers?: boolean } = {}) =>
+    req<TurnReceiptResponse>(`/api/review/${encodeURIComponent(id)}/turn?seq=${seq}${opts.leftovers ? '&leftovers=1' : ''}`),
+  turnFileDiff: (id: string, seq: number, path: string) =>
+    req<TurnFileDiffResponse>(`/api/review/${encodeURIComponent(id)}/turn/diff?seq=${seq}&path=${encodeURIComponent(path)}`),
+  /** 이 세션에서 사람이 직접 고른 답(최신이 위). */
+  sessionDecisions: (id: string) => req<SessionDecisionsResponse>(`/api/sessions/${encodeURIComponent(id)}/decisions`),
 
   // ── Agent Brain(7e) ──
   /** 원본은 정리되고 검색 글자만 남은 세션 목록. 「보관됨」 안에서 읽기 전용으로 보인다. */

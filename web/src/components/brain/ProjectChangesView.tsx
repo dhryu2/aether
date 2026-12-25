@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { Check, ChevronDown, ChevronRight, FilePen, GitBranch, Minus, Plus, RefreshCw } from 'lucide-react'
 import type { ProjectChangesResponse, ProjectGitFile } from '@shared/project'
 import { C, FONT, R } from '../../design/tokens'
-import { projectTargetApi, type ProjectTarget } from '../../lib/projectTarget'
+import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { errMsg } from '../../lib/errors'
 import { relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
@@ -30,6 +30,7 @@ import { actions, useStoreSelector } from '../../lib/store'
 import { executionId } from '../../lib/workspaceRooms'
 import { Button, Collapse, IconButton, IconSwap } from '../ui'
 import { PanelFailed, PanelNoSession, PanelState, RowLine, RowsSkeleton } from './Bits'
+import { DiffCommentBar } from '../CommentableDiff'
 import { ProjectDiff } from './ProjectDiff'
 import { ProjectGitRemote } from './ProjectGitRemote'
 import { useBrainChrome } from './useBrainChrome'
@@ -123,7 +124,8 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
 
   const groups = changeGroups(data)
   const total = changedFileCount(data)
-  const rowProps = { target, rev: pc.rev, open, armed, pending, bulkBusy, onSendToChat }
+  const commentScope = `changes:${targetKey(target)}`
+  const rowProps = { target, commentScope, rev: pc.rev, open, armed, pending, bulkBusy, onSendToChat }
 
   return (
     <>
@@ -150,6 +152,8 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
       </div>
       {(total > 0 || data.sessionFiles.length > 0) && <ReviewButton execId={target.execId} />}
       {pc.failed && <div style={{ ...note, color: C.attn }}>{t('project.staleFailed')}</div>}
+      {/* 긴 diff를 읽는 동안에도 보이게 위에 붙인다. */}
+      <DiffCommentBar scope={commentScope} style={{ position: 'sticky', top: 0, zIndex: 2 }} onFill={(text) => onSendToChat(text, t('stream.diffComment.filled'))} />
       {data.isGit && (
         <ProjectGitRemote
           pc={pc}
@@ -310,8 +314,9 @@ function CommitBox({ message, onMessage, stagedCount, committing, hasCommitHooks
   )
 }
 
-function FileRow({ target, rev, open, armed, pending, bulkBusy, index, group, file, plain, onToggle, onArm, run, onSendToChat }: {
+function FileRow({ target, commentScope, rev, open, armed, pending, bulkBusy, index, group, file, plain, onToggle, onArm, run, onSendToChat }: {
   target: ProjectTarget
+  commentScope: string
   rev: number
   open: string[]
   armed: string | null
@@ -438,7 +443,7 @@ function FileRow({ target, rev, open, armed, pending, bulkBusy, index, group, fi
             </div>
           )}
         </div>
-        <ProjectDiff target={target} path={file.path} staged={staged} rev={rev} />
+        <ProjectDiff target={target} path={file.path} staged={staged} rev={rev} scope={commentScope} />
       </Collapse>
     </div>
   )

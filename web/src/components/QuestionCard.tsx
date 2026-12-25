@@ -14,6 +14,7 @@ import { C } from '../design/tokens'
 import { Button } from './ui'
 import { Markdown } from './Markdown'
 import { AutoGrowInput } from './AutoGrowInput'
+import { DecisionNoteButton } from './DecisionNoteButton'
 import { ActionCard, ActionCardActions, ActionCardFooter, ActionCardHeader, ActionCardTitle } from './stream/ActionCard'
 import { useDecision } from './stream/useDecision'
 
@@ -165,11 +166,14 @@ function QuestionBlock({
 }
 
 export function QuestionCard({
+  sessionId,
   req,
   resolved,
   skipped,
   savedAnswers,
 }: {
+  /** 없으면(되돌린 대화) 메모에 남기는 버튼을 그리지 않는다. */
+  sessionId?: string
   req: QuestionRequest
   resolved?: boolean
   skipped?: boolean
@@ -268,6 +272,9 @@ export function QuestionCard({
         </ActionCardActions>
       )}
 
+      {sessionId && resolved && !skipped && (
+        <DecisionNoteButton sessionId={sessionId} items={req.questions.map((q, i) => ({ question: q.question || q.header || '', answer: (savedAnswers?.[i] ?? []).join(', ') }))} />
+      )}
       {resolved && skipped && <ActionCardFooter color={C.label3}>{t('session.question.skipped')}</ActionCardFooter>}
       {resolved && !skipped && (
         <ActionCardFooter color={C.tint}>

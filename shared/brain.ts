@@ -129,6 +129,59 @@ export type ReviewMarkResponse = { reviewedSeq: number | null; previous: number 
 export type ReviewRequestBody = { provider: string };
 export type ReviewRequestResponse = { id: string };
 
+/**
+ * 턴 영수증 — 사용자 말 하나로 시작한 일에서 실제로 바뀐 파일, 실패한 명령, 남은 할 일.
+ * AI 판정 없이 기록과 턴 스냅샷에서만 모은다.
+ */
+export type TurnReceiptFile = {
+  /** 작업 폴더 안이면 상대 경로, 밖이면 절대 경로. */
+  path: string;
+  seq: number;
+  /** record는 수정 도구 기록, snapshot은 기록에 없고 턴 앞뒤 폴더 상태를 견줘 찾은 것(셸 명령 등). */
+  source: "record" | "snapshot";
+  /** 비밀 파일이라 내용을 보여 주지 않는다. */
+  redacted?: true;
+};
+
+export type TurnReceiptResponse = Pick<ReviewSummary, "failedCommands" | "otherFailures" | "turnFailed" | "turnError"> & {
+  /** 턴을 연 사용자 말의 순번. */
+  turnSeq: number;
+  endSeq: number;
+  prompt: { text: string; seq: number };
+  changedFiles: TurnReceiptFile[];
+  /** 턴이 끝난 시점의 미완료 할 일. 앞 턴에서 만든 목록이 남아 있으면 그것도 든다. */
+  openTodos: { text: string; seq: number }[];
+  /** 턴 앞뒤 폴더 상태를 견줬는가. shared는 같은 폴더에서 다른 세션이 함께 일해 견주지 않았고, none은 스냅샷이 없다. */
+  snapshot: "used" | "shared" | "none";
+  /** 바뀐 파일이 너무 많아 일부만 담았다. */
+  partial: boolean;
+  /** ?leftovers=1일 때만 채운다. */
+  leftovers?: ReviewLeftover[];
+  leftoversIncomplete?: true;
+};
+
+/** 턴 안에서 바뀐 파일 하나의 변경 내용. snapshot은 턴 앞뒤 폴더 상태의 차이다. */
+export type TurnFileDiffResponse = {
+  path: string;
+  source: "record" | "snapshot" | "git" | "none";
+  edits: MutationPreview[];
+};
+
+/** 사람이 카드에서 직접 고른 결정 하나와 그 출처. */
+export type SessionDecision = {
+  seq: number;
+  at: number;
+  question: string;
+  answer: string;
+  source: "question_card" | "brief";
+};
+
+/** 최신이 위. */
+export type SessionDecisionsResponse = { decisions: SessionDecision[] };
+
+/** 사람이 허용한 도구 실행 하나. 대상이 비밀 파일을 가리키면 target 없이 redacted만 있다. */
+export type TraceApproval = { seq: number; tool: string; target?: string; redacted?: true };
+
 /** 파일을 고친 세션 하나. 그 파일을 고친 턴마다의 사람 지시와 실행 명령이 붙는다. */
 export type FileTraceEntry = {
   sessionId: string;
@@ -137,6 +190,10 @@ export type FileTraceEntry = {
   seq: number;
   prompt?: { text: string; seq: number };
   commands: { text: string; seq: number }[];
+  /** 그 턴에서 사람이 고른 답. 없으면 생략한다. */
+  decisions?: SessionDecision[];
+  /** 그 턴에서 사람이 허용한 도구 실행. 없으면 생략한다. */
+  approvals?: TraceApproval[];
 };
 
 /** 최신이 위. partial이면 시간 제한으로 일부 세션만 훑었다. */

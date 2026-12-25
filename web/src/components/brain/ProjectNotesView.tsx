@@ -8,7 +8,7 @@ import type { ProjectTodoItem } from '@shared/project'
 import { C, R } from '../../design/tokens'
 import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { useT } from '../../lib/i18n'
-import { addTodo, clearDoneTodos, MAX_TODOS, removeTodo, toggleTodo } from '../../lib/projectNotes'
+import { addTodo, appendDecisions, clearDoneTodos, MAX_TODOS, onDecisionsAppended, removeTodo, toggleTodo } from '../../lib/projectNotes'
 import { Markdown } from '../Markdown'
 import { Button, IconButton, SegmentedControl } from '../ui'
 import { PanelFailed, PanelNoSession, RowsSkeleton } from './Bits'
@@ -50,6 +50,7 @@ function Notes({ target, rev, onSendToChat }: { target: ProjectTarget; rev: numb
   const [draft, setDraft] = useState('')
 
   const latest = useRef({ todos, markdown })
+  const projectKey = useRef('')
   const dirty = useRef(false)
   const inflight = useRef(false)
   const again = useRef(false)
@@ -63,6 +64,7 @@ function Notes({ target, rev, onSendToChat }: { target: ProjectTarget; rev: numb
     projectTargetApi.notes(target)
       .then((r) => {
         if (!live) return
+        projectKey.current = r.projectKey
         latest.current = { todos: r.todos, markdown: r.markdown }
         setTodos(r.todos)
         setMarkdown(r.markdown)
@@ -134,6 +136,13 @@ function Notes({ target, rev, onSendToChat }: { target: ProjectTarget; rev: numb
     clearTimeout(timer.current)
     timer.current = setTimeout(() => void persist(), SAVE_DELAY_MS)
   }
+
+  // 질문 카드에서 결정을 메모에 남기면 여기 글에도 더한다. 안 그러면 다음 저장이 그 줄을 지운다.
+  const changeMarkdownRef = useRef(changeMarkdown)
+  useEffect(() => { changeMarkdownRef.current = changeMarkdown })
+  useEffect(() => onDecisionsAppended((a) => {
+    if (a.projectKey === projectKey.current) changeMarkdownRef.current(appendDecisions(latest.current.markdown, a.items, a.date))
+  }), [])
 
   const submit = () => {
     changeTodos(addTodo(todos, draft))

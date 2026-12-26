@@ -20,7 +20,7 @@ import { effortDescription } from '../../lib/effortLabels'
 import { useDismiss } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { C, FONT, R } from '../../design/tokens'
-import { ActionPill, PopoverSurface, Skeleton } from '../ui'
+import { ActionPill, PopoverSurface, Skeleton, Spinner } from '../ui'
 import type { PermissionMode, SessionEffort } from '../../lib/types'
 
 const PERM_ORDER: readonly PermissionMode[] = ['manual', 'edits', 'auto', 'full']
@@ -50,6 +50,15 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
   const permChoices = PERM_ORDER.filter((m) => offeredPerms.has(m))
 
   const loading = convoLoading(s) || s.modelsStatus === 'loading'
+  const sb = execId ? store.settingBusy[execId] : undefined
+  const busy = !!(sb?.permission || sb?.model || sb?.effort)
+  const busyLabel = sb?.permission
+    ? t('session.permission.updating')
+    : sb?.model
+      ? t('session.model.updating')
+      : sb?.effort
+        ? t('session.effort.updating')
+        : undefined
   const asleep = s.modelsStatus === 'asleep'
   const failed = s.modelsStatus === 'failed'
   const isFull = permSum.kind === 'all'
@@ -60,8 +69,13 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        title={t('composer.summary.title')}
-        onClick={() => setOpen((v) => !v)}
+        aria-busy={busy || undefined}
+        disabled={busy}
+        title={busyLabel ?? t('composer.summary.title')}
+        onClick={() => {
+          if (loading || busy) return
+          setOpen((v) => !v)
+        }}
         className="press hit-44 chip-ghost inline-flex items-center"
         style={{
           height: store.isNarrow ? 34 : 30,
@@ -71,7 +85,8 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
           border: `0.5px solid ${isFull ? C.attnBorder : C.sep}`,
           background: isFull ? C.attnSoft : C.fill,
           gap: 5,
-          cursor: 'pointer',
+          cursor: busy ? 'progress' : 'pointer',
+          opacity: busy ? 0.72 : undefined,
           minWidth: 0,
           overflow: 'hidden',
         }}
@@ -92,7 +107,11 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
             </span>
           </span>
         )}
-        <ChevronDown size={13} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
+        {busy ? (
+          <Spinner size={12} thickness={2} aria-label={busyLabel} style={{ flexShrink: 0 }} />
+        ) : (
+          <ChevronDown size={13} style={{ color: C.label3, flexShrink: 0 }} aria-hidden />
+        )}
       </button>
 
       {open && (

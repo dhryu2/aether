@@ -35,6 +35,7 @@ export function MobileWaitingView() {
   const items = s.presenceLive ? inboxRows(s.rooms) : []
   const [perms, setPerms] = useState<Record<string, PermissionRequest[]>>({})
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set())
+  const [resolving, setResolving] = useState<Record<string, 'allow' | 'deny'>>({})
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(0)
 
@@ -65,12 +66,23 @@ export function MobileWaitingView() {
   const picked = liveSelection(selected, shownPerms)
 
   const resolveOne = async (sessionId: string, permissionId: string, decision: 'allow' | 'deny') => {
-    setPerms((p) => ({ ...p, [sessionId]: (p[sessionId] ?? []).filter((x) => x.id !== permissionId) }))
-    const r = await resolveInOrder([{ sessionId, permissionId }], (sid, pid) => api.resolvePermission(sid, pid, decision))
-    setFailed(r.failed)
-    void refresh([sessionId])
+    if (resolving[permissionId]) return
+    setResolving((cur) => ({ ...cur, [permissionId]: decision }))
+    try {
+      const r = await resolveInOrder([{ sessionId, permissionId }], (sid, pid) => api.resolvePermission(sid, pid, decision))
+      setFailed(r.failed)
+      if (r.failed === 0) {
+        setPerms((p) => ({ ...p, [sessionId]: (p[sessionId] ?? []).filter((x) => x.id !== permissionId) }))
+      }
+      await refresh([sessionId])
+    } finally {
+      setResolving((cur) => {
+        const next = { ...cur }
+        delete next[permissionId]
+        return next
+      })
+    }
   }
-
   const allowPicked = () => {
     const ids = new Set(picked)
     const pairs = permIds.flatMap((sid) =>
@@ -82,14 +94,16 @@ export function MobileWaitingView() {
       title: t('nav.inbox.confirmTitle', { n: pairs.length }),
       message: t('nav.inbox.confirmMessage'),
       confirmLabel: t('nav.inbox.confirmLabel', { n: pairs.length }),
-      onConfirm: () => {
+      onConfirm: async () => {
         setBusy(true)
-        void resolveInOrder(pairs, (sid, pid) => api.resolvePermission(sid, pid, 'allow')).then(async (r) => {
+        try {
+          const r = await resolveInOrder(pairs, (sid, pid) => api.resolvePermission(sid, pid, 'allow'))
           setSelected(new Set())
           setFailed(r.failed)
           await refresh(pairs.map((x) => x.sessionId))
+        } finally {
           setBusy(false)
-        })
+        }
       },
     })
   }
@@ -185,6 +199,7 @@ export function MobileWaitingView() {
                       narrow
                       showCheck={showCheck}
                       selected={selected}
+                      resolving={resolving}
                       onToggle={(pid) =>
                         setSelected((cur) => {
                           const next = new Set(cur)

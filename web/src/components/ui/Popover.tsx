@@ -10,7 +10,7 @@ import { ChevronDown } from 'lucide-react'
 import { C, R, Z } from '../../design/tokens'
 import { useDismiss } from '../../lib/hooks'
 import { leaveGhost } from '../../lib/leaveGhost'
-import { Skeleton, Dot } from './Display'
+import { Skeleton, Dot, Spinner } from './Display'
 
 /* ─────────────── 떠 있는 면 ─────────────── */
 
@@ -122,6 +122,8 @@ export function ChipPicker<T extends string>({
   title,
   loading,
   loadingLabel,
+  busy,
+  busyLabel,
   skeletonWidth = 44,
   compact,
   direction = 'down',
@@ -157,6 +159,9 @@ export function ChipPicker<T extends string>({
   /** 아직 실제 값을 모를 때 자리표시자를 보여 준다. */
   loading?: boolean
   loadingLabel: string
+  /** 선택한 변경을 서버에 반영하는 중. 스피너를 돌리고 다시 열리지 않게 잠근다. */
+  busy?: boolean
+  busyLabel?: string
   skeletonWidth?: number
   compact?: boolean
   direction?: 'up' | 'down'
@@ -178,15 +183,17 @@ export function ChipPicker<T extends string>({
         type="button"
         aria-haspopup={panel ? 'dialog' : 'listbox'}
         aria-expanded={open}
+        aria-busy={busy || undefined}
+        disabled={busy}
         onClick={() => {
-          if (loading) return
+          if (loading || busy) return
           if (!open && onOpen && !onOpen()) return // 여는 대신 다른 것을 하기로 한 경우(예: 알림만 띄우기)
           setOpen((o) => !o)
         }}
         // compact = 입력창 위에 뜬 작은 유리 알약(재설계 4단계). 뒤에 받쳐 주던 입력창 띠가 없어져 칩마다 유리를 입는다.
         //   칩은 색 없이 둔다 — 색은 손길·자동승인·ctx 같은 상태 신호에만 쓴다(감사 F5).
         className={compact ? 'glass press hit-44 inline-flex items-center' : 'press chip-ghost inline-flex items-center'}
-        title={title}
+        title={busy && busyLabel ? busyLabel : title}
         style={
           compact
             ? {
@@ -194,7 +201,8 @@ export function ChipPicker<T extends string>({
                 padding: '0 10px 0 13px',
                 borderRadius: R.full,
                 gap: 4,
-                cursor: 'pointer',
+                cursor: busy ? 'progress' : 'pointer',
+                opacity: busy ? 0.72 : undefined,
               }
             : {
                 // 재설계 A: 상단 도구 섬 안의 칩 — 테두리·바탕 없이 글자와 꺾쇠만, 올리면 회색 면(index.css .chip-ghost).
@@ -203,7 +211,8 @@ export function ChipPicker<T extends string>({
                 padding: '0 10px 0 12px',
                 borderRadius: R.full,
                 gap: 4,
-                cursor: 'pointer',
+                cursor: busy ? 'progress' : 'pointer',
+                opacity: busy ? 0.72 : undefined,
               }
         }
       >
@@ -212,7 +221,11 @@ export function ChipPicker<T extends string>({
         ) : (
           <span className={labelMaxWidth ? 'truncate' : undefined} style={{ fontSize: 13, fontWeight: 500, color: C.label, whiteSpace: 'nowrap', maxWidth: labelMaxWidth }}>{label}</span>
         )}
-        <ChevronDown size={14} className="chev-flip" data-open={open ? '1' : undefined} style={{ color: C.label3 }} aria-hidden />
+        {busy ? (
+          <Spinner size={12} thickness={2} aria-label={busyLabel} style={{ flexShrink: 0 }} />
+        ) : (
+          <ChevronDown size={14} className="chev-flip" data-open={open ? '1' : undefined} style={{ color: C.label3 }} aria-hidden />
+        )}
       </button>
 
       {open && (

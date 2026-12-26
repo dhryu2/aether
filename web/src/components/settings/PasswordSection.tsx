@@ -5,7 +5,6 @@ import { useT } from '../../lib/i18n'
 import { validatePasswordForm, type PasswordField, type PasswordFormError } from '../../lib/passwordForm'
 import { C, R } from '../../design/tokens'
 import { Button, EmptyState } from '../ui'
-import { errMsg } from '../../lib/errors'
 import { actions, getState } from '../../lib/store'
 import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, TextRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
@@ -61,16 +60,12 @@ export function PasswordSection() {
     title: t('settings.logout.confirm.title'),
     message: t('settings.logout.confirm.body'),
     confirmLabel: t('settings.logout.action'),
-    onConfirm: () => void (async () => {
-      try {
-        // 로그아웃한 기기로 알림이 계속 가지 않게, 로그인이 살아 있을 때 구독부터 지운다.
-        if (getState().pushEnabled) await actions.disablePush()
-        await api.logout()
-        window.location.reload()
-      } catch (e) {
-        actions.showError(errMsg(e))
-      }
-    })(),
+    onConfirm: async () => {
+      // 로그아웃한 기기로 알림이 계속 가지 않게, 로그인이 살아 있을 때 구독부터 지운다.
+      if (getState().pushEnabled) await actions.disablePush()
+      await api.logout()
+      window.location.reload()
+    },
   })
 
   async function onSubmit(e: FormEvent) {

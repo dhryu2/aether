@@ -6,6 +6,7 @@ import { api } from '../../lib/api'
 import { errMsg } from '../../lib/errors'
 import { useT } from '../../lib/i18n'
 import { autoResumeTimeText, nextOccurrence, timeInputValue } from '../../lib/autoResume'
+import { Button } from '../ui'
 import type { AutoResumePlan } from '../../lib/types'
 
 // 입력창 위 한 줄 막대 — 한도가 풀리면 이어 가기 예약을 보이고, 지금 보내기·바꾸기·취소를 한다.
@@ -58,6 +59,9 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
   const [timeDirty, setTimeDirty] = useState(false)
   const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
+  const [sending, setSending] = useState(false)
+  const [canceling, setCanceling] = useState(false)
+  const actionBusy = sending || canceling
 
   const open = () => {
     setTime(plan.at !== undefined ? timeInputValue(plan.at) : defaultRetryTime())
@@ -66,6 +70,28 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
     setEditing(true)
   }
   const fail = (e: unknown) => actions.showError(`${t('composer.autoResume.failed')}: ${errMsg(e)}`)
+
+  const sendNow = async () => {
+    if (sentence === null || actionBusy) return
+    setSending(true)
+    try {
+      await actions.send(sentence, undefined, undefined, sessionId)
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const cancelPlan = async () => {
+    if (actionBusy) return
+    setCanceling(true)
+    try {
+      await api.cancelAutoResume(execId)
+    } catch (e) {
+      fail(e)
+    } finally {
+      setCanceling(false)
+    }
+  }
 
   const save = async () => {
     const body: { at?: number; text?: string } = {}
@@ -109,23 +135,23 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
         {!editing && (
           <span className="flex flex-wrap items-center" style={{ gap: 6 }}>
             {sentence !== null && (
-              <button type="button" className="press hit-44" style={btn} onClick={() => void actions.send(sentence, undefined, undefined, sessionId)}>
+              <Button type="button" tone="gray" height={36} paddingX={12} fontSize={13} className="hit-44" busy={sending} disabled={actionBusy && !sending} onClick={() => void sendNow()}>
                 {restartCut ? t('composer.autoResume.continue') : t('composer.autoResume.sendNow')}
-              </button>
+              </Button>
             )}
             {!restartCut && (
-              <button type="button" className="press hit-44" style={btn} aria-expanded={false} onClick={open}>
+              <button type="button" className="press hit-44" style={btn} disabled={actionBusy} aria-expanded={false} onClick={open}>
                 {sentence !== null ? t('composer.autoResume.edit') : t('composer.autoResume.editTime')}
               </button>
             )}
             {!restartCut && (
-              <button type="button" className="press hit-44" style={btn} onClick={() => actions.openHandoff(execId)}>
+              <button type="button" className="press hit-44" style={btn} disabled={actionBusy} onClick={() => actions.openHandoff(execId)}>
                 {t('composer.autoResume.handoff')}
               </button>
             )}
-            <button type="button" className="press hit-44" style={btn} onClick={() => void api.cancelAutoResume(execId).catch(fail)}>
+            <Button type="button" tone="gray" height={36} paddingX={12} fontSize={13} className="hit-44" busy={canceling} disabled={actionBusy && !canceling} onClick={() => void cancelPlan()}>
               {t('composer.autoResume.cancel')}
-            </button>
+            </Button>
           </span>
         )}
       </div>
@@ -167,10 +193,10 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
             </label>
           )}
           <span className="flex items-center" style={{ gap: 6 }}>
-            <button type="submit" className="press hit-44" disabled={saving} style={{ ...btn, background: C.tintFill, color: C.onTint, fontWeight: 600 }}>
+            <Button type="submit" tone="primary" height={36} paddingX={12} fontSize={13} className="hit-44" busy={saving}>
               {t('composer.autoResume.save')}
-            </button>
-            <button type="button" className="press hit-44" style={btn} onClick={() => setEditing(false)}>
+            </Button>
+            <button type="button" className="press hit-44" disabled={saving} style={btn} onClick={() => setEditing(false)}>
               {t('composer.autoResume.close')}
             </button>
           </span>

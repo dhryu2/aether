@@ -16,11 +16,13 @@ export function ModelPicker({ compact, direction = 'down', roomId, tight }: { co
   // 칸 안의 칩은 자기 세션 값을 본다(상단 도구 섬의 칩은 포커스 칸).
   const s = roomId ? paneView(store, roomId) : store
   const t = useT()
+  const execId = chromeSessionId(s)
   const models = modelList(s)
   const label = currentModel(s)
   const cur = currentModelInfo(s)
   const asleep = s.modelsStatus === 'asleep'
   const failed = s.modelsStatus === 'failed'
+  const busy = !!(execId && store.settingBusy[execId]?.model)
   // 초기 replay 중엔 convos 파생 모델이 중간값(과거 응답 순서대로) → 자리표시자로 가리고 caught_up 후 실값 표시.
   //   목록을 가져오는 중(재시도 대기 포함)에도 같다. 실패로 굳은 뒤에는 자리표시자를 걷고 아는 값을 보여준다.
   const loading = convoLoading(s) || s.modelsStatus === 'loading'
@@ -75,6 +77,8 @@ export function ModelPicker({ compact, direction = 'down', roomId, tight }: { co
       title={asleep ? t('session.model.asleepTitle') : failed ? t('session.model.failedTitle') : t('session.model.title', { count: models.length })}
       loading={loading}
       loadingLabel={t('session.model.checking')}
+      busy={busy}
+      busyLabel={t('session.model.updating')}
       skeletonWidth={44}
       compact={compact}
       direction={direction}

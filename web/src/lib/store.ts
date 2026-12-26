@@ -161,9 +161,12 @@ export type DialogState = {
   title: string
   message: string // \n 지원(pre-line)
   confirmLabel?: string // 위험/확인 버튼 라벨(기본 '확인')
-  onConfirm?: () => void // confirm 확인 시 실행(닫힌 뒤 호출)
-  secondary?: { label: string; onClick: () => void } // 실행 옆의 더 강한 선택 하나(닫힌 뒤 호출)
+  onConfirm?: () => void | Promise<unknown> // 비동기 Promise를 돌려주면 끝날 때까지 확인 버튼에 스피너를 보이고, 성공 시 창을 닫는다
+  secondary?: { label: string; onClick: () => void | Promise<unknown> } // 실행 옆의 더 강한 선택 하나
 }
+
+export type SettingBusy = { permission?: boolean; model?: boolean; effort?: boolean }
+export type BusyNotice = { id: number; text: string }
 
 // 일반 알림 — 알리기만 하고 사용자가 할 일은 없는 소식. 화면 위 가운데에 잠깐 떴다 사라진다(shell/Toasts.tsx).
 export type Notice = {
@@ -319,6 +322,10 @@ export type State = {
   notice: Notice | null
   /** 일반 알림이 들어온 횟수. errorSeq와 같은 쓰임이다. */
   noticeSeq: number
+  /** 메뉴가 닫힌 뒤 백그라운드에서 진행 중인 단발 작업 목록(상단 진행 토스트). */
+  busyNotices: BusyNotice[]
+  /** 세션별 설정(권한·모델·추론 강도) 변경 진행 중 여부. 키는 실행 id. */
+  settingBusy: Record<string, SettingBusy>
   drawerOpen: boolean
   modalOpen: boolean
   modalCwd: string | null // 새 작업 창을 열 때 미리 고를 폴더. null이면 루트부터 고른다.
@@ -439,6 +446,8 @@ let state: State = {
   errorSeq: 0,
   notice: null,
   noticeSeq: 0,
+  busyNotices: [],
+  settingBusy: {},
   drawerOpen: false,
   modalOpen: false,
   modalCwd: null,
@@ -485,6 +494,29 @@ let state: State = {
 const listeners = new Set<() => void>()
 const seen: Record<string, Set<number>> = {} // 비반응형 dedup(real seq)
 let localSeq = -1 // 로컬 이벤트용 음수 seq(실제 seq와 충돌 방지)
+let busyNoticeSeq = 0
+
+function setSettingBusy(id: string, key: keyof SettingBusy, busy: boolean) {
+  const prev = state.settingBusy[id]
+  if (!!prev?.[key] === busy) return
+  const nextEntry: SettingBusy = { ...prev }
+  if (busy) nextEntry[key] = true
+  else delete nextEntry[key]
+  const nextMap = { ...state.settingBusy }
+  if (nextEntry.permission || nextEntry.model || nextEntry.effort) nextMap[id] = nextEntry
+  else delete nextMap[id]
+  set({ settingBusy: nextMap })
+}
+
+async function withBusyNotice<T>(text: string, fn: () => Promise<T>): Promise<T> {
+  const id = ++busyNoticeSeq
+  set({ busyNotices: [...state.busyNotices, { id, text }] })
+  try {
+    return await fn()
+  } finally {
+    set({ busyNotices: state.busyNotices.filter((x) => x.id !== id) })
+  }
+}
 let stream: StreamHandle | null = null
 /** 옆 칸 SSE. 키는 방 id. 첫 칸 통로(stream)와 섞지 않는다. */
 const sideStreams = new Map<string, StreamHandle>()
@@ -2363,12 +2395,13 @@ export const actions = {
   /** id를 주면 그 세션을 바꾼다. 없으면 포커스 칸. 키보드로 고르면 칸 포커스가 안 옮겨 가므로 칩은 자기 세션을 넘긴다. */
   async setModel(arg: string, target?: string | null) {
     const id = target ?? chromeId()
-    if (!id) return
+    if (!id || state.settingBusy[id]?.model) return
     // ★ 별칭붕괴 금지 — 소문자 정규화만 하고 값은 보존해 전달(현 Claude 모델ID는 전부 소문자).
     //   정식 ID(claude-sonnet-5-…)·SDK 피커값(sonnet[1m]·opus[1m])이 'sonnet' 짧은 별칭으로 뭉개져
     //   특정 버전 지정이 불가해지던 버그 수정. SDK가 별칭·정식ID 모두 수용.
     const model = arg.trim().toLowerCase()
     if (!model) return
+    setSettingBusy(id, 'model', true)
     try {
       await ensureAwake(id)
       await api.setModel(id, model)
@@ -2380,12 +2413,14 @@ export const actions = {
       void actions.fetchPermissionModes(id)
     } catch (e) {
       set({ error: errMsg(e) })
+    } finally {
+      setSettingBusy(id, 'model', false)
     }
   },
 
   async setEffort(arg: string, target?: string | null) {
     const id = target ?? chromeId()
-    if (!id) return
+    if (!id || state.settingBusy[id]?.effort) return
     const effort = arg.trim().toLowerCase()
     if (!effort) return
     // 모델이 알려준 단계 목록을 갖고 있을 때만 미리 거른다. 없으면(잠든 세션·목록 조회 실패) 서버 판정에 맡긴다 —
@@ -2395,6 +2430,7 @@ export const actions = {
       set({ error: t('core.effort.unknown', { arg, list: supported.join(' · ') }) })
       return
     }
+    setSettingBusy(id, 'effort', true)
     try {
       await ensureAwake(id)
       await api.setEffort(id, effort)
@@ -2402,6 +2438,8 @@ export const actions = {
       pushLocal(id, { seq: localSeq--, ts: Date.now(), kind: 'local_notice', variant: 'effort', detail: effort })
     } catch (e) {
       set({ error: errMsg(e) })
+    } finally {
+      setSettingBusy(id, 'effort', false)
     }
   },
 
@@ -2411,7 +2449,8 @@ export const actions = {
    */
   async setPermissionMode(mode: PermissionMode, target?: string | null) {
     const id = target ?? chromeId()
-    if (!id) return
+    if (!id || state.settingBusy[id]?.permission) return
+    setSettingBusy(id, 'permission', true)
     try {
       await ensureAwake(id)
       const r = await api.setPermissionMode(id, mode)
@@ -2423,6 +2462,8 @@ export const actions = {
       void actions.fetchPermissionModes(id)
     } catch (e) {
       set({ error: errMsg(e) })
+    } finally {
+      setSettingBusy(id, 'permission', false)
     }
   },
 
@@ -2607,16 +2648,19 @@ export const actions = {
     if (state.drawerOpen) set({ drawerOpen: false })
   },
 
-  // 세션 표시 이름 변경(rename). 낙관적 갱신 후 서버 확정값으로 동기화. 빈값이면 서버가 자동 제목으로 복귀.
-  async renameSession(id: string, name: string) {
+  // 세션 표시 이름 변경(rename). 서버 확정값으로 동기화하고 결과를 돌려준다(모달이 로딩·오류를 표시).
+  async renameSession(id: string, name: string): Promise<{ ok: true } | { ok: false; error: string }> {
     const trimmed = name.trim().slice(0, 80)
     const prev = state.sessions
     if (trimmed) set({ sessions: prev.map((x) => (x.id === id ? { ...x, displayName: trimmed, named: true } : x)) })
     try {
       await api.renameSession(id, trimmed)
       await actions.refreshSessions() // 서버 확정(빈값→cwd 파생 폴백 포함)으로 동기화
+      return { ok: true }
     } catch (e) {
-      set({ sessions: prev, error: errMsg(e) }) // 롤백
+      const error = errMsg(e)
+      set({ sessions: prev, error }) // 롤백
+      return { ok: false, error }
     }
   },
 
@@ -2638,7 +2682,7 @@ export const actions = {
   },
 
   async archiveSession(id: string) {
-    if (!(await actions.setArchived(id, true))) return
+    if (!(await withBusyNotice(t('nav.busy.archive'), () => actions.setArchived(id, true)))) return
     actions.showNotice({
       icon: Archive,
       title: t('nav.toast.archived'),
@@ -2648,8 +2692,9 @@ export const actions = {
     })
   },
 
-  async unarchiveSession(id: string, opts?: { undo?: boolean }) {
-    if (!(await actions.setArchived(id, false))) return
+  async unarchiveSession(id: string, opts?: { undo?: boolean; quiet?: boolean }) {
+    const run = () => actions.setArchived(id, false)
+    if (!(await (opts?.quiet ? run() : withBusyNotice(t('nav.busy.unarchive'), run)))) return
     if (!opts?.undo) {
       actions.showNotice({ title: t('nav.toast.unarchived') })
       return
@@ -2743,12 +2788,15 @@ export const actions = {
   async applyWorkspace(id?: string) {
     const target = id || state.activeId
     if (!target) return
-    try {
-      await api.applyWorkspace(target)
-      await actions.refreshSessions()
-    } catch (e) {
-      set({ error: errMsg(e) })
-    }
+    await withBusyNotice(t('nav.busy.applyWorkspace'), async () => {
+      try {
+        await api.applyWorkspace(target)
+        await actions.refreshSessions()
+        actions.showNotice({ title: t('nav.toast.workspaceApplied') })
+      } catch (e) {
+        set({ error: errMsg(e) })
+      }
+    })
   },
 
   async discardWorkspace(id?: string, force = false): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -2975,11 +3023,13 @@ export const actions = {
   closeFileViewer: () => set({ fileViewer: null }),
   /** 사람의 답을 기다리는 넘기기를 취소한다(서버가 작업을 지운다). 결과 알림은 실시간 갱신으로 온다. */
   async cancelHandoff(sessionId: string) {
-    try {
-      await api.clearHandoff(sessionId)
-    } catch (e) {
-      actions.showNotice({ title: errMsg(e) })
-    }
+    await withBusyNotice(t('nav.busy.cancelHandoff'), async () => {
+      try {
+        await api.clearHandoff(sessionId)
+      } catch (e) {
+        actions.showNotice({ title: errMsg(e) })
+      }
+    })
   },
   /** 시작. 쓰는 중이면 창을 닫고, 한도 대기면 창을 '대기' 화면으로 바꾼다. 결과는 실시간 갱신으로 온다. */
   async startHandoff(sessionId: string, body: HandoffRequestBody): Promise<{ ok: true } | { ok: false; error: string }> {
@@ -3006,7 +3056,7 @@ export const actions = {
   },
 
   // 범용 확인 다이얼로그 — 브라우저 confirm() 대체.
-  showConfirm: (opts: { tone?: 'danger' | 'warn' | 'neutral'; icon?: LucideIcon; title: string; message: string; confirmLabel?: string; onConfirm: () => void; secondary?: DialogState['secondary'] }) =>
+  showConfirm: (opts: { tone?: 'danger' | 'warn' | 'neutral'; icon?: LucideIcon; title: string; message: string; confirmLabel?: string; onConfirm: () => void | Promise<unknown>; secondary?: DialogState['secondary'] }) =>
     set({ dialog: { tone: opts.tone ?? 'danger', icon: opts.icon, title: opts.title, message: opts.message, confirmLabel: opts.confirmLabel, onConfirm: opts.onConfirm, secondary: opts.secondary } }),
   closeDialog: () => set({ dialog: null }),
   openUpdateProgress: (p: NonNullable<State['updateProgress']>) => set({ updateProgress: p }),
@@ -3158,27 +3208,29 @@ export const actions = {
 
   async exportTranscript(id: string) {
     if (!id) return
-    try {
-      const page = await api.getEvents(id, { before: Number.MAX_SAFE_INTEGER, from: 0 })
-      const labels =
-        state.locale === 'en'
-          ? {
-              user: 'User',
-              images: (count: number) => (count === 1 ? '1 image' : `${count} images`),
-              tool: (name: string, target?: string) => (target ? `Tool: ${name} ${target}` : `Tool: ${name}`),
-            }
-          : transcriptLabelsKo
-      const markdown = eventsToMarkdown(page.events, labels)
-      const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `conversation-${id.slice(0, 8)}.md`
-      link.click()
-      URL.revokeObjectURL(url)
-    } catch (e) {
-      set({ error: errMsg(e) })
-    }
+    await withBusyNotice(t('nav.busy.exportTranscript'), async () => {
+      try {
+        const page = await api.getEvents(id, { before: Number.MAX_SAFE_INTEGER, from: 0 })
+        const labels =
+          state.locale === 'en'
+            ? {
+                user: 'User',
+                images: (count: number) => (count === 1 ? '1 image' : `${count} images`),
+                tool: (name: string, target?: string) => (target ? `Tool: ${name} ${target}` : `Tool: ${name}`),
+              }
+            : transcriptLabelsKo
+        const markdown = eventsToMarkdown(page.events, labels)
+        const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = `conversation-${id.slice(0, 8)}.md`
+        link.click()
+        URL.revokeObjectURL(url)
+      } catch (e) {
+        set({ error: errMsg(e) })
+      }
+    })
   },
 
   async requestRewind(execId: string, seq: number, message: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }) {
@@ -3191,7 +3243,7 @@ export const actions = {
     }
     let preview: Awaited<ReturnType<typeof api.rewindPreview>>
     try {
-      preview = await api.rewindPreview(execId, seq)
+      preview = await withBusyNotice(t('session.rewind.preparing'), () => api.rewindPreview(execId, seq))
     } catch (e) {
       set({ error: errMsg(e) })
       return
@@ -3214,9 +3266,7 @@ export const actions = {
     const removesLine = removes.length ? t('session.rewind.removes', { n: removes.length, files: fileList(removes) }) : ''
     const scopeLine = preview.snapshot ? t('session.rewind.snapshot') : preview.sharedCwd ? t('session.rewind.sharedCwd') : ''
     const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine + unbackedLine, removesLine, scopeLine]
-    const run = (restoreFiles: boolean) => {
-      void actions.rewind(execId, seq, restoreFiles, message)
-    }
+    const run = (restoreFiles: boolean) => actions.rewind(execId, seq, restoreFiles, message, { rethrow: true })
     const hasFiles = preview.restore.length > 0
     actions.showConfirm({
       tone: 'warn',
@@ -3228,7 +3278,7 @@ export const actions = {
     })
   },
 
-  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }) {
+  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }, opts?: { rethrow?: boolean }) {
     try {
       const result = await api.rewind(execId, seq, restoreFiles)
       const ranges = result.hiddenRanges ?? [...(state.rewound[execId] ?? []), { after: result.after, until: result.until, messages: 0 }]
@@ -3252,6 +3302,7 @@ export const actions = {
         actions.showNotice({ title: t('session.rewind.skippedTitle'), message: t('session.rewind.sharedCwd') })
       }
     } catch (e) {
+      if (opts?.rethrow) throw e
       set({ error: errMsg(e) })
     }
   },

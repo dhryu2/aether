@@ -8,7 +8,7 @@ import { useT } from '../../lib/i18n'
 import { actions } from '../../lib/store'
 import { errMsg } from '../../lib/errors'
 import { C, R } from '../../design/tokens'
-import { Button } from '../ui'
+import { Button, Spinner } from '../ui'
 import { rowMin, useNarrow } from './settingsLayout'
 
 export function ProviderCredentialPanel({ providerId, name, state, onChange }: { providerId: string; name: string; state: CredentialState; onChange: (next: CredentialState) => void }) {
@@ -20,18 +20,26 @@ export function ProviderCredentialPanel({ providerId, name, state, onChange }: {
   const [editing, setEditing] = useState(false) // 저장된 키를 바꾸는 중
   const [value, setValue] = useState('')
   const [busy, setBusy] = useState(false)
+  const [switchingMode, setSwitchingMode] = useState<CredentialMode | null>(null)
   const [error, setError] = useState('')
   const hasKey = !!state.apiKeyHint
   const shown = pending ?? state.current
   const showForm = shown === 'api_key' && (!hasKey || editing)
 
   const reset = () => { setPending(null); setEditing(false); setValue(''); setError('') }
-  const pick = (mode: CredentialMode) => {
-    if (mode === shown) return
+  const pick = async (mode: CredentialMode) => {
+    if (mode === shown || switchingMode) return
     reset()
     if (mode === 'api_key' && !hasKey) { setPending('api_key'); return }
     if (mode === state.current) return // 저장 전 선택을 되돌린 것뿐이다.
-    void api.putCredentialMode(providerId, mode).then(onChange, (e) => actions.showError(errMsg(e)))
+    setSwitchingMode(mode)
+    try {
+      onChange(await api.putCredentialMode(providerId, mode))
+    } catch (e) {
+      actions.showError(errMsg(e))
+    } finally {
+      setSwitchingMode(null)
+    }
   }
   const save = async (ev: FormEvent) => {
     ev.preventDefault()
@@ -52,7 +60,9 @@ export function ProviderCredentialPanel({ providerId, name, state, onChange }: {
       title: t('settings.cred.deleteTitle'),
       message: t('settings.cred.deleteMessage'),
       confirmLabel: t('settings.cred.delete'),
-      onConfirm: () => void api.deleteCredentialKey(providerId).then(onChange, (e) => actions.showError(errMsg(e))),
+      onConfirm: async () => {
+        onChange(await api.deleteCredentialKey(providerId))
+      },
     })
 
   const btnH = narrow ? 44 : 30
@@ -67,12 +77,18 @@ export function ProviderCredentialPanel({ providerId, name, state, onChange }: {
               type="button"
               role="radio"
               aria-checked={shown === m}
-              onClick={() => pick(m)}
+              aria-busy={switchingMode === m || undefined}
+              disabled={!!switchingMode}
+              onClick={() => void pick(m)}
               className="press-row"
-              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%', minHeight: rowMin(narrow), padding: `0 16px 0 ${INDENT}px`, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 15, color: C.label }}
+              style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, width: '100%', minHeight: rowMin(narrow), padding: `0 16px 0 ${INDENT}px`, border: 'none', background: 'transparent', cursor: switchingMode ? 'progress' : 'pointer', opacity: switchingMode && switchingMode !== m ? 0.55 : undefined, textAlign: 'left', font: 'inherit', fontSize: 15, color: C.label }}
             >
               <span>{t(m === 'api_key' ? 'settings.cred.apiKey' : 'settings.cred.subscription')}</span>
-              {shown === m && <Check aria-hidden size={17} strokeWidth={2.5} style={{ color: C.tint, flexShrink: 0 }} />}
+              {switchingMode === m ? (
+                <Spinner size={15} thickness={2} style={{ flexShrink: 0 }} />
+              ) : (
+                shown === m && <Check aria-hidden size={17} strokeWidth={2.5} style={{ color: C.tint, flexShrink: 0 }} />
+              )}
             </button>
           </div>
         ))}

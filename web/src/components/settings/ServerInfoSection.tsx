@@ -8,7 +8,7 @@ import { useT } from '../../lib/i18n'
 import { actions, getState, useStore } from '../../lib/store'
 import { safeHttpUrl } from '../../lib/updateNotice'
 import { errMsg } from '../../lib/errors'
-import { Button, Collapse, PopoverSurface, Switch } from '../ui'
+import { Button, Collapse, PopoverSurface, Spinner, Switch } from '../ui'
 import { Check, ChevronRight, ChevronsUpDown, ExternalLink } from 'lucide-react'
 import { C } from '../../design/tokens'
 import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows, StackRow, TextRow, ValueRow } from './parts'
@@ -37,6 +37,7 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
   }, [])
   const narrow = useNarrow()
   const [checking, setChecking] = useState(false)
+  const [preparingInstall, setPreparingInstall] = useState(false)
   // 다른 탭에서 시작했거나 새로 고친 경우: 이미 진행 중이면 진행 화면을 자동으로 연다.
   useEffect(() => {
     const ph = update?.install?.phase
@@ -51,18 +52,24 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
     try { setUpdate(await api.checkUpdateNow()) } catch (e) { actions.showError(errMsg(e)) } finally { setChecking(false) }
   }
   const requestInstall = async () => {
-    if (!update?.latest) return
+    if (!update?.latest || preparingInstall) return
     const version = update.latest
-    // 작업 수는 서버가 센 값을 지금 다시 읽는다. 못 읽으면 화면이 가진 값을 쓴다.
-    const running = (await api.systemUpdate().catch(() => update)).runningSessions
+    setPreparingInstall(true)
+    let running = update.runningSessions
+    try {
+      // 작업 수는 서버가 센 값을 지금 다시 읽는다. 못 읽으면 화면이 가진 값을 쓴다.
+      running = (await api.systemUpdate().catch(() => update)).runningSessions
+    } finally {
+      setPreparingInstall(false)
+    }
     const install = async (whenIdle: boolean) => {
       try {
         await api.installUpdate(version, whenIdle || undefined)
         actions.openUpdateProgress({ fromVersion: update.current, targetVersion: version, pageUrl: update.pageUrl, waiting: whenIdle })
       } catch (e) {
-        actions.showError(errMsg(e))
         // 그 사이 새 버전이 나왔을 수 있다 — 표시를 서버 값으로 다시 맞춘다.
         api.systemUpdate().then(setUpdate, () => undefined)
+        throw e
       }
     }
     actions.showConfirm({
@@ -70,12 +77,12 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
       title: t('update.confirm.title', { version }),
       message: (running > 0 ? t('update.confirm.running', { n: running }) + '\n' : '') + t('update.confirm.body'),
       confirmLabel: t(running > 0 ? 'update.confirm.whenIdle' : 'update.confirm.action'),
-      onConfirm: () => void install(running > 0),
-      secondary: running > 0 ? { label: t('update.confirm.now'), onClick: () => void install(false) } : undefined,
+      onConfirm: () => install(running > 0),
+      secondary: running > 0 ? { label: t('update.confirm.now'), onClick: () => install(false) } : undefined,
     })
   }
-  const rowButton = (label: string, onClick: () => void, opts: { primary?: boolean; disabled?: boolean } = {}) => (
-    <Button type="button" tone={opts.primary ? 'primary' : 'gray'} height={narrow ? 44 : 32} paddingX={14} fontSize={14} disabled={opts.disabled} onClick={onClick}>{label}</Button>
+  const rowButton = (label: string, onClick: () => void, opts: { primary?: boolean; disabled?: boolean; busy?: boolean } = {}) => (
+    <Button type="button" tone={opts.primary ? 'primary' : 'gray'} height={narrow ? 44 : 32} paddingX={14} fontSize={14} disabled={opts.disabled} busy={opts.busy} onClick={onClick}>{label}</Button>
   )
   return (
     <section>
@@ -94,8 +101,8 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
                 <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('update.row.new')}</span>
                 <span style={{ fontSize: 15, color: C.label2 }}>{update.available ? update.latest : update.latest ? t('update.row.latest') : t('update.row.unknown')}</span>
                 {installable
-                  ? rowButton(t('update.row.install'), () => void requestInstall(), { primary: true })
-                  : !update.available && rowButton(t('update.row.checkNow'), () => void checkNow(), { disabled: checking })}
+                  ? rowButton(t('update.row.install'), () => void requestInstall(), { primary: true, busy: preparingInstall })
+                  : !update.available && rowButton(t('update.row.checkNow'), () => void checkNow(), { busy: checking })}
               </div>
               {link && (
                 <>
@@ -185,23 +192,37 @@ function SearchSummaryRow() {
   const t = useT()
   const narrow = useNarrow()
   const [enabled, setEnabled] = useState<boolean | undefined>(undefined) // undefined=불러오는 중이거나 실패
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     let alive = true
     api.getSearchSummary().then((r) => alive && setEnabled(r.enabled), () => {})
     return () => { alive = false }
   }, [])
-  const usable = enabled !== undefined
+  const usable = enabled !== undefined && !saving
+  const toggle = async () => {
+    if (!usable) return
+    setSaving(true)
+    try {
+      const r = await api.putSearchSummary(!enabled)
+      setEnabled(r.enabled)
+    } catch (e) {
+      actions.showError(errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <div style={{ marginTop: 24 }}>
       <Group>
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: usable ? 'pointer' : 'default' }}>
           <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.searchSummary.title')}</span>
+          {saving && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
           <Switch
             className={narrow ? 'hit-44' : undefined}
             on={!!enabled}
             disabled={!usable}
             label={t('settings.searchSummary.title')}
-            onChange={() => usable && void api.putSearchSummary(!enabled).then((r) => setEnabled(r.enabled), (e) => actions.showError(errMsg(e)))}
+            onChange={() => void toggle()}
           />
         </label>
       </Group>
@@ -215,23 +236,37 @@ function TitleSummaryRow() {
   const t = useT()
   const narrow = useNarrow()
   const [enabled, setEnabled] = useState<boolean | undefined>(undefined) // undefined=불러오는 중이거나 실패
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     let alive = true
     api.getTitleSummary().then((r) => alive && setEnabled(r.enabled), () => {})
     return () => { alive = false }
   }, [])
-  const usable = enabled !== undefined
+  const usable = enabled !== undefined && !saving
+  const toggle = async () => {
+    if (!usable) return
+    setSaving(true)
+    try {
+      const r = await api.putTitleSummary(!enabled)
+      setEnabled(r.enabled)
+    } catch (e) {
+      actions.showError(errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <div style={{ marginTop: 24 }}>
       <Group>
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: usable ? 'pointer' : 'default' }}>
           <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.titleSummary.title')}</span>
+          {saving && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
           <Switch
             className={narrow ? 'hit-44' : undefined}
             on={!!enabled}
             disabled={!usable}
             label={t('settings.titleSummary.title')}
-            onChange={() => usable && void api.putTitleSummary(!enabled).then((r) => setEnabled(r.enabled), (e) => actions.showError(errMsg(e)))}
+            onChange={() => void toggle()}
           />
         </label>
       </Group>

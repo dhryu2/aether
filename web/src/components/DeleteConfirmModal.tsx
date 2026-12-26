@@ -55,7 +55,7 @@ export function DeleteConfirmModal() {
       : 'session.delete.deleteFailed'
 
   return (
-    <ModalShell onClose={actions.cancelDelete} zIndex={Z.root.deleteConfirm} initialFocusRef={cancelRef}>
+    <ModalShell onClose={() => { if (!busy) actions.cancelDelete() }} zIndex={Z.root.deleteConfirm} initialFocusRef={cancelRef}>
       <ModalCard variant="alert" data-window="delete">
         <AlertDialogBody
           tone={isReset ? 'warn' : 'danger'}
@@ -84,8 +84,9 @@ export function DeleteConfirmModal() {
           }
           confirmLabel={isDiscard ? t('session.delete.discardConfirm') : isReset ? t('session.delete.resetConfirm') : t('session.delete.purgeConfirm')}
           cancelLabel={t('common.cancel')}
+          busy={busy}
           onConfirm={() => void confirm()}
-          onCancel={actions.cancelDelete}
+          onCancel={() => { if (!busy) actions.cancelDelete() }}
           safeRef={cancelRef}
         />
       </ModalCard>

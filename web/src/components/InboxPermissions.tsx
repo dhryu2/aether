@@ -15,6 +15,7 @@ export function InboxPermissions({
   onResolve,
   onOpen,
   narrow,
+  resolving,
 }: {
   requests: PermissionRequest[]
   selected: ReadonlySet<string>
@@ -23,6 +24,8 @@ export function InboxPermissions({
   onResolve: (id: string, decision: 'allow' | 'deny') => void
   onOpen: () => void
   narrow: boolean
+  /** 단건 승인·거부를 서버에 보내는 중인 요청 id → 선택한 결정. */
+  resolving?: Readonly<Record<string, 'allow' | 'deny'>>
 }) {
   const t = useT()
   const h = narrow ? 44 : 32
@@ -75,10 +78,28 @@ export function InboxPermissions({
                 {inboxPermissionText(req)}
               </div>
               <div className="flex" style={{ gap: 8 }}>
-                <Button tone="gray" height={h} paddingX={narrow ? 0 : 16} fontSize={13} style={narrow ? { flex: 1 } : undefined} onClick={() => onResolve(req.id, 'deny')}>
+                <Button
+                  tone="gray"
+                  height={h}
+                  paddingX={narrow ? 0 : 16}
+                  fontSize={13}
+                  busy={resolving?.[req.id] === 'deny'}
+                  disabled={!!resolving?.[req.id] && resolving[req.id] !== 'deny'}
+                  style={narrow ? { flex: 1 } : undefined}
+                  onClick={() => onResolve(req.id, 'deny')}
+                >
                   {t('session.permission.deny')}
                 </Button>
-                <Button tone="primary" height={h} paddingX={narrow ? 0 : 16} fontSize={13} style={narrow ? { flex: 1 } : undefined} onClick={() => onResolve(req.id, 'allow')}>
+                <Button
+                  tone="primary"
+                  height={h}
+                  paddingX={narrow ? 0 : 16}
+                  fontSize={13}
+                  busy={resolving?.[req.id] === 'allow'}
+                  disabled={!!resolving?.[req.id] && resolving[req.id] !== 'allow'}
+                  style={narrow ? { flex: 1 } : undefined}
+                  onClick={() => onResolve(req.id, 'allow')}
+                >
                   {t('session.permission.allow')}
                 </Button>
               </div>

@@ -1,5 +1,5 @@
 // 대화 말풍선 — 유저(보낸 것·대기 중)와 어시스턴트.
-import { memo, useCallback, useMemo, useSyncExternalStore, type CSSProperties } from 'react'
+import { memo, useCallback, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Copy, Pencil, Send, Undo2, X } from 'lucide-react'
 import type { UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { actions, sessionTurn, useSessionArchived, useStore } from '../../lib/store'
@@ -8,6 +8,7 @@ import { useCopy } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
 import { CodeBlock } from '../Markdown'
+import { Spinner } from '../ui'
 import { Attachments, DocChips, TextChips } from './Attachments'
 import { HandoffCard } from './HandoffCard'
 import { MenuItem } from '../WorkMenu'
@@ -181,9 +182,9 @@ export function QueuedBubble({
   text: string
   imageCount?: number
   textCount?: number
-  onCancel: () => void
-  onEdit: () => void
-  onSendNow: () => void
+  onCancel: () => void | Promise<unknown>
+  onEdit: () => void | Promise<unknown>
+  onSendNow: () => void | Promise<unknown>
   canSendNow?: boolean
   held?: boolean
   /** 입력창 알약에서 날아오게 할 비행표의 주인(대화 칸의 실행 세션 id). */
@@ -192,6 +193,15 @@ export function QueuedBubble({
   qid: string
 }) {
   const t = useT()
+  const [busy, setBusy] = useState<'send' | 'edit' | 'cancel' | null>(null)
+  const run = (kind: 'send' | 'edit' | 'cancel', fn: () => void | Promise<unknown>) => {
+    if (busy) return
+    const res = fn()
+    if (res && typeof (res as PromiseLike<unknown>).then === 'function') {
+      setBusy(kind)
+      void Promise.resolve(res).finally(() => setBusy(null))
+    }
+  }
   const flightKey = `q-${qid}`
   // 대기 말풍선도 방금 보낸 말이면 입력창 알약에서 날아오고, 나는 동안 자리만 차지하고 숨는다.
   const flying = flightHides(useSyncExternalStore(subscribeFlights, getFlights), sessionId, flightKey, text, true)
@@ -205,34 +215,40 @@ export function QueuedBubble({
       {canSendNow && (
         <button
           type="button"
-          onClick={onSendNow}
+          disabled={!!busy}
+          aria-busy={busy === 'send' || undefined}
+          onClick={() => run('send', onSendNow)}
           aria-label={t('stream.queued.sendNow')}
           title={t('stream.queued.sendNow')}
           className="flex items-center justify-center lift hit-44"
-          style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full }}
+          style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: busy && busy !== 'send' ? 0.4 : undefined }}
         >
-          <Send size={14} />
+          {busy === 'send' ? <Spinner size={13} thickness={2} /> : <Send size={14} />}
         </button>
       )}
       <button
         type="button"
-        onClick={onEdit}
+        disabled={!!busy}
+        aria-busy={busy === 'edit' || undefined}
+        onClick={() => run('edit', onEdit)}
         aria-label={t('stream.queued.edit')}
         title={t('stream.queued.edit')}
         className="flex items-center justify-center lift hit-44"
-        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full }}
+        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: busy && busy !== 'edit' ? 0.4 : undefined }}
       >
-        <Pencil size={14} />
+        {busy === 'edit' ? <Spinner size={13} thickness={2} /> : <Pencil size={14} />}
       </button>
       <button
         type="button"
-        onClick={onCancel}
+        disabled={!!busy}
+        aria-busy={busy === 'cancel' || undefined}
+        onClick={() => run('cancel', onCancel)}
         aria-label={t('stream.queued.cancel')}
         title={t('stream.queued.cancel')}
         className="flex items-center justify-center lift hit-44"
-        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full }}
+        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: busy && busy !== 'cancel' ? 0.4 : undefined }}
       >
-        <X size={14} />
+        {busy === 'cancel' ? <Spinner size={13} thickness={2} /> : <X size={14} />}
       </button>
       <div
         ref={land}

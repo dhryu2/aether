@@ -53,8 +53,10 @@ export function PermissionPicker({ compact, direction = 'down', roomId, tight }:
   // 칸 안의 칩은 자기 세션 값을 본다(상단 도구 섬의 칩은 포커스 칸).
   const s = roomId ? paneView(store, roomId) : store
   const t = useT()
-  const sess = s.sessions.find((x) => x.id === chromeSessionId(s))
+  const execId = chromeSessionId(s)
+  const sess = s.sessions.find((x) => x.id === execId)
   if (!sess) return null
+  const busy = !!(execId && store.settingBusy[execId]?.permission)
   const cur = sess.permissionMode
   const sum = permissionSummary(s, cur, t)
   // 목록을 아직 못 받았으면 현재 모드만 보인다. 받은 목록에 현재 모드가 없어도 지금 상태를 숨기지 않는다.
@@ -71,7 +73,7 @@ export function PermissionPicker({ compact, direction = 'down', roomId, tight }:
       options={options}
       value={cur}
       onPick={(next) => {
-        if (next !== cur) void actions.setPermissionMode(next, chromeSessionId(s))
+        if (next !== cur) void actions.setPermissionMode(next, execId)
       }}
       label={
         <span className="inline-flex items-center" style={{ gap: 5, color: sum.kind === 'all' ? C.attn : undefined }}>
@@ -83,6 +85,8 @@ export function PermissionPicker({ compact, direction = 'down', roomId, tight }:
       title={sum.title}
       loading={convoLoading(s)}
       loadingLabel={t('session.permission.checking')}
+      busy={busy}
+      busyLabel={t('session.permission.updating')}
       skeletonWidth={compact ? 64 : 56}
       compact={compact}
       direction={direction}

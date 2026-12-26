@@ -21,6 +21,7 @@ export function BackupView() {
   const [state, setState] = useState<State>({ phase: 'loading', data: null })
   const [attempt, setAttempt] = useState(0)
   const [busy, setBusy] = useState(false)
+  const [canceling, setCanceling] = useState(false)
   const [message, setMessage] = useState('')
   // 늦게 도착한 응답을 버리기 위한 번호(req()는 취소 신호를 받지 않는다).
   const seq = useRef(0)
@@ -68,11 +69,15 @@ export function BackupView() {
   }
 
   const cancel = async () => {
+    if (canceling) return
+    setCanceling(true)
     setMessage('')
     try {
       apply(await api.cancelRestore())
     } catch {
       setMessage(t('settings.backup.cancelFailed'))
+    } finally {
+      setCanceling(false)
     }
   }
 
@@ -88,7 +93,7 @@ export function BackupView() {
         <Notice {...NOTICE_TONE.info} fontSize={13}>
           <span className="flex items-center" style={{ gap: 12 }}>
             <span style={{ flex: 1, minWidth: 0 }}>{t('settings.backup.pending', { at: pendingItem ? at(pendingItem) : data.pending.id })}</span>
-            <Button height={36} className="hit-44" onClick={cancel} style={{ flexShrink: 0 }}>{t('settings.backup.cancel')}</Button>
+            <Button height={36} className="hit-44" busy={canceling} onClick={() => void cancel()} style={{ flexShrink: 0 }}>{t('settings.backup.cancel')}</Button>
           </span>
         </Notice>
       )}

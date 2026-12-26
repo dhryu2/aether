@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react'
 import type { PasskeyItem, PasskeyStatusResponse } from '@shared/http'
 import { api } from '../../lib/api'
-import { errMsg } from '../../lib/errors'
 import { fmtMonthDay, relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { actions } from '../../lib/store'
@@ -69,7 +68,10 @@ export function PasskeysSection() {
     title: p.name,
     message: t('settings.passkeys.confirm.body', { name: p.name }),
     confirmLabel: t('settings.passkeys.delete'),
-    onConfirm: () => void api.deletePasskey(p.id).then(reload, (e) => actions.showError(errMsg(e))),
+    onConfirm: async () => {
+      await api.deletePasskey(p.id)
+      await reload()
+    },
   })
 
   async function add() {

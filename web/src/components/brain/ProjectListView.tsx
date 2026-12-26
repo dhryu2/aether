@@ -9,7 +9,7 @@ import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { mergeProjectListWithRooms, type ProjectSummaryRow } from '../../lib/projectTarget'
 import { actions, useStore } from '../../lib/store'
-import { AttentionDot, Button, IconButton } from '../ui'
+import { AttentionDot, Button, IconButton, Spinner } from '../ui'
 import { HomeGlass } from '../shell/HomeHead'
 import { HOME_HEAD_H } from '../shell/homeLayout'
 import { PullRefreshIndicator } from '../shell/PullRefreshIndicator'
@@ -25,6 +25,7 @@ export function ProjectListView({ onPick }: { onPick: (folderPath: string) => vo
   const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [unpinning, setUnpinning] = useState<string | null>(null)
 
   const wrapRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -75,12 +76,16 @@ export function ProjectListView({ onPick }: { onPick: (folderPath: string) => vo
   )
 
   const unpin = async (row: ProjectSummaryRow) => {
+    if (unpinning) return
+    setUnpinning(row.path)
     try {
       const r = await api.unpinProject(row.path)
       setServerItems(r.projects)
       actions.showNotice({ title: t('project.list.removed'), message: row.name })
     } catch {
       /* 일시 오류 무시 */
+    } finally {
+      setUnpinning(null)
     }
   }
 
@@ -146,6 +151,7 @@ export function ProjectListView({ onPick }: { onPick: (folderPath: string) => vo
                   <ProjectRow
                     row={row}
                     onPick={() => onPick(row.path)}
+                    unpinning={unpinning === row.path}
                     onUnpin={row.pinned && row.sessionCount === 0 ? () => void unpin(row) : undefined}
                   />
                 </div>
@@ -173,10 +179,12 @@ function ProjectRow({
   row,
   onPick,
   onUnpin,
+  unpinning,
 }: {
   row: ProjectSummaryRow
   onPick: () => void
   onUnpin?: () => void
+  unpinning?: boolean
 }) {
   const t = useT()
   const Icon = row.isGit ? FolderGit2 : Folder
@@ -292,10 +300,12 @@ function ProjectRow({
           size={36}
           color={C.label3}
           lift={false}
+          disabled={unpinning}
+          aria-busy={unpinning || undefined}
           className="press icon-ghost hit-44"
           onClick={onUnpin}
         >
-          <X size={16} />
+          {unpinning ? <Spinner size={14} thickness={2} /> : <X size={16} />}
         </IconButton>
       )}
     </div>

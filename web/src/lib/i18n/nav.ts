@@ -32,6 +32,12 @@ export const nav: Dict = {
   },
   'nav.toast.undo': { ko: '실행 취소', en: 'Undo' },
   'nav.toast.unarchived': { ko: '보관을 해제했어요', en: 'Unarchived' },
+  'nav.toast.workspaceApplied': { ko: '원본 폴더에 반영했어요', en: 'Applied to original folder' },
+  'nav.busy.applyWorkspace': { ko: '원본 폴더에 반영하는 중…', en: 'Applying to original folder…' },
+  'nav.busy.exportTranscript': { ko: '대화를 내보내는 중…', en: 'Exporting conversation…' },
+  'nav.busy.archive': { ko: '세션을 보관하는 중…', en: 'Archiving session…' },
+  'nav.busy.unarchive': { ko: '보관을 해제하는 중…', en: 'Unarchiving session…' },
+  'nav.busy.cancelHandoff': { ko: '넘기기를 취소하는 중…', en: 'Canceling handoff…' },
   'nav.session.archivedBanner': {
     ko: '보관된 세션이에요. 이어서 대화하려면 보관을 해제하세요.',
     en: 'This work is archived. Unarchive it to continue.',

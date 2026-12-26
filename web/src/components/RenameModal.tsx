@@ -19,28 +19,49 @@ export function RenameModal() {
 
 function RenameWindow({ id, initial }: { id: string; initial: string }) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const [busy, setBusy] = useState(false)
   return (
-    <ModalShell onClose={actions.closeRename} zIndex={Z.root.deleteConfirm} initialFocusRef={inputRef}>
+    <ModalShell onClose={() => { if (!busy) actions.closeRename() }} zIndex={Z.root.deleteConfirm} initialFocusRef={inputRef}>
       <ModalCard variant="alert" data-window="rename">
-        <RenameBody id={id} initial={initial} inputRef={inputRef} />
+        <RenameBody id={id} initial={initial} inputRef={inputRef} busy={busy} setBusy={setBusy} />
       </ModalCard>
     </ModalShell>
   )
 }
 
-function RenameBody({ id, initial, inputRef }: { id: string; initial: string; inputRef: RefObject<HTMLInputElement | null> }) {
+function RenameBody({
+  id,
+  initial,
+  inputRef,
+  busy,
+  setBusy,
+}: {
+  id: string
+  initial: string
+  inputRef: RefObject<HTMLInputElement | null>
+  busy: boolean
+  setBusy: (v: boolean) => void
+}) {
   const t = useT()
   const { titleId } = useModalFrame()
   const [name, setName] = useState(initial)
+  const [error, setError] = useState('')
   const ok = name.trim() !== ''
   // 초점은 창 틀이 다음 프레임에 준다. 그 뒤에 이름 전체를 선택해 바로 덮어쓰게 한다.
   useEffect(() => {
     const frame = requestAnimationFrame(() => inputRef.current?.select())
     return () => cancelAnimationFrame(frame)
   }, [inputRef])
-  const save = () => {
-    if (!ok) return
-    void actions.renameSession(id, name)
+  const save = async () => {
+    if (!ok || busy) return
+    setBusy(true)
+    setError('')
+    const r = await actions.renameSession(id, name)
+    setBusy(false)
+    if (!r.ok) {
+      setError(r.error)
+      return
+    }
     actions.closeRename()
   }
   return (
@@ -54,14 +75,16 @@ function RenameBody({ id, initial, inputRef }: { id: string; initial: string; in
         aria-label={t('menu.rename.label')}
         value={name}
         maxLength={NAME_MAX}
+        disabled={busy}
         onChange={(e) => setName(e.target.value)}
         // 한글 조합 중의 Enter(keyCode 229 포함)는 글자를 확정하는 키다. 저장으로 읽지 않는다.
-        onKeyDown={(e) => { if (swallowEnter({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) save() }}
+        onKeyDown={(e) => { if (swallowEnter({ key: e.key, isComposing: e.nativeEvent.isComposing, keyCode: e.keyCode })) void save() }}
         style={{ ...fieldStyle(), height: 44, padding: '0 16px', marginTop: 14 }}
       />
+      {error && <p role="alert" style={{ margin: '8px 0 0', fontSize: 13, lineHeight: 1.4, color: C.del }}>{error}</p>}
       <div className="flex" style={{ gap: 10, marginTop: 18 }}>
-        <Button tone="gray" grow height={44} fontSize={15} onClick={actions.closeRename}>{t('common.cancel')}</Button>
-        <Button tone="primary" grow height={44} fontSize={15} disabled={!ok} onClick={save}>{t('common.save')}</Button>
+        <Button tone="gray" grow height={44} fontSize={15} disabled={busy} onClick={actions.closeRename}>{t('common.cancel')}</Button>
+        <Button tone="primary" grow height={44} fontSize={15} disabled={!ok} busy={busy} onClick={() => void save()}>{t('common.save')}</Button>
       </div>
     </div>
   )

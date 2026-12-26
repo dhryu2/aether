@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react'
 import type { AuthDevice } from '@shared/http'
 import { api } from '../../lib/api'
 import { deviceLabel } from '../../lib/deviceLabel'
-import { errMsg } from '../../lib/errors'
 import { fmtMonthDay, relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import { actions } from '../../lib/store'
@@ -55,17 +54,21 @@ export function DevicesSection() {
     title: name(d),
     message: t('settings.devices.confirm.one', { device: name(d) }),
     confirmLabel: t('settings.devices.signOut'),
-    onConfirm: () => void api.signOutDevice(d.id).then(reload, (e) => actions.showError(errMsg(e))),
+    onConfirm: async () => {
+      await api.signOutDevice(d.id)
+      await reload()
+    },
   })
   const signOutOthers = () => actions.showConfirm({
     tone: 'danger',
     title: t('settings.devices.confirm.allTitle'),
     message: t('settings.devices.confirm.allBody'),
     confirmLabel: t('settings.devices.confirm.allAction'),
-    onConfirm: () => void api.signOutOtherDevices().then(() => {
+    onConfirm: async () => {
+      await api.signOutOtherDevices()
       void actions.refreshPushState() // 세대 값이 바뀌어 이 기기의 알림 구독도 다시 등록해야 한다
-      return reload()
-    }, (e) => actions.showError(errMsg(e))),
+      await reload()
+    },
   })
 
   return (

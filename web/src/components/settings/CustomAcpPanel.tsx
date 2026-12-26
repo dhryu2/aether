@@ -46,7 +46,10 @@ export function CustomAcpPanel({ onChanged }: { onChanged: () => void }) {
       title: t('settings.acp.deleteTitle'),
       message: t('settings.acp.deleteMessage', { name: a.displayName }),
       confirmLabel: t('settings.acp.delete'),
-      onConfirm: () => void api.deleteCustomAcpAgent(a.id).then(() => changed(t('settings.acp.removed', { name: a.displayName })), (e) => actions.showError(errMsg(e))),
+      onConfirm: async () => {
+        await api.deleteCustomAcpAgent(a.id)
+        changed(t('settings.acp.removed', { name: a.displayName }))
+      },
     })
 
   return (

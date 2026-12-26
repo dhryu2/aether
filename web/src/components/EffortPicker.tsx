@@ -14,9 +14,11 @@ export function EffortPicker({ compact, direction = 'down', roomId }: { compact?
   // 칸 안의 칩은 자기 세션 값을 본다(상단 도구 섬의 칩은 포커스 칸).
   const s = roomId ? paneView(store, roomId) : store
   const t = useT()
+  const execId = chromeSessionId(s)
   const efforts = supportedEfforts(s)
   const cur = currentEffort(s)
   const shown = effectiveEffort(s)
+  const busy = !!(execId && store.settingBusy[execId]?.effort)
   // 설명의 출처는 모델 목록에 실려 오는 표 하나뿐이다(8i). 화면에 예비 표를 두지 않는다.
   const descriptions = currentModelInfo(s)?.supportedEffortDescriptions
   // 초기 replay 중엔 모델·effort 파생값이 중간값 → 자리표시자로 가리고 caught_up 후 실값 표시(숨김 판정도 보류 — 칩 pop-in/out 방지).
@@ -57,6 +59,8 @@ export function EffortPicker({ compact, direction = 'down', roomId }: { compact?
       title={unknown ? t('session.effort.lockedTitle') : t('session.effort.title', { level: label, count: efforts.length })}
       loading={loading}
       loadingLabel={t('session.effort.checking')}
+      busy={busy}
+      busyLabel={t('session.effort.updating')}
       skeletonWidth={36}
       compact={compact}
       direction={direction}

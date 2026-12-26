@@ -1,5 +1,5 @@
 // 설정의 묶음 중 사용량을 뺀 것들. 사용량은 SessionStatus가 그린다.
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Power } from 'lucide-react'
 import { actions, useStore } from '../../lib/store'
 import { TRANSCRIPT_VIEWS } from '../../lib/transcriptView'
@@ -8,7 +8,7 @@ import { api } from '../../lib/api'
 import { errMsg } from '../../lib/errors'
 import { t, useT, LOCALES, LOCALE_LABELS } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
-import { SegmentedControl, Switch } from '../ui'
+import { SegmentedControl, Spinner, Switch } from '../ui'
 import type { AutoResumeSettings } from '@shared/http'
 import { Group, GroupNote, GroupTitle, Sep, TextRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
@@ -82,7 +82,10 @@ function IdleSleepRow() {
             pointerEvents: cfg && !saving ? undefined : 'none',
           }}
         >
-          <Name>{t('settings.idleSleep.title')}</Name>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: narrow ? undefined : 1, minWidth: 0 }}>
+            <Name>{t('settings.idleSleep.title')}</Name>
+            {saving && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
+          </div>
           <SegmentedControl
             size="compact"
             fullWidth={narrow}
@@ -184,6 +187,7 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
   const narrow = useNarrow()
   const [cfg, setCfg] = useState<AutoResumeSettings | null | undefined>(undefined) // undefined=불러오는 중, null=지원 안 함
   const [text, setText] = useState('')
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     let alive = true
     api.getAutoResumeSettings().then(
@@ -196,21 +200,27 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
     )
     return () => { alive = false }
   }, [])
-  const save = (patch: { enabled?: boolean; text?: string }) =>
-    api.putAutoResumeSettings(patch).then(
-      (v) => {
-        setCfg(v)
-        setText(v.text)
-      },
-      (e) => actions.showError(errMsg(e)),
-    )
-  const usable = !!cfg
+  const save = async (patch: { enabled?: boolean; text?: string }) => {
+    if (saving) return
+    setSaving(true)
+    try {
+      const v = await api.putAutoResumeSettings(patch)
+      setCfg(v)
+      setText(v.text)
+    } catch (e) {
+      actions.showError(errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
+  const usable = !!cfg && !saving
   return (
     <section>
       {!hideTitle && <GroupTitle>{t('settings.section.autoResume')}</GroupTitle>}
       <Group>
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: usable ? 'pointer' : 'default' }}>
           <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.autoResume.enable')}</span>
+          {saving && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
           <Switch
             className={narrow ? 'hit-44' : undefined}
             on={!!cfg?.enabled}
@@ -256,7 +266,7 @@ export function PushSection({ hideTitle }: { hideTitle?: boolean }) {
   const s = useStore()
   const t = useT()
   const narrow = useNarrow()
-  const lock = useRef(false)
+  const [busy, setBusy] = useState(false)
   const supported = typeof navigator !== 'undefined' && 'serviceWorker' in navigator && 'PushManager' in window
   const denied = notificationsDenied()
   const available = supported && !!s.vapidPublic && !denied
@@ -270,10 +280,10 @@ export function PushSection({ hideTitle }: { hideTitle?: boolean }) {
         : t('settings.push.note')
 
   function toggle() {
-    if (!available || lock.current) return
-    lock.current = true
+    if (!available || busy) return
+    setBusy(true)
     const job = on ? actions.disablePush() : actions.enablePush()
-    void Promise.resolve(job).finally(() => { lock.current = false })
+    void Promise.resolve(job).finally(() => setBusy(false))
   }
 
   return (
@@ -287,14 +297,15 @@ export function PushSection({ hideTitle }: { hideTitle?: boolean }) {
             gap: 12,
             minHeight: rowMin(narrow),
             padding: '0 16px',
-            cursor: available ? 'pointer' : 'default',
+            cursor: available && !busy ? 'pointer' : 'default',
           }}
         >
           <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.push.title')}</span>
+          {busy && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
           <Switch
             className={narrow ? 'hit-44' : undefined}
             on={available && on}
-            disabled={!available}
+            disabled={!available || busy}
             label={t('settings.push.title')}
             onChange={toggle}
           />
@@ -312,23 +323,37 @@ function HidePreviewRow() {
   const t = useT()
   const narrow = useNarrow()
   const [hide, setHide] = useState<boolean | undefined>(undefined) // undefined=불러오는 중이거나 실패
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     let alive = true
     api.pushPrivacy().then((r) => alive && setHide(r.hidePreview), () => {})
     return () => { alive = false }
   }, [])
-  const usable = hide !== undefined
+  const usable = hide !== undefined && !saving
+  const toggle = async () => {
+    if (!usable) return
+    setSaving(true)
+    try {
+      const r = await api.setPushPrivacy(!hide)
+      setHide(r.hidePreview)
+    } catch (e) {
+      actions.showError(errMsg(e))
+    } finally {
+      setSaving(false)
+    }
+  }
   return (
     <div style={{ marginTop: 24 }}>
       <Group>
         <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: usable ? 'pointer' : 'default' }}>
           <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.push.hidePreview.title')}</span>
+          {saving && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
           <Switch
             className={narrow ? 'hit-44' : undefined}
             on={!!hide}
             disabled={!usable}
             label={t('settings.push.hidePreview.title')}
-            onChange={() => usable && void api.setPushPrivacy(!hide).then((r) => setHide(r.hidePreview), (e) => actions.showError(errMsg(e)))}
+            onChange={() => void toggle()}
           />
         </label>
       </Group>

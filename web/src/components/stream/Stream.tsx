@@ -211,9 +211,9 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
                 textCount={q.textNames?.length ?? 0}
                 held={s.queueHeld}
                 canSendNow={turn === 'running' || turn === 'idle'}
-                onCancel={() => id && actions.dequeue(id, q.qid)}
-                onEdit={() => id && actions.editQueued(id, q.qid)}
-                onSendNow={() => id && actions.sendQueuedNow(id)}
+                onCancel={() => (id ? actions.dequeue(id, q.qid) : undefined)}
+                onEdit={() => (id ? actions.editQueued(id, q.qid) : undefined)}
+                onSendNow={() => (id ? actions.sendQueuedNow(id) : undefined)}
               />
             ))}
             {s.queueHeld && queued.length > 0 && (

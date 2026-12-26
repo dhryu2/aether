@@ -17,6 +17,7 @@ import { cardPreviewLine } from '../lib/attention'
 import { autoResumeTimeText } from '../lib/autoResume'
 import { useNow } from '../lib/hooks'
 import { compactedAsListItem, compactedRows, compactedTitle, folderName, groupRoomsByProject, normalizeFolder, splitArchived } from '../lib/sessionGroups'
+import { sortActiveStripRooms } from '../lib/sessionOrder'
 import { sessionRowModel } from '../lib/modelLabel'
 import { t, useT } from '../lib/i18n'
 import chamdingUrl from '../assets/aether-chamding-mark.png'
@@ -390,17 +391,8 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
     railMounted.current = true
   }, [rail])
   // 상단 활성 띠: 기다림 → 일하는 중(백그라운드 포함) → 자동 재개 예약 순으로 올린다.
-  const waitingRooms = useMemo(() => {
-    const rank = (r: WorkspaceRoom) =>
-      r.attention === 'waiting' ? 0 : r.attention === 'running' || r.attention === 'background' ? 1 : 2
-    return activeRooms
-      .filter((r) => r.attention === 'waiting' || r.attention === 'running' || r.attention === 'background' || r.autoResume)
-      .sort((a, b) => {
-        const d = rank(a) - rank(b)
-        if (d !== 0) return d
-        return (a.attentionSince ?? b.lastActivityAt ?? 0) - (b.attentionSince ?? a.lastActivityAt ?? 0)
-      })
-  }, [activeRooms])
+  //   같은 묶음 안에서는 실시간 lastActivityAt 대신 안정된 시각(대기 시작·사람 마지막 입력·생성 시각)으로 고정해 응답 중 순서 바뀜을 막는다.
+  const waitingRooms = useMemo(() => sortActiveStripRooms(activeRooms, s.sessions), [activeRooms, s.sessions])
   // 종은 알릴 것이 있을 때만 자리를 차지한다(HandChip이 같은 조건으로 그린다).
   const railBell = !narrow && s.presenceLive && inboxRows(s.rooms).length > 0 ? 46 : 0
   // 하단 Brain·설정 두 버튼(88px) 자리를 빼고 대기 칩 개수를 잰다.

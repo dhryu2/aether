@@ -76,7 +76,7 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
   // 터미널에서 돌아갈 때는 진행 중인 작업이 끊기므로 매번 묻는다.
   const askChange = (next: View) => {
     if (next === 'chat' && current === 'terminal') {
-      actions.showConfirm({ tone: 'warn', title: t('session.terminal.exit.title'), message: t('session.terminal.exit.message'), confirmLabel: t('session.terminal.exit.confirm'), onConfirm: () => void change(next) })
+      actions.showConfirm({ tone: 'warn', title: t('session.terminal.exit.title'), message: t('session.terminal.exit.message'), confirmLabel: t('session.terminal.exit.confirm'), onConfirm: () => change(next) })
     } else void change(next)
   }
 
@@ -101,7 +101,7 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
   }
 
   const label = (v: View) => {
-    const spin = transitioning && current === v
+    const spin = busy && current === v
     const text = t(`session.terminal.switch.${v}`)
     if (!phone) return <>{spin && <Spinner size={12} thickness={2} style={{ display: 'inline-block', marginRight: 6, verticalAlign: -2 }} />}{text}</>
     // 폰은 제목과 한 줄을 나눠 쓰므로 아이콘만 보인다. 이름은 낭독기에 남긴다.

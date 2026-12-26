@@ -9,7 +9,7 @@ import { useT } from '../../lib/i18n'
 import { actions } from '../../lib/store'
 import { safeHttpUrl } from '../../lib/updateNotice'
 import { C } from '../../design/tokens'
-import { Button, Switch } from '../ui'
+import { Button, Spinner, Switch } from '../ui'
 import { Group, GroupNote, GroupTitle, Sep, StackRow, TextRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
@@ -57,7 +57,7 @@ export function RemoteAccessSection() {
     title: t('settings.remote.confirm.title'),
     message: t('settings.remote.confirm.body'),
     confirmLabel: t('settings.remote.turnOff'),
-    onConfirm: () => void act(api.disableRemoteAccess),
+    onConfirm: () => act(api.disableRemoteAccess),
   })
   const view = {
     off: { value: '', label: '', run: () => undefined, note: t('settings.remote.note.off') },
@@ -77,6 +77,7 @@ export function RemoteAccessSection() {
         {remote.state === 'off' || remote.state === 'on' ? (
           <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: busy ? 'default' : 'pointer' }}>
             <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.remote.row')}</span>
+            {busy && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
             <Switch
               className={narrow ? 'hit-44' : undefined}
               on={remote.state === 'on'}
@@ -89,7 +90,7 @@ export function RemoteAccessSection() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '4px 16px' }}>
             <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.remote.row')}</span>
             <span role="status" style={{ fontSize: 15, color: C.label2 }}>{view.value}</span>
-            <Button type="button" tone="gray" height={narrow ? 44 : 32} paddingX={14} fontSize={14} disabled={busy} onClick={view.run}>{view.label}</Button>
+            <Button type="button" tone="gray" height={narrow ? 44 : 32} paddingX={14} fontSize={14} busy={busy} onClick={view.run}>{view.label}</Button>
           </div>
         )}
         {remote.url && remoteLink && (

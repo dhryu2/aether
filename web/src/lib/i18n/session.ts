@@ -124,6 +124,7 @@ export const session: Dict = {
     en: 'Thinking effort: {level} — click to choose ({count} levels)',
   },
   'session.effort.checking': { ko: 'Effort 확인 중', en: 'Checking effort' },
+  'session.effort.updating': { ko: '강도 변경 중…', en: 'Updating effort…' },
   // 단계 목록은 모델 목록 응답에 실려 오므로, 그 응답을 못 받으면 지금 값만 알고 고를 수는 없다.
   'session.effort.lockedTitle': { ko: '지금은 바꿀 수 없어요', en: 'Cannot change right now' },
   'session.effort.asleepMsg': {
@@ -143,6 +144,7 @@ export const session: Dict = {
   // ModelPicker — 목록을 못 받았을 때 왜 없는지 말해 주는 문구가 절반이다.
   'session.model.title': { ko: '모델 선택 ({count}개 이용 가능)', en: 'Select model ({count} available)' },
   'session.model.checking': { ko: '모델 확인 중', en: 'Checking model' },
+  'session.model.updating': { ko: '모델 변경 중…', en: 'Updating model…' },
   'session.model.asleepTitle': { ko: '세션이 실행 중이 아니에요', en: 'This session is asleep' },
   'session.model.asleepMsg': {
     ko: '세션이 실행 중이 아니라 모델 목록을 불러올 수 없어요.\n메시지를 보내면 세션이 깨어나고, 그때 선택할 수 있어요.',
@@ -185,6 +187,7 @@ export const session: Dict = {
   'session.rewind.title': { ko: '이 메시지부터 되돌릴까요?', en: 'Rewind from this message?' },
   'session.rewind.confirm': { ko: '되돌리기', en: 'Rewind' },
   'session.rewind.busy': { ko: '작업 중에는 되돌릴 수 없어요.', en: 'You cannot rewind while a turn is still running.' },
+  'session.rewind.preparing': { ko: '되돌릴 내용을 확인하는 중…', en: 'Checking what can be rewound…' },
   'session.rewind.skippedTitle': { ko: '일부 파일은 그대로 두었어요', en: 'Some files were left as they are' },
   'session.rewind.message': {
     ko: '이 메시지와 뒤의 대화를 숨기고, 글은 입력창으로 가져와요.',
@@ -307,6 +310,7 @@ export const session: Dict = {
   'session.permission.mode.fullHint': { ko: '묻지 않고 모두 실행해요. 믿을 수 있는 폴더에서만 쓰세요', en: 'Runs everything without asking. Use only in trusted folders' },
   'session.permission.title': { ko: '권한: {level} — 눌러서 바꾸기', en: 'Permissions: {level} — click to change' },
   'session.permission.checking': { ko: '권한 확인 중', en: 'Checking permissions' },
+  'session.permission.updating': { ko: '권한 변경 중…', en: 'Updating permissions…' },
   'session.shortcuts.view': { ko: '대화 보기 방식 전환', en: 'Cycle transcript view' },
   'session.shortcuts.panes': { ko: '1~4번 패널로 이동', en: 'Focus pane 1 to 4' },
   'session.shortcuts.zoom': { ko: '현재 패널 확대 · 원래대로', en: 'Zoom the focused pane or restore' },

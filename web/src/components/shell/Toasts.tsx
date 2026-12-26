@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { CircleAlert, Info, X } from 'lucide-react'
 import { actions, useStore } from '../../lib/store'
 import { useT } from '../../lib/i18n'
-import { IconButton } from '../ui'
+import { IconButton, Spinner } from '../ui'
 import { topBarInset } from '../topBarInset'
 import { onCopyMenu } from '../contextMenuFor'
 import { C, MS, Z } from '../../design/tokens'
@@ -21,7 +21,7 @@ const FIND_BAR_CLEARANCE = 58
 
 export function Toasts() {
   const s = useStore()
-  if (!s.error && !s.notice) return null
+  if (!s.error && !s.notice && s.busyNotices.length === 0) return null
   return (
     <div
       style={{
@@ -43,6 +43,9 @@ export function Toasts() {
       {s.error && (
         <Toast key={`e:${s.error}`} kind="error" seq={s.errorSeq} icon={<CircleAlert size={18} />} iconColor={C.del} title={s.error} onDone={actions.clearError} />
       )}
+      {s.busyNotices.map((b) => (
+        <BusyToast key={`b:${b.id}`} text={b.text} />
+      ))}
       {s.notice && (
         <Toast
           key={`n:${s.notice.action ? `${s.noticeSeq}:` : ''}${s.notice.title}\n${s.notice.message ?? ''}`}
@@ -56,6 +59,31 @@ export function Toasts() {
           onDone={actions.clearNotice}
         />
       )}
+    </div>
+  )
+}
+
+function BusyToast({ text }: { text: string }) {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="popover-surface toast-in"
+      style={{
+        pointerEvents: 'auto',
+        width: 'fit-content',
+        maxWidth: 'min(440px, 100%)',
+        minHeight: 40,
+        borderRadius: 20,
+        display: 'flex',
+        alignItems: 'center',
+        gap: 10,
+        padding: '6px 16px 6px 14px',
+      }}
+    >
+      <Spinner size={15} thickness={2} style={{ flexShrink: 0 }} />
+      <span style={{ fontSize: 14, lineHeight: 1.4, fontWeight: 500, color: C.label }}>{text}</span>
     </div>
   )
 }

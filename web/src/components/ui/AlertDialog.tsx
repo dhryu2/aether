@@ -20,6 +20,7 @@ export function AlertDialogBody({
   onCancel,
   safeRef,
   secondary,
+  busy,
 }: {
   tone: DialogTone
   title: ReactNode
@@ -34,8 +35,13 @@ export function AlertDialogBody({
   safeRef?: Ref<HTMLButtonElement>
   /** 실행 옆의 위험 행동 하나 더(완전 삭제). 좁으면 버튼이 줄을 바꾼다. */
   secondary?: { label: ReactNode; onClick: () => void }
+  /** 처리 중. 누른 버튼에는 스피너를 보이고 나머지 버튼은 잠근다. */
+  busy?: boolean | 'confirm' | 'secondary'
 }) {
   const { titleId, descId } = useModalFrame()
+  const anyBusy = !!busy
+  const confirmBusy = busy === true || busy === 'confirm'
+  const secondaryBusy = busy === 'secondary'
   return (
     <div>
       <h2 id={titleId} style={{ margin: 0, fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.35, color: C.label }}>
@@ -46,14 +52,14 @@ export function AlertDialogBody({
       </p>
       {extra}
       <div className="flex" style={{ gap: 10, marginTop: 18, flexWrap: secondary ? 'wrap' : undefined }}>
-        <Button ref={safeRef} tone="gray" grow height={44} fontSize={secondary ? 13 : 15} onClick={onCancel} style={secondary ? { whiteSpace: 'nowrap' } : undefined}>
+        <Button ref={safeRef} tone="gray" grow height={44} fontSize={secondary ? 13 : 15} disabled={anyBusy} onClick={onCancel} style={secondary ? { whiteSpace: 'nowrap' } : undefined}>
           {cancelLabel}
         </Button>
-        <Button tone={tone === 'neutral' ? 'primary' : tone} grow height={44} fontSize={secondary ? 13 : 15} onClick={onConfirm} style={secondary ? { whiteSpace: 'nowrap' } : undefined}>
+        <Button tone={tone === 'neutral' ? 'primary' : tone} grow height={44} fontSize={secondary ? 13 : 15} busy={confirmBusy} disabled={anyBusy && !confirmBusy} onClick={onConfirm} style={secondary ? { whiteSpace: 'nowrap' } : undefined}>
           {confirmLabel}
         </Button>
         {secondary && (
-          <Button tone="danger" grow height={44} fontSize={secondary ? 13 : 15} onClick={secondary.onClick} style={{ whiteSpace: 'nowrap' }}>
+          <Button tone="danger" grow height={44} fontSize={secondary ? 13 : 15} busy={secondaryBusy} disabled={anyBusy && !secondaryBusy} onClick={secondary.onClick} style={{ whiteSpace: 'nowrap' }}>
             {secondary.label}
           </Button>
         )}

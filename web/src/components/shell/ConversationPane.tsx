@@ -1,5 +1,5 @@
 // 대화 칸 하나. 채널 화면(원탁·루틴·게시판)은 걷어냈다. 항상 대화 스트림 하나다.
-import { useEffect, useLayoutEffect, useRef, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { Archive, ChevronLeft, FileWarning, FolderGit2, Info, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
 import { actions, providerName, showProviderTag, useStore } from '../../lib/store'
 import { visibleFileConflicts, visibleWorktreeConflicts } from '../../lib/fileConflicts'
@@ -52,6 +52,7 @@ export function ConversationPane({
 }) {
   const s = useStore()
   const t = useT()
+  const [unarchiving, setUnarchiving] = useState(false)
   const room = findRoom(s.rooms, sessionId)
   const title = room?.title || t('nav.session.untitled')
   const cap = visibleCapacity(s.isWide, s.paneW, s.paneH)
@@ -375,7 +376,21 @@ export function ConversationPane({
           >
             <Archive size={16} style={{ color: C.label2, flexShrink: 0 }} aria-hidden />
             <span style={{ flex: 1, minWidth: 160, fontSize: 14, lineHeight: 1.4, color: C.label2 }}>{t('nav.session.archivedBanner')}</span>
-            <Button tone="primary" height={s.coarsePointer ? 44 : 36} paddingX={16} onClick={() => void actions.unarchiveSession(exec)}>
+            <Button
+              tone="primary"
+              height={s.coarsePointer ? 44 : 36}
+              paddingX={16}
+              busy={unarchiving}
+              onClick={async () => {
+                if (unarchiving) return
+                setUnarchiving(true)
+                try {
+                  await actions.unarchiveSession(exec, { quiet: true })
+                } finally {
+                  setUnarchiving(false)
+                }
+              }}
+            >
               {t('nav.session.unarchive')}
             </Button>
           </div>

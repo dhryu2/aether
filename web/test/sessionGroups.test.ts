@@ -13,7 +13,8 @@ import {
   recentFolders,
   splitIsolatedBuckets,
 } from '../src/lib/sessionGroups'
-import type { SessionListItem } from '../src/lib/types'
+import { sortActiveStripRooms } from '../src/lib/sessionOrder'
+import type { SessionListItem, WorkspaceRoom } from '../src/lib/types'
 
 let pass = 0
 let fail = 0
@@ -154,6 +155,59 @@ const racing = [
 eq('응답이 와도 세션 순서가 그대로다', groupSessions(racing)[0].sessions.map((s) => s.id), ['a', 'b'])
 eq('응답이 와도 프로젝트 순서가 그대로다', groupSessions(racing).map((g) => g.key), ['/repo/aether', '/repo/other'])
 eq('입력 시각이 없는 옛 서버면 마지막 활동을 쓴다', groupSessions([sess({ id: 'x', cwd: '/r', lastActivityAt: 1 }), sess({ id: 'y', cwd: '/r', lastActivityAt: 2 })])[0].sessions.map((s) => s.id), ['y', 'x'])
+
+// 상단 활성 띠: 상태 묶음 유지 + 같은 묶음 안에서 lastActivityAt 변화로 순서가 흔들리지 않는다.
+function room(partial: Partial<WorkspaceRoom> & { id: string }): WorkspaceRoom {
+  return {
+    kind: 'dm',
+    title: partial.id,
+    status: 'active',
+    ...partial,
+  }
+}
+const stripSessions = [
+  sess({ id: 'w1', lastInputAt: 100, createdAt: 10 }),
+  sess({ id: 'w2', lastInputAt: 500, createdAt: 20 }),
+  sess({ id: 'r1', lastInputAt: 400, createdAt: 30 }),
+  sess({ id: 'r2', lastInputAt: 200, createdAt: 40 }),
+  sess({ id: 'bg1', lastInputAt: 300, createdAt: 50 }),
+  sess({ id: 'ar1', lastInputAt: 50, createdAt: 60 }),
+  sess({ id: 'ar2', lastInputAt: 60, createdAt: 70 }),
+]
+const stripBefore = [
+  room({ id: 'dm:r2', sourceSessionId: 'r2', attention: 'running', lastInputAt: 200, lastActivityAt: 9999 }),
+  room({ id: 'dm:ar2', sourceSessionId: 'ar2', attention: 'idle', autoResume: { action: { type: 'send', text: 'go' }, attempts: 1, at: 5000 } }),
+  room({ id: 'dm:w2', sourceSessionId: 'w2', attention: 'waiting', attentionSince: 2000, lastInputAt: 500, lastActivityAt: 8000 }),
+  room({ id: 'dm:bg1', sourceSessionId: 'bg1', attention: 'background', lastInputAt: 300, lastActivityAt: 100 }),
+  room({ id: 'dm:w1', sourceSessionId: 'w1', attention: 'waiting', attentionSince: 1000, lastInputAt: 100, lastActivityAt: 100 }),
+  room({ id: 'dm:r1', sourceSessionId: 'r1', attention: 'running', lastInputAt: 400, lastActivityAt: 500 }),
+  room({ id: 'dm:ar1', sourceSessionId: 'ar1', attention: 'idle', autoResume: { action: { type: 'send', text: 'go' }, attempts: 1, at: 3000 } }),
+  room({ id: 'dm:idle', sourceSessionId: 'idle', attention: 'idle', lastActivityAt: 99999 }),
+]
+const stripAfterActivityTick = stripBefore.map((r) =>
+  r.id === 'dm:r2' ? { ...r, lastActivityAt: 1 } : r.id === 'dm:r1' ? { ...r, lastActivityAt: 99999 } : r,
+)
+eq(
+  '상단 활성 띠는 대기(오래된 순) → 작업 중(마지막 입력 순) → 자동 재개(예정 순)로 정렬된다',
+  sortActiveStripRooms(stripBefore, stripSessions).map((r) => r.id),
+  ['dm:w1', 'dm:w2', 'dm:r1', 'dm:bg1', 'dm:r2', 'dm:ar1', 'dm:ar2'],
+)
+eq(
+  '상단 활성 띠는 작업 중 lastActivityAt이 실시간으로 바뀌어도 순서가 고정된다',
+  sortActiveStripRooms(stripAfterActivityTick, stripSessions).map((r) => r.id),
+  ['dm:w1', 'dm:w2', 'dm:r1', 'dm:bg1', 'dm:r2', 'dm:ar1', 'dm:ar2'],
+)
+eq(
+  '대기 묶음에서 attentionSince가 비어 있는 항목이 섞여도 결정적으로 정렬된다',
+  sortActiveStripRooms(
+    [
+      room({ id: 'dm:b', sourceSessionId: 'b', attention: 'waiting', lastInputAt: 100 }),
+      room({ id: 'dm:a', sourceSessionId: 'a', attention: 'waiting', attentionSince: 500, lastInputAt: 50 }),
+    ],
+    [],
+  ).map((r) => r.id),
+  ['dm:a', 'dm:b'],
+)
 
 console.log(`\n${pass} passed, ${fail} failed`)
 if (fail) process.exit(1)

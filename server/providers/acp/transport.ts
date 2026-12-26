@@ -17,6 +17,7 @@ const MAX_LINE_CHARS = 8 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 120_000;
 const SHUTDOWN_GRACE_MS = 3000;
 const PROTOCOL_VERSION = 1;
+const WIN = process.platform === "win32";
 const AUTH_REQUIRED = -32000;
 
 export type AcpHandlers = {
@@ -51,12 +52,15 @@ export class AcpStdio {
 
   constructor(private readonly agent: CustomAcpAgent, cwd: string, private readonly handlers: AcpHandlers) {
     const launch = acpLaunch(agent);
-    this.proc = spawn(launch.command, [...launch.args, ...agent.args], { stdio: ["pipe", "pipe", "pipe"], env: modelEnv(), cwd, shell: false, windowsHide: true });
+    this.proc = spawn(launch.command, [...launch.args, ...agent.args], { stdio: ["pipe", "pipe", "pipe"], env: modelEnv(), cwd, shell: false, windowsHide: true, detached: !WIN });
     this.proc.stdout.on("data", (chunk: Buffer) => this.onStdout(chunk));
     this.proc.stderr.on("data", (chunk: Buffer) => (this.stderr = (this.stderr + chunk.toString("utf8")).slice(-STDERR_KEEP)));
     this.proc.stdin.on("error", () => {});
     this.proc.on("error", (e) => this.finish(String(e.message)));
-    this.proc.on("exit", (code, signal) => this.finish(`code=${code ?? "-"} signal=${signal ?? "-"}`));
+    this.proc.on("exit", (code, signal) => {
+      this.sweepGroup();
+      this.finish(`code=${code ?? "-"} signal=${signal ?? "-"}`);
+    });
   }
 
   /** initialize까지 마치고 에이전트가 알린 능력을 돌려준다. */
@@ -93,11 +97,24 @@ export class AcpStdio {
   }
 
   kill(): void {
+    this.signal("SIGKILL");
+  }
+
+  /** 실행 스크립트로 띄운 에이전트까지 닿도록 묶음 전체에 보낸다. */
+  private signal(sig: NodeJS.Signals): void {
     try {
-      this.proc.kill("SIGKILL");
+      if (!WIN && this.proc.pid) process.kill(-this.proc.pid, sig);
+      else this.proc.kill(sig);
     } catch {
       /* 이미 끝났으면 무해 */
     }
+  }
+
+  /** 띄운 프로그램이 먼저 끝나고 그 자식만 남았으면 마저 끝낸다. 남은 것이 없으면 아무 일도 없다. */
+  private sweepGroup(): void {
+    if (WIN) return; // 윈도우에는 묶음 신호가 없고, 끝난 pid에 보낼 것도 없다
+    this.signal("SIGTERM");
+    setTimeout(() => this.signal("SIGKILL"), SHUTDOWN_GRACE_MS).unref();
   }
 
   /** stdin을 닫아 정상 종료를 기다리고, 유예가 지나면 강제 종료한다. 여러 번 불러도 된다. */
@@ -111,11 +128,7 @@ export class AcpStdio {
         resolve();
       });
       this.proc.stdin.end();
-      try {
-        this.proc.kill("SIGTERM");
-      } catch {
-        /* 이미 끝났으면 무해 */
-      }
+      this.signal("SIGTERM");
     });
   }
 

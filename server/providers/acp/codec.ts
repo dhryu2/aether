@@ -31,6 +31,8 @@ const msgOf = (ev: EventShape): Rec | null => (ev.kind === ACP_KIND ? rec(ev.msg
 const updateOf = (ev: EventShape): Rec | null => (msgOf(ev)?.method === "session/update" ? rec(rec(msgOf(ev)?.params)?.update) : null);
 
 export const acpToolKind = (update: Rec): ToolKind => KIND_MAP[str(update.kind)] ?? "other";
+/** 저장할 때 그대로 두는 도구 알림 칸. 내용이 든 칸은 stripForPersist가 가리고 줄여서 따로 싣는다. */
+const STORED_TOOL_FIELDS = ["sessionUpdate", "toolCallId", "kind", "status", "locations"];
 export const isSettledTool = (update: Rec): boolean => update.status === "completed" || update.status === "failed";
 export const blockText = (content: unknown): string => str(rec(content)?.text);
 
@@ -162,8 +164,9 @@ class AcpPersistFilter implements ProviderPersistFilter {
       // oldText가 없으면 새 파일이라는 뜻이므로 그 사실은 남긴다.
       return isDiff(b) ? { type: "diff", path: block?.path, oldText: block?.oldText == null ? null : mark, newText: mark } : { type: "content", content: { type: "text", text: mark } };
     });
+    // 아는 칸만 저장한다. 에이전트가 덧붙인 칸(_meta 등)에는 가리지 못한 비밀 파일 내용이 있을 수 있다.
     const next = {
-      ...update,
+      ...Object.fromEntries(STORED_TOOL_FIELDS.filter((k) => update[k] !== undefined).map((k) => [k, update[k]])),
       ...(update.title !== undefined ? { title: clamp(update.title) } : {}),
       ...(rec(update.rawInput) ? { rawInput: shrink(rec(update.rawInput)!, secret) } : {}),
       ...(update.content != null ? { content } : {}),

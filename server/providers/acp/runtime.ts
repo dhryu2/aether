@@ -92,6 +92,8 @@ export class AcpRuntime implements AgentRuntime {
   private promptSent = false;
   private turn: AcpTurn | null = null;
   private turnAbort = new AbortController();
+  /** 이번 턴을 사람이 멈췄다. turnAbort는 에이전트가 죽어도 켜지므로 따로 센다. */
+  private stopped = false;
   /** 답을 기다리는 승인 카드. 도구가 먼저 끝나면 그 카드를 닫는다. */
   private readonly cards = new Map<string, AbortController>();
   private disposed = false;
@@ -179,11 +181,13 @@ export class AcpRuntime implements AgentRuntime {
     if (this.running) return;
     this.running = true;
     this.turnAbort = new AbortController();
+    this.stopped = false;
     try {
       await this.handshake();
       while (!this.disposed && this.queue.length) {
         await this.runTurn(this.queue.shift()!);
         this.turnAbort = new AbortController();
+        this.stopped = false;
       }
     } catch (e) {
       // 준비 실패는 같은 프로세스에서 되풀이해도 같다. 흐름을 오류로 끝내고 다음 입력은 새 런타임이 받는다.
@@ -203,7 +207,7 @@ export class AcpRuntime implements AgentRuntime {
     this.emit("session/prompt_started", {});
     try {
       const prompt = await this.promptOf(input, files);
-      if (this.turnAbort.signal.aborted) stopReason = "cancelled";
+      if (this.stopped) stopReason = "cancelled";
       else {
         this.promptSent = true;
         const result = rec(await this.stdio.request("session/prompt", { sessionId: this.sessionId, prompt }, 0));
@@ -213,7 +217,7 @@ export class AcpRuntime implements AgentRuntime {
     } catch (e) {
       void reportError(e, { component: "session", operation: "session.turn", session_id: this.opts.sessionId, model: this.model, provider: this.provider });
       // 취소를 오류로 답하는 에이전트가 있다. 사용자가 멈춘 턴은 실패가 아니라 중단이다.
-      if (this.turnAbort.signal.aborted) stopReason = "cancelled";
+      if (this.stopped) stopReason = "cancelled";
       else [stopReason, error] = ["failed", messageOf(e)];
     }
     this.promptSent = false;
@@ -254,6 +258,7 @@ export class AcpRuntime implements AgentRuntime {
 
   async interrupt(): Promise<void> {
     // 카드는 에이전트의 답을 기다리지 않고 바로 닫는다.
+    this.stopped = true;
     this.turnAbort.abort();
     if (this.promptSent) this.stdio.notify("session/cancel", { sessionId: this.sessionId });
   }

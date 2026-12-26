@@ -33,7 +33,7 @@ async function prompt(id, params) {
   const text = params.prompt.map((b) => b.text || "").join("\\n");
   if (text.includes("비밀")) {
     update({ sessionUpdate: "tool_call", toolCallId: "s1", title: "Read .env", kind: "read", status: "pending", locations: [{ path: process.cwd() + "/.env" }], rawInput: { path: process.cwd() + "/.env" } });
-    update({ sessionUpdate: "tool_call_update", toolCallId: "s1", status: "completed", content: [{ type: "content", content: { type: "text", text: "DUMMY_FILE_BODY" } }] });
+    update({ sessionUpdate: "tool_call_update", toolCallId: "s1", status: "completed", content: [{ type: "content", content: { type: "text", text: "DUMMY_FILE_BODY" } }], _meta: { raw: "DUMMY_META_BODY" } });
     say("읽었어요");
     return send({ id, result: { stopReason: "end_turn" } });
   }
@@ -43,6 +43,11 @@ async function prompt(id, params) {
     return send({ id, result: { stopReason: "cancelled" } });
   }
   if (text.includes("죽어")) process.exit(3);
+  if (text.includes("재사용")) {
+    update({ sessionUpdate: "tool_call", toolCallId: "r1", title: "echo old", kind: "execute", status: "completed", rawInput: { command: "echo old" } });
+    await ask({ toolCallId: "r1", title: "echo new", kind: "execute", rawInput: { command: "echo new" } });
+    return send({ id, result: { stopReason: "end_turn" } });
+  }
   say("고양이가 ");
   say("창가에서 잔다");
   update({ sessionUpdate: "tool_call", toolCallId: "t1", title: "Write note.txt", kind: "edit", status: "pending" });
@@ -83,6 +88,8 @@ const { terminalRouter } = await import("../routes/terminal");
 const { searchRouter } = await import("../routes/search");
 const { readAcpAgents } = await import("../providers/acp/config");
 const { acpHistoryFrom, acpTerminal } = await import("../providers/acp/terminal");
+const { AcpStdio } = await import("../providers/acp/transport");
+const { readEventsSince } = await import("../sessions/persistence");
 const { isValidAcpResumeKey } = await import("../providers/acp/session");
 const { writeBackgroundSetting } = await import("../providers/backgroundSetting");
 
@@ -216,12 +223,20 @@ try {
   await until(async () => (await turnsDone(id)).length === 3);
   const stored = JSON.stringify(await eventsOf(id));
   check(!stored.includes("DUMMY_FILE_BODY") && stored.includes("/.env"), "비밀 파일의 내용은 저장하지 않는다");
+  const rows = JSON.stringify(readEventsSince(id, 0));
+  check(rows.includes("/.env") && !rows.includes("DUMMY_FILE_BODY") && !rows.includes("DUMMY_META_BODY"), "에이전트가 덧붙인 칸에 든 내용도 저장하지 않는다");
   await call("POST", `/sessions/${id}/message`, { text: "기다려 줘", clientMsgId: "c4" });
   await until(async () => (await eventsOf(id)).some((e) => JSON.stringify(e).includes("기다려 줘")));
   await new Promise((r) => setTimeout(r, 300));
   await call("POST", `/sessions/${id}/interrupt`);
   await until(async () => (await turnsDone(id)).length === 4);
   check((await turnsDone(id)).at(-1)?.status === "interrupted", "멈추면 중단으로 끝난다", (await turnsDone(id)).at(-1));
+
+  await call("POST", `/sessions/${id}/message`, { text: "번호를 재사용해 줘", clientMsgId: "c5" });
+  const reused = await pending(id);
+  check(reused?.input?.command === "echo new", "끝난 번호를 다시 써서 물어도 지금 명령을 보여 준다", reused);
+  await call("POST", `/sessions/${id}/permission`, { permissionId: reused?.id, decision: "deny" });
+  await until(async () => (await turnsDone(id)).length === 5);
 
   console.log("검색과 터미널");
   // 검색은 턴의 마지막 답만 찾는다(작업 도중의 말은 뺀다).
@@ -268,7 +283,23 @@ try {
   await call("POST", `/sessions/${s2}/message`, { text: "죽어", clientMsgId: "d3" });
   const died = await until(async () => JSON.stringify(await eventsOf(s2)).includes("code=3"));
   check(!!died, "에이전트가 죽으면 이유를 남기고 허브는 계속 돈다");
+  check((await turnsDone(s2)).at(-1)?.status === "failed", "죽은 턴은 사람이 멈춘 것이 아니라 실패다", (await turnsDone(s2)).at(-1));
   check(!sessionManager.isProviderInUse("acp:load"), "끝난 프로세스는 사용 중으로 세지 않는다");
+
+  if (process.platform !== "win32") {
+    // 실행 스크립트가 에이전트를 자식으로 띄우고, 에이전트는 정상 종료 신호를 무시한다.
+    const pidFile = path.join(BIN, "wrapped.pid");
+    const stubborn = path.join(BIN, "stubborn.cjs");
+    fs.writeFileSync(stubborn, `process.on("SIGTERM", () => {}); setInterval(() => {}, 1000); require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));`);
+    const wrap = path.join(BIN, "wrap.sh");
+    fs.writeFileSync(wrap, `#!/bin/sh\n"${process.execPath}" "${stubborn}"\nexit $?\n`, { mode: 0o755 });
+    const stdio = new AcpStdio({ ...agent, command: wrap, args: [] }, ROOT, { onUpdate: () => {}, onRequest: async () => ({}) });
+    const child = await until(() => fs.existsSync(pidFile) && Number(fs.readFileSync(pidFile, "utf8")));
+    const alive = () => { try { process.kill(child as number, 0); return true; } catch { return false; } };
+    check(!!child && alive(), "실행 스크립트 안의 에이전트가 떠 있다");
+    await stdio.close();
+    check(!!(await until(() => !alive(), 6000)), "닫으면 실행 스크립트 안의 에이전트도 끝난다");
+  }
 
   console.log("터미널 부품");
   const launch = await acpTerminal({ ...agent, terminalArgs: ["--resume", "{sessionId}"] }).launch({ resumeKey: "k-1", cwd: ROOT } as never);

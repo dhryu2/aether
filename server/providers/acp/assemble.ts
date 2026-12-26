@@ -39,7 +39,8 @@ export class AcpTurn {
     const id = typeof update.toolCallId === "string" ? update.toolCallId : "";
     if (!id) return given;
     let tool = this.tools.get(id);
-    if (!tool) this.tools.set(id, (tool = { update: {}, shown: false, done: false }));
+    // 끝난 번호로 다시 승인을 물으면 새 호출이다. 옛 명령을 카드에 보여 주지 않는다.
+    if (!tool || (tool.done && show)) this.tools.set(id, (tool = { update: {}, shown: false, done: false }));
     if (tool.done) return tool.update;
     tool.update = { ...tool.update, ...given };
     const settled = isSettledTool(tool.update);

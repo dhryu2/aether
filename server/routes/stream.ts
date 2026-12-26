@@ -350,7 +350,7 @@ streamRouter.get("/:id/stream", (req: Request, res: Response) => {
       try {
         hiddenRanges = summarizeHiddenRanges(id, sessionManager.hiddenRangesOf(id));
       } catch (error) {
-        void reportError(error, { component: "routes", operation: "session.hiddenRanges.summary", session_id: id });
+        void reportError(error, { component: "routes", operation: "session.hidden_ranges.summary", session_id: id });
       }
       res.write(`event: caught_up\ndata: ${JSON.stringify({ contractVersion: AGENT_EVENT_CONTRACT_VERSION, hiddenRanges, queue: queueState(id) })}\n\n`);
       // 대기 메시지는 대화 사건이 아니라 지금 상태다. 전체를 다시 보내므로 놓친 것이 있어도 다음 것이 덮는다.

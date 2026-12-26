@@ -201,9 +201,9 @@ async function main(): Promise<void> {
     const second = await post(session.id, { text: againHuman, brief: true, clientMessageId: againId });
     const againMsgs = userMsgs(session.id).filter((msg) => msg.clientMessageId === againId);
     const againShots = received.slice(againFrom);
-    check(first.status === 200 && second.status === 200 && second.raw === '{"ok":true}', "다시 보내기 응답도 ok만 있다", second.raw);
+    check(first.status === 200 && second.status === 200 && second.raw === '{"ok":true,"duplicate":true}', "이미 전달한 말을 다시 보내면 중복이라고 답한다", second.raw);
     check(againMsgs.length === 1 && againMsgs[0]?.text === againHuman && againMsgs[0]?.briefId === undefined, "같은 식별자로 다시 보내도 사건은 하나다", againMsgs.length);
-    check(againShots.length === 2 && againShots.every((item) => item.text === briefModelText(againHuman)), "두 번째 runtime 입력에도 규칙이 있다", againShots.map((item) => item.text.slice(0, 20)));
+    check(againShots.length === 1 && againShots[0].text === briefModelText(againHuman), "모델에는 규칙을 붙여 한 번만 보낸다", againShots.map((item) => item.text.slice(0, 20)));
 
     const eventsRes = await fetch(`${base}/api/sessions/${session.id}/events?before=1000000&limit=1000`);
     const eventsRaw = await eventsRes.text();

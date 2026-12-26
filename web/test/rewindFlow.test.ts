@@ -25,13 +25,15 @@ async function main() {
   await actions.refreshSessions()
   const images = [{ media_type: 'image/png', data: 'AAAA' }]
   const sent: boolean[] = []
-  api.rewind = async (_id, _seq, restoreFiles = false) => {
+  const keys: (string | undefined)[] = []
+  api.rewind = async (_id, _seq, restoreFiles = false, planKey) => {
     sent.push(restoreFiles)
+    keys.push(planKey)
     return { restored: [], skipped: [], after: 0, until: 2, idleSeq: 3, hiddenRanges: [{ after: 0, until: 2, messages: 1 }] }
   }
 
   // 복원할 파일이 있으면 두 선택을 묻고, 쓰던 글이 바뀐다고 알린다.
-  api.rewindPreview = async () => ({ restore: ['a.ts'], skipped: [{ path: 'b.bin', reason: 'binary' }] })
+  api.rewindPreview = async () => ({ restore: ['a.ts'], skipped: [{ path: 'b.bin', reason: 'binary' }], planKey: 'k1' })
   drafts.set(sid, 'typing')
   await actions.requestRewind(sid, 1, { text: 'A 검토해줘', images })
   const asked = getState().dialog
@@ -44,6 +46,7 @@ async function main() {
   asked?.secondary?.onClick()
   await new Promise((resolve) => setTimeout(resolve, 0))
   eq('대화와 파일을 고르면 파일 복원을 요청한다', sent, [true])
+  eq('확인창에서 본 계획의 지문을 함께 보낸다', keys, ['k1'])
   eq('고른 말은 화면에서 사라진다', (getState().convos[sid] ?? []).some((item) => item.seq === 1), false)
   eq('글과 첨부가 입력창으로 돌아온다', [getState().composerFill?.text, getState().composerFill?.images], ['A 검토해줘', images])
   eq('글은 방 id로 입력창에 간다', getState().composerFill?.id, `dm:${sid}`)
@@ -60,11 +63,12 @@ async function main() {
   actions.closeDialog()
 
   // 스냅샷 되감기는 범위와 한계, 지워질 파일을 알린다.
-  api.rewindPreview = async () => ({ restore: ['a.ts', 'n1', 'n2', 'n3', 'n4'], skipped: [], unbacked: [], snapshot: true, removes: ['n1', 'n2', 'n3', 'n4'] })
+  api.rewindPreview = async () => ({ restore: ['a.ts', 'n1', 'n2', 'n3', 'n4'], skipped: [], unbacked: [], snapshot: true, removes: ['n1', 'n2', 'n3', 'n4'], branchChanged: { from: 'main', to: 'feature' } })
   await actions.requestRewind(sid, 1, { text: 'A 검토해줘' })
   const snap = getState().dialog?.message ?? ''
   eq('스냅샷 범위와 한계를 알린다', snap.includes('이 메시지 직전 상태로 되돌려요') && snap.includes('.gitignore'), true)
   eq('지워질 파일을 개수와 이름으로 알린다', snap.includes('새로 생긴 파일 4개는 지워요: n1, n2, n3 외 1개'), true)
+  eq('브랜치가 바뀌었으면 알린다', snap.includes('main 브랜치였고 지금은 feature 브랜치'), true)
   eq('지울 파일은 되돌릴 파일 목록에서 뺀다', snap.includes('되돌릴 수 있는 파일: a.ts\n'), true)
   eq('파일까지 되돌리기를 고를 수 있다', !!getState().dialog?.secondary, true)
   actions.closeDialog()

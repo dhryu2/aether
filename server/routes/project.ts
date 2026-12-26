@@ -285,6 +285,7 @@ const REMOTE_GIT = {
   branches: (cwd: string) => listProjectBranches(cwd),
   checkout: async (cwd: string, b: Record<string, unknown>) => {
     if (typeof b.branch !== "string" || (b.create !== undefined && typeof b.create !== "boolean")) throw badBody();
+    if (sessionManager.isFolderWorking(cwd)) throw new ProjectGitError(409, "routes.project.folderWorking");
     await checkoutProjectBranch(cwd, { branch: b.branch, create: b.create === true });
     return { ok: true } satisfies ProjectGitActionResponse;
   },

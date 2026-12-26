@@ -283,7 +283,67 @@ try {
     sessionManager.delete(mine.id, { purge: true });
   }
 
+  console.log("\n=== 확인창을 띄운 뒤 바뀐 것 ===");
+  {
+    const { repo, put } = makeRepo();
+    const live = open(repo);
+    const seq = await say(live, "고쳐 줘");
+    put("clean.txt", "agent\n");
+    const { planKey } = await sessionManager.rewindPreview(live.id, seq);
+    put("내 메모.md", "mine\n");
+    const code = await sessionManager.rewind(live.id, seq, true, planKey).then(() => "ok", (e: { code?: string }) => e.code);
+    eq("그 사이 생긴 파일이 있으면 아무것도 바꾸지 않는다", [code, fs.readFileSync(path.join(repo, "내 메모.md"), "utf8"), fs.readFileSync(path.join(repo, "clean.txt"), "utf8")], ["changed", "mine\n", "agent\n"]);
+    check(sessionManager.get(live.id)?.isEnded === false, "거절해도 세션은 그대로 쓸 수 있다");
+    await sessionManager.rewind(live.id, seq, true, (await sessionManager.rewindPreview(live.id, seq)).planKey);
+    eq("다시 확인하면 되돌린다", [fs.readFileSync(path.join(repo, "clean.txt"), "utf8"), fs.existsSync(path.join(repo, "내 메모.md"))], ["clean\n", false]);
+    sessionManager.delete(live.id, { purge: true });
+  }
+  {
+    const { repo, put } = makeRepo((dir) => fs.writeFileSync(path.join(dir, "config.json"), "{}\n"));
+    const live = open(repo);
+    const seq = await say(live, "설정 파일을 빼 줘");
+    git(repo, "rm", "-q", "--cached", "config.json");
+    put(".gitignore", ".env\nbuild/\nconfig.json\n");
+    git(repo, "commit", "-qam", "ignore config");
+    put("config.json", "USER-VALUE\n");
+    const r = await sessionManager.rewind(live.id, seq, true);
+    eq("이제 무시하는 파일은 덮지 않고 알린다", [fs.readFileSync(path.join(repo, "config.json"), "utf8"), r.skipped.map((f) => f.path)], ["USER-VALUE\n", ["config.json"]]);
+    sessionManager.delete(live.id, { purge: true });
+  }
+  {
+    const { repo, put } = makeRepo();
+    const live = open(repo);
+    const seq = await say(live, "하나");
+    eq("브랜치가 같으면 알리지 않는다", (await sessionManager.rewindPreview(live.id, seq)).branchChanged, undefined);
+    git(repo, "switch", "-qc", "feature");
+    put("only.txt", "x\n");
+    eq("브랜치가 바뀌었으면 확인창에 알린다", (await sessionManager.rewindPreview(live.id, seq)).branchChanged, { from: "main", to: "feature" });
+    sessionManager.delete(live.id, { purge: true });
+  }
+  {
+    // 디스크에 풀어쓴 꼴로 저장된 한글 이름. git은 모아쓴 꼴로 답한다(맥).
+    const name = "풀어쓴 이름.txt".normalize("NFD");
+    const { repo, put } = makeRepo((dir) => fs.writeFileSync(path.join(dir, name), "old\n"));
+    const live = open(repo);
+    const seq = await say(live, "고쳐 줘");
+    put(name, "new\n");
+    const r = await sessionManager.rewind(live.id, seq, true);
+    eq("풀어쓴 한글 이름도 되돌린다", [fs.readFileSync(path.join(repo, name), "utf8"), r.skipped], ["old\n", []]);
+    sessionManager.delete(live.id, { purge: true });
+  }
+
   console.log("\n=== 찍는 동안 ===");
+  {
+    const { repo } = makeRepo();
+    const live = open(repo);
+    const pushes = mock.mockState.pushCalls;
+    const sending = Promise.resolve(live.push("위험한 일")).then(() => "sent", () => "stopped");
+    await live.interrupt();
+    eq("찍는 사이 멈추면 기록도 전달도 하지 않는다", [await sending, mock.mockState.pushCalls - pushes, store.readRecentEvents(live.id).filter((e) => e.kind === "user_msg").length], ["stopped", 0, 0]);
+    await say(live, "다시");
+    eq("다음 말은 정상으로 나간다", mock.mockState.pushCalls - pushes, 1);
+    sessionManager.delete(live.id, { purge: true });
+  }
   {
     const { repo } = makeRepo();
     const live = open(repo);

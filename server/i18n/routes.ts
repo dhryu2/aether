@@ -53,6 +53,8 @@ export const routes: Dict = {
   "routes.sessions.rewind.busy": { ko: "작업 중에는 되돌릴 수 없어요", en: "Wait until the current turn finishes before rewinding" },
   "routes.sessions.rewind.missing": { ko: "세션을 찾을 수 없어요", en: "Session not found" },
   "routes.sessions.rewind.notfound": { ko: "되돌릴 메시지를 찾지 못했어요", en: "Could not find that message to rewind" },
+  "routes.sessions.rewind.changed": { ko: "확인하는 사이 파일이 바뀌어서 되돌리지 않았어요. 되돌리기를 다시 눌러 목록을 확인하세요", en: "Files changed while you were confirming, so nothing was rewound. Open rewind again to review the list" },
+  "routes.sessions.stoppedBeforeSend": { ko: "보내기 전에 멈췄어요. 필요하면 다시 보내세요", en: "Stopped before sending. Send it again if you still need it" },
   "routes.sessions.diaryBusy": {
     ko: "대화 저장 방식을 전환하는 중이라 지금은 메시지를 받지 않아요",
     en: "Session history is switching stores, so new input is paused",
@@ -349,6 +351,8 @@ export const routes: Dict = {
   "routes.project.branchDirty": { ko: "커밋하지 않은 변경이 있어서 브랜치를 바꾸지 않았어요. 먼저 커밋하거나 되돌리세요", en: "There are uncommitted changes, so the branch was not switched. Commit or discard them first" },
   "routes.project.checkoutFailed": { ko: "브랜치를 바꾸지 못했어요. 다른 작업 복사본이 쓰는 브랜치이거나, git이 무시하는 파일을 덮어쓰게 되는 브랜치일 수 있어요", en: "Could not switch branches. Another work copy may be using that branch, or switching would overwrite a file that git ignores" },
   "routes.project.checkoutFilter": { ko: "이 저장소는 파일을 변환하는 git 필터를 써서 여기서는 브랜치를 바꿀 수 없어요. 터미널에서 바꾸세요", en: "This repository uses git filters that convert files, so branches cannot be switched here. Switch in a terminal" },
+  "routes.project.folderWorking": { ko: "이 폴더에서 AI가 작업하고 있어서 브랜치를 바꾸지 않았어요. 작업이 끝난 뒤 다시 해 보세요", en: "An AI is working in this folder, so the branch was not switched. Try again when it finishes" },
+  "routes.project.detachedCommits": { ko: "지금 커밋이 어느 브랜치에도 없어서, 옮기면 잃어버릴 수 있어요. 먼저 새 브랜치를 만드세요", en: "The current commits are not on any branch and could be lost. Create a new branch first" },
   "routes.project.branchChanged": { ko: "그 사이 현재 브랜치가 바뀌었어요. 다시 확인하고 push하세요", en: "The current branch changed in the meantime. Check it and push again" },
   "routes.project.pushNoBranch": { ko: "지금은 브랜치가 아니라 커밋을 직접 보고 있어요. 먼저 브랜치를 고르세요", en: "You are not on a branch. Switch to one first" },
   "routes.project.pushNoRemote": { ko: "push할 원격 저장소가 없어요", en: "There is no remote repository to push to" },

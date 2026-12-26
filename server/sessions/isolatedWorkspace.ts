@@ -589,7 +589,7 @@ async function runStepsAsync<T>(steps: GitSteps<T>): Promise<T> {
   let r = steps.next();
   while (!r.done) {
     const { args, cwd, env, input } = r.value;
-    r = steps.next(await new Promise((resolve, reject) => {
+    const ran = new Promise<{ status: number | null; stdout: Buffer }>((resolve, reject) => {
       const child = execFile(gitBin(), args, { cwd, env, encoding: "buffer", timeout: 60_000, maxBuffer: APPLY_LIST_MAX }, (error, stdout) => {
         const code = (error as { code?: unknown } | null)?.code;
         if (!error) resolve({ status: 0, stdout });
@@ -598,7 +598,9 @@ async function runStepsAsync<T>(steps: GitSteps<T>): Promise<T> {
       });
       child.stdin?.on("error", () => { /* 실패는 콜백이 알린다 */ });
       child.stdin?.end(input ?? "");
-    }));
+    });
+    // 실패를 안쪽에 던져야 그쪽 finally가 임시 폴더를 지운다.
+    r = await ran.then((out) => steps.next(out), (error) => steps.throw(error));
   }
   return r.value;
 }

@@ -166,6 +166,12 @@ console.log("\n=== 저장과 복원 ===");
     rt.emitRaw({ t: "done" });
     check(await waitUntil(() => !live.isTurnOpen && texts(id).length === 0), "남아 있던 항목은 정리된다", texts(id));
     eq("이미 보낸 말은 두 번 보내지 않는다", [mock.mockState.pushCalls - sentOnce, said(id).filter((t) => t === "재시작 뒤에도 남을 말").length], [0, 1]);
+    // 그 뒤로 대화가 길어져도 이미 보낸 말을 알아본다.
+    (live as unknown as { buffer: unknown[] }).buffer.length = 0;
+    for (let i = 0; i < 5; i++) rt.emitRaw({ t: "say", text: "가".repeat(20_000) });
+    await waitUntil(() => !store.readRecentEvents(id).some((e) => e.kind === "user_msg"));
+    (live as unknown as { buffer: unknown[] }).buffer.length = 0;
+    eq("오래전에 보낸 말도 중복으로 걸러진다", await live.push("재시작 뒤에도 남을 말", undefined, undefined, "keep-1"), "duplicate");
     await add(id, "지울 세션의 말");
   } finally {
     mock.mockState.manualReply = false;
@@ -193,6 +199,40 @@ for (const [name, end] of [
     eq(`${name}: 일하는 중에 다시 누르면 409`, [(await add(s.id, "또 다음")).status, (await call("POST", `${s.id}/queue/flush`)).status], [201, 409]);
     s.rt.emitRaw({ t: "done" });
     check(await waitUntil(() => said(s.id).at(-1) === "또 다음"), `${name}: 정상으로 끝나면 다시 저절로 나간다`);
+  } finally {
+    mock.mockState.manualReply = false;
+    sessionManager.delete(s.id);
+  }
+}
+
+for (const copyOnly of [false, true]) {
+  const s = await mkRunning();
+  let next: string | undefined;
+  try {
+    await add(s.id, "멈춘 뒤 붙들린 말");
+    await s.live.interrupt();
+    await waitUntil(() => !s.live.isTurnOpen && queue.isQueueHeld(s.id));
+    await sessionManager.startHandoff(s.id, { copyOnly: copyOnly || undefined });
+    s.rt.emitRaw({ t: "say", text: "<aether-handoff>\n본문\n</aether-handoff>" });
+    s.rt.emitRaw({ t: "done" });
+    await waitUntil(() => (copyOnly ? s.live.handoffJob?.state === "copy_ready" : !!s.live.handoffTo));
+    next = s.live.handoffTo;
+    await sleep(50);
+    eq(`넘기기(${copyOnly ? "복사만" : "새 세션"}) 뒤에도 멈춘 말을 저절로 보내지 않는다`, [texts(s.id), queue.isQueueHeld(s.id), said(s.id).includes("멈춘 뒤 붙들린 말")], [["멈춘 뒤 붙들린 말"], true, false]);
+  } finally {
+    mock.mockState.manualReply = false;
+    sessionManager.delete(s.id);
+    if (next) sessionManager.delete(next);
+  }
+}
+{
+  const s = await mkRunning();
+  try {
+    await add(s.id, "실행기가 죽은 뒤 남은 말");
+    await s.rt.dispose();
+    await waitUntil(() => s.live.isEnded);
+    await sleep(20);
+    eq("실행기가 끝나면 붙들렸다고 알린다", [texts(s.id).length, queue.isQueueHeld(s.id)], [1, true]);
   } finally {
     mock.mockState.manualReply = false;
     sessionManager.delete(s.id);

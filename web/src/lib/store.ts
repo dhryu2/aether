@@ -3265,8 +3265,9 @@ export const actions = {
     const unbackedLine = unbackedCount ? t('session.rewind.unbackedCount', { n: unbackedCount }) : ''
     const removesLine = removes.length ? t('session.rewind.removes', { n: removes.length, files: fileList(removes) }) : ''
     const scopeLine = preview.snapshot ? t('session.rewind.snapshot') : preview.sharedCwd ? t('session.rewind.sharedCwd') : ''
-    const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine + unbackedLine, removesLine, scopeLine]
-    const run = (restoreFiles: boolean) => actions.rewind(execId, seq, restoreFiles, message, { rethrow: true })
+    const branchLine = preview.branchChanged ? t('session.rewind.branchChanged', preview.branchChanged) : ''
+    const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine + unbackedLine, removesLine, branchLine, scopeLine]
+    const run = (restoreFiles: boolean) => actions.rewind(execId, seq, restoreFiles, message, { rethrow: true, planKey: preview.planKey })
     const hasFiles = preview.restore.length > 0
     actions.showConfirm({
       tone: 'warn',
@@ -3278,9 +3279,9 @@ export const actions = {
     })
   },
 
-  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }, opts?: { rethrow?: boolean }) {
+  async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }, opts?: { rethrow?: boolean; planKey?: string }) {
     try {
-      const result = await api.rewind(execId, seq, restoreFiles)
+      const result = await api.rewind(execId, seq, restoreFiles, opts?.planKey)
       const ranges = result.hiddenRanges ?? [...(state.rewound[execId] ?? []), { after: result.after, until: result.until, messages: 0 }]
       set({ rewound: { ...state.rewound, [execId]: ranges } })
       const kept = (state.convos[execId] ?? []).filter((item) => !hiddenSeq(execId, item.seq))

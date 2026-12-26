@@ -1,5 +1,7 @@
 import { failuresFor } from "../providers/failureTracking";
+import { classifyError } from "../observability/event";
 import { reportError } from "../observability/report";
+import { setQueueHeld } from "./messageQueue";
 /**
  * LiveSession — 살아있는 세션 1개(모델 제공자 무관).
  *
@@ -728,8 +730,11 @@ export class LiveSession {
    */
   private async takeTurnSnapshot(): Promise<TakenSnapshot | null> {
     if (!this.wantsSnapshot()) return null;
+    const stops = this.stopCount;
     const taken = await this.tryTakeSnapshot();
     if (this.disposed || this.ended) throw new Error(st("routes.sessions.sessionGone"));
+    // 찍는 사이 누른 멈춤은 실행기에 닿을 턴이 없다. 보내지 않는 것이 멈춘 것이다.
+    if (stops !== this.stopCount) throw classifyError(new Error(st("routes.sessions.stoppedBeforeSend")), "user_action");
     return taken;
   }
 
@@ -871,7 +876,8 @@ export class LiveSession {
     const fromBuffer = this.buffer.find(same);
     if (fromBuffer) return fromBuffer as unknown as { text: string; questionnaireAnswer?: QuestionnaireAnswerRecord };
     try {
-      const fromDisk = store.readRecentEvents(this.id).find(same);
+      let fromDisk: AetherEvent | undefined;
+      for (const ev of store.userMessagesNewestFirst(this.id)) if (same(ev)) { fromDisk = ev; break; }
       failuresFor(this).clear("session.client_message.read");
       if (fromDisk) return fromDisk as unknown as { text: string; questionnaireAnswer?: QuestionnaireAnswerRecord };
     } catch (error) {
@@ -896,9 +902,11 @@ export class LiveSession {
 
   /** 이번 턴에 사람이 멈춤을 요청했다. provider가 멈춘 턴을 어떻게 끝내든(성공·실패) 같은 신호다. 새 턴이 열리면 지운다. */
   interruptRequested = false;
+  private stopCount = 0;
 
   async interrupt() {
     this.interruptRequested = true;
+    this.stopCount += 1;
     await this.runtime.interrupt();
   }
 
@@ -1970,6 +1978,8 @@ export class LiveSession {
       this.bgHold = null;
       this.openTurns = 0;
       this.textCandidate = null;
+      // 실행기가 끝났으니 대기 메시지를 이어 보낼 턴도 없다. 화면이 곧 보낸다고 하지 않게 붙들어 둔다.
+      if (!this.rewinding && !this.disposed) setQueueHeld(this.id, true);
       if (!this.rewinding) this.drainPending(st("notice.proto.sessionEnded")); // 정상완료/크래시 양쪽에서 보류 권한 정리(좀비 promise 방지)
       this.endedResolve();
     }
@@ -2053,7 +2063,7 @@ export class LiveSession {
    * 고른 사용자 말과 그 뒤의 대화를 숨긴다. restoreFiles면 그때 승인해 저장해 둔 파일도 되돌린다.
    * 실행기는 끝내고, 다음 말은 새 프로세스가 남겨 둔 글을 한 번 읽고 잇는다.
    */
-  async rewind(seq: number, restoreFiles = true): Promise<RewindOutcome> {
+  async rewind(seq: number, restoreFiles = true, planKey?: string): Promise<RewindOutcome> {
     if (this.disposed) throw new RewindError("missing");
     if (this.rewinding) throw new RewindError("busy");
     if (
@@ -2071,6 +2081,9 @@ export class LiveSession {
     try {
       const before = store.readEventsSince(this.id, 0);
       const target = rewindTarget(before, seq, this.hiddenRanges);
+      // 실행기를 끄기 전에 정한다. 확인창과 다르면 아무것도 바꾸지 않고 물러난다.
+      const plan = restoreFiles ? await snapshotPlanOf(this.id, this.cwd, seq, (at) => this.folderActiveSince?.(this, at) === true) : null;
+      if (restoreFiles && planKey !== undefined && planKey !== (plan?.key ?? "")) throw new RewindError("changed");
       if (!this.ended) {
         await this.runtime.dispose();
         await this.endedPromise;
@@ -2078,7 +2091,6 @@ export class LiveSession {
       const events = store.readEventsSince(this.id, 0);
       let until = target.until;
       for (const event of events) if (event.seq > until) until = event.seq;
-      const plan = restoreFiles ? await snapshotPlanOf(this.id, this.cwd, seq, (at) => this.folderActiveSince?.(this, at) === true) : null;
       const snapshot = plan && !plan.sharedCwd ? await restoreSnapshot(this.cwd, plan) : undefined;
       const files = rewindFiles(this.id, this.cwd, events, target.after, until, restoreFiles, (event) => this.codec.normalize(event), snapshot);
       this.hiddenRanges = [...this.hiddenRanges, { after: target.after, until }];

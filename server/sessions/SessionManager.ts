@@ -189,7 +189,9 @@ class SessionManager {
   /** 턴이 끝났거나 입력을 막던 일이 풀렸다. 정상으로 끝난 턴만 대기 메시지를 풀어 준다. */
   private readonly onIdle = (live: LiveSession, turnEnded: boolean) => {
     if (this.sessions.get(live.id) !== live) return;
-    if (turnEnded) setQueueHeld(live.id, this.queueStopped(live));
+    // 인계서를 쓴 턴은 사람이 이어 시킨 일이 아니다. 그전에 멈춰서 붙들린 말은 그대로 둔다.
+    const handingOff = !!live.handoffJob && live.handoffJob.state !== "copy_ready";
+    if (turnEnded) setQueueHeld(live.id, this.queueStopped(live) || (handingOff && isQueueHeld(live.id)));
     this.drainQueue(live.id);
   };
   /** 되돌리기가 진행 중인 세션. 실행기가 끝난 뒤에도 끝날 때까지 이 세션의 입력을 막는다. */
@@ -944,23 +946,23 @@ class SessionManager {
   }
 
   /** 고른 사용자 말부터 대화를 숨기고, restoreFiles면 저장해 둔 파일도 되돌린다. 진행 중이면 거절한다. */
-  async rewind(id: string, seq: number, restoreFiles = true): Promise<RewindOutcome> {
+  async rewind(id: string, seq: number, restoreFiles = true, planKey?: string): Promise<RewindOutcome> {
     if (!UUID_RE.test(id)) throw new RewindError("missing");
     if (this.terminals.has(id)) throw new RewindError("busy");
     // 먼저 검사해야 두 번째 요청의 finally가 첫 요청의 표시를 지우지 않는다.
     if (this.rewindsInFlight.has(id) || this.teardowns.has(id)) throw new RewindError("busy");
     this.rewindsInFlight.add(id);
     try {
-      return await this.rewindInner(id, seq, restoreFiles);
+      return await this.rewindInner(id, seq, restoreFiles, planKey);
     } finally {
       this.rewindsInFlight.delete(id);
     }
   }
 
-  private async rewindInner(id: string, seq: number, restoreFiles: boolean): Promise<RewindOutcome> {
+  private async rewindInner(id: string, seq: number, restoreFiles: boolean, planKey?: string): Promise<RewindOutcome> {
     const live = this.sessions.get(id);
     if (live && !live.isDisposed) {
-      const out = await live.rewind(seq, restoreFiles);
+      const out = await live.rewind(seq, restoreFiles, planKey);
       await forgetRewoundLetters(id, out);
       if (this.handoffMeta(id)?.handoffJob?.state === "asking") this.dropAskingHandoff(id); // 요청이나 질문 카드가 숨겨졌을 수 있다
       this.cancelAutoResume(id); // 예약을 만든 막힌 턴도 숨겨졌다
@@ -973,6 +975,7 @@ class SessionManager {
     const cwd = meta.cwd;
     rewindTarget(store.readEventsSince(id, 0), seq, parseHiddenRanges(meta.hiddenRanges)); // 되돌릴 수 없는 순번이면 파일을 건드리기 전에 던진다
     const plan = restoreFiles ? await snapshotPlanOf(id, cwd, seq, (at) => this.folderActiveSince({ id, cwd }, at)) : null;
+    if (restoreFiles && planKey !== undefined && planKey !== (plan?.key ?? "")) throw new RewindError("changed");
     const snapshot = plan && !plan.sharedCwd ? await restoreSnapshot(cwd, plan) : undefined;
     const latest = this.disk.get(id)?.meta ?? store.loadMeta(id); // 기다리는 사이 이름 등이 바뀌었을 수 있다
     if (!latest?.cwd) throw new RewindError("missing");
@@ -984,6 +987,11 @@ class SessionManager {
     if (this.handoffMeta(id)?.handoffJob?.state === "asking") this.dropAskingHandoff(id);
     this.cancelAutoResume(id);
     return result;
+  }
+
+  /** 이 폴더에서 지금 일하는 세션이 있는가. */
+  isFolderWorking(cwd: string): boolean {
+    return this.all().some((s) => (s.isTurnOpen || s.isTakingInput) && foldersOverlap(s.cwd, cwd));
   }
 
   /** 이 provider의 실행기나 터미널이 지금 떠 있는가. */
@@ -2149,7 +2157,9 @@ class SessionManager {
   private endHandoffJob(id: string, job: HandoffJob | undefined, extra?: { handoffTo?: string }) {
     this.writeHandoff(id, { handoffJob: job, ...extra });
     if (this.getAutoResume(id)?.action.type === "handoff") this.writeAutoResume(id, undefined);
-    this.drainQueue(id); // 넘기는 동안 붙들려 있던 대기 메시지
+    // 일은 새 세션으로 갔다. 이 세션이 같은 폴더에서 같은 일을 이어 가지 않게 대기 메시지는 사람이 보내라고 할 때까지 둔다.
+    if (extra?.handoffTo) setQueueHeld(id, true);
+    else this.drainQueue(id); // 넘기는 동안 붙들려 있던 대기 메시지
   }
 
   /** 글이 정해졌다. 복사만이면 결과로 남기고, 아니면 새 세션을 만들어 초안으로 넣는다. 만들지 못하면 글을 잃지 않게 결과로 남긴다. */

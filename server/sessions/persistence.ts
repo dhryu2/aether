@@ -155,6 +155,12 @@ export function* userMessageSeqsNewestFirst(id: string): Generator<number> {
   for (const row of eventRowsOfKindNewestFirst(id, "user_msg")) yield row.seq;
 }
 
+/** 저장된 사람 말을 최신부터 하나씩. */
+export function* userMessagesNewestFirst(id: string): Generator<AetherEvent> {
+  assertReadable(id);
+  for (const row of eventRowsOfKindNewestFirst(id, "user_msg")) yield storedRowEvent(row);
+}
+
 /** 사람 말(user_msg)이 한 번이라도 저장됐는가. */
 export function hasUserMessage(id: string): boolean {
   assertReadable(id);

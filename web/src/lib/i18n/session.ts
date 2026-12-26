@@ -207,6 +207,10 @@ export const session: Dict = {
     ko: '이 메시지 직전 상태로 되돌려요. 자동으로 승인된 수정과 명령이 바꾼 파일도 들어 있어요. `.gitignore` 대상 파일, 커밋, 데이터베이스, 외부에 보낸 요청은 되돌리지 않아요.',
     en: 'Restores the state just before this message, including auto-approved edits and files changed by commands. Files matched by `.gitignore`, commits, databases, and requests sent outside are not undone.',
   },
+  'session.rewind.branchChanged': {
+    ko: '이 메시지를 보낼 때는 {from} 브랜치였고 지금은 {to} 브랜치예요. 파일까지 되돌리면 {to} 브랜치에 그때 파일을 써요.',
+    en: 'This message was sent on branch {from}, but you are now on {to}. Rewinding files writes the old files onto {to}.',
+  },
   'session.rewind.sharedCwd': {
     ko: '같은 폴더에서 다른 세션도 작업해서, 다른 작업을 덮지 않도록 승인 기록이 있는 파일만 되돌려요.',
     en: 'Another session also worked in this folder, so only files with an approval record are restored to avoid overwriting its work.',

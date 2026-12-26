@@ -64,7 +64,8 @@ export async function listProjects(): Promise<ProjectListItem[]> {
     upsert(pin.path, pin.addedAt, true);
   }
 
-  const candidates = [...byKey.values()].slice(0, MAX_PROJECTS);
+  // 너무 많으면 고정한 폴더와 최근에 쓴 폴더부터 남긴다.
+  const candidates = [...byKey.values()].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.lastActivityAt - a.lastActivityAt).slice(0, MAX_PROJECTS);
 
   const items = await mapLimited(candidates, GIT_CONCURRENCY, async (cand): Promise<ProjectListItem> => {
     const notes = readProjectNotes(cand.path);

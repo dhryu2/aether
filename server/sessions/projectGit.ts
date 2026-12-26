@@ -23,7 +23,7 @@ const execFileP = promisify(execFile);
 type ProjectGitErrorKey =
   | "routes.files.pathInvalid"
   | `routes.project.${"messageEmpty" | "nothingStaged" | "protectedPath" | "discardFailed" | "gitFailed" | "bodyInvalid" | "commandBusy" | "notGit"}`
-  | `routes.project.${"branchInvalid" | "branchNotFound" | "branchExists" | "branchDirty" | "checkoutFailed" | "checkoutFilter" | "branchChanged"}`
+  | `routes.project.${"branchInvalid" | "branchNotFound" | "branchExists" | "branchDirty" | "checkoutFailed" | "checkoutFilter" | "branchChanged" | "folderWorking" | "detachedCommits"}`
   | `routes.project.${"pushNoBranch" | "pushNoRemote" | "pushNeedsUpstream" | "pushUnsafeConfig" | "pushRejected" | "pushBlockedRemote" | "pushFailed"}`
   | `routes.project.${"ghUnavailable" | "prPushFirst" | "prExists" | "prFailed" | "ciLogFailed"}`;
 
@@ -242,10 +242,18 @@ export async function validBranchName(run: Run, name: unknown): Promise<boolean>
 const currentBranch = async (run: Run) => (await run(["branch", "--show-current"])).trim();
 
 /** 지금 push하면 갈 곳. 이름이 같은 원격 브랜치만 이어진 것으로 본다(다른 이름의 브랜치에 실수로 올리지 않게). */
-async function pushTarget(run: Run, branch: string): Promise<ProjectBranchesResponse["push"]> {
+async function pushTarget(run: Run, branch: string): Promise<(NonNullable<ProjectBranchesResponse["push"]> & { triangular?: true }) | undefined> {
   const soft = (args: string[]) => run(args).then((v) => v.trim(), () => "");
   const remotes = (await soft(["remote"])).split("\n").filter(Boolean);
   const [own, merge] = await Promise.all([soft(["config", "--get", `branch.${branch}.remote`]), soft(["config", "--get", `branch.${branch}.merge`])]);
+  // git과 같은 순서로 고른다. 포크에 올리도록 따로 정한 저장소에서 원본에 올리지 않는다.
+  const chosen = (await soft(["config", "--get", `branch.${branch}.pushRemote`])) || (await soft(["config", "--get", "remote.pushDefault"]));
+  if (chosen && chosen !== own && remotes.includes(chosen)) {
+    const ahead = Number(await soft(["rev-list", "--count", "HEAD", "--not", `--remotes=${chosen}`]));
+    // 받아 오는 곳(upstream) 설정은 그대로 둔다. 원격에 없는 브랜치일 때만 만들지 확인받는다.
+    const known = (await soft(["rev-parse", "--verify", "-q", `refs/remotes/${chosen}/${branch}`])) !== "";
+    return { remote: chosen, branch, triangular: true, needsUpstream: !known, ahead: Number.isFinite(ahead) ? ahead : 0 };
+  }
   const remote = remotes.includes(own) ? own : remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : "";
   if (!remote) return undefined;
   const tracked = remote === own && merge === `refs/heads/${branch}` && (await soft(["rev-parse", "--verify", "-q", "@{u}"])) !== "";
@@ -291,6 +299,8 @@ export async function checkoutProjectBranch(cwd: string, opts: { branch: string;
   if (opts.create && exists) throw new ProjectGitError(409, "routes.project.branchExists");
   if (!opts.create && !exists) throw new ProjectGitError(409, "routes.project.branchNotFound");
   if ((await run(["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=dirty"])).length) throw new ProjectGitError(409, "routes.project.branchDirty");
+  // 브랜치 없이 만든 커밋은 떠나는 순간 어느 브랜치에서도 보이지 않는다.
+  if (!opts.create && !(await currentBranch(run)) && !(await run(["for-each-ref", "--count=1", "--contains", "HEAD", "refs/heads", "refs/remotes", "refs/tags"])).trim()) throw new ProjectGitError(409, "routes.project.detachedCommits");
   if (!opts.create && (await usesBlockedFilter(run, ["HEAD", `refs/heads/${opts.branch}`]))) throw new ProjectGitError(409, "routes.project.checkoutFilter");
   try {
     await run(["switch", "-q", "--no-guess", "--no-overwrite-ignore", "--no-recurse-submodules", ...(opts.create ? ["-c"] : []), opts.branch], { timeout: 60_000 });
@@ -314,7 +324,7 @@ export async function pushProjectBranch(cwd: string, opts: { setUpstream?: boole
   const ref = `refs/heads/${branch}`;
   try {
     // 참조를 직접 적어 저장소 설정의 push 규칙(`+`로 시작하는 강제 규칙 포함)을 쓰지 않는다.
-    await push(["push", "--quiet", "--no-signed", "--no-follow-tags", "--recurse-submodules=no", ...(target.needsUpstream ? ["--set-upstream"] : []), "--", target.remote, `${ref}:${ref}`]);
+    await push(["push", "--quiet", "--no-signed", "--no-follow-tags", "--recurse-submodules=no", ...(target.needsUpstream && !target.triangular ? ["--set-upstream"] : []), "--", target.remote, `${ref}:${ref}`]);
   } catch (error) {
     const text = String((error as { stderr?: unknown }).stderr ?? "");
     if (/transport '.*' not allowed/.test(text)) throw new ProjectGitError(409, "routes.project.pushBlockedRemote");

@@ -45,7 +45,7 @@ export type CheckpointNote = {
 };
 
 export class RewindError extends Error {
-  constructor(readonly code: "busy" | "missing" | "notfound") {
+  constructor(readonly code: "busy" | "missing" | "notfound" | "changed") {
     super(code);
     this.name = "RewindError";
   }
@@ -108,7 +108,8 @@ export function checkpointFromMutation(seq: number, mutation: MutationPreview | 
 function guardedTarget(base: string, filePath: string): { real: string; rel: string; isNew: boolean } | { skip: SkipReason } {
   const target = resolveFileUnderCwd(base, filePath);
   // 글자 그대로의 경로와 링크를 푼 경로가 다르면 어딘가에 링크가 끼어 있다. 링크 대상은 건드리지 않는다.
-  if (path.resolve(base, filePath) !== target.real) return { skip: "outside" };
+  //   맥은 한글 이름을 풀어쓴 꼴로 저장하기도 한다. git이 준 이름과 글자 조합만 다른 것은 링크가 아니다.
+  if (path.resolve(base, filePath).normalize("NFC") !== target.real.normalize("NFC")) return { skip: "outside" };
   if (isSecretPath(target.rel) || /(^|\/)\.git(\/|$)/i.test(target.rel.replace(/\\/g, "/"))) return { skip: "secret" };
   if (isSensitiveRealSync(target.real, sensitiveIdsSync())) return { skip: "secret" };
   return target;
@@ -397,12 +398,12 @@ export function previewRewind(
   for (const event of events) if (event.seq > until) until = event.seq;
   if (snapshot && !snapshot.sharedCwd) {
     const unbacked = meta.cwd ? findUnbacked(events, [], target.after, until, meta.cwd, normalize, snapshot.covers).unbacked : [];
-    return { restore: snapshot.restore.map((note) => note.path), skipped: snapshot.skipped, unbacked, snapshot: true, ...(snapshot.removes.length ? { removes: snapshot.removes } : {}) };
+    return { restore: snapshot.restore.map((note) => note.path), skipped: snapshot.skipped, unbacked, snapshot: true, planKey: snapshot.key, ...(snapshot.removes.length ? { removes: snapshot.removes } : {}), ...(snapshot.branchChanged ? { branchChanged: snapshot.branchChanged } : {}) };
   }
   const notes = loadCheckpoints(meta.id);
   const plan = planRewind(notes, target.after, until);
   const unbacked = meta.cwd ? findUnbacked(events, notes, target.after, until, meta.cwd, normalize).unbacked : [];
-  return { restore: plan.restore.map((note) => note.path), skipped: plan.skipped, unbacked, ...(snapshot?.sharedCwd ? { sharedCwd: true as const } : {}) };
+  return { restore: plan.restore.map((note) => note.path), skipped: plan.skipped, unbacked, planKey: "", ...(snapshot?.sharedCwd ? { sharedCwd: true as const } : {}) };
 }
 
 /** 잠든 세션. 실행기를 깨우지 않고 기록과 파일만 되돌린다. */

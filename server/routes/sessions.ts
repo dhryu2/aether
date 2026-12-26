@@ -364,7 +364,7 @@ sessionsRouter.get("/:id/hidden-events", (req: Request, res: Response) => {
     const { events, truncated } = readHiddenEvents(id, after, until, 1000);
     res.json({ events: events.map((ev) => toWireEvent(ev, codec)), truncated });
   } catch (err) {
-    void reportResponseError(res, err, { component: "routes", operation: "session.hiddenEvents.read", session_id: id });
+    void reportResponseError(res, err, { component: "routes", operation: "session.hidden_events.read", session_id: id });
     res.status(500).json({ error: st("routes.sessions.eventsReadFailed") });
   }
 });
@@ -747,18 +747,19 @@ sessionsRouter.post("/:id/rewind", async (req: Request, res: Response) => {
   const seq = Number(req.body?.seq);
   if (!Number.isInteger(seq) || seq <= 0) return res.status(400).json({ error: st("routes.sessions.rewindBadSeq") });
   try {
-    const result = await sessionManager.rewind(id, seq, req.body?.restoreFiles === true);
+    const planKey = typeof req.body?.planKey === "string" ? (req.body.planKey as string) : undefined; // 옛 화면은 보내지 않는다
+    const result = await sessionManager.rewind(id, seq, req.body?.restoreFiles === true, planKey);
     // 되돌리기는 이미 끝났다. 요약 세기가 실패해도 성공으로 답하고 이 칸만 뺀다(화면이 범위 하나를 대신 붙인다).
     let hiddenRanges: ReturnType<typeof summarizeHiddenRanges> | undefined;
     try {
       hiddenRanges = summarizeHiddenRanges(id, sessionManager.hiddenRangesOf(id));
     } catch (error) {
-      void reportError(error, { component: "routes", operation: "session.hiddenRanges.summary", session_id: id });
+      void reportError(error, { component: "routes", operation: "session.hidden_ranges.summary", session_id: id });
     }
     res.json({ ...result, hiddenRanges });
   } catch (err) {
     if (err instanceof RewindError) {
-      const status = err.code === "busy" ? 409 : err.code === "missing" ? 404 : 400;
+      const status = err.code === "busy" || err.code === "changed" ? 409 : err.code === "missing" ? 404 : 400;
       return res.status(status).json({ error: st(`routes.sessions.rewind.${err.code}`) });
     }
     void reportResponseError(res, err, { component: "routes", operation: "session.rewind.run", session_id: req.params.id as string }); console.error("[aether] 대화 되돌리기 실패:", err);

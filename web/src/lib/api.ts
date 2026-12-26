@@ -452,13 +452,13 @@ export const api = {
 
   rewindPreview: (id: string, seq: number) =>
     // 옛 서버 응답에는 unbacked 같은 칸이 없을 수 있다.
-    req<Omit<RewindPreviewResponse, 'unbacked'> & { unbacked?: string[] }>(`/api/sessions/${id}/rewind-preview?seq=${seq}`),
+    req<Omit<RewindPreviewResponse, 'unbacked' | 'planKey'> & { unbacked?: string[]; planKey?: string }>(`/api/sessions/${id}/rewind-preview?seq=${seq}`),
 
-  rewind: (id: string, seq: number, restoreFiles = false) =>
+  rewind: (id: string, seq: number, restoreFiles = false, planKey?: string) =>
     req<{ restored: string[]; skipped: { path: string; reason: string }[]; after: number; until: number; idleSeq?: number; hiddenRanges?: HiddenRangeSummary[]; sharedCwd?: true }>(
       `/api/sessions/${id}/rewind`,
       // 파일이 많으면 하나씩 되돌리느라 오래 걸린다. 먼저 끊으면 서버는 되돌렸는데 화면은 실패로 보인다.
-      { method: 'POST', timeoutMs: restoreFiles ? REQUEST_TIMEOUT_MAX_MS : undefined, body: JSON.stringify({ seq, restoreFiles }) },
+      { method: 'POST', timeoutMs: restoreFiles ? REQUEST_TIMEOUT_MAX_MS : undefined, body: JSON.stringify({ seq, restoreFiles, planKey }) },
     ),
 
   // 삭제는 항상 완전 삭제다. 검색 글자까지 지운다.

@@ -28,6 +28,10 @@ export type RewindPreviewResponse = {
   snapshot?: true;
   /** 그 뒤에 새로 생겨서 되돌리면 지워지는 파일. */
   removes?: string[];
+  /** 이 계획의 지문. 되돌리기 요청에 그대로 보내면, 그 사이 파일이 바뀌었을 때 서버가 거절한다. */
+  planKey: string;
+  /** 스냅샷을 찍은 뒤로 브랜치가 바뀌었다. */
+  branchChanged?: { from: string; to: string };
   /** 스냅샷은 있지만 같은 폴더에서 다른 세션도 작업해, 승인 기록만으로 되돌린다. */
   sharedCwd?: true;
 };

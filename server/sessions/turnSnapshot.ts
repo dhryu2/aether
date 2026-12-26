@@ -41,6 +41,8 @@ type Manifest = {
   prefix: string;
   /** 첫 커밋 전이면 null. */
   head: string | null;
+  /** 찍을 때의 브랜치. 브랜치가 아니면 "HEAD". 옛 기록에는 없다. */
+  branch?: string;
   /** 찍을 때 같은 폴더에서 다른 세션이 일하고 있었다. */
   shared?: true;
   /** 커밋과 다른 파일(작업 폴더 기준 상대 경로). */
@@ -55,6 +57,10 @@ type SnapshotNote = CheckpointNote & { read?: () => Promise<Buffer>; /** 계획�
 export type SnapshotPlan = {
   /** 되돌리지 않는 이유. 있으면 나머지 칸은 비어 있다. */
   sharedCwd?: true;
+  /** 계획의 지문. 확인창에 보여 준 계획과 실행할 계획이 같은지 견준다. 되돌리지 않으면 빈 글자. */
+  key: string;
+  /** 찍은 뒤로 브랜치가 바뀌었다. */
+  branchChanged?: { from: string; to: string };
   restore: SnapshotNote[];
   removes: string[];
   skipped: { path: string; reason: SkipReason }[];
@@ -96,6 +102,8 @@ export function canSnapshot(cwd: string): boolean {
     return false;
   }
 }
+
+const branchOf = async (run: Run) => (await run(["branch", "--show-current"], { timeout: GIT_TIMEOUT_MS })).trim() || "HEAD";
 
 const list = (out: string) => out.split("\0").filter(Boolean);
 
@@ -149,7 +157,7 @@ export async function takeSnapshot(id: string, cwd: string, opts: { shared?: boo
     throw e;
   });
   const prefix = (await run(["rev-parse", "--show-prefix"], { timeout: GIT_TIMEOUT_MS })).replace(/\r?\n$/, "");
-  const [changed, ignored] = await Promise.all([changedPaths(run, head), ignoredPaths(run)]);
+  const [changed, ignored, branch] = await Promise.all([changedPaths(run, head), ignoredPaths(run), branchOf(run)]);
   if (changed.size > MAX_CHANGED_FILES) return null;
   // 세션 폴더가 지워졌으면 여기서 실패한다. 위 폴더까지 만들면 지운 세션이 되살아난다.
   for (const dir of [dirOf(id), path.join(dirOf(id), "blobs")]) {
@@ -190,7 +198,7 @@ export async function takeSnapshot(id: string, cwd: string, opts: { shared?: boo
       skip("unknown");
     }
   }
-  return { manifest: { v: 1, at, prefix, head, ...(opts.shared ? { shared: true as const } : {}), files, ignored } };
+  return { manifest: { v: 1, at, prefix, head, branch, ...(opts.shared ? { shared: true as const } : {}), files, ignored } };
 }
 
 /** 찍어 둔 상태를 사용자 말의 순번에 붙인다. 최근 30개만 남기고, 아무 데서도 쓰지 않는 내용을 지운다. */
@@ -254,12 +262,13 @@ const ignoredBy = (ignored: ReadonlySet<string>, rel: string) => ignored.has(rel
 export async function planSnapshot(id: string, cwd: string, seq: number, sharedSince: (at: number) => boolean): Promise<SnapshotPlan | null> {
   const m = readManifest(id, seq);
   if (!m || !canSnapshot(cwd)) return null;
-  const none = { restore: [], removes: [], skipped: [], covers: () => false };
+  const none = { key: "", restore: [], removes: [], skipped: [], covers: () => false };
   if (m.shared || sharedSince(m.at)) return { sharedCwd: true, ...none };
   const base = fs.realpathSync.native(cwd);
   const run = await guardedGitRunner(base);
   const tree = await headTree(run, m);
   const now = await changedPaths(run, m.head);
+  const branch = await branchOf(run);
   const visible = new Set(list(await run(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])));
   const bytes = await guardedGitBytes(base);
   const writes: SnapshotNote[] = [];
@@ -297,8 +306,10 @@ export async function planSnapshot(id: string, cwd: string, seq: number, sharedS
       // 파일 자리에 폴더가 들어섰으면 그 안의 새 파일을 먼저 지운 뒤 쓴다. 링크와 다른 저장소는 건드리지 않는다.
       if (!s?.isDirectory() || !had || (committed && !committed.mode.startsWith("100"))) { skipped.push({ path: rel, reason: "outside" }); continue; }
     }
+    if (was && "hash" in was && s && sigOf(s) === was.sig) continue;
+    // 그 뒤로 무시 대상이 된 파일에는 커밋된 적 없는 값이 들어 있을 수 있다.
+    if (s?.isFile() && !visible.has(rel)) { skipped.push({ path: rel, reason: "unknown" }); continue; }
     if (was && "hash" in was) {
-      if (s && sigOf(s) === was.sig) continue;
       const same = s?.isFile() && (Number(s.mode) & 0o777) === was.mode && createHash("sha256").update(await fs.promises.readFile(path.join(base, rel))).digest("hex") === was.hash;
       if (!same) writes.push(note(rel, { mode: was.mode, read: () => fs.promises.readFile(blobOf(id, was.hash)) }));
       continue;
@@ -332,7 +343,10 @@ export async function planSnapshot(id: string, cwd: string, seq: number, sharedS
     n.seen = s && sigOf(s);
   }
   const planned = new Set([...writes, ...deletes].map((n) => n.path));
+  const branchChanged = m.branch !== undefined && m.branch !== branch ? { from: m.branch, to: branch } : undefined;
   return {
+    key: createHash("sha256").update(JSON.stringify([branchChanged ?? null, [...deletes, ...writes].map((n) => [n.path, n.isCreate, n.seen ?? null])])).digest("hex"),
+    ...(branchChanged ? { branchChanged } : {}),
     // 지우기가 먼저다. 파일이 폴더로 바뀌었던 자리를 비워야 원래 파일을 쓸 수 있다.
     restore: [...deletes, ...writes],
     removes: deletes.map((n) => n.path),

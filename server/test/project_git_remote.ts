@@ -126,6 +126,30 @@ try {
     eq("막힌 필터를 쓰는 브랜치는 전환하지 않는다", await keyOf(g.checkoutProjectBranch(second, { branch: "main" })), "routes.project.checkoutFilter");
   }
 
+  {
+    git(repo, "-c", "core.hooksPath=/dev/null", "switch", "-q", "--detach");
+    fs.writeFileSync(path.join(repo, "work.txt"), "w\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "detached work");
+    const lone = git(repo, "rev-parse", "HEAD");
+    eq("어느 브랜치에도 없는 커밋을 두고 떠나지 않는다", [await keyOf(g.checkoutProjectBranch(repo, { branch: "main" })), git(repo, "rev-parse", "HEAD")], ["routes.project.detachedCommits", lone]);
+    await g.checkoutProjectBranch(repo, { branch: "rescue", create: true });
+    eq("새 브랜치를 만들면 옮겨 갈 수 있다", await keyOf(g.checkoutProjectBranch(repo, { branch: "feature/x" })), "ok");
+    git(repo, "-c", "core.hooksPath=/dev/null", "switch", "-q", "--detach");
+    eq("브랜치에 있는 커밋이면 그냥 전환한다", await keyOf(g.checkoutProjectBranch(repo, { branch: "feature/x" })), "ok");
+    git(repo, "branch", "-qD", "rescue");
+
+    const { sessionManager } = await import("../sessions/SessionManager");
+    const mock = await import("./support/mockProvider");
+    (await import("../providers/registry")).__registerProviderForTest(mock.mockEntry);
+    const live = sessionManager.create({ cwd: repo, provider: mock.MOCK_PROVIDER });
+    mock.mockState.manualReply = true;
+    await live.push("일해 줘");
+    eq("AI가 일하는 폴더의 브랜치는 바꾸지 않는다", [(await call("POST", "git/checkout", { branch: "main" })).status, git(repo, "branch", "--show-current")], [409, "feature/x"]);
+    mock.mockState.manualReply = false;
+    sessionManager.delete(live.id);
+  }
+
   console.log("\n=== push ===");
   eq("처음 올리는 브랜치와 커밋 수", (await call("GET", "git/branches")).json.push, { remote: "origin", branch: "feature/x", needsUpstream: true, ahead: 2 });
   eq("처음 올리기는 명시해야 한다", await keyOf(g.pushProjectBranch(repo)), "routes.project.pushNeedsUpstream");
@@ -149,6 +173,20 @@ try {
   git(repo, "switch", "-q", "-c", "topic", "--track", "origin/main");
   eq("이름이 다른 업스트림은 처음 올리는 것으로 본다", (await g.listProjectBranches(repo)).push?.needsUpstream, true);
   git(repo, "switch", "-q", "feature/x");
+
+  {
+    const fork = path.join(TMP, "fork.git");
+    git(TMP, "init", "-q", "--bare", fork);
+    git(repo, "remote", "add", "fork", fork);
+    git(repo, "config", "remote.pushDefault", "fork");
+    eq("따로 정한 push 원격을 고른다", (await g.listProjectBranches(repo)).push?.remote, "fork");
+    eq("새 원격 브랜치는 확인받는다", await keyOf(g.pushProjectBranch(repo)), "routes.project.pushNeedsUpstream");
+    await g.pushProjectBranch(repo, { setUpstream: true });
+    eq("그 원격에 올리고 받아 오는 곳은 그대로 둔다", [git(fork, "rev-parse", "refs/heads/feature/x"), git(repo, "config", "branch.feature/x.remote")], [git(repo, "rev-parse", "HEAD"), "origin"]);
+    eq("올린 뒤에는 다시 묻지 않는다", (await g.listProjectBranches(repo)).push?.needsUpstream, false);
+    git(repo, "config", "--unset", "remote.pushDefault");
+    git(repo, "remote", "remove", "fork");
+  }
 
   fs.writeFileSync(path.join(repo, "b.txt"), "b\n");
   git(repo, "add", "-A");

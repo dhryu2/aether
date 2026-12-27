@@ -3,12 +3,15 @@
 import { useMemo, useState, createElement } from 'react'
 import type { UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { byteLength, formatBytes, kindLabel, lineCount, textIconKind } from '../../lib/attachments'
+import { base64ByteLength, imageFormatLabel } from '../../lib/attachmentViewer'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { onCopyMenu } from '../contextMenuFor'
 import { C, R } from '../../design/tokens'
 import { ImageOff, FileText, FileSpreadsheet, FileJson, FileCode } from 'lucide-react'
 import { TextAttachmentViewer } from './TextAttachmentViewer'
+import { ImageLightbox, type LightboxItem } from './ImageLightbox'
+import { PdfAttachmentViewer } from './PdfAttachmentViewer'
 
 // 디스크 stub 이미지 판정 — 영속본은 base64 대신 "[Aether: … 비영속]" 마커로 치환됨(라이브만 full).
 const isStubImage = (data: string) => data.startsWith('[Aether')
@@ -61,53 +64,55 @@ function AttachChip({ dashed, borderColor, fontSize, color, title, fill, onConte
 
 const IMG_STYLE = { maxHeight: 240, maxWidth: '100%', borderRadius: R.field, outline: '1px solid var(--img-edge)', outlineOffset: -1, objectFit: 'contain', display: 'block' } as const
 
-// 서버에 저장된 첨부 이미지. 쿠키 인증이라 주소만으로 뜨고, 실패하면 자리표시 칩을 보인다.
-function StoredImage({ sessionId, refName }: { sessionId: string; refName: string }) {
+// 누르면 크게 보는 썸네일. img는 그대로라 우클릭 브라우저 메뉴(이미지 저장)가 남는다.
+function ImageThumb({ src, onOpen, onError }: { src: string; onOpen: () => void; onError: () => void }) {
   const t = useT()
-  const url = api.attachmentUrl(sessionId, refName)
-  const [failed, setFailed] = useState(false)
-  if (failed) {
-    return (
-      <AttachChip dashed borderColor={C.label4} fontSize={11.5} color={C.label3} title={t('stream.attachment.imageEphemeral')}>
-        <ImageOff size={13} /> {t('stream.attachment.imageLabel')}
-      </AttachChip>
-    )
-  }
-  return <img src={url} loading="lazy" onError={() => setFailed(true)} alt={t('stream.attachment.imageAlt')} style={IMG_STYLE} />
+  return (
+    <button type="button" className="press attach-thumb" onClick={onOpen} aria-label={t('stream.attachment.zoomImage')}>
+      <img src={src} loading="lazy" onError={onError} alt={t('stream.attachment.imageAlt')} style={IMG_STYLE} />
+    </button>
+  )
 }
 
 // 첨부 이미지 썸네일 묶음 — 새 기록은 서버에 저장된 이미지를 주소로, 옛 기록은 base64 렌더(디스크 replay stub은 비영속 플레이스홀더).
+//   저장본은 쿠키 인증이라 주소만으로 뜨고, 못 읽으면 자리표시 칩이 된다. 자리표시는 크게 보기에서 빠진다.
 export function Attachments({ sessionId, images }: { sessionId: string; images: UserImage[] }) {
   const t = useT()
+  const [failed, setFailed] = useState<ReadonlySet<number>>(new Set())
+  const [open, setOpen] = useState<number | null>(null)
+  const items: (LightboxItem | null)[] = images.map((im, i) => {
+    if (failed.has(i)) return null
+    const format = imageFormatLabel(im.media_type)
+    if ('ref' in im) return { url: api.attachmentUrl(sessionId, im.ref), format }
+    if (isStubImage(im.data)) return null
+    return { url: `data:${im.media_type};base64,${im.data}`, format, size: base64ByteLength(im.data) }
+  })
+  const viewable = items.filter((it) => it !== null)
   return (
     <AttachRow>
-      {images.map((im, i) =>
-        'ref' in im ? (
-          <StoredImage key={i} sessionId={sessionId} refName={im.ref} />
-        ) : isStubImage(im.data) ? (
+      {items.map((it, i) =>
+        it ? (
+          <ImageThumb key={i} src={it.url} onOpen={() => setOpen(viewable.indexOf(it))} onError={() => setFailed((f) => new Set(f).add(i))} />
+        ) : (
           <AttachChip key={i} dashed borderColor={C.label4} fontSize={11.5} color={C.label3} title={t('stream.attachment.imageEphemeral')}>
             <ImageOff size={13} /> {t('stream.attachment.imageLabel')}
           </AttachChip>
-        ) : (
-          <img
-            key={i}
-            src={`data:${im.media_type};base64,${im.data}`}
-            alt={t('stream.attachment.imageAlt')}
-            style={IMG_STYLE}
-          />
         ),
       )}
+      {open !== null && viewable[open] && <ImageLightbox items={viewable} index={open} onIndexChange={setOpen} onClose={() => setOpen(null)} />}
     </AttachRow>
   )
 }
 
-// 첨부 문서(PDF) 칩 — 라이브는 파일명, 디스크 replay(stub)는 비영속 표시.
+// 첨부 문서(PDF) 칩 — 라이브는 파일명, 디스크 replay(stub)는 비영속 표시. 누르면 상세 팝업.
 export function DocChips({ documents }: { documents: UserDoc[] }) {
   const t = useT()
+  const [open, setOpen] = useState<UserDoc | null>(null)
+  const stubOf = (d: UserDoc) => 'data' in d && isStubImage(d.data)
   return (
     <AttachRow>
       {documents.map((d, i) => {
-        const stub = 'data' in d && isStubImage(d.data)
+        const stub = stubOf(d)
         return (
           <AttachChip
             key={i}
@@ -117,6 +122,7 @@ export function DocChips({ documents }: { documents: UserDoc[] }) {
             fontSize={12}
             color={C.label2}
             title={stub ? t('stream.attachment.docEphemeral') : d.name}
+            onClick={() => setOpen(d)}
             onContextMenu={onCopyMenu(d.name, t('menu.copyFileName'))}
           >
             <FileText size={14} style={{ color: C.del, flexShrink: 0 }} />
@@ -125,6 +131,9 @@ export function DocChips({ documents }: { documents: UserDoc[] }) {
           </AttachChip>
         )
       })}
+      {open && (
+        <PdfAttachmentViewer name={open.name} data={'data' in open && !stubOf(open) ? open.data : undefined} stub={stubOf(open)} onClose={() => setOpen(null)} />
+      )}
     </AttachRow>
   )
 }

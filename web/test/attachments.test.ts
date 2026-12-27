@@ -3,6 +3,7 @@
  *   실행: npx tsx web/test/attachments.test.ts
  */
 import { ACCEPT_ALL, MAX_HEIC_BYTES, MAX_IMAGE_BYTES, MAX_TEXT_BYTES, PASTE_TO_ATTACH_CHARS, byteLength, classify, extOf, fitWithin, formatBytes, highlightLanguage, kindLabel, lineCount, parseFiles, pastedName, pasteDecision, textIconKind } from '../src/lib/attachments'
+import { base64ByteLength, clampPanOffset, imageFormatLabel, indexAfterRemove, nextZoomScale, stepGalleryIndex } from '../src/lib/attachmentViewer'
 
 let pass = 0
 let fail = 0
@@ -60,6 +61,23 @@ check(wide?.width === 2576 && wide.height === 1932, '가로로 긴 이미지는 
 check(fitWithin(2576, 100, 2576) === null, '긴 변이 한도 이하면 줄이지 않는다')
 const tall = fitWithin(100, 5000, 2576)
 check(tall?.height === 2576 && tall.width === 52, '세로로 긴 이미지는 세로를 2576으로 줄인다')
+
+const b64 = (n: number) => Buffer.alloc(n).toString('base64')
+check([0, 1, 2, 3, 4, 1000].every((n) => base64ByteLength(b64(n)) === n), 'base64 원본 바이트 수(패딩 0·1·2개)')
+check(base64ByteLength('[Aether: 이미지 비영속]') === 0, 'stub의 크기는 0')
+check(imageFormatLabel('image/jpeg') === 'JPEG' && imageFormatLabel('image/png') === 'PNG' && imageFormatLabel('image/webp') === 'WEBP' && imageFormatLabel('image/gif') === 'GIF' && imageFormatLabel('image/svg+xml') === 'SVG', '이미지 형식 라벨')
+check(stepGalleryIndex(0, -1, 3) === 0 && stepGalleryIndex(0, 1, 3) === 1 && stepGalleryIndex(2, 1, 3) === 2, '이전·다음은 끝에서 멈춘다')
+check(indexAfterRemove(0, 0, 1) === null, '마지막 하나를 지우면 null')
+check(indexAfterRemove(1, 1, 3) === 1 && indexAfterRemove(2, 2, 3) === 1, '보던 것을 지우면 다음, 끝이면 앞')
+check(indexAfterRemove(2, 0, 3) === 1 && indexAfterRemove(0, 2, 3) === 0, '앞을 지우면 당기고 뒤를 지우면 그대로')
+check(nextZoomScale(1, 'in') === 1.5 && nextZoomScale(4, 'in') === 4 && nextZoomScale(1, 'out') === 1, '줌 단계의 끝')
+check(nextZoomScale(2.5, 'in') === 3 && nextZoomScale(2.5, 'out') === 2, '중간 배율에서는 이웃 단계')
+const img = { width: 400, height: 100 }
+const view = { width: 400, height: 800 }
+const still = clampPanOffset({ x: 50, y: 50 }, 1, img, view)
+check(still.x === 0 && still.y === 0, '1배에서는 움직이지 않는다')
+const zoomed = clampPanOffset({ x: 999, y: -999 }, 2, img, view)
+check(zoomed.x === 200 && zoomed.y === 0, '넘치는 만큼만 움직인다(화면보다 작은 축은 고정)')
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} attachments: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

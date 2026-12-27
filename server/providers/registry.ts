@@ -185,6 +185,11 @@ export function listProviders(): ProviderEntry[] {
   return Object.values(PROVIDERS).filter((e): e is ProviderEntry => !!e);
 }
 
+/** 모든 provider의 로그인 상태 캐시를 비운다. 서버 터미널 종료·재확인 때 옛 값이 남지 않게 한다. */
+export function invalidateAllProviderAuth(): void {
+  for (const entry of listProviders()) entry.services.auth?.invalidate?.();
+}
+
 /** 지금 쓸 수 있는 provider(등록 순). 전부에 가용성을 동시에 물어, 쓸 수 있는 것만 남긴다. */
 export async function availableProviders(): Promise<ProviderEntry[]> {
   const all = listProviders();

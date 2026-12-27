@@ -14,6 +14,7 @@ import type { GetAccountResponse } from "../../codex/protocol/v2/GetAccountRespo
 const STATUS_CACHE_MS = 60_000;
 
 let statusCache: { at: number; data: AuthStatus } | null = null;
+let statusGen = 0;
 
 /** app-server가 준 계정 정보를 화면이 아는 모양으로 옮긴다. */
 function toAuthStatus(account: Account | null): AuthStatus {
@@ -26,6 +27,7 @@ function toAuthStatus(account: Account | null): AuthStatus {
 export const codexAuth: ProviderAuth = {
   async status(): Promise<AuthStatus> {
     if (statusCache && Date.now() - statusCache.at < STATUS_CACHE_MS) return statusCache.data;
+    const gen = statusGen;
     let data: AuthStatus = { loggedIn: false };
     try {
       const res = await controlRequest<GetAccountResponse>("account/read", { refreshToken: false });
@@ -34,8 +36,13 @@ export const codexAuth: ProviderAuth = {
       // 판정 불가는 미로그인으로 답한다(Claude와 같은 규율).
       void reportError(e, { component: "providers", operation: "provider.codex.auth_status" }); console.error("[aether] codex 인증 상태 조회 실패:", String((e as Error)?.message ?? e));
     }
-    statusCache = { at: Date.now(), data };
+    if (gen === statusGen) statusCache = { at: Date.now(), data };
     return data;
+  },
+
+  invalidate(): void {
+    statusGen++;
+    statusCache = null;
   },
 
   dispose(): void {
@@ -45,5 +52,5 @@ export const codexAuth: ProviderAuth = {
 
 /** 테스트 전용 — 모듈에 남는 상태 캐시를 지운다. */
 export function __resetCodexAuthForTest(): void {
-  statusCache = null;
+  codexAuth.invalidate?.();
 }

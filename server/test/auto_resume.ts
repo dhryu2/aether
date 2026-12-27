@@ -452,6 +452,61 @@ console.log("\n=== 되돌리면 예약이 사라진다 ===");
   }
 }
 
+console.log("\n=== 자동 재개 전송 뒤 일반 실패·로그인 만료 ===");
+{
+  // 1) 일반 실패: 예약 즉시 해제 + 터미널 전환 가능
+  const live = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
+  try {
+    live.push("LIMIT:");
+    check(await waitUntil(() => planOf(live.id)?.at !== undefined), "일반 실패 시험: 예약 생성");
+    mock.mockState.manualReply = true;
+    await sessionManager.fireAutoResume(live.id);
+    await waitUntil(() => userMsgs(live.id).some((m) => m.sentBy === "aether"));
+    mock.lastMockRuntime!.emitRaw({ t: "done", failed: true });
+    check(await waitUntil(() => planOf(live.id) === undefined && !metaOf(live.id).autoResume), "일반 실패 시 예약이 즉시 해제된다", metaOf(live.id).autoResume);
+    eq("일반 실패 후 터미널 차단이 풀린다", sessionManager.terminalBlockReason(live.id), undefined);
+  } finally {
+    mock.mockState.manualReply = false;
+    sessionManager.delete(live.id);
+  }
+
+  // 2) 로그인 만료(auth_expired): 예약 즉시 해제 + 터미널 전환 가능
+  const liveAuth = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
+  try {
+    liveAuth.push("LIMIT:");
+    check(await waitUntil(() => planOf(liveAuth.id)?.at !== undefined), "로그인 만료 시험: 예약 생성");
+    mock.mockState.manualReply = true;
+    await sessionManager.fireAutoResume(liveAuth.id);
+    await waitUntil(() => userMsgs(liveAuth.id).some((m) => m.sentBy === "aether"));
+    // 로그인 만료(auth_expired 알림 발생 경로)
+    mock.lastMockRuntime!.emitRaw({ t: "say", text: mock.MOCK_AUTH_EXPIRED });
+    mock.lastMockRuntime!.emitRaw({ t: "done", failed: true });
+    check(await waitUntil(() => planOf(liveAuth.id) === undefined && !metaOf(liveAuth.id).autoResume), "로그인 만료 시 예약이 즉시 해제된다", metaOf(liveAuth.id).autoResume);
+    eq("로그인 만료 후 터미널 차단이 풀린다", sessionManager.terminalBlockReason(liveAuth.id), undefined);
+  } finally {
+    mock.mockState.manualReply = false;
+    sessionManager.delete(liveAuth.id);
+  }
+
+  // 3) 실패 먼저 → 직후 한도 막힘 알림: 시도 횟수를 잃지 않고 새 예약으로 이어 받는다
+  const liveLate = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
+  try {
+    liveLate.push("LIMIT:");
+    check(await waitUntil(() => planOf(liveLate.id)?.at !== undefined), "늦은 한도 시험: 예약 생성");
+    mock.mockState.manualReply = true;
+    await sessionManager.fireAutoResume(liveLate.id);
+    await waitUntil(() => userMsgs(liveLate.id).some((m) => m.sentBy === "aether"));
+    mock.lastMockRuntime!.emitRaw({ t: "done", failed: true });
+    await sleep(30);
+    mock.lastMockRuntime!.emitRaw({ t: "limit" });
+    check(await waitUntil(() => planOf(liveLate.id)?.at !== undefined), "실패 뒤 한도 알림이 오면 다시 예약된다");
+    eq("시도 횟수가 1로 유지된다", metaOf(liveLate.id).autoResume?.attempts, 1);
+  } finally {
+    mock.mockState.manualReply = false;
+    sessionManager.delete(liveLate.id);
+  }
+}
+
 console.log("\n=== HTTP ===");
 {
   const put = (url: string, body: unknown) => fetch(`${base}${url}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });

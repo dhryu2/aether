@@ -12,6 +12,7 @@ const base = getState()
 check(!overlayOpen(base), '아무 창도 없으면 닫힘')
 const cases: Record<string, object> = {
   fileViewer: { fileViewer: { sessionId: 's1' } },
+  serverTerminal: { serverTerminal: {} },
   dialog: { dialog: {} },
   handoffSheet: { handoffSheet: {} },
   renameTarget: { renameTarget: {} },

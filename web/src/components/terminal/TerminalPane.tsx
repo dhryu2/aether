@@ -14,6 +14,7 @@ import { openSse, type SseHandle } from '../../lib/sseTransport'
 import { applyCtrl, specialKeyBytes, type SpecialKey } from '../../lib/terminalKeys'
 import { buildTerminalTheme } from '../../lib/terminalTheme'
 import { startTerminalMeasure } from '../../lib/terminalMeasure'
+import { safeHttpUrl } from '../../lib/updateNotice'
 import { getEffectiveTheme, useEffectiveTheme } from '../../lib/theme'
 import { useStore } from '../../lib/store'
 import { useT } from '../../lib/i18n'
@@ -26,7 +27,39 @@ const CLAIM_WINDOW_MS = 500
 
 const readVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name)
 
-export default function TerminalPane({ sessionId }: { sessionId: string }) {
+const URL_RE = /https?:\/\/[^\s<>"'`\u0000-\u001f]+/g
+
+function trimUrlTail(raw: string): string {
+  let out = raw
+  while (out.length > 0 && /[.,;:!?)]$/.test(out)) {
+    if (out.endsWith(')') && (out.match(/\(/g)?.length ?? 0) >= (out.match(/\)/g)?.length ?? 0)) break
+    out = out.slice(0, -1)
+  }
+  return out
+}
+
+export type TerminalPaneProps = {
+  /** 세션 터미널 뷰일 때 세션 ID. basePath를 직접 넘기면 생략한다. */
+  sessionId?: string
+  /** 서버 터미널처럼 세션 밖 경로를 쓸 때의 기본 경로(예: `/api/server-terminal`). */
+  basePath?: string
+  /** 이미 시작 요청에 쓴 clientId가 있으면 그대로 이어 쓴다. */
+  clientId?: string
+  /** 미참여 기기가 다시 참여할 때 호출한다. 없으면 세션 터미널 시작을 부른다. */
+  onJoin?: (clientId: string, cols: number, rows: number) => Promise<unknown>
+  /** 터미널 프로세스가 끝났을 때 호출한다. */
+  onExit?: () => void
+  /** 모달 안에 꽉 차게 넣을 때 바깥 여백과 테두리를 뺀다. */
+  flush?: boolean
+}
+
+export default function TerminalPane({ sessionId, basePath, clientId: fixedClientId, onJoin, onExit, flush }: TerminalPaneProps) {
+  const endpoint = basePath ?? `/api/sessions/${sessionId ?? ''}/terminal`
+  const hintId = sessionId ? `terminal-hint-${sessionId}` : 'terminal-hint-server'
+  const onJoinRef = useRef(onJoin)
+  onJoinRef.current = onJoin
+  const onExitRef = useRef(onExit)
+  onExitRef.current = onExit
   const s = useStore()
   const t = useT()
   const mode = useEffectiveTheme()
@@ -48,7 +81,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const clientId = newClientId()
+    const clientId = fixedClientId ?? newClientId()
     const coarse = coarseRef.current
     const term = new Terminal({
       fontFamily: FONT,
@@ -76,11 +109,53 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       } catch { /* 기본 렌더러로 계속한다 */ }
     }
 
+    const linkDisp = term.registerLinkProvider({
+      provideLinks(lineNumber, callback) {
+        const line = term.buffer.active.getLine(lineNumber - 1)
+        if (!line) { callback(undefined); return }
+        // 줄 바꿈으로 이어진 긴 URL(OAuth 주소 등)을 붙여서 읽는다.
+        let startIdx = lineNumber - 1
+        while (startIdx > 0 && term.buffer.active.getLine(startIdx)?.isWrapped) startIdx--
+        let endIdx = lineNumber - 1
+        while (term.buffer.active.getLine(endIdx + 1)?.isWrapped) endIdx++
+        const parts: { y: number; text: string }[] = []
+        for (let y = startIdx; y <= endIdx; y++) {
+          const l = term.buffer.active.getLine(y)
+          if (!l) break
+          parts.push({ y: y + 1, text: l.translateToString(y === endIdx) })
+        }
+        const full = parts.map((p) => p.text).join('')
+        const links: { range: { start: { x: number; y: number }; end: { x: number; y: number } }; text: string; activate: () => void }[] = []
+        const posAt = (offset: number) => {
+          let rem = offset
+          for (const p of parts) {
+            if (rem < p.text.length) return { x: rem + 1, y: p.y }
+            rem -= p.text.length
+          }
+          const last = parts[parts.length - 1]
+          return { x: Math.max(1, last.text.length), y: last.y }
+        }
+        for (const m of full.matchAll(URL_RE)) {
+          const raw = trimUrlTail(m[0])
+          const safe = safeHttpUrl(raw)
+          if (!safe || m.index === undefined) continue
+          const start = posAt(m.index)
+          const end = posAt(m.index + raw.length - 1)
+          links.push({
+            range: { start, end },
+            text: raw,
+            activate: () => { window.open(safe, '_blank', 'noopener,noreferrer') },
+          })
+        }
+        callback(links.length ? links : undefined)
+      },
+    })
+
     const measure = startTerminalMeasure()
-    const acker = createAckCounter({ post: (n) => void api.terminalAck(sessionId, clientId, n).catch(() => {}) })
+    const acker = createAckCounter({ post: (n) => void api.terminalAckAt(endpoint, clientId, n).catch(() => {}) })
     let droppedTimer: ReturnType<typeof setTimeout> | undefined
     const queue = createInputQueue({
-      post: (seq, data, claim) => api.terminalInput(sessionId, clientId, seq, data, claim),
+      post: (seq, data, claim) => api.terminalInputAt(endpoint, clientId, seq, data, claim),
       onDropped: () => {
         setDropped(true)
         clearTimeout(droppedTimer)
@@ -176,7 +251,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       claimSize: () => {
         const d = fit.proposeDimensions()
         if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows)) return
-        void api.terminalResize(sessionId, clientId, Math.max(20, Math.min(500, d.cols)), Math.max(5, Math.min(200, d.rows))).catch(() => {})
+        void api.terminalResizeAt(endpoint, clientId, Math.max(20, Math.min(500, d.cols)), Math.max(5, Math.min(200, d.rows))).catch(() => {})
       },
     }
 
@@ -185,7 +260,10 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       if (e.key !== 'F6') return true
       if (e.type === 'keydown') {
         e.preventDefault()
-        document.querySelector<HTMLElement>(`[data-view-switch="${sessionId}"] button`)?.focus()
+        const target = sessionId
+          ? document.querySelector<HTMLElement>(`[data-view-switch="${sessionId}"] button`)
+          : document.querySelector<HTMLElement>('[data-server-terminal-close]')
+        target?.focus()
       }
       return false
     })
@@ -207,7 +285,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       const key = `${cols}x${rows}`
       if (key !== lastSent) {
         lastSent = key
-        void api.terminalResize(sessionId, clientId, cols, rows).catch(() => { lastSent = '' })
+        void api.terminalResizeAt(endpoint, clientId, cols, rows).catch(() => { lastSent = '' })
       }
     }
     const follow = (m: { cols: number; rows: number; owner?: string }) => {
@@ -252,8 +330,8 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     const connect = () => {
       if (closed) return
       es = openSse({
-        url: api.terminalStreamUrl(sessionId, clientId),
-        sessionId,
+        url: api.terminalStreamUrlAt(endpoint, clientId),
+        sessionId: sessionId ?? 'server-terminal',
         onOpen: () => {
           backoff = 600
           flow.open()
@@ -278,7 +356,8 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
             term.write('', () => { if (!disposed) follow(m) })
           } else {
             closed = true
-            es?.close() // 종료는 presence가 알려 본문을 대화로 되돌린다
+            es?.close() // 종료는 presence 또는 onExit가 알린다
+            onExitRef.current?.()
           }
         },
         onError: () => {
@@ -288,7 +367,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
           setReconnecting(true)
           cancelRetry = reconnectAfterRefresh(backoff, () => {
             // 이 기기가 참여자가 아니면 재시도를 멈추고 직접 연결하게 한다.
-            void api.terminalStreamDenied(sessionId, clientId).then((denied) => {
+            void api.terminalStreamDeniedAt(endpoint, clientId).then((denied) => {
               if (closed) return
               if (denied) { setReconnecting(false); setNeedJoin(true) } else connect()
             })
@@ -301,14 +380,17 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
     // 참여 요청(재확인 창은 req()가 띄운다)이 성공하면 스트림을 다시 연다.
     const join = () => {
       const { cols, rows } = term
-      void api.startTerminal(sessionId, clientId, cols, rows).then(() => { setNeedJoin(false); backoff = 600; connect() }).catch(() => {})
+      const doJoin = onJoinRef.current
+        ? onJoinRef.current(clientId, cols, rows)
+        : sessionId ? api.startTerminal(sessionId, clientId, cols, rows) : Promise.reject(new Error('no join handler'))
+      void doJoin.then(() => { setNeedJoin(false); backoff = 600; connect() }).catch(() => {})
     }
     joinRef.current = join
 
     // 이 기기에서 스위치를 눌러 들어왔거나 포커스가 비어 있을 때만 가져온다. 다른 칸·다른 입력란을 쓰는 중이면 뺏지 않는다.
     const active = document.activeElement
     const idle = !active || active === document.body || active === document.documentElement
-    const mine = !!active?.closest(`[data-view-switch="${sessionId}"]`)
+    const mine = sessionId ? !!active?.closest(`[data-view-switch="${sessionId}"]`) : true
     if (!coarse && (idle || mine)) term.focus() // 폰은 가상 키보드가 저절로 올라오지 않게 둔다
 
     return () => {
@@ -338,6 +420,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       host.removeEventListener('touchmove', onTouchMove)
       host.removeEventListener('touchend', onTouchEnd)
       host.removeEventListener('touchcancel', onTouchEnd)
+      linkDisp.dispose()
       dataSub.dispose()
       queue.reset()
       acker.reset()
@@ -345,7 +428,7 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       term.dispose()
       termRef.current = null
     }
-  }, [sessionId])
+  }, [endpoint, sessionId, fixedClientId])
 
   // 밝음·어두움이 바뀌면 색을 다시 읽는다.
   useEffect(() => {
@@ -360,18 +443,18 @@ export default function TerminalPane({ sessionId }: { sessionId: string }) {
       data-terminal-pane=""
       role="region"
       aria-label={t('session.terminal.region')}
-      aria-describedby={`terminal-hint-${sessionId}`}
+      aria-describedby={hintId}
       className="relative flex min-h-0 min-w-0 flex-1 flex-col"
       style={{
-        margin: narrow ? '0 0 var(--safe-bottom, env(safe-area-inset-bottom))' : '0 8px 8px',
+        margin: flush ? 0 : narrow ? '0 0 var(--safe-bottom, env(safe-area-inset-bottom))' : '0 8px 8px',
         padding: narrow ? '6px 8px' : '10px 12px',
         background: C.cell,
-        border: `0.5px solid ${C.sep}`,
-        borderRadius: narrow ? 0 : R.field,
+        border: flush ? 'none' : `0.5px solid ${C.sep}`,
+        borderRadius: flush || narrow ? 0 : R.field,
         overflow: 'hidden',
       }}
     >
-      <span id={`terminal-hint-${sessionId}`} className="sr-only">{t('session.terminal.leaveHint')}</span>
+      <span id={hintId} className="sr-only">{t('session.terminal.leaveHint')}</span>
       {/* 다른 기기가 화면 크기 주인일 때는 좁은 화면에서 오른쪽이 잘릴 수 있으므로 가로 스크롤을 허용한다. */}
       <div className={otherOwner ? 'scroll-area' : undefined} style={{ flex: 1, minWidth: 0, minHeight: 0, overflowX: otherOwner ? 'auto' : 'hidden', overflowY: 'hidden' }}>
         <div ref={hostRef} style={{ width: '100%', height: '100%' }} />

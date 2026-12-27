@@ -741,8 +741,10 @@ const grokCliOffenders = files.filter(
     !rel.startsWith("test" + path.sep) &&
     !isAcpAdapterPath(rel) &&
     GROK_CLI_LEAK_RE.test(
-      // Claude 화면을 띄우는 인자에 같은 이름의 플래그가 있다. 그 파일만 이 플래그를 지우고 검사한다.
-      stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8")).replace(rel === "providers/claude/terminal.ts" ? /--dangerously-skip-permissions/g : /(?!)/g, ""),
+      // Claude 화면과 Codex 로그인 안내에 같은 이름의 CLI 플래그가 있다. 각 어댑터 파일만 해당 플래그를 지우고 검사한다.
+      stripComments(fs.readFileSync(path.join(SERVER_DIR, rel), "utf8"))
+        .replace(rel === "providers/claude/terminal.ts" ? /--dangerously-skip-permissions/g : /(?!)/g, "")
+        .replace(rel === "providers/codex/services.ts" ? /--device-auth/g : /(?!)/g, ""),
     ),
 );
 check(grokCliOffenders.length === 0, `공통 계층에 grok login·GROK_HOME 분기 0건 (위반: ${grokCliOffenders.join(", ") || "없음"})`);

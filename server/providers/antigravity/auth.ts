@@ -10,6 +10,7 @@ const STATUS_TIMEOUT_MS = 10_000;
 const STATUS_CACHE_MS = 60_000;
 
 let statusCache: { at: number; data: AuthStatus } | null = null;
+let statusGen = 0;
 
 const AUTH_FAILURE_RE = /authentication required|not authenticated|unauthenticated|not logged in|login required|please (?:log ?in|sign ?in)|sign[- ]in required/i;
 
@@ -28,12 +29,17 @@ async function probeStatus(): Promise<AuthStatus> {
 export const antigravityAuth: ProviderAuth = {
   async status(): Promise<AuthStatus> {
     if (statusCache && Date.now() - statusCache.at < STATUS_CACHE_MS) return statusCache.data;
+    const gen = statusGen;
     const data = await probeStatus();
-    statusCache = { at: Date.now(), data };
+    if (gen === statusGen) statusCache = { at: Date.now(), data };
     return data;
+  },
+  invalidate(): void {
+    statusGen++;
+    statusCache = null;
   },
 };
 
 export function __resetAntigravityAuthForTest(): void {
-  statusCache = null;
+  antigravityAuth.invalidate?.();
 }

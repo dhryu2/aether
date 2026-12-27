@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react'
 import { actions, chromeRoomId, chromeSessionId, focusedTurn, type State } from '../../lib/store'
 import { MOD } from '../../lib/format'
 import { isReauthOpen } from '../../lib/reauth'
+import * as modalStack from '../../lib/modalStack'
 
 /**
  * 지금 화면 위에 떠 있는 것이 하나라도 있는가.
@@ -31,6 +32,7 @@ export function overlayOpen(s: State): boolean {
     s.contextMenu || // Esc는 메뉴가 window 캡처 단계에서 먼저 삼킨다(ContextMenu.tsx). 여기는 칸 이동 같은 다른 단축키를 막기 위한 것.
     s.renameTarget ||
     s.fileViewer ||
+    s.serverTerminal ||
     (s.updateProgress && !s.updateProgress.waiting) || // 예약 대기 띠는 화면을 막지 않는다
     isReauthOpen()
   )
@@ -83,7 +85,8 @@ export function useGlobalShortcuts(s: State) {
         else actions.openSettings()
       } else if (e.key === 'Escape') {
         if (s.findOpen) { actions.closeFind(); return }
-        if (overlayOpen(s)) return // 각 모달이 자체 Esc 처리
+        // 각 모달이 자체 Esc 처리. 첨부 보기 창은 store에 없어 모달 스택으로 안다.
+        if (overlayOpen(s) || modalStack.getSnapshot().length > 0) return
         // 아무 창도 안 열렸고 턴 진행 중 → 중단(AI 챗 관례). 단 한 번에 멈추지 않는다 —
         //   첫 Esc는 멈춤 버튼을 "ESC" 글자로 바꿔 다음 한 번이 무엇을 할지 알리고, 그 사이에 눌러야 멈춘다.
         //   무장은 포커스 칸 하나에만 걸린다(분할 화면의 다른 칸은 그대로).

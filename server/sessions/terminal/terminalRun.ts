@@ -59,6 +59,7 @@ export class TerminalRun {
   private readonly term: HeadlessTerm;
   private readonly ser: Serializer;
   private readonly viewers = new Set<ViewerState>();
+  private readonly viewerFns: ((count: number) => void)[] = [];
   private readonly lastSeq = new Map<string, number>();
   private readonly exitFns: (() => void)[] = [];
   private readonly unsub: () => void;
@@ -123,6 +124,9 @@ export class TerminalRun {
   get startedAt() {
     return this._startedAt;
   }
+  get viewerCount() {
+    return this.viewers.size;
+  }
 
   started(): Promise<void> {
     return this.startedP;
@@ -131,6 +135,19 @@ export class TerminalRun {
   onExit(fn: () => void): void {
     if (this.exited) fn();
     else this.exitFns.push(fn);
+  }
+
+  onViewersChange(fn: (count: number) => void): () => void {
+    this.viewerFns.push(fn);
+    return () => {
+      const i = this.viewerFns.indexOf(fn);
+      if (i >= 0) this.viewerFns.splice(i, 1);
+    };
+  }
+
+  private notifyViewers() {
+    const n = this.viewers.size;
+    for (const fn of [...this.viewerFns]) fn(n);
   }
 
   private onHostEvent(e: PtyHostEvent) {
@@ -188,7 +205,7 @@ export class TerminalRun {
     try {
       vs.v.send(m);
     } catch {
-      this.viewers.delete(vs);
+      if (this.viewers.delete(vs)) this.notifyViewers();
     }
   }
 
@@ -243,9 +260,10 @@ export class TerminalRun {
       try { oldest.v.close(); } catch { /* 이미 닫힘 */ }
     }
     this.viewers.add(vs);
+    this.notifyViewers();
     this.sendSnapshot(vs);
     return () => {
-      this.viewers.delete(vs);
+      if (this.viewers.delete(vs)) this.notifyViewers();
     };
   }
 
@@ -323,7 +341,10 @@ export class TerminalRun {
         /* 이미 닫힘 */
       }
     }
+    const hadViewers = this.viewers.size > 0;
     this.viewers.clear();
+    if (hadViewers) this.notifyViewers();
+    this.viewerFns.length = 0;
     this.unsub();
     this.term.dispose();
     for (const fn of this.exitFns.splice(0)) fn();

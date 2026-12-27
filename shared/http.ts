@@ -98,6 +98,22 @@ export type TerminalStreamMessage =
   | { t: "out"; data: string }
   | { t: "size"; cols: number; rows: number; owner?: string }
   | { t: "exit" };
+/** 서버 컴퓨터의 단일 OS 셸 터미널 상태. */
+export type ServerTerminalStatusResponse = {
+  running: boolean;
+  hostname: string;
+  username: string;
+  startedAt?: number;
+  /** 현재 요청 출처(로컬 또는 원격 스위치)에서 서버 터미널을 열 수 있는가. */
+  allowed: boolean;
+};
+export type ServerTerminalStartResponse = {
+  ok: true;
+  already?: true;
+  hostname: string;
+  username: string;
+  startedAt?: number;
+};
 /** 권한이 넓은 순서(낮을수록 좁다). 모드가 좁아졌는지 가를 때 쓴다. */
 export const PERMISSION_RANK: Record<PermissionMode, number> = { manual: 0, edits: 1, auto: 2, full: 3 };
 /** 세션 하나의 권한 모드 목록 응답. */
@@ -111,6 +127,8 @@ export type ProviderInfo = {
   displayName: string;
   /** 계획문을 승인·수정요청·취소로 검토한다. 없으면 그 컨트롤을 그리지 않는다. */
   planReview?: boolean;
+  /** 원격 터미널에서 사용자가 직접 로그인할 때 실행할 명령 안내(표시·복사 전용, 자동 실행 안 함). */
+  loginCommand?: string;
 };
 export type ProviderList = ProviderInfo[];
 /**

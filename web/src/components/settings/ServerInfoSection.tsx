@@ -1,7 +1,7 @@
 // 설정 > 서버의 「서버 정보」와 「AI 서비스」 칸.
 // AI 서비스 상태는 provider가 알려 준 중립 이유 낱말만 문구로 바꿔 보여 준다(provider 이름으로 나누지 않는다).
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { BackgroundModelSetting, CredentialState, ModelInfo, NetworkPolicyResponse, ProviderAvailability, ProviderInfo, ServerInfoResponse, UpdateStatusResponse } from '@shared/http'
+import type { BackgroundModelSetting, CredentialState, ModelInfo, NetworkPolicyResponse, ProviderAvailability, ProviderInfo, ServerInfoResponse, ServerTerminalStatusResponse, UpdateStatusResponse } from '@shared/http'
 import { api } from '../../lib/api'
 import { useDismiss } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
@@ -140,9 +140,52 @@ export function ServerInfoSection({ hideTitle }: { hideTitle?: boolean }) {
           </Group>
         </div>
       )}
+      <ServerTerminalGroup />
       <TrustGroup />
       <OtherServersSection />
     </section>
+  )
+}
+
+/** 서버 컴퓨터의 단일 OS 셸 진입점. 실행 중 여부와 원격 허용 여부를 함께 보여 준다. */
+function ServerTerminalGroup() {
+  const t = useT()
+  const narrow = useNarrow()
+  const authRev = useStore().providerAuthRev
+  const [status, setStatus] = useState<ServerTerminalStatusResponse | null>(null)
+  useEffect(() => {
+    let alive = true
+    api.serverTerminalStatus().then((r) => alive && setStatus(r), () => undefined)
+    return () => { alive = false }
+  }, [authRev])
+  if (!status) return null
+  return (
+    <div style={{ marginTop: 24 }}>
+      <GroupTitle>{t('settings.serverTerminal.title')}</GroupTitle>
+      <Group>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '4px 16px' }}>
+          <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.serverTerminal.title')}</span>
+          {status.running && (
+            <span style={{ fontSize: 13.5, color: C.ok, fontWeight: 500 }}>{t('settings.serverTerminal.running')}</span>
+          )}
+          {!status.allowed && (
+            <span style={{ fontSize: 13.5, color: C.label2 }}>{t('settings.serverTerminal.remoteDisabled')}</span>
+          )}
+          <Button
+            type="button"
+            tone="gray"
+            height={narrow ? 44 : 32}
+            paddingX={14}
+            fontSize={14}
+            disabled={!status.allowed}
+            onClick={() => actions.openServerTerminal()}
+          >
+            {t(status.running ? 'settings.serverTerminal.reopen' : 'settings.serverTerminal.open')}
+          </Button>
+        </div>
+      </Group>
+      <GroupNote>{t('settings.serverTerminal.note')}</GroupNote>
+    </div>
   )
 }
 
@@ -531,14 +574,17 @@ function BackgroundModelRow({
 export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
   const narrow = useNarrow()
   const t = useT()
-  const providers = useStore().providers ?? []
+  const st = useStore()
+  const providers = st.providers ?? []
+  const authRev = st.providerAuthRev
   const [availability, setAvailability] = useState<Loaded<Record<string, ProviderAvailability>>>('loading')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     let alive = true
-    api.providerAvailability().then((r) => alive && setAvailability(r.availability), () => alive && setAvailability('failed'))
+    const fresh = authRev > 0 || attempt > 0
+    api.providerAvailability(fresh).then((r) => alive && setAvailability(r.availability), () => alive && setAvailability('failed'))
     return () => { alive = false }
-  }, [attempt])
+  }, [attempt, authRev])
   // 인증 방식을 고르는 서비스만 응답에 있다. 못 받으면 선택 줄만 없다.
   const [creds, setCreds] = useState<Record<string, CredentialState>>({})
   useEffect(() => {
@@ -567,25 +613,34 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
                 : t('settings.llm.ready')
             // 인증 방식을 둘 이상 답한 서비스만 줄을 눌러 펼친다.
             const cred = (creds[p.id]?.modes.length ?? 0) >= 2 ? creds[p.id] : undefined
+            const loggedOut = bad?.reason === 'logged_out'
+            const openLoginTerminal = () => actions.openServerTerminal({ providerId: p.id, providerName: p.displayName, loginCommand: p.loginCommand })
             return (
               <div key={p.id}>
                 {i > 0 && <Sep />}
                 {cred ? (
                   <>
-                    <button
-                      type="button"
-                      className="press-row"
-                      aria-expanded={open === p.id}
-                      aria-controls={`cred-${p.id}`}
-                      onClick={() => setOpen((o) => (o === p.id ? null : p.id))}
-                      style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: rowMin(narrow), padding: '0 16px', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 15, color: C.label }}
-                    >
-                      <span style={{ flex: 1, minWidth: 0 }}>{p.displayName}</span>
-                      <span style={{ flexShrink: 0, color: C.label2 }}>
-                        {t(cred.current === 'api_key' ? 'settings.cred.apiKey' : 'settings.cred.subscription')} · <span style={{ color: bad ? C.attn : undefined }}>{text}</span>
-                      </span>
-                      <ChevronRight size={16} aria-hidden className="chev-rot" data-open={open === p.id ? '1' : undefined} style={{ flexShrink: 0, color: C.label3 }} />
-                    </button>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: rowMin(narrow), padding: '0 16px' }}>
+                      <button
+                        type="button"
+                        className="press-row"
+                        aria-expanded={open === p.id}
+                        aria-controls={`cred-${p.id}`}
+                        onClick={() => setOpen((o) => (o === p.id ? null : p.id))}
+                        style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0, minHeight: rowMin(narrow), padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left', font: 'inherit', fontSize: 15, color: C.label }}
+                      >
+                        <span style={{ flex: 1, minWidth: 0 }}>{p.displayName}</span>
+                        <span style={{ flexShrink: 0, color: C.label2 }}>
+                          {t(cred.current === 'api_key' ? 'settings.cred.apiKey' : 'settings.cred.subscription')} · <span style={{ color: bad ? C.attn : undefined }}>{text}</span>
+                        </span>
+                        <ChevronRight size={16} aria-hidden className="chev-rot" data-open={open === p.id ? '1' : undefined} style={{ flexShrink: 0, color: C.label3 }} />
+                      </button>
+                      {loggedOut && (
+                        <Button type="button" tone="gray" height={narrow ? 36 : 28} paddingX={10} fontSize={13} onClick={openLoginTerminal}>
+                          {t('settings.llm.openTerminal')}
+                        </Button>
+                      )}
+                    </div>
                     <Collapse open={open === p.id} id={`cred-${p.id}`}>
                       <ProviderCredentialPanel
                         providerId={p.id}
@@ -594,11 +649,19 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
                         onChange={(next) => {
                           setCreds((c) => ({ ...c, [p.id]: next }))
                           // 방식이 바뀌면 사용 가능 여부도 달라진다(키 없음 등).
-                          api.providerAvailability().then((r) => setAvailability(r.availability), () => {})
+                          api.providerAvailability(true).then((r) => setAvailability(r.availability), () => {})
                         }}
                       />
                     </Collapse>
                   </>
+                ) : loggedOut ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: rowMin(narrow), padding: '4px 16px' }}>
+                    <span style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{p.displayName}</span>
+                    <span style={{ flexShrink: 0, fontSize: 15, color: C.attn }}>{text}</span>
+                    <Button type="button" tone="gray" height={narrow ? 36 : 28} paddingX={10} fontSize={13} onClick={openLoginTerminal}>
+                      {t('settings.llm.openTerminal')}
+                    </Button>
+                  </div>
                 ) : (
                   <ValueRow label={p.displayName} value={text} color={bad ? C.attn : undefined} />
                 )}
@@ -606,6 +669,21 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
             )
           })}
         </Group>
+      )}
+      {availability !== 'failed' && (
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}>
+          <Button
+            type="button"
+            tone="gray"
+            height={narrow ? 38 : 30}
+            paddingX={12}
+            fontSize={13}
+            disabled={availability === 'loading'}
+            onClick={() => { setAvailability('loading'); setAttempt((n) => n + 1) }}
+          >
+            {t('settings.llm.recheck')}
+          </Button>
+        </div>
       )}
       <CustomAcpPanel onChanged={() => setAttempt((n) => n + 1)} />
       <SearchSummaryRow />

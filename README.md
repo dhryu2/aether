@@ -84,7 +84,7 @@ Open the project panel on desktop to read diffs and comment on lines, commit, pu
 
 ### Switch to the terminal whenever you need it
 
-Toggle any session into its live AI CLI terminal and return to the structured chat view when you are done. On phones, a special key bar and touch scrolling come built in.
+Toggle any session into its live AI CLI terminal and return to the structured chat view when you are done. You can also open the server computer's default shell (Server terminal) from Settings > Server info or sign-in prompts. On phones, a special key bar and touch scrolling come built in.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/terminal-en-dark.png"><img src="deploy/readme/terminal-en-light.png" alt="Live interactive CLI terminal view opened directly from an Aether session" width="100%"></picture>
 

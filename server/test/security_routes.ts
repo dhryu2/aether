@@ -16,6 +16,7 @@ const { closeLiveStreamsFor, liveStreamCount } = await import("../auth/liveStrea
 const { systemRouter } = await import("../routes/system");
 const { projectRouter } = await import("../routes/project");
 const { terminalRouter } = await import("../routes/terminal");
+const { serverTerminalRouter } = await import("../routes/serverTerminal");
 const { providerCredentialsRouter } = await import("../routes/providerCredentials");
 const { presenceRouter } = await import("../routes/presence");
 const { sessionsRouter } = await import("../routes/sessions");
@@ -31,6 +32,7 @@ app.use((req, _res, next) => { req.auth = { login: "owner", via: "password", tok
 app.use("/api/system", systemRouter);
 app.use("/api/project", projectRouter);
 app.use("/api/sessions", terminalRouter);
+app.use("/api/server-terminal", serverTerminalRouter);
 app.use("/api/provider-credentials", providerCredentialsRouter);
 app.use("/api/presence", presenceRouter);
 app.use("/api/sessions", sessionsRouter);
@@ -56,6 +58,7 @@ const saved = { authMode: cfg.authMode, remoteShellCommands: cfg.remoteShellComm
 const risky: [string, string][] = [
   ["POST", "/api/project/x/commands/run"],
   ["POST", "/api/sessions/x/terminal"],
+  ["POST", "/api/server-terminal"],
   ["POST", "/api/system/backups/restore"],
   ["POST", "/api/system/update/install"],
   ["POST", "/api/system/remote-access"],

@@ -3,7 +3,7 @@
 //   모르는 종류는 조용히 무시한다(크래시 금지).
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { ChevronRight } from 'lucide-react'
-import { providerName, useStore } from '../../lib/store'
+import { actions, getState, providerName, useStore } from '../../lib/store'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
 import { buildStreamSegments, type StreamSeg } from '../../lib/streamSegments'
@@ -66,8 +66,16 @@ function renderSeg(seg: StreamSeg, sessionId: string, readOnly = false): ReactNo
       return <PlanNote text={seg.text} />
     case 'planCard':
       return <PlanCard req={seg.req} resolved={seg.resolved} />
-    case 'authExpired':
-      return <AuthExpiredBanner text={seg.text} />
+    case 'authExpired': {
+      const openTerminal = readOnly ? undefined : () => {
+        const st = getState()
+        const session = st.sessions.find((x) => x.id === sessionId)
+        const pid = session?.provider
+        const p = pid ? st.providers?.find((x) => x.id === pid) : undefined
+        actions.openServerTerminal({ providerId: p?.id, providerName: p?.displayName, loginCommand: p?.loginCommand })
+      }
+      return <AuthExpiredBanner text={seg.text} onOpenTerminal={openTerminal} />
+    }
     case 'permission':
       return <PermissionCard req={seg.req} resolved={seg.resolved} />
     case 'question':

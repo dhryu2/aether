@@ -38,6 +38,8 @@ import { projectRouter } from "./routes/project";
 import { projectCommandRunner } from "./sessions/projectCommands";
 import { streamRouter } from "./routes/stream";
 import { terminalRouter } from "./routes/terminal";
+import { serverTerminalRouter } from "./routes/serverTerminal";
+import { serverTerminal } from "./sessions/terminal/serverTerminal";
 import { presenceRouter } from "./routes/presence";
 import { pushRouter } from "./routes/push";
 import { setRestartHandler, systemRouter } from "./routes/system";
@@ -94,7 +96,7 @@ async function shutdown(code = 0) {
   // 정리 중 무엇이 실패해도 프로세스는 끝나야 한다. shuttingDown 때문에 다시 부를 수 없어, 여기서 못 끝내면 서버가 영구히 남는다.
   try {
     projectCommandRunner.disposeAll(); // 「실행」 탭 명령 프로세스가 고아로 남지 않게
-    const terminalsDone = sessionManager.stopAllTerminals(); // 세션 interrupt와 같은 대기 안에서 함께 끝낸다
+    const terminalsDone = Promise.allSettled([sessionManager.stopAllTerminals(), serverTerminal.shutdown()]); // 세션 interrupt와 같은 대기 안에서 함께 끝낸다
     sessionManager.noteRestartCut();
     const sessions = sessionManager.all();
     // interrupt 병렬화 + 3s 상한(어떤 interrupt가 매달려도 종료 지연 방지). drainPending은 동기·멱등이라 무조건 실행.
@@ -150,6 +152,8 @@ app.post("/api/sessions/:id/queue", express.json({ limit: config.imageBodyLimit,
 app.patch("/api/sessions/:id/queue/:qid", express.json({ limit: config.imageBodyLimit, inflate: false }));
 // 터미널 입력은 64K 글자까지 받는다. 제어 문자는 JSON에서 6바이트라 전역 256kb로는 모자란다.
 app.post("/api/sessions/:id/terminal/input", express.json({ limit: "512kb", inflate: false }));
+app.use("/api/server-terminal", createAuthMiddleware(selectStrategy()));
+app.post("/api/server-terminal/input", express.json({ limit: "512kb", inflate: false }));
 app.use(express.json({ limit: config.bodyLimit, inflate: false }));
 
 // ── 인증 (기본 off). password 모드는 시크릿 fail-fast + serve loopback 신뢰 ──
@@ -180,6 +184,7 @@ app.use("/api/errors", createAuthMiddleware(selectStrategy()), errorsRouter);
 app.use("/api/sessions", terminalRouter); // 터미널 뷰 경로와 상태 변경 가드는 세션 라우터보다 앞
 app.use("/api/sessions", streamRouter); // SSE 먼저(경로 겹침 없음)
 app.use("/api/sessions", sessionsRouter);
+app.use("/api/server-terminal", serverTerminalRouter);
 
 app.use("/api/presence", createAuthMiddleware(selectStrategy()));
 app.use("/api/presence", presenceRouter);
@@ -225,7 +230,7 @@ app.use("/api/system", systemRouter);
 
 // 작업 중인 세션 수(곧 나갈 대기 메시지가 있는 세션 포함). 관리 앱의 확인 창과 "작업 끝나면 업데이트"가 같은 값을 본다.
 const countRunning = () =>
-  sessionManager.all().filter((s) => s.isTurnOpen || s.hasPendingInput || s.backgroundTasks.length > 0 || (queueHead(s.id) && !isQueueHeld(s.id))).length + sessionManager.activeTerminalCount();
+  sessionManager.all().filter((s) => s.isTurnOpen || s.hasPendingInput || s.backgroundTasks.length > 0 || (queueHead(s.id) && !isQueueHeld(s.id))).length + sessionManager.activeTerminalCount() + (serverTerminal.isRunning ? 1 : 0);
 updateInstaller.onRunningSessions(countRunning);
 
 // 관리 앱 전용(토큰). 토큰이 없으면 붙이지 않아 아래 /api 404 가드가 답한다.

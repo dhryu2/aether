@@ -480,4 +480,6 @@ export const session: Dict = {
   'session.terminal.blocked.terminal_active': { ko: '터미널 화면이 열려 있어요. 대화 화면으로 돌아간 뒤 해 주세요.', en: 'The terminal view is open. Return to the chat view first.' },
   'session.terminal.blocked.terminal_inactive': { ko: '터미널이 이미 닫혔어요.', en: 'The terminal is already closed.' },
   'session.terminal.blocked.failed': { ko: '화면을 바꾸지 못했어요. 잠시 뒤 다시 시도해 주세요.', en: "Couldn't switch views. Try again shortly." },
+  'session.newSession.openServerTerminal': { ko: '서버 터미널 열기', en: 'Open server terminal' },
+  'session.newSession.recheckAvailability': { ko: '상태 다시 확인', en: 'Recheck status' },
 }

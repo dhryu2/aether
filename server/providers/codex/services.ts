@@ -29,6 +29,7 @@ export const codexServices: ProviderServices = {
   terminal: createCodexTerminal(() => ({ configOverrides: [], env: {} })),
   planReview: false,
   auth: codexAuth,
+  loginCommand: "codex login --device-auth",
   distill: runCodexDistill,
   listBackgroundModels: listCodexBackgroundModels,
   // 로그인 확인에 쓰는 제어 프로세스에 묻는다. 놀면 저절로 내려가고, 임시 인증 사본을 만들지 않는다.

@@ -10,6 +10,7 @@ import { grokAuthHome } from "./env";
 const STATUS_CACHE_MS = 60_000;
 
 let statusCache: { at: number; data: AuthStatus } | null = null;
+let statusGen = 0;
 
 function authFile(): string {
   return path.join(grokAuthHome(), "auth.json");
@@ -35,12 +36,17 @@ function readAuthStatus(): AuthStatus {
 export const grokAuth: ProviderAuth = {
   async status(): Promise<AuthStatus> {
     if (statusCache && Date.now() - statusCache.at < STATUS_CACHE_MS) return statusCache.data;
+    const gen = statusGen;
     const data = readAuthStatus();
-    statusCache = { at: Date.now(), data };
+    if (gen === statusGen) statusCache = { at: Date.now(), data };
     return data;
+  },
+  invalidate(): void {
+    statusGen++;
+    statusCache = null;
   },
 };
 
 export function __resetGrokAuthForTest(): void {
-  statusCache = null;
+  grokAuth.invalidate?.();
 }

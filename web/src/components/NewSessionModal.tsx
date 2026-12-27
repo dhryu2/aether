@@ -67,6 +67,8 @@ function NewSessionWindow() {
   const [prompt, setPrompt] = useState('')
   // 서비스마다 지금 고를 수 있는지. 받기 전(null)이나 받지 못했으면('failed') 막지 않는다. 서버가 만들 때 다시 확인한다.
   const [availability, setAvailability] = useState<AvailabilityState>(null)
+  const [recheckSeq, setRecheckSeq] = useState(0)
+  const authRev = s.providerAuthRev
 
   // 부팅 때 서비스 목록을 못 받았으면(비어 있으면) 창이 열릴 때 다시 받는다. 안 그러면 새로고침 전까지 세션을 못 만든다.
   const providerListEmpty = !s.providers?.length
@@ -87,7 +89,8 @@ function NewSessionWindow() {
 
   useEffect(() => {
     let alive = true
-    api.providerAvailability()
+    const fresh = authRev > 0 || recheckSeq > 0
+    api.providerAvailability(fresh)
       .then((r) => {
         if (alive) setAvailability(r.availability)
       })
@@ -98,7 +101,7 @@ function NewSessionWindow() {
     return () => {
       alive = false
     }
-  }, [])
+  }, [authRev, recheckSeq])
 
   useEffect(() => {
     let alive = true
@@ -341,15 +344,72 @@ function NewSessionWindow() {
                 <p style={{ fontSize: 13, color: C.label2, lineHeight: 1.45, margin: '8px 0 0', padding: '0 16px' }}>
                   {t('session.newSession.providerHint')}
                 </p>
+                {view.notice !== 'noProvider' && availability && availability !== 'failed' && (() => {
+                  const loggedOut = providers.find((p) => { const a = availability[p.id]; return a && !a.available && a.reason === 'logged_out' })
+                  if (!loggedOut) return null
+                  return (
+                    <div className="flex flex-wrap items-center" style={{ gap: 8, marginTop: 8, padding: '0 16px' }}>
+                      <Button
+                        type="button"
+                        tone="gray"
+                        height={narrow ? 38 : 28}
+                        paddingX={10}
+                        fontSize={12.5}
+                        onClick={() => actions.openServerTerminal({ providerId: loggedOut.id, providerName: loggedOut.displayName, loginCommand: loggedOut.loginCommand })}
+                      >
+                        {t('session.newSession.openServerTerminal')}
+                      </Button>
+                      <Button
+                        type="button"
+                        tone="gray"
+                        height={narrow ? 38 : 28}
+                        paddingX={10}
+                        fontSize={12.5}
+                        onClick={() => { setAvailability(null); setRecheckSeq((n) => n + 1) }}
+                      >
+                        {t('session.newSession.recheckAvailability')}
+                      </Button>
+                    </div>
+                  )
+                })()}
               </section>
             )}
 
             {providers.length <= 1 && modelBlock && <section>{modelBlock}</section>}
 
             {view.notice === 'noProvider' && (
-              <p role="status" data-session-opt="no-provider" style={{ fontSize: 13, color: C.del, lineHeight: 1.45, margin: 0, padding: '0 16px' }}>
-                {t('session.newSession.noProvider')}
-              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: '0 16px' }}>
+                <p role="status" data-session-opt="no-provider" style={{ fontSize: 13, color: C.del, lineHeight: 1.45, margin: 0 }}>
+                  {t('session.newSession.noProvider')}
+                </p>
+                <div className="flex flex-wrap items-center" style={{ gap: 8 }}>
+                  <Button
+                    type="button"
+                    tone="gray"
+                    height={narrow ? 40 : 32}
+                    paddingX={12}
+                    fontSize={13}
+                    onClick={() => {
+                      const loggedOut = availability && availability !== 'failed'
+                        ? providers.find((p) => { const a = availability[p.id]; return a && !a.available && a.reason === 'logged_out' })
+                        : undefined
+                      actions.openServerTerminal(loggedOut ? { providerId: loggedOut.id, providerName: loggedOut.displayName, loginCommand: loggedOut.loginCommand } : undefined)
+                    }}
+                  >
+                    {t('session.newSession.openServerTerminal')}
+                  </Button>
+                  <Button
+                    type="button"
+                    tone="gray"
+                    height={narrow ? 40 : 32}
+                    paddingX={12}
+                    fontSize={13}
+                    onClick={() => { setAvailability(null); setRecheckSeq((n) => n + 1) }}
+                  >
+                    {t('session.newSession.recheckAvailability')}
+                  </Button>
+                </div>
+              </div>
             )}
             {view.notice === 'listLoading' && (
               <p role="status" data-session-opt="provider-list-loading" style={{ fontSize: 13, color: C.label2, lineHeight: 1.45, margin: 0, padding: '0 16px' }}>

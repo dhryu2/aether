@@ -30,7 +30,7 @@ import type {
 import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse, SessionDecisionsResponse, TurnFileDiffResponse, TurnReceiptResponse } from '@shared/brain'
 import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse, ProjectBranchesResponse, ProjectCheckoutBody, ProjectPushBody, ProjectPushResponse, ProjectPrResponse, ProjectPrCreateBody, ProjectPrCreateResponse, ProjectCiLogResponse, WorktreeSetup, WorktreeSetupResponse } from '@shared/project'
-import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, NetworkPolicyResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse, CustomAcpAgent, CustomAcpAgentsResponse, CreateCustomAcpAgentRequest } from '@shared/http'
+import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, NetworkPolicyResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ServerTerminalStatusResponse, ServerTerminalStartResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse, CustomAcpAgent, CustomAcpAgentsResponse, CreateCustomAcpAgentRequest } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 import { requestReauth } from './reauth'
@@ -321,8 +321,8 @@ export const api = {
   // provider 모델·effort 카탈로그(D12) — 모델 이름·effort 목록을 프론트에 박아두지 않기 위한 출처.
   //   라이브 세션이 있으면 그 세션의 /models가 더 정확하므로 그쪽이 우선이고, 이건 세션 없을 때의 정본이다.
   listProviders: () => req<ProvidersResponse>('/api/providers'),
-  // 지금 고를 수 있는 서비스인지(프로그램 설치, 로그인, 모델 서버). 새 세션 창이 열릴 때마다 묻는다.
-  providerAvailability: () => req<ProviderAvailabilityResponse>('/api/providers/availability'),
+  // 지금 고를 수 있는 서비스인지(프로그램 설치, 로그인, 모델 서버). fresh=true이면 서버의 로그인 상태 캐시를 비우고 다시 묻는다.
+  providerAvailability: (fresh?: boolean) => req<ProviderAvailabilityResponse>(fresh ? '/api/providers/availability?fresh=1' : '/api/providers/availability'),
   // 사용자가 등록한 외부 ACP 에이전트. 등록과 삭제는 바로 적용되므로 부른 쪽이 서비스 목록을 다시 받는다.
   customAcpAgents: () => req<CustomAcpAgentsResponse>('/api/providers/custom-acp'),
   addCustomAcpAgent: (agent: CreateCustomAcpAgentRequest) =>
@@ -401,10 +401,16 @@ export const api = {
   stopTerminal: (id: string) =>
     req<TerminalStopResponse>(`/api/sessions/${id}/terminal`, { method: 'DELETE', timeoutMs: 90_000 }),
 
-  // 입력 순번이 어긋나면(409) 서버가 기대하는 순번을 { gap }으로 돌려준다. 그 밖의 실패는 던진다.
-  terminalInput: async (id: string, clientId: string, seq: number, data: string, claim: boolean): Promise<{ ok: true } | { gap: number }> => {
+  // 서버 터미널 — 서버 컴퓨터의 단일 OS 기본 셸.
+  serverTerminalStatus: () => req<ServerTerminalStatusResponse>('/api/server-terminal/status'),
+  startServerTerminal: (clientId: string, cols: number, rows: number) =>
+    req<ServerTerminalStartResponse>('/api/server-terminal', { method: 'POST', body: JSON.stringify({ clientId, cols, rows }), timeoutMs: 30_000 }),
+  stopServerTerminal: () => req<{ ok: true }>('/api/server-terminal', { method: 'DELETE', timeoutMs: 30_000 }),
+
+  // 공통 터미널 입출력 경로 — 세션 터미널 뷰(`/api/sessions/:id/terminal`)와 서버 터미널(`/api/server-terminal`)이 함께 쓴다.
+  terminalInputAt: async (basePath: string, clientId: string, seq: number, data: string, claim: boolean): Promise<{ ok: true } | { gap: number }> => {
     try {
-      await req<void>(`/api/sessions/${id}/terminal/input`, { method: 'POST', body: JSON.stringify({ clientId, seq, data, claim }) })
+      await req<void>(`${basePath}/input`, { method: 'POST', body: JSON.stringify({ clientId, seq, data, claim }) })
       return { ok: true }
     } catch (e) {
       const { status, expected } = e as { status?: number; expected?: number }
@@ -413,17 +419,16 @@ export const api = {
     }
   },
 
-  terminalResize: (id: string, clientId: string, cols: number, rows: number) =>
-    req<void>(`/api/sessions/${id}/terminal/resize`, { method: 'POST', body: JSON.stringify({ clientId, cols, rows }) }),
+  terminalResizeAt: (basePath: string, clientId: string, cols: number, rows: number) =>
+    req<void>(`${basePath}/resize`, { method: 'POST', body: JSON.stringify({ clientId, cols, rows }) }),
 
-  terminalAck: (id: string, clientId: string, chars: number) =>
-    req<void>(`/api/sessions/${id}/terminal/ack`, { method: 'POST', body: JSON.stringify({ clientId, chars }) }),
+  terminalAckAt: (basePath: string, clientId: string, chars: number) =>
+    req<void>(`${basePath}/ack`, { method: 'POST', body: JSON.stringify({ clientId, chars }) }),
 
-  // 출력 스트림이 참여자 아님(403 not_participant)으로 거절됐는지 확인한다. EventSource는 상태 코드를 못 읽어 따로 묻는다.
-  terminalStreamDenied: async (id: string, clientId: string): Promise<boolean> => {
+  terminalStreamDeniedAt: async (basePath: string, clientId: string): Promise<boolean> => {
     const ctrl = new AbortController()
     try {
-      const res = await fetch(`/api/sessions/${id}/terminal/stream?clientId=${encodeURIComponent(clientId)}`, { headers: authHeaders(), credentials: 'same-origin', signal: ctrl.signal })
+      const res = await fetch(`${basePath}/stream?clientId=${encodeURIComponent(clientId)}`, { headers: authHeaders(), credentials: 'same-origin', signal: ctrl.signal })
       if (res.status !== 403) return false
       return ((await res.json()) as { code?: string }).code === 'not_participant'
     } catch {
@@ -433,7 +438,24 @@ export const api = {
     }
   },
 
-  terminalStreamUrl: (id: string, clientId: string) => `/api/sessions/${id}/terminal/stream?clientId=${encodeURIComponent(clientId)}`,
+  terminalStreamUrlAt: (basePath: string, clientId: string) => `${basePath}/stream?clientId=${encodeURIComponent(clientId)}`,
+
+  // 입력 순번이 어긋나면(409) 서버가 기대하는 순번을 { gap }으로 돌려준다. 그 밖의 실패는 던진다.
+  terminalInput: (id: string, clientId: string, seq: number, data: string, claim: boolean) =>
+    api.terminalInputAt(`/api/sessions/${id}/terminal`, clientId, seq, data, claim),
+
+  terminalResize: (id: string, clientId: string, cols: number, rows: number) =>
+    api.terminalResizeAt(`/api/sessions/${id}/terminal`, clientId, cols, rows),
+
+  terminalAck: (id: string, clientId: string, chars: number) =>
+    api.terminalAckAt(`/api/sessions/${id}/terminal`, clientId, chars),
+
+  // 출력 스트림이 참여자 아님(403 not_participant)으로 거절됐는지 확인한다. EventSource는 상태 코드를 못 읽어 따로 묻는다.
+  terminalStreamDenied: (id: string, clientId: string) =>
+    api.terminalStreamDeniedAt(`/api/sessions/${id}/terminal`, clientId),
+
+  terminalStreamUrl: (id: string, clientId: string) =>
+    api.terminalStreamUrlAt(`/api/sessions/${id}/terminal`, clientId),
 
   interrupt: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/interrupt`, { method: 'POST' }),
 

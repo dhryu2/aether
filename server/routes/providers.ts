@@ -8,7 +8,7 @@
  * 인증 게이트 뒤에 mount한다 — 목록 자체는 민감하지 않지만 다른 조회 API와 노출 정책을 맞춘다.
  */
 import { Router, type Request, type Response } from "express";
-import { listProviders, providerAvailability } from "../providers/registry";
+import { invalidateAllProviderAuth, listProviders, providerAvailability } from "../providers/registry";
 import { mergeModelList } from "../providers/modelCatalogMemory";
 import { accountUsage } from "../providers/accountUsage";
 import type { ProviderAvailabilityResponse, RememberedModelsResponse } from "../../shared/http";
@@ -21,6 +21,7 @@ providersRouter.get("/", (_req: Request, res: Response) => {
       id: entry.id,
       displayName: entry.services.displayName,
       ...(entry.services.planReview ? { planReview: true } : {}),
+      ...(entry.services.loginCommand ? { loginCommand: entry.services.loginCommand } : {}),
     })),
   });
 });
@@ -37,7 +38,9 @@ providersRouter.get("/usage", async (req: Request, res: Response) => {
 });
 
 // 새 세션 창이 열릴 때 묻는다. 확인에 프로그램 실행이 들어가 느릴 수 있어 목록(`GET /`)과 나눴다.
-providersRouter.get("/availability", async (_req: Request, res: Response) => {
+// fresh=1이면 모든 provider의 로그인 상태 캐시를 비우고 다시 확인한다.
+providersRouter.get("/availability", async (req: Request, res: Response) => {
+  if (req.query.fresh === "1") invalidateAllProviderAuth();
   const entries = listProviders();
   const results = await Promise.all(entries.map((entry) => providerAvailability(entry)));
   const body: ProviderAvailabilityResponse = { availability: Object.fromEntries(entries.map((entry, i) => [entry.id, results[i]])) };

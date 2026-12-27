@@ -200,7 +200,7 @@ check(
   providerList.json,
 );
 // 모델·강도 목록이 여기로 새는 것을 막는 것이 이 검사의 목적이므로 허용 키를 표로 고정한다.
-const PROVIDER_ITEM_KEYS = new Set(["id", "displayName", "planReview"]);
+const PROVIDER_ITEM_KEYS = new Set(["id", "displayName", "planReview", "loginCommand"]);
 check(
   providerList.json.providers.every((p: any) => Object.keys(p).every((k) => PROVIDER_ITEM_KEYS.has(k))),
   "④ provider 항목은 신원·capability뿐 — 하드코딩된 모델 목록이 남아 있지 않다",

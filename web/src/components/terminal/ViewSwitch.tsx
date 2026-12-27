@@ -49,7 +49,8 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
 
   const fail = (e: unknown) => {
     const code = (e as { code?: string }).code
-    showBubble({ text: t(`session.terminal.blocked.${code && BLOCKED_CODES.has(code) ? code : 'failed'}`) })
+    const action = code === 'auto_resume' ? unblockAction('auto_resume') : undefined
+    showBubble({ text: t(`session.terminal.blocked.${code && BLOCKED_CODES.has(code) ? code : 'failed'}`), action })
   }
 
   const showBubble = (b: NonNullable<typeof bubble>) => {

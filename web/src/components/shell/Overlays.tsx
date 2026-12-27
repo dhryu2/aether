@@ -54,6 +54,7 @@ const SettingsModal = overlay(loadSettings, () => actions.closeSettings(), setti
 const ShortcutsHelp = overlay(() => import('../ShortcutsHelp').then((m) => ({ default: m.ShortcutsHelp })), () => actions.closeShortcuts())
 const HandoffSheet = overlay(() => import('../HandoffSheet').then((m) => ({ default: m.HandoffSheet })), () => actions.closeHandoff())
 const FileViewer = overlay(() => import('../FileViewer').then((m) => ({ default: m.FileViewer })), () => actions.closeFileViewer())
+const ServerTerminalModal = overlay(() => import('../terminal/ServerTerminalModal').then((m) => ({ default: m.ServerTerminalModal })), () => actions.closeServerTerminal())
 
 export function Overlays() {
   const s = useStore()
@@ -78,6 +79,7 @@ export function Overlays() {
       {s.handoffSheet && <HandoffSheet />}
       {s.isNarrow && s.mobileProjectSheet && <MobileProjectSheet />}
       {s.fileViewer && <FileViewer />}
+      {s.serverTerminal && <ServerTerminalModal />}
       {s.settingsOpen && <SettingsModal />}
       {s.shortcutsOpen && <ShortcutsHelp />}
       <ConfirmDialog />

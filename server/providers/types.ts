@@ -335,6 +335,8 @@ export type AuthStatus = { loggedIn: boolean; email?: string; subscriptionType?:
 /** provider 인증 — 읽기 전용 상태 조회. 로그인은 사용자가 터미널에서 직접 한다. */
 export interface ProviderAuth {
   status(): Promise<AuthStatus>;
+  /** 로그인 상태 캐시를 비운다. 비우기 전 시작된 조회가 옛 값을 되살리지 못하게 세대를 올린다. */
+  invalidate?(): void;
   /** 서버 종료 시 상태 조회용으로 띄워 둔 프로세스가 있으면 정리한다(좀비 방지). */
   dispose?(): void;
 }
@@ -394,6 +396,8 @@ export interface ProviderServices {
    * API key 전용·외부 자격증명 전용 provider까지 빈 인증 구현을 만들게 하면 설정 화면에 죽은 버튼이 생긴다.
    */
   readonly auth?: ProviderAuth;
+  /** 원격 터미널에서 사용자가 직접 로그인할 때 참고할 명령(표시·복사 전용, 자동 실행 안 함). */
+  readonly loginCommand?: string;
   /** 구독·API 키처럼 인증 방식을 고를 수 있는 provider만 구현한다. 없으면 선택 화면이 없다. */
   readonly credentials?: ProviderCredentials;
   /**

@@ -36,6 +36,7 @@ export const stream: Dict = {
   'stream.notice.stopped': { ko: '응답을 중단했어요', en: 'Stopped. The in-progress turn was halted' },
   // provider 이름은 세션의 provider에서 온다(8d-3 ④). 서버가 보낸 detail이 있으면 그쪽이 우선이라 이건 폴백 문구다.
   'stream.notice.authExpired': { ko: '{provider} 로그인이 만료됐어요. 터미널에서 {provider} 프로그램을 실행해 다시 로그인해 주세요.', en: '{provider} authentication has expired. Run the {provider} program in a terminal and log in again.' },
+  'stream.notice.openServerTerminal': { ko: '서버 터미널 열기', en: 'Open server terminal' },
   'stream.notice.resumed': { ko: '이전 대화를 이어서 재개했어요.', en: 'Resumed the previous conversation.' },
   'stream.notice.terminalStarted': { ko: '터미널 화면으로 전환했어요.', en: 'Switched to the terminal view.' },
   'stream.notice.terminalEnded': { ko: '터미널 화면을 닫았어요.', en: 'Closed the terminal view.' },
@@ -72,6 +73,15 @@ export const stream: Dict = {
   'stream.attachment.docEphemeral': { ko: '이 문서는 저장되지 않아 보낸 화면에서만 볼 수 있어요', en: 'This document is not persisted to disk (shown live only at send time).' },
   'stream.attachment.docLabel': { ko: 'PDF (저장 안 됨)', en: 'PDF · not persisted' },
   'stream.attachment.pdf': { ko: 'PDF', en: 'PDF' },
+  'stream.attachment.zoomImage': { ko: '이미지 크게 보기', en: 'View image' },
+  'stream.attachment.prev': { ko: '이전 이미지', en: 'Previous image' },
+  'stream.attachment.next': { ko: '다음 이미지', en: 'Next image' },
+  'stream.attachment.zoomIn': { ko: '확대', en: 'Zoom in' },
+  'stream.attachment.zoomOut': { ko: '축소', en: 'Zoom out' },
+  'stream.attachment.zoomReset': { ko: '배율 {n}%, 누르면 100%로', en: 'Zoom {n}%, reset to 100%' },
+  'stream.attachment.download': { ko: '다운로드', en: 'Download' },
+  'stream.attachment.openTab': { ko: '새 탭에서 열기', en: 'Open in new tab' },
+  'stream.attachment.docStored': { ko: '이 대화에 첨부된 PDF 문서예요. 보안을 위해 브라우저에서 바로 여는 것은 지원하지 않아요.', en: 'A PDF attached to this conversation. For security, it cannot be opened directly in the browser.' },
   'stream.attachment.lines': { ko: '{n}줄', en: '{n} lines' },
 
   // 유저 버블

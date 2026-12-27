@@ -7,7 +7,7 @@ import type { BannerVariant } from '../../lib/streamSegments'
 import { t as tNow } from '../../lib/i18n'
 import { onCopyMenu } from '../contextMenuFor'
 import { C } from '../../design/tokens'
-import { RecordLine, Spinner } from '../ui'
+import { Button, RecordLine, Spinner } from '../ui'
 
 /**
  * 알림 한 줄 — 왼쪽 색 아이콘, 오른쪽 글. 글이 길면 아이콘 옆에서 여러 줄로 접힌다.
@@ -80,10 +80,17 @@ export const CommandOperationBanner = memo(function CommandOperationBanner({ sta
 })
 
 // 인증 만료 알림 — 터미널에서 다시 로그인하라는 안내 한 줄. 사용자가 지나치면 안 되므로 경고와 같은 무게다.
-export const AuthExpiredBanner = memo(function AuthExpiredBanner({ text }: { text: string }) {
+export const AuthExpiredBanner = memo(function AuthExpiredBanner({ text, onOpenTerminal }: { text: string; onOpenTerminal?: () => void }) {
   return (
     <NoticeLine icon={<KeyRound size={15} />} iconColor={C.attn} strong>
-      {text}
+      <span>{text}</span>
+      {onOpenTerminal && (
+        <span style={{ display: 'inline-block', marginLeft: 8, verticalAlign: 'middle' }}>
+          <Button type="button" tone="gray" height={26} paddingX={10} fontSize={12.5} onClick={onOpenTerminal}>
+            {tNow('stream.notice.openServerTerminal')}
+          </Button>
+        </span>
+      )}
     </NoticeLine>
   )
 })

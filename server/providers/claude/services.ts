@@ -33,6 +33,7 @@ export const claudeServices: ProviderServices = {
   isolatedSession: true,
   // 로그인 상태 조회만 한다(로그인은 터미널에서 직접).
   auth: claudeLogin,
+  loginCommand: "claude auth login",
   distill: runDistill,
   listBackgroundModels: listClaudeBackgroundModels,
   credentials: claudeCredentials,

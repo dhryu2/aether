@@ -23,6 +23,7 @@ export const antigravityServices: ProviderServices = {
   displayName: "Antigravity",
   terminal: antigravityTerminal,
   auth: antigravityAuth,
+  loginCommand: "agy acp --login",
   distill: runAntigravityDistill,
   listBackgroundModels: listAntigravityBackgroundModels,
   usage: readAntigravityAccountUsage,

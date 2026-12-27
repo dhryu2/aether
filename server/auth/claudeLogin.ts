@@ -18,6 +18,7 @@ const execFileAsync = promisify(execFile);
 
 let cachedBin: string | null = null;
 let statusCache: { at: number; data: AuthStatus } | null = null;
+let statusGen = 0;
 /** claude 절대경로 — env override → 저장해 둔 경로 → PATH → ~/.local/bin/claude → "claude". 못 찾으면 저장하지 않아 설치 직후에도 잡힌다. */
 export function resolveClaudeBin(): string {
   return resolveExecutablePath(findClaudeBin());
@@ -50,12 +51,17 @@ function parseAuthStatus(out: string): AuthStatus {
   return { loggedIn: !!j.loggedIn, email: j.email, subscriptionType: j.subscriptionType };
 }
 
-let probing: Promise<AuthStatus | null> | null = null; // 진행 중인 조회 — 동시 호출은 같은 Promise를 나눠 쓴다
+let probing: { gen: number; promise: Promise<AuthStatus | null> } | null = null; // 진행 중인 조회 — 같은 세대의 동시 호출만 나눠 쓴다
 
 /** `claude auth status` 1회 조회(캐시 없음, 동시 호출은 하나로 합침). 판정 불가(프로세스 오류/타임아웃/파싱실패)면 null. */
 function probeAuthStatus(): Promise<AuthStatus | null> {
-  probing ??= runProbe().finally(() => { probing = null; });
-  return probing;
+  const gen = statusGen;
+  if (probing && probing.gen === gen) return probing.promise;
+  const p = runProbe().finally(() => {
+    if (probing?.promise === p) probing = null;
+  });
+  probing = { gen, promise: p };
+  return p;
 }
 
 async function runProbe(): Promise<AuthStatus | null> {
@@ -86,8 +92,14 @@ export const claudeLogin = {
   /** `claude auth status`(60s 캐시) → 인증 유효성. 판정 불가면 미로그인 취급. */
   async status(): Promise<AuthStatus> {
     if (statusCache && Date.now() - statusCache.at < 60_000) return statusCache.data;
+    const gen = statusGen;
     const data = (await probeAuthStatus()) ?? { loggedIn: false };
-    statusCache = { at: Date.now(), data };
+    if (gen === statusGen) statusCache = { at: Date.now(), data };
     return data;
+  },
+  invalidate(): void {
+    statusGen++;
+    statusCache = null;
+    probing = null;
   },
 };

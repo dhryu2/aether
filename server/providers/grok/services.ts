@@ -22,6 +22,7 @@ export const grokServices: ProviderServices = {
   terminal: grokTerminal,
   planReview: true,
   auth: grokAuth,
+  loginCommand: "grok login --device-auth",
   distill: runGrokDistill,
   listBackgroundModels: listGrokBackgroundModels,
   usage: readGrokAccountUsage,

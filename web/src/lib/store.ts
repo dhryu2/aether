@@ -334,6 +334,8 @@ export type State = {
   compacted: CompactedSession[] // 원본은 정리되고 검색 글자만 남은 세션(「보관됨」 안에 읽기 전용으로 보인다)
   compactedView: CompactedSession | null // 읽기 전용으로 열어 본 정리된 세션(null = 닫힘)
   fileViewer: { sessionId?: string; folderPath?: string; path?: string } | null // 작업 폴더 파일 열어 보기(null = 닫힘). path가 없으면 찾기 화면. sessionId 또는 folderPath.
+  serverTerminal: { providerId?: string; providerName?: string; loginCommand?: string } | null // 서버 터미널 창(null = 닫힘). 로그인 안내에서 열면 명령 힌트를 함께 싣는다.
+  providerAuthRev: number // 서버 터미널을 닫거나 종료할 때 올려 새 세션 창·설정 화면이 로그인 상태를 다시 확인하게 한다.
   handoffSheet: { sessionId: string; mode: 'form' | 'waiting' | 'result' | 'review' } | null // 새 세션으로 넘기기 창(null = 닫힘). sessionId는 실행 id.
   dialog: DialogState | null // 범용 확인 다이얼로그(null = 닫힘)
   /**
@@ -453,6 +455,8 @@ let state: State = {
   modalCwd: null,
   deleteTarget: null,
   fileViewer: null,
+  serverTerminal: null,
+  providerAuthRev: 0,
   handoffSheet: null,
   deleteMode: 'delete',
   compacted: [],
@@ -3021,6 +3025,9 @@ export const actions = {
   openFileViewer: (sessionId: string, path?: string) => set({ fileViewer: { sessionId, ...(path ? { path } : {}) } }),
   openFolderFileViewer: (folderPath: string, path?: string) => set({ fileViewer: { folderPath, ...(path ? { path } : {}) } }),
   closeFileViewer: () => set({ fileViewer: null }),
+  openServerTerminal: (hint?: { providerId?: string; providerName?: string; loginCommand?: string }) => set({ serverTerminal: hint ?? {} }),
+  closeServerTerminal: () => set({ serverTerminal: null, providerAuthRev: state.providerAuthRev + 1 }),
+  bumpProviderAuth: () => set({ providerAuthRev: state.providerAuthRev + 1 }),
   /** 사람의 답을 기다리는 넘기기를 취소한다(서버가 작업을 지운다). 결과 알림은 실시간 갱신으로 온다. */
   async cancelHandoff(sessionId: string) {
     await withBusyNotice(t('nav.busy.cancelHandoff'), async () => {

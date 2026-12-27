@@ -208,6 +208,8 @@ class SessionManager {
   private bgHoldTimers = new Map<string, { until: number; timer: ReturnType<typeof setTimeout> }>();
   private attnHoldTimers = new Map<string, { until: number; timer: ReturnType<typeof setTimeout> }>();
   private autoResumeTimers = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
+  /** 전송 후 일반 실패로 방금 해제한 자동 재개. 직후 한도 알림이 늦게 따라올 때 시도 횟수를 이어 받는다. */
+  private failedAutoResume = new Map<string, { plan: AutoResumePlan; at: number }>();
   /** 자동 재개가 멈췄을 때 사람을 부르는 출구. 조립부가 넘긴다. */
   private notifyOut: ((intent: NotifyIntent) => void) | undefined;
   /** 인계서를 쓰는 턴을 지켜보는 구독의 해제 함수. 세션마다 하나다. */
@@ -1037,6 +1039,7 @@ class SessionManager {
     const resumeTimer = this.autoResumeTimers.get(id);
     if (resumeTimer) clearTimeout(resumeTimer.timer);
     this.autoResumeTimers.delete(id);
+    this.failedAutoResume.delete(id);
     this.handoffWatch.get(id)?.();
     this.handoffWatch.delete(id);
     const purge = opts?.purge === true;
@@ -1166,14 +1169,31 @@ class SessionManager {
   }
 
   /** 알림과 같은 구독에서 부른다. 잠든 세션은 live가 아니라 여기서 빠진다. */
-  applyAttentionEvent(id: string, ev: AetherEvent, intent?: NotifyIntent, verdict?: AutoResumeVerdict): boolean {
+  applyAttentionEvent(id: string, ev: AetherEvent, intent?: NotifyIntent, verdict?: AutoResumeVerdict, turnFailed = false): boolean {
     const live = this.sessions.get(id);
     if (!live) return false;
+    const crashed = ev.kind === "status" && (ev as { status?: string }).status === "crashed";
     // 사람이 보낸 글은 예약을 지운다([지금 보내기]도 여기). Aether가 자동으로 보낸 글은 지우지 않는다.
-    if (ev.kind === "user_msg" && !(ev as { sentBy?: string }).sentBy) this.cancelAutoResume(id);
+    if (ev.kind === "user_msg" && !(ev as { sentBy?: string }).sentBy) {
+      this.failedAutoResume.delete(id);
+      this.cancelAutoResume(id);
+    }
     // 사람이 멈춘 턴이 한도에 막혀 끝난 것은 정상 종료와 같다. 묻지 않고 다시 보내지 않는다.
-    else if (verdict?.type === "settled" || (verdict?.type === "blocked" && live.interruptRequested)) this.cancelAutoResume(id);
-    else if (verdict?.type === "blocked") this.onBlockedTurn(live, verdict.until);
+    else if (verdict?.type === "settled" || (verdict?.type === "blocked" && live.interruptRequested)) {
+      this.failedAutoResume.delete(id);
+      this.cancelAutoResume(id);
+    } else if (verdict?.type === "blocked") {
+      this.onBlockedTurn(live, verdict.until);
+    } else if (intent?.kind === "auth") {
+      // 로그인 만료는 자동 재개를 이어 갈 수 없으므로 예약을 즉시 해제한다.
+      this.failedAutoResume.delete(id);
+      this.cancelAutoResume(id);
+    } else if (live.autoResume && live.autoResume.at === undefined && !live.autoResume.gaveUp && (turnFailed || crashed || intent?.kind === "failed" || intent?.kind === "crashed")) {
+      // 자동 재개를 보낸 턴이 한도 막힘 없이 실패하면 예약이 남지 않게 즉시 해제한다.
+      // 한도 알림이 실패보다 늦게 오는 경우만 짧게 기억해 시도 횟수를 이어 받는다.
+      this.failedAutoResume.set(id, { plan: live.autoResume, at: Date.now() });
+      this.cancelAutoResume(id);
+    }
     const kind = intent?.kind;
     // 보관된 세션은 완료·실패 표시를 쌓지 않는다(해제 때 뒤늦게 켜지지 않게).
     if (intent && kind && isStickyAttentionKind(kind) && !live.archivedAt) {
@@ -1218,6 +1238,9 @@ class SessionManager {
   private onBlockedTurn(live: LiveSession, until: number | undefined) {
     if (live.archivedAt) return;
     let plan = live.autoResume;
+    const recent = this.failedAutoResume.get(live.id);
+    this.failedAutoResume.delete(live.id);
+    if (!plan && recent && Date.now() - recent.at < 5000) plan = recent.plan;
     // 설정이 꺼져 있으면 진행 중 예약도 지우고 더 걸지 않는다(알림 판정과 같은 기준). 사람이 직접 청한 넘기기는 설정과 상관없이 기다린다.
     const settings = readAutoResumeSettings();
     const handoffWaiting = live.handoffJob?.state === "writing" || live.handoffJob?.state === "waiting_limit";

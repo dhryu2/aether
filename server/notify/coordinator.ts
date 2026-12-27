@@ -91,8 +91,9 @@ export function attachNotify(session: NotifySession, send?: (intent: NotifyInten
       const intent = considerNotify(session, ev, state);
       const agentEvents = session.isDisposed || session.codec.isLiveOnly(ev) ? [] : session.codec.normalize(ev);
       const verdict = trackAutoResume(track, ev, agentEvents);
+      const turnFailed = agentEvents.some((a) => a.type === "turn_completed" && a.status === "failed");
       // 예약을 먼저 반영하고, 그 결과를 보고 알릴지 정한다.
-      const hasReservation = sessionManager.applyAttentionEvent(session.id, ev, intent, verdict);
+      const hasReservation = sessionManager.applyAttentionEvent(session.id, ev, intent, verdict, turnFailed);
       if (intent && send && !sessionManager.isArchived(session.id)) { // 보관된 세션은 알림을 내지 않는다
         // 자동 재개가 걸리면 "막혔다"·"실패했다" 알림은 줄인다. 사람이 볼 일은 포기할 때 따로 알린다.
         const covered =

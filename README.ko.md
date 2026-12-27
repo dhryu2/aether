@@ -84,7 +84,7 @@ AI가 질문하거나 승인을 요청하면 대화 안에 카드가 뜹니다. 
 
 ### 필요할 땐 터미널 화면으로 바로 전환
 
-대화 중인 세션을 AI CLI 터미널 화면으로 전환해 직접 조작하고, 끝나면 다시 구조화된 채팅 화면으로 돌아올 수 있습니다. 폰 화면에서는 특수 키 줄과 터치 스크롤을 지원합니다.
+대화 중인 세션을 AI CLI 터미널 화면으로 전환해 직접 조작하고, 끝나면 다시 구조화된 채팅 화면으로 돌아올 수 있습니다. 설정 > 서버 정보나 로그인 안내에서는 서버 컴퓨터의 기본 셸(서버 터미널)도 바로 열 수 있습니다. 폰 화면에서는 특수 키 줄과 터치 스크롤을 지원합니다.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="deploy/readme/terminal-ko-dark.png"><img src="deploy/readme/terminal-ko-light.png" alt="Aether 세션에서 바로 전환한 AI CLI 터미널 화면" width="100%"></picture>
 

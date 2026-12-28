@@ -370,7 +370,7 @@ a,
     background-color: var(--c-fill) !important;
   }
 }
-.side-search:focus-within {
+.side-search:has(input:focus-visible) {
   outline: none;
   box-shadow: inset 0 0 0 1.5px var(--c-tint-fill);
 }
@@ -378,7 +378,7 @@ a,
   color: var(--c-label3);
 }
 /* 찾기 막대 — 초점은 칸이 아니라 알약에 하나로 그린다. 칸에 테두리를 더하면 알약 안에서 두 겹이 된다. */
-.find-bar:focus-within {
+.find-bar:has(input:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
@@ -389,7 +389,7 @@ a,
   color: var(--c-label3);
 }
 /* 로그인 비밀번호 칸. 눈 아이콘이 칸 안에 있으므로 초점은 칸 전체에 하나로 그린다. */
-.auth-password:focus-within {
+.auth-password:has(input:focus-visible) {
   outline: none;
   border-color: var(--c-tint-fill) !important;
   box-shadow: var(--field-glow);
@@ -408,15 +408,19 @@ a,
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-/* 전역 키보드 초점 표시 — 브라우저 기본 검은 outline 대신 은은한 강조색 링으로 통일한다.
+/* 전역 키보드 초점 표시 — 브라우저 기본 검은 outline 대신 버튼·줄·탭은 중립 회색 링, 입력칸은 강조색으로 통일한다.
    :where()로 특이도를 0으로 두어 개별 초점 규칙(입력칸·메뉴 줄·라이트박스 등)을 덮어쓰지 않는다. */
 :root {
   --field-glow: 0 0 0 3px color-mix(in srgb, var(--c-tint-fill) 18%, transparent);
-  --focus-ring: color-mix(in srgb, var(--c-tint-fill) 55%, transparent);
+  --focus-ring: color-mix(in srgb, var(--c-label) 60%, transparent);
 }
 :where(a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:not([tabindex='-1']):focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
+}
+/* 따로 모양이 없는 글 입력칸도 강조색을 쓴다. 체크·라디오는 조작 버튼이라 위의 회색 링이다. */
+:where(input:not([type='checkbox'], [type='radio']), textarea, select):focus-visible {
+  outline-color: var(--c-tint-fill);
 }
 /* 스크립트 초점 이동용 비대화형 요소(제목·패널 등)는 기본 검은 outline을 띄우지 않는다. */
 :where([tabindex='-1']:focus) {
@@ -470,7 +474,8 @@ a,
   .sheet-field, .group-field, .auth-password { transition: none; }
 }
 /* 창 안 입력칸. 안내 글은 본문 글꼴이고, 모델 이름만 칸의 글자가 고정폭이다. */
-.sheet-field::placeholder {
+.sheet-field::placeholder,
+.fold-inner .group-field::placeholder {
   font-family: var(--font-sans);
   color: var(--c-label4);
 }
@@ -1031,21 +1036,16 @@ a,
 input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opacity: 0.6; cursor: pointer; }
 /* 우클릭 메뉴가 가리키는 위젯(shell/ContextMenu.tsx가 열려 있는 동안 붙인다). 윤곽선이라 배경색이 있든 없든 보인다. */
 [data-menu-target] {
-  outline: 2px solid color-mix(in srgb, var(--c-tint-fill) 55%, transparent);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+/* 여백 없는 답 본문에 윤곽선을 그으면 글자에 겹친다. */
+:is(.bubble-assistant, .md)[data-menu-target] {
+  outline: none;
 }
 /* 코드 블록은 안쪽 칸만 둥글어서 강조선이 각져 보인다. */
 .code-block[data-menu-target] {
   border-radius: 12px;
-}
-
-.sidebar-search {
-  -webkit-appearance: none;
-  appearance: none;
-}
-.sidebar-search:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 1px;
 }
 
 /* 스켈레톤(로딩 플레이스홀더) 시머 — 세션 진입/전환 시 클릭 즉답용 */
@@ -1194,6 +1194,10 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 .check:checked::before { opacity: 1; transform: none; }
 .check[aria-invalid] { border-color: var(--c-del); }
 @media (forced-colors: active) { .check { appearance: auto; } .check::before { content: none; } }
+/* 직접 입력 칸에 초점이 있을 때만 그 줄에 안쪽 링. 묶음의 둥근 모서리에 링이 잘리지 않게 끝 줄은 따라 둥글게 한다. */
+.choice-row:has(.choice-other:focus-visible) { box-shadow: inset 0 0 0 1.5px var(--c-tint-fill); }
+.choice-group > .choice-row:first-child:has(.choice-other:focus-visible) { border-radius: 14px 14px 0 0; }
+.choice-group > .choice-row:last-child:has(.choice-other:focus-visible) { border-radius: 0 0 14px 14px; }
 .choice-other::placeholder {
   color: var(--c-label3);
 }
@@ -1883,6 +1887,13 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
   }
 }
 
+/* 코드 변경 판의 바탕 — 밝게는 화면 바탕색, 어둡게는 카드(#1c1c1e)보다 한 단계 밝은 면이라야 구멍처럼 보이지 않는다. */
+.diff-surface { background: var(--c-bg); }
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme='light'])) .diff-surface { background: var(--c-cell2); }
+}
+:where(:root[data-theme='dark']) .diff-surface { background: var(--c-cell2); }
+
 /* 코드 변경 목록(UnifiedDiff)의 왼쪽 색 막대 — 마우스를 올린 줄만 은은하게 번진다.
    마우스가 있는 기기에서만. 터치에는 "지금 어느 줄 위에 있는지"라는 상태가 없다.
    번짐 색은 tokens.ts의 C.ok·C.del과 같은 색이다(추가는 초록, 삭제는 빨강). */
@@ -1946,6 +1957,9 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
   background: var(--c-fill);
   border-radius: 6px;
   padding: 1px 6px;
+  /* 줄이 넘어가도 조각마다 둥근 모서리와 여백을 갖는다. */
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
 }
 .md pre {
   margin: 0;
@@ -1971,22 +1985,28 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
   padding: 0.4em 0.8em;
   color: var(--color-text2);
 }
+.md :is(blockquote, li) > p + *,
+.md :is(blockquote, li) > * + p {
+  margin-top: 0.6em;
+}
+/* 할 일 목록은 체크박스가 기호를 대신한다. */
+.md ul > .task-list-item {
+  list-style: none;
+}
+.md-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
 .md table {
   border-collapse: collapse;
   font-size: 12.5px;
-}
-/* 좁은 화면에서만 표를 가로 스크롤 박스로(데스크톱은 일반 표 유지) */
-@media (max-width: 759px) {
-  .md table {
-    display: block;
-    max-width: 100%;
-    overflow-x: auto;
-  }
 }
 .md th,
 .md td {
   border: 1px solid var(--color-line);
   padding: 4px 8px;
+  /* 본문의 anywhere를 물려받으면 열이 한 글자 폭까지 찌그러진다. */
+  overflow-wrap: break-word;
 }
 
 /* ── keyframes (README §Animations) ── */
@@ -2235,7 +2255,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 /* 폰·터치 기기와 "투명도 줄이기" 설정에서는 유리판의 흐림을 끄고 불투명 면으로 바꾼다.
    흐림은 스크롤할 때마다 뒤를 다시 칠해서 폰에서 버벅이고, 투명도를 줄인 사람에게는 비치는 면이 글자를 흐린다.
    그림자와 가장자리 선은 그대로 두어 떠 있는 층은 유지한다. 원래 규칙보다 뒤에 있어야 이긴다. */
-@media (max-width: 767px), (pointer: coarse), (prefers-reduced-transparency: reduce) {
+@media (max-width: 759px), (pointer: coarse), (prefers-reduced-transparency: reduce) {
   .glass,
   .chat-loading-label {
     background: var(--c-cell-hi);
@@ -2248,6 +2268,29 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
   }
+}
+
+/* 채팅 영역을 덮는 불러오는 막(shell/LoadMask.tsx). */
+.load-mask {
+  background: color-mix(in srgb, var(--c-bg2) 72%, transparent);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+/* 「투명도 줄이기」에서만: 머리글·가장자리 흐림·덮개를 불투명하게 바꾼다. 일반 폰의 유리 효과는 그대로 둔다. */
+@media (prefers-reduced-transparency: reduce) {
+  .scroll-glass-bar,
+  .brain-head-glass::before,
+  .scroll-glass-fade,
+  .main-edge::before,
+  .load-mask {
+    background: var(--c-bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .load-mask { background: var(--c-bg2); }
+  /* 가장자리 띠는 놓인 면과 같은 색이어야 한다(세션 목록 판, 옆에 붙거나 시트로 뜬 프로젝트 패널). */
+  .glass .scroll-glass-fade { background: var(--c-cell-hi); }
+  header:not(.brain-head-glass) ~ * .scroll-glass-fade { background: var(--c-cell); }
 }
 
 /* xterm 기본 조합 미리보기 상자는 검은 바탕·흰 글자 고정이라 밝은 테마에서 검게 깜빡인다. 앱 카드 색을 따르게 맞춘다. */
@@ -2284,3 +2327,16 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 .lightbox-prev { left: max(8px, env(safe-area-inset-left)); }
 .lightbox-next { right: max(8px, env(safe-area-inset-right)); }
 .sheet-link { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 18px; border-radius: 999px; background: var(--c-fill); color: var(--c-label); font-size: 13.5px; font-weight: 600; text-decoration: none; }
+
+/* Windows 고대비: 그림자·배경 강조가 지워지고 outline을 끈 칸·줄은 초점이 안 보인다. 시스템 강조색 윤곽선을 긋는다. */
+@media (forced-colors: active) {
+  :focus-visible:not([tabindex='-1'], .choice-row .choice-other),
+  .choice-row:has(.choice-other:focus-visible),
+  .menu-row:focus-visible,
+  .send-menu-item:focus-visible,
+  [data-folder-list]:focus [data-folder-opt][aria-selected='true'],
+  [data-review-list]:focus-visible [aria-selected='true'] {
+    outline: 2px solid Highlight !important;
+    outline-offset: -2px !important;
+  }
+}

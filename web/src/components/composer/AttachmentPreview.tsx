@@ -13,7 +13,8 @@ import { PdfAttachmentViewer } from '../stream/PdfAttachmentViewer'
 import { base64ByteLength, imageFormatLabel } from '../../lib/attachmentViewer'
 
 // 첨부 미리보기 제거(×) 버튼 스타일 — 이미지/파일 칩 두 분기 공용.
-const REMOVE_BTN_STYLE: CSSProperties = { position: 'absolute', top: -6, right: -6, background: C.cellHi, border: `1px solid ${C.sep}`, boxShadow: `0 1px 4px ${alpha.ink(0.4)}` }
+// 누름 범위를 28로 좁힌다. 44면 칩 안의 펼치기 버튼을 덮어 잘못 지워진다.
+const REMOVE_BTN_STYLE = { position: 'absolute', top: -6, right: -6, background: C.cellHi, border: `1px solid ${C.sep}`, boxShadow: `0 1px 4px ${alpha.ink(0.4)}`, '--hit-w': '28px', '--hit-h': '28px' } as CSSProperties
 
 // 첨부 미리보기 — 이미지는 썸네일(누르면 크게 보기), PDF·텍스트/코드는 파일 칩. 개별 제거(×). 전송/전환 시 비워짐.
 export function AttachmentPreview({ items, pending, onRemove, onCancelPending, onExpand }: {
@@ -55,21 +56,21 @@ export function AttachmentPreview({ items, pending, onRemove, onCancelPending, o
                 {remove}
               </div>
             ) : a.kind === 'text' ? (
-              <div key={i} className="inline-flex items-center" style={{ position: 'relative', gap: 4, maxWidth: 260, padding: '3px 10px 3px 4px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }} onContextMenu={menu}>
+              <div key={i} className="inline-flex items-center" style={{ position: 'relative', gap: 4, maxWidth: 260, padding: '3px 20px 3px 4px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }} onContextMenu={menu}>
                 <button type="button" className="press inline-flex items-center" onClick={() => setViewing(a)} title={a.name} style={{ gap: 7, minWidth: 0, padding: '4px 4px 4px 6px', border: 'none', background: 'transparent', cursor: 'pointer', color: C.label2, textAlign: 'left' }}>
                   <TextFileIcon name={a.name} size={15} />
                   <span className="truncate" style={{ fontSize: 12, fontWeight: 600 }}>{a.name}</span>
                   <TextMeta name={a.name} data={a.data} />
                 </button>
                 {a.pasted && (
-                  <IconButton label={t('composer.attach.expand')} onClick={() => onExpand(i)} size={24} radius={12} color={C.label2}>
+                  <IconButton label={t('composer.attach.expand')} onClick={() => onExpand(i)} size={24} radius={12} color={C.label2} className="hit-44">
                     <TextCursorInput size={14} />
                   </IconButton>
                 )}
                 {remove}
               </div>
             ) : (
-              <div key={i} className="inline-flex items-center" style={{ position: 'relative', gap: 7, maxWidth: 200, padding: '7px 10px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }} onContextMenu={menu}>
+              <div key={i} className="inline-flex items-center" style={{ position: 'relative', gap: 7, maxWidth: 200, padding: '7px 20px 7px 10px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }} onContextMenu={menu}>
                 <button type="button" className="press inline-flex items-center" onClick={() => setPdf(a)} title={a.name} style={{ gap: 7, minWidth: 0, padding: 0, border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}>
                   <FileText size={15} style={{ color: C.del, flexShrink: 0 }} />
                   <span className="truncate" style={{ fontSize: 12, fontWeight: 600, color: C.label2 }}>{a.name}</span>
@@ -94,7 +95,7 @@ export function AttachmentPreview({ items, pending, onRemove, onCancelPending, o
                 {cancel}
               </div>
             ) : (
-              <div key={`p${p.id}`} role="status" aria-label={`${p.name}, ${label}`} className="inline-flex items-center" style={{ position: 'relative', gap: 7, maxWidth: 200, padding: '7px 10px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }}>
+              <div key={`p${p.id}`} role="status" aria-label={`${p.name}, ${label}`} className="inline-flex items-center" style={{ position: 'relative', gap: 7, maxWidth: 200, padding: '7px 20px 7px 10px', borderRadius: R.pill, background: C.bg2, border: `1px solid ${C.sep}` }}>
                 <Spinner size={14} thickness={2} />
                 <span aria-hidden className="truncate" style={{ fontSize: 12, fontWeight: 600, color: C.label2 }} title={p.name}>{p.name}</span>
                 <span aria-hidden style={{ fontSize: 11, color: C.label3, flexShrink: 0 }}>{label}</span>

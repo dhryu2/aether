@@ -86,7 +86,7 @@ export function CopyOptions({ folder, baseBranch, onBaseBranch, creating }: {
   const input = (label: string, key: 'setup' | 'teardown') => (
     <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: C.label2 }}>
       {label}
-      <input className="sheet-field" value={form[key]} maxLength={500} disabled={creating || saving} onChange={(e) => setForm({ ...form, [key]: e.target.value })} style={{ ...fieldStyle(), height: 44, padding: '0 16px' }} />
+      <input className="group-field" value={form[key]} maxLength={500} disabled={creating || saving} onChange={(e) => setForm({ ...form, [key]: e.target.value })} style={{ ...fieldStyle(), height: 44, padding: '0 16px' }} />
     </label>
   )
 
@@ -146,7 +146,7 @@ export function CopyOptions({ folder, baseBranch, onBaseBranch, creating }: {
             )}
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 13, color: C.label2 }}>
               {t('session.newSession.copy.paths')}
-              <textarea className="sheet-field" value={form.paths} placeholder=".env" rows={3} disabled={creating || saving} onChange={(e) => setForm({ ...form, paths: e.target.value })} style={{ ...fieldStyle(), padding: '12px 16px', resize: 'vertical', lineHeight: 1.45 }} />
+              <textarea className="group-field" value={form.paths} placeholder=".env" rows={3} disabled={creating || saving} onChange={(e) => setForm({ ...form, paths: e.target.value })} style={{ ...fieldStyle(), padding: '12px 16px', resize: 'vertical', lineHeight: 1.45 }} />
             </label>
             {input(t('session.newSession.copy.setupCommand'), 'setup')}
             {input(t('session.newSession.copy.teardownCommand'), 'teardown')}

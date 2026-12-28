@@ -57,20 +57,20 @@ export function StatusDot({ status, size = 9 }: { status: DerivedStatus; size?: 
 
 /**
  * 다음에 사람이 할 일. 수명 점(StatusDot)과 색·의미가 달라 합치지 않는다.
- * 대기=보라, 일함=노랑, 끝남=초록, 실패=빨강, 쉼=회색.
+ * 대기=주황, 일함=파랑, 끝남=초록, 실패=빨강, 쉼=회색.
  */
-const ATTENTION: Record<SessionAttention, { color: string; glow?: string }> = {
-  waiting: { color: C.tintFill, glow: alpha.tint(0.7) },
-  running: { color: C.attn },
-  background: { color: C.attn },
-  done: { color: C.ok, glow: alpha.ok(0.7) },
+const ATTENTION: Record<SessionAttention, { color: string }> = {
+  waiting: { color: C.attn },
+  running: { color: C.tint },
+  background: { color: C.tint },
+  done: { color: C.ok },
   failed: { color: C.del },
   idle: { color: C.label3 },
 }
 
 export function AttentionDot({ attention, size = 9 }: { attention: SessionAttention; size?: number }) {
   const d = ATTENTION[attention] ?? ATTENTION.idle
-  return <Dot color={d.color} size={size} glow={d.glow} />
+  return <Dot color={d.color} size={size} />
 }
 
 /* ─────────────── 배지 ─────────────── */

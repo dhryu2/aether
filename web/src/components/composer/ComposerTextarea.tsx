@@ -19,6 +19,9 @@ type TAProps = {
   code?: boolean
   /** 글 칸에서 Enter가 보내기인지. 아니면 키보드 Enter 키에 줄바꿈 모양을 보인다. */
   sendOnEnter?: boolean
+  /** 이 칸에서 연 목록 메뉴의 id와 고른 줄의 id. 닫혀 있으면 비운다. */
+  menuId?: string
+  activeOptionId?: string
   onChange: (id: string, value: string) => void
   onKeyDown: (id: string, e: React.KeyboardEvent<HTMLTextAreaElement>) => void
   onPaste: (id: string, e: React.ClipboardEvent<HTMLTextAreaElement>) => void
@@ -34,6 +37,8 @@ export const ComposerTextarea = memo(function ComposerTextarea({
   minHeight = 0,
   code = false,
   sendOnEnter = true,
+  menuId,
+  activeOptionId,
   onChange,
   onKeyDown,
   onPaste,
@@ -70,6 +75,8 @@ export const ComposerTextarea = memo(function ComposerTextarea({
       spellCheck={!code}
       wrap={code ? 'off' : undefined}
       aria-multiline="true"
+      aria-controls={menuId}
+      aria-activedescendant={activeOptionId}
       // 여러 줄을 넘겨 쓰면 입력칸 안에서 스크롤된다 — 스크롤바 모양은 공통(index.css).
       className="scroll-area"
       style={{

@@ -14,22 +14,22 @@ import { Button } from './ui'
 // 줄 종류별 색 — 배경/글자/줄번호(거터) 세 자리. 값은 전부 공통 토큰에서 가져온다.
 //   bar = 줄 왼쪽 끝에 세우는 색 막대. 변경 없는 줄에는 세우지 않는다(없음 = 아무 일도 안 일어난 줄).
 //   numberBg = 줄 번호 칸의 바탕. 변경된 줄에서는 비워 둔다 — 칠하면 그 줄을 가로지르는 색 띠가 왼쪽에서 끊긴다.
-const ADD = { bg: C.okSoft, text: C.ok, gutter: C.okBorder, bar: C.ok, numberBg: undefined }
-const DEL = { bg: C.delSoft, text: C.del, gutter: C.delBorder, bar: C.del, numberBg: undefined }
+const ADD = { bg: C.okSoft, text: C.ok, gutter: C.label2, bar: C.ok, numberBg: undefined }
+const DEL = { bg: C.delSoft, text: C.del, gutter: C.label2, bar: C.del, numberBg: undefined }
 const CTX = { bg: undefined, text: C.label2, gutter: C.label3, bar: undefined, numberBg: undefined }
 
 /** 둥근 판 — 안내 한 줄과 diff 본문이 같은 모양을 쓴다. */
-const PANEL = { borderRadius: 12, overflow: 'hidden', background: C.bg } as const
+const PANEL = { borderRadius: 12, overflow: 'hidden' } as const
 
 function Label({ children, tone = 'muted' }: { children: React.ReactNode; tone?: 'muted' | 'warn' }) {
   return (
     <div
-      className="font-mono"
+      className={tone === 'warn' ? 'font-mono' : 'font-mono diff-surface'}
       style={{
         ...PANEL,
         fontSize: 12,
         color: tone === 'warn' ? C.attn : C.label3,
-        background: tone === 'warn' ? C.attnSoft : C.bg,
+        background: tone === 'warn' ? C.attnSoft : undefined,
         padding: '10px 14px',
       }}
     >
@@ -147,7 +147,7 @@ export function UnifiedDiff({ m, at, comments, onAddComment, onRemoveComment }: 
       <div
         ref={listRef}
         {...listProps}
-        className={`font-mono tabular-nums overflow-x-auto${commentable ? ' diff-commentable' : ''}`}
+        className={`diff-surface font-mono tabular-nums overflow-x-auto${commentable ? ' diff-commentable' : ''}`}
         style={{ ...PANEL, overflow: 'auto', fontSize: 12.5, lineHeight: commentable && narrow ? 2 : 1.7, padding: '8px 0' }}
       >
         {rows.map((r, i) => {
@@ -258,7 +258,7 @@ function CommentEditor({ label, value, narrow, onChange, onSave, onCancel, onRem
         {label}
         <textarea
           autoFocus
-          className="sheet-field"
+          className="sheet-field diff-surface"
           rows={2}
           maxLength={2000}
           value={value}
@@ -271,7 +271,7 @@ function CommentEditor({ label, value, narrow, onChange, onSave, onCancel, onRem
             else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); e.stopPropagation(); onSave() }
           }}
           // 폰에서 16보다 작으면 칸을 누를 때 화면이 확대된다.
-          style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', border: `1px solid ${C.sep}`, borderRadius: 8, background: C.bg, color: C.label, fontSize: narrow ? 16 : 14, fontWeight: 400, fontFamily: 'inherit', lineHeight: 1.45, resize: 'vertical' }}
+          style={{ width: '100%', boxSizing: 'border-box', padding: '8px 10px', border: `1px solid ${C.sep}`, borderRadius: 8, color: C.label, fontSize: narrow ? 16 : 14, fontWeight: 400, fontFamily: 'inherit', lineHeight: 1.45, resize: 'vertical' }}
         />
       </label>
       <div className="flex flex-wrap" style={{ gap: 8 }}>

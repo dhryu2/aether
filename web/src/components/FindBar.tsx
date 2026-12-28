@@ -107,7 +107,7 @@ export function FindBar({ pane }: { pane?: boolean }) {
         pointerEvents: bar.closing ? 'none' : undefined,
         boxSizing: 'border-box',
         ...(s.isNarrow
-          ? { left: 10, right: 10 }
+          ? { left: 'max(12px, env(safe-area-inset-left))', right: 'max(12px, env(safe-area-inset-right))' }
           : { right: 12, width: 'min(420px, calc(100% - 24px))' }),
       }}
     >

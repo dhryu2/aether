@@ -8,7 +8,7 @@ import markUrl from '../../assets/aether-chamding-mark.png'
 import { C, MS, R, Z } from '../../design/tokens'
 import { useT } from '../../lib/i18n'
 import { actions, useStore } from '../../lib/store'
-import { useDismiss, useExitAnim } from '../../lib/hooks'
+import { useDismiss, useListKeys, useExitAnim } from '../../lib/hooks'
 import { folderName } from '../../lib/sessionGroups'
 import {
   resolveMobileProjectBack,
@@ -387,22 +387,23 @@ function WorktreeSwitcher({
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
-  const boxRef = useRef<HTMLDivElement>(null)
-  useDismiss(boxRef, () => setOpen(false), open)
+  const { wrapRef, triggerRef, close, onKeyDown } = useListKeys(open, setOpen)
+  useDismiss(wrapRef, () => setOpen(false), open)
 
   const labelOf = (c: ProjectWorktreeChoice) =>
     c.isRoot ? t('project.worktree.root') : t('project.worktree.copy', { name: c.label || t('nav.session.untitled') })
 
   return (
-    <div ref={boxRef} className="relative" style={{ flexShrink: 0 }}>
+    <div ref={wrapRef} onKeyDown={onKeyDown} className="relative" style={{ flexShrink: 0 }}>
       <button
+        ref={triggerRef}
         type="button"
         data-worktree-switcher=""
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={t('project.worktree.label')}
         onClick={() => setOpen((v) => !v)}
-        className="press inline-flex items-center"
+        className="press hit-44 inline-flex items-center"
         style={{
           gap: 4,
           height: 30,
@@ -432,7 +433,7 @@ function WorktreeSwitcher({
                   type="button"
                   role="option"
                   aria-selected={active}
-                  onClick={() => { onPick(c.id); setOpen(false) }}
+                  onClick={() => { close(); onPick(c.id) }}
                   className="press-row flex items-center text-left"
                   style={{
                     gap: 8,

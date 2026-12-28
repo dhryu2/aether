@@ -104,7 +104,7 @@ export function ProjectListView({ onPick }: { onPick: (folderPath: string) => vo
             <button
               type="button"
               data-project-add-folder=""
-              className="press inline-flex items-center"
+              className="press hit-44 inline-flex items-center"
               onClick={() => setAdding(true)}
               style={{
                 gap: 6,

@@ -8,7 +8,7 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { ChevronDown } from 'lucide-react'
 import { C, R, Z } from '../../design/tokens'
-import { useDismiss } from '../../lib/hooks'
+import { useDismiss, useListKeys } from '../../lib/hooks'
 import { leaveGhost } from '../../lib/leaveGhost'
 import { Skeleton, Dot, Spinner } from './Display'
 
@@ -17,13 +17,14 @@ import { Skeleton, Dot, Spinner } from './Display'
 /** 나뉜 칸 안의 목록이 칸 가장자리와 띄우는 거리. */
 const PANE_EDGE = 8
 
-export function PopoverSurface({ direction = 'down', align = 'right', minWidth, zIndex = Z.inApp.picker, role, className, children, style, ...aria }: {
+export function PopoverSurface({ direction = 'down', align = 'right', minWidth, zIndex = Z.inApp.picker, id, role, className, children, style, ...aria }: {
   /** 버튼 아래로 펼칠지 위로 펼칠지. 컴포저처럼 화면 아래에 붙은 것은 'up'. */
   direction?: 'up' | 'down'
   /** 어느 모서리에 맞춰 펼칠지. 좁은 화면에서 밖으로 새지 않는 쪽을 고른다. */
   align?: 'left' | 'right'
   minWidth?: number
   zIndex?: number
+  id?: string
   role?: string
   /** 등장 움직임처럼 면 자체에 붙일 클래스. */
   className?: string
@@ -68,6 +69,7 @@ export function PopoverSurface({ direction = 'down', align = 'right', minWidth, 
   return (
     <div
       ref={ref}
+      id={id}
       role={role}
       {...aria}
       // scroll-area = 스크롤바 공통 모양(index.css). 여기서 펼치는 목록 중 슬래시 명령처럼 길어져
@@ -174,12 +176,14 @@ export function ChipPicker<T extends string>({
   subtitleMono?: boolean
 }) {
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useDismiss(ref, () => setOpen(false), open)
+  // 안내판(panel)에는 고를 줄이 없으므로 목록 키 조작을 켜지 않는다.
+  const { wrapRef, triggerRef, close, onKeyDown } = useListKeys(open && !panel, setOpen)
+  useDismiss(wrapRef, () => setOpen(false), open)
 
   return (
-    <div ref={ref} style={{ position: 'relative', flexShrink: 0 }}>
+    <div ref={wrapRef} onKeyDown={onKeyDown} style={{ position: 'relative', flexShrink: 0 }}>
       <button
+        ref={triggerRef}
         type="button"
         aria-haspopup={panel ? 'dialog' : 'listbox'}
         aria-expanded={open}
@@ -246,7 +250,7 @@ export function ChipPicker<T extends string>({
                 type="button"
                 role="option"
                 aria-selected={active}
-                onClick={() => { setOpen(false); onPick(o.value) }}
+                onClick={() => { close(); onPick(o.value) }}
                 className="menu-row flex w-full items-center text-left"
                 style={{ gap: 8, padding: '9px 12px', minHeight: compact ? 44 : 34, background: active ? a.activeBg : 'transparent', cursor: 'pointer', border: 'none' }}
               >

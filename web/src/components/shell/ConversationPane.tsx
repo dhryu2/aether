@@ -220,7 +220,8 @@ export function ConversationPane({
             borderBottom: `0.5px solid ${C.sepSoft}`,
           }}
         >
-          <div className="flex min-w-0 items-center" style={{ flex: 1, gap: 8 }}>
+          {/* 좁은 칸에서는 제목 묶음만 잘린다. 줄 전체를 자르면 오른쪽 단추의 팝오버까지 잘린다. */}
+          <div className="flex min-w-0 items-center" style={{ flex: 1, gap: 8, overflow: 'hidden' }}>
             {waiting && <AttentionDot attention="waiting" size={8} />}
             <span
               className="truncate"

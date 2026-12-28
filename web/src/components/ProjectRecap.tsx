@@ -10,7 +10,7 @@ import { C, FONT } from '../design/tokens'
 import { Group, RowLine } from './brain/Bits'
 
 const STATE_COLOR: Record<ProjectRecapSession['state'], string> = {
-  running: C.tint, waiting: C.label2, failed: C.del, interrupted: C.label2, done: C.label3,
+  running: C.tint, waiting: C.attn, failed: C.del, interrupted: C.label2, done: C.label3,
 }
 const lineOf = (min: number) => ({ display: 'block', width: '100%', minHeight: min, padding: '6px 14px', border: 'none', background: 'transparent', textAlign: 'left', cursor: 'pointer', color: C.label }) as const
 const clamp = (n: number) => ({ display: '-webkit-box', WebkitLineClamp: n, WebkitBoxOrient: 'vertical', overflow: 'hidden', overflowWrap: 'anywhere' }) as const

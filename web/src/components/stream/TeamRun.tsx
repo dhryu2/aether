@@ -15,7 +15,7 @@ import { Collapse } from '../ui'
 export function statusTone(status: TeamTaskStatus): { color: string; bg: string } {
   if (status === 'done') return { color: C.ok, bg: C.okSoft }
   if (status === 'failed') return { color: C.del, bg: C.delSoft }
-  if (status === 'waiting') return { color: C.tint, bg: C.tintSoft }
+  if (status === 'waiting') return { color: C.attn, bg: C.attnSoft }
   return { color: C.tint, bg: C.tintSoft }
 }
 
@@ -69,7 +69,7 @@ function TaskCard({ task, t }: { task: TeamTaskView; t: (k: string) => string })
       ) : null}
       <Collapse open={open}>
         <div style={{ marginTop: 10, fontSize: 12, color: C.label2, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {task.summary ? <div>{task.summary}</div> : <div style={{ color: C.label4 }}>{t('stream.team.noSummary')}</div>}
+          {task.summary ? <div>{task.summary}</div> : <div style={{ color: C.label3 }}>{t('stream.team.noSummary')}</div>}
           {task.files.length > 0 && (
             <div className="flex flex-col" style={{ gap: 4 }}>
               <div style={{ fontSize: 11, fontWeight: 600, color: C.label3 }}>{t('stream.team.files')}</div>

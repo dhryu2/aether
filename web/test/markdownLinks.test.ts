@@ -43,6 +43,8 @@ const imgBad = render('![대체글](javascript:alert(1))')
 check('위험한 이미지 주소는 대체 글자만 남는다', !/<img\b|<a\b/.test(imgBad) && imgBad.includes('대체글'), imgBad)
 const imgRel = render('![내부](/api/sessions)')
 check('내부 경로 이미지도 불러오지 않는다', !/<img\b/.test(imgRel) && !/<a\b/.test(imgRel), imgRel)
+const table = render('| a | b |\n|---|---|\n| 1 | 2 |')
+check('표는 가로 스크롤 상자 안에 그린다', /<div class="md-table-wrap scroll-area"><table>/.test(table), table)
 
 console.log(`\n${pass} pass / ${fail} fail`)
 await vite.close()

@@ -1,10 +1,10 @@
 // 대화 내 턴 목차(Turn Outline) 팝오버 — 긴 대화에서 원하는 사용자 지시 지점으로 한 번에 이동한다.
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ListOrdered } from 'lucide-react'
 import { actions, useStoreSelector } from '../../lib/store'
 import { buildTurnOutline } from '../../lib/turnOutline'
 import { relTime } from '../../lib/format'
-import { useDismiss } from '../../lib/hooks'
+import { useDismiss, useListKeys } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
 import { PopoverSurface } from '../ui'
@@ -57,14 +57,15 @@ export function TurnOutlinePopover({ roomId, execId }: { roomId: string; execId:
   const convo = useStoreSelector((s) => s.convos[execId])
   const turns = useMemo(() => buildTurnOutline(convo), [convo])
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useDismiss(ref, () => setOpen(false), open)
+  const { wrapRef, triggerRef, close, onKeyDown } = useListKeys(open, setOpen)
+  useDismiss(wrapRef, () => setOpen(false), open)
 
   if (turns.length < 2) return null
 
   return (
-    <div ref={ref} style={{ position: 'relative', flexShrink: 0 }}>
+    <div ref={wrapRef} onKeyDown={onKeyDown} style={{ position: 'relative', flexShrink: 0 }}>
       <button
+        ref={triggerRef}
         type="button"
         data-turn-outline=""
         aria-haspopup="listbox"
@@ -100,7 +101,7 @@ export function TurnOutlinePopover({ roomId, execId }: { roomId: string; execId:
           <div style={{ padding: '4px 8px 6px', fontSize: 11.5, fontWeight: 600, color: C.label3 }}>
             {t('nav.outline.label')}
           </div>
-          <TurnOutlineList roomId={roomId} turns={turns} onPick={() => setOpen(false)} />
+          <TurnOutlineList roomId={roomId} turns={turns} onPick={close} />
         </PopoverSurface>
       )}
     </div>

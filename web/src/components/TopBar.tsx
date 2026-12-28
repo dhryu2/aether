@@ -136,7 +136,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
   const sideRight = inSidebar ? (document.querySelector('aside')?.getBoundingClientRect().right ?? 0) : 0
   const list = open && (
     <PopoverSurface
-      role="listbox"
+      role="dialog"
       aria-label={t('nav.topbar.attentionChipTitle')}
       direction="down"
       align={inSidebar ? 'left' : 'right'}
@@ -159,7 +159,6 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
           <div className="flex w-full items-start" style={{ gap: 8 }}>
           <button
             type="button"
-            role="option"
             data-attention-jump={row.id}
             data-activity-inbox="1"
             data-attention={row.attention}
@@ -258,7 +257,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
         data-attention-count={items.length}
         className="press icon-ghost inline-flex items-center justify-center"
         aria-expanded={open}
-        aria-haspopup="listbox"
+        aria-haspopup="dialog"
         title={t('nav.topbar.attentionChipTitle')}
         aria-label={t('nav.topbar.attentionChip', { n: items.length })}
         onClick={() => setOpen(!open)}
@@ -277,6 +276,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
 /** 제목 섬 아래 줄의 작은 표시(격리·반영 필요). 누를 수 없으므로 상자 없이 글자만. */
 export function Tag({ opt, color, children }: { opt: string; color: string; children: string }) {
   return (
+    <span data-session-opt={opt} className="truncate" title={children} style={{ minWidth: 0, fontSize: 12, fontWeight: 500, color }}>
       {children}
     </span>
   )

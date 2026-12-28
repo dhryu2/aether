@@ -95,7 +95,7 @@ export function InboxPermissions({
                   {t('session.permission.deny')}
                 </Button>
                 <Button
-                  tone="primary"
+                  tone={showCheck ? 'tintSoft' : 'primary'}
                   height={h}
                   paddingX={narrow ? 0 : 16}
                   fontSize={13}

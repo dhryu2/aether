@@ -1,7 +1,7 @@
 // 어시스턴트 버블 본문 마크다운 — react-markdown + remark-gfm + syntax highlighting.
 //   ⚠️ memo 필수: Prism 문법강조 토큰화가 무거워, 라이브 스트리밍/재렌더마다 바뀌지 않은 버블을 재계산하면 버벅인다.
 //   children(문자열)이 값-동일이면 memo가 재렌더를 건너뛴다(변한 버블만 다시 강조).
-import { Children, createContext, type ComponentProps, isValidElement, memo, use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Children, createContext, type ComponentProps, type CSSProperties, isValidElement, memo, use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Check, ChevronRight, Copy, Download, WrapText } from 'lucide-react'
 import { IconSwap } from './ui'
 import { codeFileName } from '../lib/codeFileName'
@@ -162,7 +162,8 @@ export const CodeBlock = memo(function CodeBlock({ language, code, index, dark: 
         >
           {label}
         </span>
-        <div className="inline-flex items-center" style={{ gap: 2, flexShrink: 0 }}>
+        {/* 버튼이 2px 간격이라 누름 범위를 44보다 좁혀야 이웃과 겹치지 않는다. */}
+        <div className="inline-flex items-center" style={{ gap: 2, flexShrink: 0, '--hit-w': '30px' } as CSSProperties}>
           <button
             type="button"
             onClick={() => setWrap((value) => !value)}
@@ -255,8 +256,8 @@ const remarkPlugins: Options['remarkPlugins'] = [[remarkGfm, { singleTilde: fals
 
 const markdownComponents: Components = {
   pre: MdPre,
-  // 좁은 화면에서 표는 가로로 스크롤된다(index.css의 .md table) — 스크롤바 모양을 공통으로 맞춘다.
-  table: ({ children }) => <table className="scroll-area">{children}</table>,
+  // 넓은 표는 감싼 상자 안에서만 가로로 스크롤된다(index.css의 .md-table-wrap) — 표 자체는 표 배치를 유지한다.
+  table: ({ children }) => <div className="md-table-wrap scroll-area"><table>{children}</table></div>,
   code: MdCode,
   // 모델이 쓴 글이므로 링크는 http(s)·mailto만 열고 새 탭에서 연다. 그 밖(javascript: 등)은 글자로만 둔다.
   a: ({ href, children }) => {

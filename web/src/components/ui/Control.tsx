@@ -264,7 +264,7 @@ export function SegmentedControl<T extends string>({
               cursor: it.disabled ? 'default' : 'pointer',
               opacity: it.disabled ? 0.45 : undefined,
               background: 'transparent',
-              color: on ? C.label : roomy ? C.label2 : C.label3,
+              color: on ? C.label : C.label2,
               transition: 'color var(--dur-press) var(--ease-state)',
             }}
           >

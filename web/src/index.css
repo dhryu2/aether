@@ -379,7 +379,7 @@ a,
 }
 /* 찾기 막대 — 초점은 칸이 아니라 알약에 하나로 그린다. 칸에 테두리를 더하면 알약 안에서 두 겹이 된다. */
 .find-bar:focus-within {
-  outline: 2px solid var(--c-tint-fill);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 .find-bar input {
@@ -405,12 +405,30 @@ a,
 }
 /* 첫 설정 화면 입력칸·버튼의 초점 표시 */
 [data-auth-phase='setup'] :is(input, button, a, [tabindex='-1']):not(.setup-field):focus-visible {
-  outline: 2px solid var(--c-tint-fill);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
-/* 공통 입력칸 초점 — 브라우저 기본 검은 outline 대신 강조색 테두리와 옅은 글로우로 통일한다.
-   인라인 border-color를 이기려고 !important를 쓴다. 오류(aria-invalid)는 같은 모양을 빨강으로 그린다. */
-:root { --field-glow: 0 0 0 3px color-mix(in srgb, var(--c-tint-fill) 18%, transparent); }
+/* 전역 키보드 초점 표시 — 브라우저 기본 검은 outline 대신 은은한 강조색 링으로 통일한다.
+   :where()로 특이도를 0으로 두어 개별 초점 규칙(입력칸·메뉴 줄·라이트박스 등)을 덮어쓰지 않는다. */
+:root {
+  --field-glow: 0 0 0 3px color-mix(in srgb, var(--c-tint-fill) 18%, transparent);
+  --focus-ring: color-mix(in srgb, var(--c-tint-fill) 55%, transparent);
+}
+:where(a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, summary:focus-visible, [tabindex]:not([tabindex='-1']):focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+/* 스크립트 초점 이동용 비대화형 요소(제목·패널 등)는 기본 검은 outline을 띄우지 않는다. */
+:where([tabindex='-1']:focus) {
+  outline: none;
+}
+/* 스크롤·클립 영역 안에 꽉 차는 줄·탭 버튼은 안쪽 링으로 그려 잘리거나 붕 뜨지 않게 한다. */
+.press-row:focus-visible,
+.choice-row:focus-visible,
+.seg-item:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
 .sheet-field, .setup-field, .group-field, .auth-password {
   transition: border-color var(--dur-press) var(--ease-state), box-shadow var(--dur-press) var(--ease-state);
 }
@@ -461,7 +479,7 @@ a,
 [data-folder-rel]:focus-visible,
 [data-folder-place]:focus-visible,
 [data-folder-browse]:focus-visible {
-  outline: 2px solid var(--c-tint-fill);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 @media (hover: hover) {
@@ -474,7 +492,7 @@ a,
 /* 폴더 탐색기 목록. 줄이 아니라 목록(listbox) 하나가 초점을 받고 aria-activedescendant로 선택 줄을 가리킨다.
    선택 줄은 목록에 초점이 있으면 강조색 면에 흰 글자, 없으면 옅은 회색 면이다(목록·모음에는 초점 고리 대신 면 강조). */
 [data-folder-list] { outline: none; }
-[data-folder-list]:focus-visible:not(:has([aria-selected="true"])) { outline: 2px solid var(--c-tint-fill); outline-offset: -2px; }
+[data-folder-list]:focus-visible:not(:has([aria-selected="true"])) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 [data-folder-opt][aria-selected="true"] { background: var(--c-fill) !important; }
 [data-folder-list]:focus [data-folder-opt][aria-selected="true"] { background: var(--c-tint-fill) !important; }
 [data-folder-list]:focus [data-folder-opt][aria-selected="true"] * { color: var(--c-on-tint) !important; }
@@ -520,7 +538,7 @@ a,
   }
 }
 .project-head button:focus-visible {
-  outline: 2px solid var(--c-tint-fill);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -920,7 +938,7 @@ a,
 .plus-btn[aria-expanded='true'] svg { transform: rotate(45deg); }
 /* ＋ 메뉴의 줄 — 올리거나 누르면 회색 면. */
 .menu-row { border: none; background: transparent; cursor: pointer; transition: --press-ov var(--dur-release) var(--ease-state); }
-.menu-row:focus-visible { background-color: var(--c-fill); }
+.menu-row:focus-visible { outline: none; background-color: var(--c-fill); }
 @media (hover: hover) { .menu-row:hover:not(:disabled) { background-color: var(--c-fill); } }
 .menu-row:disabled { cursor: default; }
 .menu-row-off { border: none; background: transparent; }
@@ -976,9 +994,13 @@ a,
   align-items: center;
   min-width: 0;
 }
-.session-row:focus-visible {
-  outline: 2px solid var(--c-tint-fill);
-  outline-offset: 1px;
+.session-row:focus-visible,
+.session-row:has(> .press-target:focus-visible) {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.session-row > .press-target:focus-visible {
+  outline: none;
 }
 @media (hover: hover) {
   .session-row:hover { background-color: var(--hover-ink); }
@@ -1022,7 +1044,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
   appearance: none;
 }
 .sidebar-search:focus-visible {
-  outline: 2px solid var(--c-tint-fill);
+  outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
 
@@ -1077,7 +1099,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 }
 /* 로딩 스피너 */
 @keyframes spin { to { transform: rotate(360deg); } }
-.spin { animation: spin 0.8s linear infinite; }
+.spin { animation: spin 0.8s linear infinite; transform-origin: center; will-change: transform; }
 @media (prefers-reduced-motion: reduce) { .spin { animation: none !important; } }
 /* 업데이트 설치 중 막대: 가득 찬 막대 위로 밝은 조각이 지나간다. 움직임을 줄이면 막대째 숨기고 글만 둔다. */
 .update-bar-indet { position: relative; }
@@ -1881,7 +1903,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 /* 줄마다 지적을 달 수 있는 diff. 줄 전체가 눌리는 자리다. 색은 변경 종류를 나타내므로 바탕 위에 한 겹만 덮는다. */
 .diff-commentable .diff-row { cursor: pointer; }
 .diff-commentable .diff-row[aria-expanded='true'] { background-image: linear-gradient(var(--c-fill), var(--c-fill)); }
-.diff-commentable .diff-row:focus-visible { outline: 2px solid var(--c-tint-fill); outline-offset: -2px; }
+.diff-commentable .diff-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) {
   .diff-commentable .diff-row:hover { background-image: linear-gradient(var(--c-fill), var(--c-fill)); }
 }
@@ -2205,7 +2227,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 
 /* 검토함 목록. 줄이 아니라 목록(listbox) 하나가 초점을 받고 aria-activedescendant로 선택 줄을 가리킨다. */
 [data-review-list] { outline: none; }
-[data-review-list]:focus-visible [aria-selected="true"] { outline: 2px solid var(--c-tint-fill); outline-offset: -2px; }
+[data-review-list]:focus-visible [aria-selected="true"] { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 @media (hover: hover) {
   [data-review-opt]:hover:not([aria-selected="true"]) { background: var(--c-fill) !important; }
 }
@@ -2238,7 +2260,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 /* ── 첨부 보기 ── 누르는 썸네일, 이미지 라이트박스(두 모드 모두 어둡다), PDF 팝업의 링크 버튼. */
 .attach-thumb { display: block; max-width: 100%; min-width: 0; padding: 0; border: none; background: none; cursor: pointer; }
 @media (hover: hover) { .attach-thumb:hover img { filter: brightness(0.9); } }
-.attach-thumb:focus-visible, .sheet-link:focus-visible { outline: 2px solid var(--c-tint-fill); outline-offset: 2px; }
+.attach-thumb:focus-visible, .sheet-link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .lightbox { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--c-code-bg); color: var(--c-on-tint); user-select: none; -webkit-user-select: none; }
 .lightbox-bar { flex-shrink: 0; display: flex; align-items: center; gap: 10px; }
 .lightbox-top { padding: calc(env(safe-area-inset-top) + 8px) max(12px, env(safe-area-inset-right)) 8px max(16px, env(safe-area-inset-left)); }

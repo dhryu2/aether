@@ -4,7 +4,7 @@ import { createStorageErrorReporter } from '../lib/errors'
 //   맨 아래에 Agent Brain(참딩)과 설정을 둔다(예전엔 상단바에 있었다).
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import clsx from 'clsx'
-import { Check, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, FolderGit2, Hand, ListFilter, LoaderCircle, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquareTerminal, TextSearch, X, type LucideIcon } from 'lucide-react'
+import { Check, Columns2, ChevronRight, CircleAlert, CircleDashed, Archive, CircleHelp, Clock, FolderGit2, Hand, ListFilter, MoreVertical, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, SquareTerminal, TextSearch, X, type LucideIcon } from 'lucide-react'
 import { actions, chromeSessionId, getState, sessionTurn, useStore } from '../lib/store'
 import { inboxRows } from '../lib/activityInbox'
 import { ConnectionIndicator } from './ConnectionIndicator'
@@ -21,7 +21,7 @@ import { sortActiveStripRooms } from '../lib/sessionOrder'
 import { sessionRowModel } from '../lib/modelLabel'
 import { t, useT } from '../lib/i18n'
 import chamdingUrl from '../assets/aether-chamding-mark.png'
-import { Collapse, EmptyState, IconButton, Skeleton } from './ui'
+import { Collapse, EmptyState, IconButton, Skeleton, Spinner } from './ui'
 import { MenuItem, WorkMenu } from './WorkMenu'
 import { sessionContextMenu, sessionMenuProps } from './sessionMenu'
 import { onContextMenuFor, menuOf, copyItem } from './contextMenuFor'
@@ -73,7 +73,7 @@ const TONE_COLOR: Record<Exclude<Tone, null>, string> = {
 }
 function toneIcon(tone: Tone, kind: WorkspaceRoom['attentionKind']): LucideIcon | null {
   if (tone === 'attn') return kind === 'question' ? CircleHelp : Hand
-  if (tone === 'run') return LoaderCircle
+  if (tone === 'run') return null // 일하는 중은 SVG 대신 짝수 크기의 공통 CSS Spinner를 쓴다
   if (tone === 'bg') return CircleDashed // 멈춘 점선 원 — 도는 움직임은 참딩 태엽만 쓴다
   if (tone === 'ok') return Check
   if (tone === 'del') return CircleAlert
@@ -278,7 +278,9 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
           <span className="flex min-w-0 items-center" style={{ gap: 4, color: metaColor, fontWeight: tone === 'attn' ? 500 : 400 }}>
             {room.terminal
               ? <SquareTerminal size={13} style={{ flexShrink: 0 }} aria-hidden />
-              : Icon && <Icon size={13} className={tone === 'run' ? 'spin' : undefined} style={{ flexShrink: 0 }} aria-hidden />}
+              : tone === 'run'
+                ? <Spinner size={12} thickness={2} color={C.tint} track={alpha.tint(0.22)} />
+                : Icon && <Icon size={13} style={{ flexShrink: 0 }} aria-hidden />}
             <span className="truncate">{meta}</span>
           </span>
           {tone === 'attn' && room.attentionSince != null && <WaitAge since={room.attentionSince} prefix="· " />}

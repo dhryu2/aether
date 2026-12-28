@@ -258,6 +258,7 @@ function CommentEditor({ label, value, narrow, onChange, onSave, onCancel, onRem
         {label}
         <textarea
           autoFocus
+          className="sheet-field"
           rows={2}
           maxLength={2000}
           value={value}

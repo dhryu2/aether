@@ -38,6 +38,17 @@ export const settings: Dict = {
   'settings.idleSleep.minutes': { ko: '{n}분', en: '{n} min' },
   'settings.idleSleep.off': { ko: '끄기', en: 'Off' },
 
+  'settings.appInstall.title': { ko: '독립 창으로 열기', en: 'Open in its own window' },
+  'settings.appInstall.action': { ko: '앱 설치', en: 'Install app' },
+  'settings.appInstall.notePrompt': {
+    ko: '브라우저 탭 대신 독립 창으로 띄워 앱처럼 쓸 수 있어요. Aether가 켜져 있어야 열려요.',
+    en: 'Install Aether as a standalone window instead of a browser tab. Aether still needs to be running.',
+  },
+  'settings.appInstall.noteManual': {
+    ko: 'Chrome·Edge 주소창의 앱 설치 아이콘이나 브라우저 메뉴에서 독립 창으로 설치할 수 있어요. 이미 설치했다면 그 앱으로 열어 쓰세요.',
+    en: 'You can install Aether from the install icon in the Chrome or Edge address bar, or from your browser menu. If you already installed it, open it from there.',
+  },
+
   'settings.push.title': { ko: '푸시 알림', en: 'Push notifications' },
   'settings.push.note': {
     ko: '새 응답과 확인이 필요한 요청을 알려 드려요.',

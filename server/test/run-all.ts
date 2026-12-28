@@ -76,6 +76,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:interruptArm", file: path.join(TEST_DIR, "..", "..", "web", "test", "interruptArm.test.ts") },
   { name: "web:storeSelector", file: path.join(TEST_DIR, "..", "..", "web", "test", "storeSelector.test.ts") },
   { name: "web:theme", file: path.join(TEST_DIR, "..", "..", "web", "test", "theme.test.ts") },
+  { name: "web:pwaInstall", file: path.join(TEST_DIR, "..", "..", "web", "test", "pwaInstall.test.ts") },
   { name: "web:updateNotice", file: path.join(TEST_DIR, "..", "..", "web", "test", "updateNotice.test.ts") },
   { name: "web:updateFlow", file: path.join(TEST_DIR, "..", "..", "web", "test", "updateFlow.test.ts") },
   { name: "web:slashCommands", file: path.join(TEST_DIR, "..", "..", "web", "test", "slashCommands.test.ts") },

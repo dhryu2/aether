@@ -6,11 +6,13 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { installAppViewportBinding } from './lib/appViewport.ts'
+import { installPwaListener } from './lib/pwaInstall.ts'
 
 // 키보드가 실제로 열린 동안만 visualViewport를 사용한다. 알림/백그라운드 복귀 때 WebKit이
 // 키보드 높이를 stale 상태로 남겨도 평상시 앱 높이는 CSS 100dvh로 복구된다.
 installErrorReporting()
 installAppViewportBinding()
+installPwaListener()
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

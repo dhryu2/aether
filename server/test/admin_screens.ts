@@ -131,6 +131,11 @@ console.log("\n=== (c) 자식 프로세스: 첫 설정 → 일반 서버 ===");
     killAll.push(b);
     check(await until(() => b.out().includes(`aether-listening ${p2}\n`)), "일반 서버가 'aether-listening <port>'를 쓴다", b.out().slice(-400));
     check(!/aether-listening \d+ setup/.test(b.out()), "일반 서버는 setup 꼬리표가 없다");
+    if (process.platform !== "linux") {
+      const scPath = path.join(base, process.platform === "darwin" ? "Aether.webloc" : "Aether.url");
+      const scBody = fs.existsSync(scPath) ? fs.readFileSync(scPath, "utf8") : "";
+      check(scBody.includes(`http://127.0.0.1:${p2}/`) && !scBody.includes("?setup="), "관리 앱이 띄운 일반 서버가 바로가기를 현재 포트로 갱신한다", scBody);
+    }
     const auth = { token: TOKEN };
     const g = await req(p2, "GET", "/api/admin/screens", auth);
     check(g.status === 200 && g.json?.screens?.[0]?.dir === dist, "GET screens 200", g.text);

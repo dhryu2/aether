@@ -88,7 +88,7 @@ fn open(target: &str) {
     let _ = cmd.creation_flags(0x0800_0000).spawn(); // CREATE_NO_WINDOW
 }
 
-/// 웹 화면을 연다. 첫 설정 중에는 설정 서버가 일회용 값(자식에게 준 관리 토큰)을 요구한다.
+/// 주소를 기본 브라우저로 연다.
 fn open_web(state: State, token: &str) {
     if let Some(p) = port_of(state) {
         match state {
@@ -96,6 +96,60 @@ fn open_web(state: State, token: &str) {
             _ => open(&format!("http://127.0.0.1:{p}/")),
         }
     }
+}
+
+/// 이미 켜진 앱을 다시 열었을 때(macOS Reopen)의 행동.
+#[cfg_attr(windows, allow(dead_code))]
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum ReopenAction {
+    OpenNow,
+    Defer,
+    Ignore,
+}
+
+/// 여는 조건은 메뉴 활성 표(text::menu_model)를 그대로 따른다.
+/// 시작 중이거나 실행 직후 화면 제공 여부를 읽기 전이면 한 번만 기억했다가 준비된 뒤 연다.
+#[cfg_attr(windows, allow(dead_code))]
+fn reopen_action(state: State, serving: bool, screens_ready: bool) -> ReopenAction {
+    match state {
+        State::Setup(_) => ReopenAction::OpenNow,
+        State::Starting => ReopenAction::Defer,
+        State::Running(_) => {
+            if !screens_ready {
+                ReopenAction::Defer
+            } else if text::menu_model(state, serving).open {
+                ReopenAction::OpenNow
+            } else {
+                ReopenAction::Ignore
+            }
+        }
+        State::Stopped | State::Error => ReopenAction::Ignore,
+    }
+}
+
+/// 윈도우 바로가기(Aether.url)에서 로컬 Aether 주소만 안전하게 뽑는다.
+/// 127.0.0.1 루프백의 `/` 또는 `/?setup=<16진수>`만 허용한다.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn parse_shortcut_url(text: &str) -> Option<String> {
+    let raw = text
+        .lines()
+        .find_map(|l| l.trim().strip_prefix("URL="))?
+        .trim();
+    let rest = raw.strip_prefix("http://127.0.0.1:")?;
+    let (port_str, tail) = rest.split_once('/')?;
+    let port: u16 = port_str.parse().ok()?;
+    if port == 0 {
+        return None;
+    }
+    if tail.is_empty() {
+        return Some(format!("http://127.0.0.1:{port}/"));
+    }
+    if let Some(tok) = tail.strip_prefix("?setup=") {
+        if !tok.is_empty() && tok.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Some(format!("http://127.0.0.1:{port}/?setup={tok}"));
+        }
+    }
+    None
 }
 
 // 미확인: 널리 쓰이는 값이나 이 맥에서 열어 보지 않았다.
@@ -224,23 +278,37 @@ pub(crate) fn log_dir() -> std::path::PathBuf {
 }
 
 fn main() {
-    // 윈도우는 같은 사용자 세션에 하나만 띄운다. 이미 떠 있으면 조용히 끝낸다(프로세스가 끝나면 OS가 잠금을 푼다).
+    // 윈도우는 같은 사용자 세션에 하나만 띄운다. 이미 떠 있으면 저장된 로컬 주소로 브라우저를 열고 끝낸다.
     #[cfg(windows)]
     let _single = {
         let _ = std::fs::create_dir_all(config_dir());
         let f = std::fs::OpenOptions::new().create(true).write(true).truncate(false).open(config_dir().join("manager.lock"));
         if let Ok(f) = &f {
             if matches!(f.try_lock(), Err(std::fs::TryLockError::WouldBlock)) {
+                if let Some(url) = std::fs::read_to_string(config_dir().join("Aether.url"))
+                    .ok()
+                    .and_then(|s| parse_shortcut_url(&s))
+                {
+                    open(&url);
+                }
                 return;
             }
         }
         f
     };
     let serving = Arc::new(AtomicBool::new(false));
+    let screens_ready = Arc::new(AtomicBool::new(false));
+    let pending_open = Arc::new(AtomicBool::new(false));
+    let sup_cell: Arc<std::sync::OnceLock<Supervisor>> = Arc::new(std::sync::OnceLock::new());
+    let (sv_setup, sr_setup, po_setup, sup_setup) = (serving.clone(), screens_ready.clone(), pending_open.clone(), sup_cell.clone());
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .setup(move |app| {
+            let serving = sv_setup;
+            let screens_ready = sr_setup;
+            let pending_open = po_setup;
+            let sup_cell = sup_setup;
             let h = app.handle();
             let items = Items {
                 status: MenuItem::with_id(h, "status", tr("시작 중…", "Starting…"), false, None::<&str>)?,
@@ -283,8 +351,7 @@ fn main() {
             let tray = builder.build(h)?;
 
             // 감시 스레드는 on_change를 만들 때 아직 없는 Supervisor가 필요 없다. 상태만 받는다.
-            let (it, tr2, sv, hh) = (items.clone(), tray.clone(), serving.clone(), h.clone());
-            let sup_cell: Arc<std::sync::OnceLock<Supervisor>> = Arc::new(std::sync::OnceLock::new());
+            let (it, tr2, sv, sr, po, hh) = (items.clone(), tray.clone(), serving.clone(), screens_ready.clone(), pending_open.clone(), h.clone());
             let cell = sup_cell.clone();
             let notify = hh.clone();
             let on_change = move |s: State| {
@@ -292,19 +359,33 @@ fn main() {
                     let (title, body) = text::server_down();
                     let _ = notify.notification().builder().title(title).body(body).show();
                 }
+                sr.store(false, Ordering::Relaxed);
+                // 첫 설정에서는 서버가 이미 브라우저를 열고, 중지·오류에서는 열 곳이 없으므로 예약 열기를 비운다.
+                if matches!(s, State::Setup(_) | State::Stopped | State::Error) {
+                    po.store(false, Ordering::Relaxed);
+                }
                 it.apply(&tr2, s, sv.load(Ordering::Relaxed));
                 if let (State::Running(port), Some(sup)) = (s, cell.get()) {
                     // 실행 중에 들어갈 때 현재 제공 여부를 읽어 체크를 맞춘다
-                    let (it, tr2, sv, sup) = (it.clone(), tr2.clone(), sv.clone(), sup.clone());
+                    let (it, tr2, sv, sr, po, sup) = (it.clone(), tr2.clone(), sv.clone(), sr.clone(), po.clone(), sup.clone());
                     std::thread::spawn(move || {
-                        if let Ok(list) = admin::get_screens(port, &sup.info().1) {
+                        let (_, token) = sup.info();
+                        if let Ok(list) = admin::get_screens(port, &token) {
                             let on = list.iter().any(|s| s["prefix"] == "/");
                             sv.store(on, Ordering::Relaxed);
                             // 조회하는 사이에 서버가 중지·오류로 바뀌었으면 실행 중 상태로 되덮지 않는다.
                             if sup.info().0 == State::Running(port) {
+                                sr.store(true, Ordering::Release);
                                 let _ = it.serve.set_checked(on);
                                 it.apply(&tr2, State::Running(port), on);
+                                if po.swap(false, Ordering::AcqRel) && on {
+                                    open_web(State::Running(port), &token);
+                                }
+                            } else {
+                                po.store(false, Ordering::Relaxed);
                             }
+                        } else {
+                            po.store(false, Ordering::Relaxed);
                         }
                     });
                 }
@@ -427,10 +508,28 @@ fn main() {
         .build(tauri::generate_context!())
         .expect("앱을 만들지 못했습니다");
     // 창이 없어도 앱은 계속 돈다. 종료는 메뉴의 종료(app.exit)만 쓴다.
-    app.run(|_, ev| {
-        if let RunEvent::ExitRequested { api, code: None, .. } = ev {
+    #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+    app.run(move |_, ev| match ev {
+        RunEvent::ExitRequested { api, code: None, .. } => {
             api.prevent_exit();
         }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => {
+            if let Some(sup) = sup_cell.get() {
+                let (state, token) = sup.info();
+                match reopen_action(state, serving.load(Ordering::Relaxed), screens_ready.load(Ordering::Acquire)) {
+                    ReopenAction::OpenNow => {
+                        pending_open.store(false, Ordering::Relaxed);
+                        open_web(state, &token);
+                    }
+                    ReopenAction::Defer => {
+                        pending_open.store(true, Ordering::Release);
+                    }
+                    ReopenAction::Ignore => {}
+                }
+            }
+        }
+        _ => {}
     });
 }
 
@@ -463,5 +562,27 @@ mod tests {
         assert_eq!(names, ["HOME", "PATH", "AETHER_APP_BASE"]);
         assert_eq!(env[1].1, "/usr/bin:/bin:/usr/sbin:/sbin");
         assert_eq!(env[2].1, "/conf");
+    }
+
+    #[test]
+    fn 재실행_행동_표() {
+        assert_eq!(reopen_action(State::Setup(8787), false, false), ReopenAction::OpenNow);
+        assert_eq!(reopen_action(State::Starting, false, false), ReopenAction::Defer);
+        assert_eq!(reopen_action(State::Running(8787), false, false), ReopenAction::Defer);
+        assert_eq!(reopen_action(State::Running(8787), true, true), ReopenAction::OpenNow);
+        assert_eq!(reopen_action(State::Running(8787), false, true), ReopenAction::Ignore);
+        assert_eq!(reopen_action(State::Stopped, true, true), ReopenAction::Ignore);
+        assert_eq!(reopen_action(State::Error, true, true), ReopenAction::Ignore);
+    }
+
+    #[test]
+    fn 바로가기_주소는_로컬_루프백만_허용한다() {
+        assert_eq!(parse_shortcut_url("[InternetShortcut]\r\nURL=http://127.0.0.1:8787/\r\n").as_deref(), Some("http://127.0.0.1:8787/"));
+        assert_eq!(parse_shortcut_url("[InternetShortcut]\nURL=http://127.0.0.1:18990/?setup=a1b2c3\n").as_deref(), Some("http://127.0.0.1:18990/?setup=a1b2c3"));
+        assert_eq!(parse_shortcut_url("URL=https://example.com/"), None);
+        assert_eq!(parse_shortcut_url("URL=http://127.0.0.1:0/"), None);
+        assert_eq!(parse_shortcut_url("URL=http://127.0.0.1:8787/other"), None);
+        assert_eq!(parse_shortcut_url("URL=http://127.0.0.1:8787/?setup=zz"), None);
+        assert_eq!(parse_shortcut_url("URL=file:///C:/Windows/cmd.exe"), None);
     }
 }

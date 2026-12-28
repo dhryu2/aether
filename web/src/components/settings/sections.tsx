@@ -8,7 +8,8 @@ import { api } from '../../lib/api'
 import { errMsg } from '../../lib/errors'
 import { t, useT, LOCALES, LOCALE_LABELS } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
-import { SegmentedControl, Spinner, Switch } from '../ui'
+import { Button, SegmentedControl, Spinner, Switch } from '../ui'
+import { promptPwaInstall, usePwaInstall } from '../../lib/pwaInstall'
 import type { AutoResumeSettings } from '@shared/http'
 import { Group, GroupNote, GroupTitle, Sep, TextRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
@@ -177,7 +178,40 @@ export function GeneralSection({ hideTitle }: { hideTitle?: boolean }) {
       </Group>
       <GroupNote>{t('settings.view.note')}</GroupNote>
       <IdleSleepRow />
+      <AppInstallRow />
     </section>
+  )
+}
+
+/** 브라우저 탭 대신 독립 창(PWA)으로 설치하는 안내. 이미 독립 창이거나 설치를 마쳤으면 숨긴다. */
+function AppInstallRow() {
+  const t = useT()
+  const narrow = useNarrow()
+  const pwa = usePwaInstall()
+  if (pwa.standalone || pwa.installed) return null
+  return (
+    <div style={{ marginTop: 24 }}>
+      <Group>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '4px 16px' }}>
+          <Name>{t('settings.appInstall.title')}</Name>
+          {pwa.canPrompt && (
+            <Button
+              type="button"
+              tone="primary"
+              height={narrow ? 44 : 32}
+              paddingX={14}
+              fontSize={14}
+              disabled={pwa.prompting}
+              busy={pwa.prompting}
+              onClick={() => void promptPwaInstall()}
+            >
+              {t('settings.appInstall.action')}
+            </Button>
+          )}
+        </div>
+      </Group>
+      <GroupNote>{t(pwa.canPrompt ? 'settings.appInstall.notePrompt' : 'settings.appInstall.noteManual')}</GroupNote>
+    </div>
   )
 }
 

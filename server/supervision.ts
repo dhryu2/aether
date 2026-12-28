@@ -10,6 +10,9 @@ delete process.env.AETHER_PARENT_WATCH;
 /** 관리 API 토큰. 32자보다 짧으면 없는 것으로 본다. */
 export const adminToken: string | undefined = rawToken && rawToken.length >= 32 ? rawToken : undefined;
 
+/** 관리 앱이 부모 감시 모드로 띄운 서버인지. 운영 설정 폴더 바로가기 갱신처럼 설치본 전용 동작에만 쓴다. */
+export const isParentSupervised: boolean = watching;
+
 /** 부모가 죽어 stdin이 닫히면 스스로 끝난다(SIGTERM 처리기가 있으면 그것을 거친다). */
 export function watchParent(): void {
   if (!watching) return;

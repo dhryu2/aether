@@ -122,6 +122,7 @@ export const brain: Dict = {
   'project.run.delete': { ko: '삭제', en: 'Delete' },
   'project.run.detected': { ko: '자동 감지', en: 'Detected' },
   'project.run.saveFailed': { ko: '저장하지 못했어요', en: "Couldn't save" },
+  'project.run.stopFailed': { ko: '실행을 중지하지 못했어요', en: "Couldn't stop the command" },
   'project.run.requestFailed': { ko: '명령을 실행하지 못했어요', en: "Couldn't run the command" },
   'project.run.busy': { ko: '이미 실행 중인 명령이 있어요', en: 'A command is already running' },
   'project.run.running': { ko: '실행 중…', en: 'Running…' },

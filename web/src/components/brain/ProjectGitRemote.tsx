@@ -36,6 +36,8 @@ export function ProjectGitRemote({ pc, target, refresh, clean, lastSubject, pend
   const [infoFailed, setInfoFailed] = useState(false)
   const [retry, setRetry] = useState(0)
   const [prNonce, setPrNonce] = useState(0)
+  const [infoLoading, setInfoLoading] = useState(false)
+  const [prLoading, setPrLoading] = useState(false)
   const [pr, setPr] = useState<{ branch: string; res: ProjectPrResponse | null } | null>(null)
   // 대상 객체는 세션 목록이 바뀔 때마다 새로 만들어진다. 효과는 키로만 다시 돌고 최신 대상은 ref에서 읽는다.
   const targetRef = useRef(target)
@@ -46,6 +48,7 @@ export function ProjectGitRemote({ pc, target, refresh, clean, lastSubject, pend
     projectTargetApi.branches(targetRef.current)
       .then((r) => { if (alive) { setInfo(r); setInfoFailed(false) } })
       .catch(() => { if (alive) setInfoFailed(true) })
+      .finally(() => { if (alive) setInfoLoading(false) })
     return () => { alive = false }
   }, [key, pc.rev, retry])
 
@@ -56,18 +59,20 @@ export function ProjectGitRemote({ pc, target, refresh, clean, lastSubject, pend
     projectTargetApi.pr(targetRef.current)
       .then((res) => { if (alive) setPr({ branch, res }) })
       .catch(() => { if (alive) setPr({ branch, res: null }) })
+      .finally(() => { if (alive) setPrLoading(false) })
     return () => { alive = false }
   }, [key, branch, refresh, prNonce])
 
+  const retryInfo = () => { setInfoLoading(true); setRetry((n) => n + 1) }
   if (!info) {
     if (!infoFailed) return null
-    return <Failed text={t('project.git.branchesFailed')} onRetry={() => setRetry((n) => n + 1)} />
+    return <Failed text={t('project.git.branchesFailed')} busy={infoLoading} onRetry={retryInfo} />
   }
   if (!info.isGit) return null
 
   const push = info.push
   const pushable = !!push && (push.ahead > 0 || push.needsUpstream)
-  const reloadPr = () => setPrNonce((n) => n + 1)
+  const reloadPr = () => { setPrLoading(true); setPrNonce((n) => n + 1) }
 
   const checkout = async (name: string, create: boolean) => {
     const ok = await run('checkout', () => projectTargetApi.checkout(target, { branch: name, ...(create ? { create } : {}) }))
@@ -100,7 +105,7 @@ export function ProjectGitRemote({ pc, target, refresh, clean, lastSubject, pend
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-      {infoFailed && <Failed text={t('project.git.branchesFailed')} onRetry={() => setRetry((n) => n + 1)} />}
+      {infoFailed && <Failed text={t('project.git.branchesFailed')} busy={infoLoading} onRetry={retryInfo} />}
       <div className="flex items-center" style={{ gap: 8 }}>
         <BranchPicker info={info} busy={pending.includes('checkout')} onPick={checkout} />
         {push && (
@@ -109,7 +114,7 @@ export function ProjectGitRemote({ pc, target, refresh, clean, lastSubject, pend
           </Button>
         )}
       </div>
-      {current === null && <Failed text={t('project.git.pr.failed')} onRetry={reloadPr} />}
+      {current === null && <Failed text={t('project.git.pr.failed')} busy={prLoading} onRetry={reloadPr} />}
       {current?.available && (current.pr
         ? <PrRow pr={current.pr} />
         : <PrCreate
@@ -118,6 +123,7 @@ export function ProjectGitRemote({ pc, target, refresh, clean, lastSubject, pend
             unpushed={!push || push.needsUpstream || push.ahead > 0}
             lastSubject={lastSubject}
             busy={pending.includes('pr')}
+            reloading={prLoading}
             run={run}
             onCreated={reloadPr}
           />)}
@@ -144,12 +150,12 @@ export function ProjectGitRemote({ pc, target, refresh, clean, lastSubject, pend
   )
 }
 
-function Failed({ text, onRetry }: { text: string; onRetry: () => void }) {
+function Failed({ text, busy, onRetry }: { text: string; busy: boolean; onRetry: () => void }) {
   const t = useT()
   return (
     <div role="status" className="flex items-center" style={{ gap: 8 }}>
       <span style={{ ...note, flex: 1, minWidth: 0, color: C.attn }}>{text}</span>
-      <Button tone="gray" height={44} onClick={onRetry}>{t('brain.review.retry')}</Button>
+      <Button tone="gray" height={44} busy={busy} onClick={onRetry}>{t('brain.review.retry')}</Button>
     </div>
   )
 }
@@ -243,6 +249,7 @@ function BranchPicker({ info, busy, onPick }: { info: ProjectBranchesResponse; b
               placeholder={t('project.git.branch.newName')}
               value={name}
               maxLength={200}
+              disabled={busy}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
@@ -288,11 +295,13 @@ function PrRow({ pr }: { pr: ProjectPullRequest }) {
   ) : <div style={style}>{body}</div>
 }
 
-function PrCreate({ target, unpushed, lastSubject, busy, run, onCreated }: {
+function PrCreate({ target, unpushed, lastSubject, busy, reloading, run, onCreated }: {
   target: ProjectTarget
   unpushed: boolean
   lastSubject: string
   busy: boolean
+  /** PR 상태를 다시 읽는 중. */
+  reloading: boolean
   run: Props['run']
   onCreated: () => void
 }) {
@@ -311,9 +320,8 @@ function PrCreate({ target, unpushed, lastSubject, busy, run, onCreated }: {
       confirmLabel: t('project.git.pr.create'),
       onConfirm: () => void (async () => {
         const made = { url: '' }
-        if (!(await run('pr', async () => { made.url = (await projectTargetApi.createPr(target, input)).url }))) return
+        if (!(await run('pr', async () => { made.url = (await projectTargetApi.createPr(target, input)).url; onCreated() }))) return
         setOpen(false)
-        onCreated()
         actions.showNotice({
           title: t('project.git.pr.created'),
           ...(made.url.startsWith('https:') ? { action: { label: t('project.git.pr.open'), onClick: () => window.open(made.url, '_blank', 'noreferrer,noopener') } } : {}),
@@ -328,7 +336,8 @@ function PrCreate({ target, unpushed, lastSubject, busy, run, onCreated }: {
         tone="gray"
         height={44}
         fullWidth
-        disabled={unpushed}
+        disabled={unpushed || busy || reloading}
+        busy={reloading}
         aria-expanded={open}
         aria-controls="project-pr-form"
         aria-describedby={unpushed ? 'project-pr-hint' : undefined}

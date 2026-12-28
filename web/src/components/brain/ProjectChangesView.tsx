@@ -28,7 +28,7 @@ import {
 import { handoffMenuState } from '../../lib/handoff'
 import { actions, useStoreSelector } from '../../lib/store'
 import { executionId } from '../../lib/workspaceRooms'
-import { Button, Collapse, IconButton, IconSwap } from '../ui'
+import { Button, Collapse, IconButton, IconSwap, Spinner } from '../ui'
 import { PanelFailed, PanelNoSession, PanelState, RowLine, RowsSkeleton } from './Bits'
 import { DiffCommentBar } from '../CommentableDiff'
 import { ProjectDiff } from './ProjectDiff'
@@ -145,6 +145,7 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
           color={C.label2}
           lift={false}
           className="press icon-ghost hit-44"
+          disabled={pc.loading}
           onClick={() => { setRefresh((n) => n + 1); void pc.reload() }}
         >
           <RefreshCw size={16} className={pc.loading ? 'spin' : undefined} />
@@ -183,6 +184,7 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
                     tone="gray"
                     height={44}
                     disabled={bulkBusy}
+                    busy={pending.includes('bulk:all')}
                     onClick={() => void run('bulk:all', () => projectTargetApi.stage(target, { all: true }))}
                   >
                     {t('project.commit.stageAllQuick')}
@@ -200,11 +202,13 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
                       type="button"
                       className="press"
                       disabled={bulkBusy}
-                      style={{ ...linkBtn, opacity: bulkBusy ? 0.5 : 1 }}
+                      aria-busy={pending.includes(`bulk:${g.id}`) || undefined}
+                      style={{ ...linkBtn, display: 'inline-flex', alignItems: 'center', gap: 6, opacity: bulkBusy ? 0.5 : 1, ...(pending.includes(`bulk:${g.id}`) && { cursor: 'default' }) }}
                       onClick={() => void run(`bulk:${g.id}`, () => g.id === 'staged'
                         ? projectTargetApi.unstage(target, { all: true })
                         : projectTargetApi.stage(target, { paths: g.files.map((f) => f.path) }))}
                     >
+                      {pending.includes(`bulk:${g.id}`) && <Spinner size={12} thickness={2} />}
                       {g.id === 'staged' ? t('project.group.unstageAll') : t('project.group.stageAll')}
                     </button>
                   </div>
@@ -335,7 +339,10 @@ function FileRow({ target, commentScope, rev, open, armed, pending, bulkBusy, in
   const t = useT()
   const key = changeKey(group, file.path)
   const expanded = open.includes(key)
-  const busy = pending.includes(key) || bulkBusy
+  // 되돌리기는 키를 따로 둔다. 스테이징 중에 되돌리기 단추까지 돌지 않게 한다.
+  const discardKey = `discard:${key}`
+  const discarding = pending.includes(discardKey)
+  const busy = bulkBusy || pending.includes(key) || discarding
   const { name, dir } = splitPath(file.path)
   const badge = statusBadge(file.status)
   const tone = TONE[badge.tone]
@@ -386,6 +393,7 @@ function FileRow({ target, commentScope, rev, open, armed, pending, bulkBusy, in
             color={C.label2}
             lift={false}
             disabled={busy}
+            busy={pending.includes(key)}
             className="press icon-ghost hit-44"
             onClick={() => void run(key, () => staged
               ? projectTargetApi.unstage(target, { paths: [file.path] })
@@ -417,7 +425,8 @@ function FileRow({ target, commentScope, rev, open, armed, pending, bulkBusy, in
               {t('project.row.instruct')}
             </button>
             {!plain && !staged && armed !== key && (
-              <button type="button" className="press" style={{ ...linkBtn, color: C.del }} disabled={busy} onClick={() => onArm(discardStep(armed, key).armed)}>
+              <button type="button" className="press" style={{ ...linkBtn, color: C.del, display: 'inline-flex', alignItems: 'center', gap: 6, ...(discarding && { cursor: 'default' }) }} disabled={busy} aria-busy={discarding || undefined} onClick={() => onArm(discardStep(armed, key).armed)}>
+                {discarding && <Spinner size={12} thickness={2} />}
                 {t('project.row.discard')}
               </button>
             )}
@@ -433,7 +442,7 @@ function FileRow({ target, commentScope, rev, open, armed, pending, bulkBusy, in
                   onClick={() => {
                     if (!discardStep(armed, key).run) return
                     onArm(null)
-                    void run(key, () => projectTargetApi.discard(target, { path: file.path, untracked }))
+                    void run(discardKey, () => projectTargetApi.discard(target, { path: file.path, untracked }))
                   }}
                 >
                   {t('project.row.discardConfirm')}

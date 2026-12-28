@@ -59,11 +59,8 @@ export function BackupView() {
       confirmLabel: t('settings.backup.confirmLabel'),
       onConfirm: async () => {
         setMessage('')
-        try {
-          apply(await api.scheduleRestore(b.id))
-        } catch {
-          setMessage(t('settings.backup.scheduleFailed'))
-        }
+        // 실패는 확인 창이 받아 창 안에 보인다.
+        apply(await api.scheduleRestore(b.id))
       },
     })
   }

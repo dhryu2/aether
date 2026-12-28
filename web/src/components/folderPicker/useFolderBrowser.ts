@@ -34,21 +34,26 @@ export function useFolderBrowser(): FolderBrowser {
   const reporter = useRef(createClientErrorReporter({ component: 'folders', operation: 'web.folder_browser.load' })).current
   const placesReporter = useRef(createClientErrorReporter({ component: 'folders', operation: 'web.folder_browser.places' })).current
 
-  const loadPlaces = useCallback(
-    () =>
-      api
-        .fsPlaces()
-        .then((r) => {
-          setPlaces(r)
-          setPlacesFailed(false)
-          placesReporter.reset()
-        })
-        .catch((error: unknown) => {
-          placesReporter.report(error)
-          setPlacesFailed(true)
-        }),
-    [placesReporter],
-  )
+  const placesInflight = useRef<Promise<void> | null>(null)
+  const loadPlaces = useCallback(() => {
+    if (placesInflight.current) return placesInflight.current
+    setPlacesFailed(false)
+    const task = api
+      .fsPlaces()
+      .then((r) => {
+        setPlaces(r)
+        placesReporter.reset()
+      })
+      .catch((error: unknown) => {
+        placesReporter.report(error)
+        setPlacesFailed(true)
+      })
+      .finally(() => {
+        placesInflight.current = null
+      })
+    placesInflight.current = task
+    return task
+  }, [placesReporter])
 
   useEffect(() => {
     // 창이 열릴 때 한 번 받는다. 실패하면 사람이 다시 시도를 누른다.

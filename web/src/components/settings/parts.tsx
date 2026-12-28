@@ -1,7 +1,7 @@
 // 설정 창의 묶음 목록. iOS 설정처럼 제목, 둥근 면, 글 시작선부터 긋는 구분선.
 import type { ReactNode } from 'react'
 import { C, FONT } from '../../design/tokens'
-import { Button, Notice, NOTICE_TONE, Skeleton } from '../ui'
+import { Button, Notice, NOTICE_TONE, Skeleton, Spinner } from '../ui'
 import { t as tNow } from '../../lib/i18n'
 import { onCopyMenu } from '../contextMenuFor'
 import { rowMin, useNarrow } from './settingsLayout'
@@ -43,6 +43,7 @@ export function TextRow({
   children,
   providerId,
   expanded,
+  busy,
 }: {
   color?: string
   onClick: () => void
@@ -50,6 +51,8 @@ export function TextRow({
   providerId?: string
   /** 펼치고 접는 줄이면 지금 펼쳐졌는지. 낭독기가 "펼쳐짐/접힘"을 읽는다. */
   expanded?: boolean
+  /** 처리 중. 다시 누를 수 없고 오른쪽에 진행 표시를 둔다. */
+  busy?: boolean
 }) {
   const narrow = useNarrow()
   return (
@@ -58,6 +61,8 @@ export function TextRow({
       data-provider-id={providerId}
       aria-expanded={expanded}
       onClick={onClick}
+      disabled={busy}
+      aria-busy={busy || undefined}
       className="press-row"
       style={{
         display: 'flex',
@@ -69,7 +74,7 @@ export function TextRow({
         padding: '0 16px',
         border: 'none',
         background: 'transparent',
-        cursor: 'pointer',
+        cursor: busy ? 'default' : 'pointer',
         textAlign: 'left',
         font: 'inherit',
         fontSize: 15,
@@ -77,6 +82,7 @@ export function TextRow({
       }}
     >
       {children}
+      {busy && <Spinner size={14} thickness={2} />}
     </button>
   )
 }

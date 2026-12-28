@@ -6,7 +6,7 @@ import { validatePasswordForm, type PasswordField, type PasswordFormError } from
 import { C, R } from '../../design/tokens'
 import { Button, EmptyState } from '../ui'
 import { actions, getState } from '../../lib/store'
-import { Group, GroupNote, GroupTitle, Sep, SkeletonRows, TextRow } from './parts'
+import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows, TextRow } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
 const FIELDS: readonly { field: PasswordField; label: string; autoComplete: string }[] = [
@@ -24,13 +24,14 @@ export function PasswordSection() {
   const [error, setError] = useState<{ field: PasswordField; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [done, setDone] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const refs = useRef<Record<PasswordField, HTMLInputElement | null>>({ current: null, next: null, confirm: null })
 
   useEffect(() => {
     let alive = true
     api.systemInfo().then((r) => alive && setMode(r.authMode === 'password' ? 'password' : 'hidden'), () => alive && setMode('failed'))
     return () => { alive = false }
-  }, [])
+  }, [attempt])
   // 비밀번호 로그인이 아니면 칸이 텅 비므로 안내 한 줄을 둔다.
   if (mode === 'hidden') return <EmptyState title={t('settings.account.empty')} color={C.label2} />
   if (mode === 'loading') {
@@ -45,7 +46,7 @@ export function PasswordSection() {
     return (
       <section>
         <GroupTitle>{t('settings.section.security')}</GroupTitle>
-        <GroupNote>{t('settings.info.failed')}</GroupNote>
+        <LoadFailed text={t('settings.info.failed')} retryLabel={t('settings.devices.retry')} onRetry={() => { setMode('loading'); setAttempt((n) => n + 1) }} />
       </section>
     )
   }

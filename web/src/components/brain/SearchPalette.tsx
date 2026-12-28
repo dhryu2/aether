@@ -107,7 +107,14 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
     const timer = setTimeout(() => setVisibleNonce(nonce), 180)
     return () => clearTimeout(timer)
   }, [s.kSearchNonce, status])
-  const showSkeleton = status === 'loading' && visibleNonce === s.kSearchNonce
+  // 「다시 시도」 직후에는 디바운스와 180ms 지연 동안 빈 화면이 되지 않게 뼈대를 바로 보인다.
+  const [retrying, setRetrying] = useState(false)
+  const [prevStatus, setPrevStatus] = useState(status)
+  if (status !== prevStatus) {
+    setPrevStatus(status)
+    if (status === 'ok' || status === 'empty' || status === 'error' || query.trim() === '') setRetrying(false)
+  }
+  const showSkeleton = query.trim() !== '' && (retrying || (status === 'loading' && visibleNonce === s.kSearchNonce))
 
   const groups = useMemo(() => {
     const map = new Map<string, SearchHit[]>()
@@ -292,7 +299,7 @@ function PaletteBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null
               </>
             )}
             {!showRecent && status === 'error' && (
-              <PanelFailed title={t('brain.search.errorTitle')} onRetry={() => actions.runSearch(query)} />
+              <PanelFailed title={t('brain.search.errorTitle')} onRetry={() => { setRetrying(true); actions.runSearch(query) }} />
             )}
             {!showRecent && status === 'empty' && <PanelState Icon={SearchX} title={t('brain.search.emptyTitle', { query })} desc={t('brain.search.emptyDesc')} />}
             {!showRecent && status === 'ok' && <SearchHits groups={groups} onOpenDeleted={setDeletedHit} activeId={flat[activeIdx]?.id} listboxId={LISTBOX_ID} />}

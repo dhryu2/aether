@@ -1,5 +1,5 @@
 // 설정의 묶음 중 사용량을 뺀 것들. 사용량은 SessionStatus가 그린다.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Power } from 'lucide-react'
 import { actions, useStore } from '../../lib/store'
 import { TRANSCRIPT_VIEWS } from '../../lib/transcriptView'
@@ -80,8 +80,8 @@ function IdleSleepRow() {
             minHeight: narrow ? undefined : 44,
             padding: narrow ? '10px 16px' : '0 16px',
             opacity: cfg && !saving ? 1 : 0.5,
-            pointerEvents: cfg && !saving ? undefined : 'none',
           }}
+          inert={!cfg || saving}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: narrow ? undefined : 1, minWidth: 0 }}>
             <Name>{t('settings.idleSleep.title')}</Name>
@@ -222,6 +222,10 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
   const [cfg, setCfg] = useState<AutoResumeSettings | null | undefined>(undefined) // undefined=불러오는 중, null=지원 안 함
   const [text, setText] = useState('')
   const [saving, setSaving] = useState(false)
+  const [toggling, setToggling] = useState(false)
+  // 저장은 한 줄로 세운다. 글을 고치다 바로 스위치를 누르면 blur 저장 뒤에 이어서 보낸다.
+  const queue = useRef(Promise.resolve())
+  const waiting = useRef(0)
   useEffect(() => {
     let alive = true
     api.getAutoResumeSettings().then(
@@ -234,33 +238,39 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
     )
     return () => { alive = false }
   }, [])
-  const save = async (patch: { enabled?: boolean; text?: string }) => {
-    if (saving) return
+  const save = (patch: { enabled?: boolean; text?: string }) => {
+    waiting.current++
     setSaving(true)
-    try {
-      const v = await api.putAutoResumeSettings(patch)
-      setCfg(v)
-      setText(v.text)
-    } catch (e) {
-      actions.showError(errMsg(e))
-    } finally {
-      setSaving(false)
-    }
+    if (patch.enabled !== undefined) setToggling(true)
+    queue.current = queue.current.then(async () => {
+      try {
+        const v = await api.putAutoResumeSettings(patch)
+        setCfg(v)
+        // 실패했거나 스위치만 저장한 때는 입력 중인 글을 덮어쓰지 않는다.
+        if (patch.text !== undefined) setText(v.text)
+      } catch (e) {
+        actions.showError(errMsg(e))
+      } finally {
+        if (patch.enabled !== undefined) setToggling(false)
+        if (--waiting.current === 0) setSaving(false)
+      }
+    })
   }
   const usable = !!cfg && !saving
+  const switchable = !!cfg && !toggling
   return (
     <section>
       {!hideTitle && <GroupTitle>{t('settings.section.autoResume')}</GroupTitle>}
       <Group>
-        <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: usable ? 'pointer' : 'default' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 12, minHeight: rowMin(narrow), padding: '0 16px', cursor: switchable ? 'pointer' : 'default' }}>
           <span aria-hidden style={{ flex: 1, minWidth: 0, fontSize: 15, color: C.label }}>{t('settings.autoResume.enable')}</span>
           {saving && <Spinner size={14} thickness={2} style={{ flexShrink: 0 }} />}
           <Switch
             className={narrow ? 'hit-44' : undefined}
             on={!!cfg?.enabled}
-            disabled={!usable}
+            disabled={!switchable}
             label={t('settings.autoResume.enable')}
-            onChange={() => cfg && void save({ enabled: !cfg.enabled })}
+            onChange={() => cfg && save({ enabled: !cfg.enabled })}
           />
         </label>
         <Sep />
@@ -274,10 +284,11 @@ export function AutoResumeSection({ hideTitle }: { hideTitle?: boolean }) {
             disabled={!usable}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onBlur={() => cfg && text.trim() !== cfg.text && void save({ text: text.trim() })}
+            onBlur={() => cfg && text.trim() !== cfg.text && save({ text: text.trim() })}
             onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
             style={{ flex: narrow ? 'none' : 1, minWidth: 0, height: narrow ? 44 : 36, boxSizing: 'border-box', padding: '0 12px', border: `1px solid ${C.sep}`, borderRadius: R.field, background: C.cell2, fontSize: 15, fontFamily: 'inherit', color: C.label, textAlign: narrow ? 'left' : 'right' }}
           />
+          {saving && <Spinner size={14} thickness={2} style={{ flexShrink: 0, alignSelf: narrow ? 'flex-end' : undefined }} />}
         </label>
       </Group>
       <GroupNote>{cfg === null ? t('settings.autoResume.unavailable') : t('settings.autoResume.note')}</GroupNote>
@@ -398,11 +409,12 @@ function HidePreviewRow() {
 
 export function TroubleSection({ hideTitle }: { hideTitle?: boolean }) {
   const t = useT()
+  const [refreshing, setRefreshing] = useState(false)
   return (
     <section>
       {!hideTitle && <GroupTitle>{t('settings.section.trouble')}</GroupTitle>}
       <Group>
-        <TextRow color={C.tint} onClick={hardRefresh}>{t('settings.refresh.title')}</TextRow>
+        <TextRow color={C.tint} busy={refreshing} onClick={() => { setRefreshing(true); hardRefresh() }}>{t('settings.refresh.title')}</TextRow>
         <Sep />
         <TextRow color={C.del} onClick={requestRestart}>{t('settings.restart.title')}</TextRow>
       </Group>

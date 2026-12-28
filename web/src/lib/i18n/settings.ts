@@ -263,6 +263,7 @@ export const settings: Dict = {
     ko: '아직 저장된 모델 목록이 없어요. 해당 서비스로 세션을 한 번 열거나 자동 선택을 사용하세요.',
     en: 'No saved model list yet. Open a session with this service once or keep Automatic.',
   },
+  'settings.backgroundModel.modelsFailed': { ko: '모델 목록을 불러오지 못했어요.', en: 'Could not load the model list.' },
   'settings.backgroundModel.noteDefault': {
     ko: '검색 결과 요약과 세션 제목 요약에 사용돼요. 기본값은 각 세션의 AI 서비스를 그대로 따라가요.',
     en: 'Used for search-result and session-title summaries. By default, each session uses its own AI service.',
@@ -398,7 +399,6 @@ export const settings: Dict = {
     ko: '「{at} 백업」으로 복원해요.\n- 다음 서버 시작 때 DB를 이 백업으로 바꿔요.\n- 바꾸기 직전에 지금 DB를 자동으로 백업해요.\n- 실행 중인 세션은 그때까지 영향이 없어요.\n- 이 백업 시간 이후의 대화는 백업에 없어요. 백업 이후에 만든 세션은 목록에 남지만 대화가 비어 보여요.\n- 복원된 뒤에는 열려 있는 화면을 새로고침하세요.',
     en: 'Restores the "{at} backup".\n- The database is replaced at the next server start.\n- The current database is backed up automatically just before.\n- Running sessions are not affected until then.\n- Conversations after this backup are not in it. Sessions created after it stay in the list but look empty.\n- Refresh open screens after the restore.',
   },
-  'settings.backup.scheduleFailed': { ko: '복원을 예약하지 못했어요.', en: 'Could not schedule the restore.' },
   'settings.backup.result.ok': { ko: '복원했어요. 복원 직전 DB는 「{safety}」로 남아 있어요. 열려 있는 화면은 새로고침하세요.', en: 'Restored. The previous database is kept as "{safety}". Refresh open screens.' },
   'settings.backup.result.missing': { ko: '복원하지 못했어요. 백업 파일이 없었어요. 목록에서 다른 백업을 골라 다시 예약하세요.', en: 'Could not restore. The backup file was missing. Pick another backup and schedule again.' },
   'settings.backup.result.corrupt': { ko: '복원하지 못했어요. 백업 파일이 손상됐거나 Aether DB가 아니에요. 다른 백업을 골라 다시 예약하세요. 지금 DB는 그대로예요.', en: 'Could not restore. The backup is damaged or not an Aether database. Pick another one. The current database is unchanged.' },

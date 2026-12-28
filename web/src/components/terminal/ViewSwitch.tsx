@@ -32,7 +32,9 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
   const [held, setPending] = useState<{ view: View; from?: TerminalPhase } | null>(null)
   const pending = held && held.from === phase ? held.view : null
   // 말풍선. 서버가 거절한 사유나, 미리 흐리게 한 칸을 눌렀을 때의 사유와 그것을 푸는 버튼 하나.
-  const [bubble, setBubble] = useState<{ text: string; action?: { label: string; run: () => void } } | null>(null)
+  const [bubble, setBubble] = useState<{ text: string; action?: { label: string; run: () => void | Promise<unknown> } } | null>(null)
+  // 말풍선의 동작이 서버를 기다리는 중. 말풍선을 다시 열어도 두 번 보내지 않는다.
+  const [canceling, setCanceling] = useState(false)
   const wrapRef = useRef<HTMLSpanElement>(null)
   const errTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const holdTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -62,12 +64,20 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
   // 이미 있는 동작을 부르는 버튼 하나. 사유가 "누르면 풀리는" 경우에만 둔다.
   const unblockAction = (b: PresenceBlock) => {
     if (b === 'archived') return { label: t('nav.session.unarchive'), run: () => void actions.unarchiveSession(sessionId) }
-    if (b === 'auto_resume') return { label: t('session.terminal.action.cancelAutoResume'), run: () => void api.cancelAutoResume(sessionId).catch(fail) }
+    if (b === 'auto_resume') return { label: t('session.terminal.action.cancelAutoResume'), run: () => api.cancelAutoResume(sessionId) }
     if (b === 'waiting') {
       const seq = oldestPendingCardSeq(s.convos[sessionId])
       if (seq != null) return { label: t('stream.runningOrb.goAnswer'), run: () => actions.jumpInSession(seq, sessionId) }
     }
     return undefined
+  }
+  const runAction = (run: () => void | Promise<unknown>) => {
+    if (canceling) return
+    const result = run()
+    if (!result) return setBubble(null)
+    setCanceling(true)
+    clearTimeout(errTimer.current)
+    void result.then(() => setBubble(null), fail).finally(() => setCanceling(false))
   }
   const explainBlock = () => {
     if (!block) return
@@ -147,7 +157,7 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
           {bubble.text}
           {bubble.action && (
             <div style={{ marginTop: 8 }}>
-              <Button tone="gray" height={phone ? 44 : 32} paddingX={14} onClick={() => { setBubble(null); bubble.action?.run() }}>{bubble.action.label}</Button>
+              <Button tone="gray" height={phone ? 44 : 32} paddingX={14} busy={canceling} onClick={() => bubble.action && runAction(bubble.action.run)}>{bubble.action.label}</Button>
             </div>
           )}
         </PopoverSurface>

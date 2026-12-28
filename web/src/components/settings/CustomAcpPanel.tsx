@@ -35,11 +35,12 @@ export function CustomAcpPanel({ onChanged }: { onChanged: () => void }) {
     return () => { alive = false }
   }, [attempt])
 
-  const changed = (text: string) => {
-    setStatus(text)
-    setAttempt((n) => n + 1)
+  // 목록을 다시 받을 때까지 기다려야 창과 폼의 진행 표시가 목록과 함께 끝난다.
+  const changed = async (text: string) => {
     void actions.loadProviders()
     onChanged()
+    try { setAgents((await api.customAcpAgents()).agents) } catch { setAgents('failed') }
+    setStatus(text)
   }
   const remove = (a: CustomAcpAgent) =>
     actions.showConfirm({
@@ -48,7 +49,7 @@ export function CustomAcpPanel({ onChanged }: { onChanged: () => void }) {
       confirmLabel: t('settings.acp.delete'),
       onConfirm: async () => {
         await api.deleteCustomAcpAgent(a.id)
-        changed(t('settings.acp.removed', { name: a.displayName }))
+        await changed(t('settings.acp.removed', { name: a.displayName }))
       },
     })
 
@@ -78,7 +79,7 @@ export function CustomAcpPanel({ onChanged }: { onChanged: () => void }) {
             </TextRow>
           )}
           <Collapse open={open} id={formId}>
-            <AddForm onCancel={() => setOpen(false)} onAdded={(a) => { setOpen(false); changed(t('settings.acp.added', { name: a.displayName })) }} />
+            <AddForm onCancel={() => setOpen(false)} onAdded={async (a) => { await changed(t('settings.acp.added', { name: a.displayName })); setOpen(false) }} />
           </Collapse>
         </Group>
       )}
@@ -88,7 +89,7 @@ export function CustomAcpPanel({ onChanged }: { onChanged: () => void }) {
   )
 }
 
-function AddForm({ onCancel, onAdded }: { onCancel: () => void; onAdded: (a: CustomAcpAgent) => void }) {
+function AddForm({ onCancel, onAdded }: { onCancel: () => void; onAdded: (a: CustomAcpAgent) => Promise<void> }) {
   const t = useT()
   const narrow = useNarrow()
   const [v, setV] = useState(EMPTY)
@@ -109,7 +110,7 @@ function AddForm({ onCancel, onAdded }: { onCancel: () => void; onAdded: (a: Cus
     setError(null)
     try {
       const terminalArgs = lines(v.terminalArgs)
-      onAdded(await api.addCustomAcpAgent({
+      await onAdded(await api.addCustomAcpAgent({
         id: ID_PREFIX + v.id.trim(),
         displayName: v.name.trim(),
         command: v.command.trim(),
@@ -126,7 +127,7 @@ function AddForm({ onCancel, onAdded }: { onCancel: () => void; onAdded: (a: Cus
   }
   const h = narrow ? 44 : 36
   return (
-    <form ref={form} onSubmit={submit} noValidate style={{ padding: '8px 0 12px' }} onKeyDown={(ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); onCancel() } }}>
+    <form ref={form} onSubmit={submit} noValidate style={{ padding: '8px 0 12px' }} onKeyDown={(ev) => { if (ev.key === 'Escape') { ev.stopPropagation(); if (!busy) onCancel() } }}>
       <Field label={t('settings.acp.name')} autoFocus {...field('name')} />
       <Field label={t('settings.acp.id')} hint={t('settings.acp.idHint')} prefix={ID_PREFIX} mono {...field('id')} />
       <Field label={t('settings.acp.command')} hint={t('settings.acp.commandHint')} mono {...field('command')} />
@@ -134,7 +135,7 @@ function AddForm({ onCancel, onAdded }: { onCancel: () => void; onAdded: (a: Cus
       <Field label={t('settings.acp.terminalArgs')} hint={t('settings.acp.terminalArgsHint', { token: '{sessionId}' })} mono rows={2} {...field('terminalArgs')} />
       {error && !error.field && <p role="alert" style={{ margin: '4px 0 0', padding: '0 16px', fontSize: 13, color: C.del }}>{error.text}</p>}
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '8px 16px 0' }}>
-        <Button type="button" height={h} onClick={onCancel}>{t('settings.acp.cancel')}</Button>
+        <Button type="button" height={h} disabled={busy} onClick={onCancel}>{t('settings.acp.cancel')}</Button>
         <Button type="submit" tone="primary" height={h} disabled={!ready} busy={busy}>{t('settings.acp.add')}</Button>
       </div>
     </form>

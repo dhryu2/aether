@@ -36,7 +36,8 @@ export function fmtLeft(sec: number): string {
 
 /** 운영체제 하나의 재설정 명령. 제목, 안내, 명령 상자, 복사 버튼. */
 function ResetCommand({ os, hint, command, height }: { os: string; hint: string; command: string; height: number }) {
-  const { copied, copy } = useCopy()
+  const [failed, setFailed] = useState(false)
+  const { copied, copy } = useCopy(1500, () => setFailed(true))
   const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard
   return (
     <section style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -49,7 +50,7 @@ function ResetCommand({ os, hint, command, height }: { os: string; hint: string;
             height={height}
             fontSize={13}
             aria-label={t('nav.auth.copyCommandLabel', { os })}
-            onClick={() => copy(command)}
+            onClick={() => { setFailed(false); copy(command) }}
             style={{ minWidth: 72, gap: 4, color: copied ? C.ok : undefined }}
           >
             <IconSwap on={copied} off={<Copy size={14} />}><Check size={14} strokeWidth={2.25} /></IconSwap>
@@ -74,6 +75,7 @@ function ResetCommand({ os, hint, command, height }: { os: string; hint: string;
       >
         {command}
       </code>
+      {failed && <p role="alert" style={{ margin: 0, fontSize: 13, lineHeight: 1.5, color: C.del }}>{t('common.copyFailed')}</p>}
     </section>
   )
 }
@@ -245,6 +247,8 @@ export function AuthGate({ children }: Props) {
     } catch (err) {
       reportClientError(classifyTransportError(err), { component: 'auth', operation: 'web.auth.login' })
       showLoginError(err, 'nav.auth.loginFailed')
+      // 확인하는 동안 칸이 비활성이라 빠진 초점을 돌려준다. 폰은 키보드가 저절로 올라오지 않게 둔다.
+      if (desktop) requestAnimationFrame(() => document.getElementById(passwordId)?.focus())
     } finally {
       setBusy(null)
     }
@@ -352,6 +356,7 @@ export function AuthGate({ children }: Props) {
               name="password"
               autoComplete="current-password"
               data-auth-password
+              disabled={!!busy}
               value={password}
               // 폰에서는 화면이 뜨자마자 키보드가 올라오지 않게, 컴퓨터에서만 초점을 준다.
               autoFocus={desktop}

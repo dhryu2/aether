@@ -41,6 +41,7 @@ export function CopyOptions({ folder, baseBranch, onBaseBranch, creating }: {
   const [setup, setSetup] = useState<WorktreeSetupResponse | null>(null)
   const [setupFailed, setSetupFailed] = useState(false)
   const [retry, setRetry] = useState(0)
+  const [branchRetry, setBranchRetry] = useState(0)
   const [form, setForm] = useState<Form>(() => toForm(null))
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -52,7 +53,7 @@ export function CopyOptions({ folder, baseBranch, onBaseBranch, creating }: {
       .then((r) => { if (alive) setBranches(r) })
       .catch(() => { if (alive) setBranches('failed') })
     return () => { alive = false }
-  }, [folder])
+  }, [folder, branchRetry])
 
   useEffect(() => {
     let alive = true
@@ -101,7 +102,12 @@ export function CopyOptions({ folder, baseBranch, onBaseBranch, creating }: {
         onChange={onBaseBranch}
         sessionOpt="new-session-branch"
       />
-      {branches === 'failed' && <p role="status" style={{ ...note, color: C.attn }}>{t('session.newSession.copy.branchesFailed')}</p>}
+      {branches === 'failed' && (
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <p style={{ ...note, flex: 1, color: C.attn }}>{t('session.newSession.copy.branchesFailed')}</p>
+          <Button tone="gray" height={44} onClick={() => { setBranches(null); setBranchRetry((n) => n + 1) }}>{t('session.newSession.copy.retry')}</Button>
+        </div>
+      )}
 
       <button
         type="button"

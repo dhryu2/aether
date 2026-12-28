@@ -10,6 +10,8 @@ import { useT } from '../../lib/i18n'
 import { addSavedCommand, applyRunEvent, buildErrorFixPrompt, formatDuration, isCommandSaved, MAX_COMMAND_CHARS, MAX_NAME_CHARS, removeSavedCommand, stripAnsi, type RunView } from '../../lib/projectCommands'
 import { openCommandStream } from '../../lib/sse'
 import { actions } from '../../lib/store'
+import { writeClipboard } from '../../lib/hooks'
+import { errMsg } from '../../lib/errors'
 import { Button, IconButton, Spinner } from '../ui'
 import { PanelFailed, PanelNoSession, RowsSkeleton } from './Bits'
 import { useBrainChrome } from './useBrainChrome'
@@ -52,6 +54,8 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [cmd, setCmd] = useState('')
+  const [stopping, setStopping] = useState(false)
+  const [saving, setSaving] = useState(false)
 
   useEffect(() => {
     let live = true
@@ -85,6 +89,9 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
   const running = view.running?.command ?? starting
   const output = stripAnsi(view.running?.output ?? result?.output ?? '')
 
+  // 실행이 끝나면 중지 중 표시를 푼다(렌더 중 동기화).
+  if (stopping && running === null) setStopping(false)
+
   // 사용자가 맨 아래를 보고 있을 때만 새 출력을 따라 내려간다.
   useLayoutEffect(() => {
     const el = outputRef.current
@@ -107,21 +114,34 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tKey])
 
-  const stop = () => void projectTargetApi.cancelCommand(target).catch(() => {})
+  const stop = () => {
+    if (stopping) return
+    setStopping(true)
+    void projectTargetApi.cancelCommand(target).catch((e) => {
+      setStopping(false)
+      notice(t('project.run.stopFailed'), errMsg(e))
+    })
+  }
 
-  const saveList = async (saved: ProjectCommandItem[]) => {
+  const saveList = async (saved: ProjectCommandItem[]): Promise<boolean> => {
+    if (saving) return false
+    setSaving(true)
     const before = data
     setData((d) => (d ? { ...d, saved } : d))
     try {
       setData(await projectTargetApi.saveCommands(target, { saved }))
+      return true
     } catch {
       setData(before)
       notice(t('project.run.saveFailed'))
+      return false
+    } finally {
+      setSaving(false)
     }
   }
 
   const copy = (text: string) => {
-    void navigator.clipboard?.writeText(text).then(() => notice(t('project.run.copied')), () => {})
+    void writeClipboard(text).then((ok) => (ok ? notice(t('project.run.copied')) : actions.showError(t('common.copyFailed'))))
   }
 
   const askAi = (r: ProjectCommandRunResult) => {
@@ -138,7 +158,7 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
   const busy = running !== null
   const runBtn = (command: string, label: string) =>
     running === command
-      ? <IconButton type="button" label={t('project.run.stop')} title={t('project.run.stop')} size={36} color={C.del} lift={false} className="press icon-ghost hit-44" onClick={stop}><Square size={16} /></IconButton>
+      ? <IconButton type="button" label={t('project.run.stop')} title={t('project.run.stop')} size={36} color={C.del} lift={false} className="press icon-ghost hit-44" busy={stopping} disabled={stopping} onClick={stop}><Square size={16} /></IconButton>
       : <IconButton type="button" label={`${t('project.run.run')} ${label}`} title={t('project.run.run')} size={36} color={C.tint} lift={false} className="press icon-ghost hit-44" disabled={busy} onClick={() => void run(command)}><Play size={16} /></IconButton>
   const row = { display: 'flex', alignItems: 'center', gap: 4, paddingLeft: 12, paddingRight: 6, minHeight: 48 } as const
   const textCol = { minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2, padding: '6px 0' } as const
@@ -161,7 +181,7 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
           style={{ ...input, ...mono }}
         />
         {busy && running === quick.trim()
-          ? <Button type="button" tone="danger" height={40} onClick={stop}>{t('project.run.stop')}</Button>
+          ? <Button type="button" tone="danger" height={40} busy={stopping} disabled={stopping} onClick={stop}>{t('project.run.stop')}</Button>
           : <Button type="submit" tone="primary" height={40} disabled={busy || !quick.trim()}>{t('project.run.run')}</Button>}
       </form>
 
@@ -172,7 +192,7 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
               <>
                 <Spinner size={16} thickness={2} />
                 <span role="status" style={{ fontSize: 13, fontWeight: 600, color: C.label }}>{t('project.run.running')}</span>
-                <Button tone="danger" height={32} fontSize={12.5} paddingX={12} style={{ marginLeft: 'auto' }} onClick={stop}>{t('project.run.stop')}</Button>
+                <Button tone="danger" height={32} fontSize={12.5} paddingX={12} style={{ marginLeft: 'auto' }} busy={stopping} disabled={stopping} onClick={stop}>{t('project.run.stop')}</Button>
               </>
             ) : result && (
               <>
@@ -219,14 +239,13 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
               e.preventDefault()
               const next = addSavedCommand(data.saved, name, cmd)
               if (next === data.saved) return
-              void saveList(next)
-              setName(''); setCmd(''); setAdding(false)
+              void saveList(next).then((ok) => { if (ok) { setName(''); setCmd(''); setAdding(false) } })
             }}
           >
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={MAX_NAME_CHARS} placeholder={t('project.run.namePlaceholder')} aria-label={t('project.run.namePlaceholder')} style={input} />
+            <input value={name} readOnly={saving} onChange={(e) => setName(e.target.value)} maxLength={MAX_NAME_CHARS} placeholder={t('project.run.namePlaceholder')} aria-label={t('project.run.namePlaceholder')} style={input} />
             <div className="flex items-center" style={{ gap: 8 }}>
-              <input value={cmd} onChange={(e) => setCmd(e.target.value)} maxLength={MAX_COMMAND_CHARS} placeholder={t('project.run.commandPlaceholder')} aria-label={t('project.run.commandPlaceholder')} autoCapitalize="off" autoCorrect="off" spellCheck={false} style={{ ...input, ...mono }} />
-              <Button type="submit" tone="gray" height={40} disabled={!name.trim() || !cmd.trim() || /[\r\n]/.test(cmd) || isCommandSaved(data.saved, cmd)}>{t('project.run.saveItem')}</Button>
+              <input value={cmd} readOnly={saving} onChange={(e) => setCmd(e.target.value)} maxLength={MAX_COMMAND_CHARS} placeholder={t('project.run.commandPlaceholder')} aria-label={t('project.run.commandPlaceholder')} autoCapitalize="off" autoCorrect="off" spellCheck={false} style={{ ...input, ...mono }} />
+              <Button type="submit" tone="gray" height={40} busy={saving} disabled={!name.trim() || !cmd.trim() || /[\r\n]/.test(cmd) || isCommandSaved(data.saved, cmd)}>{t('project.run.saveItem')}</Button>
             </div>
           </form>
         )}
@@ -241,7 +260,7 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
                   <span className="truncate" style={{ ...mono, fontSize: 12, color: C.label2 }}>{x.command}</span>
                 </div>
                 {runBtn(x.command, x.name)}
-                <IconButton type="button" label={t('project.run.delete')} title={t('project.run.delete')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => void saveList(removeSavedCommand(data.saved, x.id))}>
+                <IconButton type="button" label={t('project.run.delete')} title={t('project.run.delete')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" disabled={saving} onClick={() => void saveList(removeSavedCommand(data.saved, x.id))}>
                   <Trash2 size={16} />
                 </IconButton>
               </li>
@@ -265,7 +284,7 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
                 </div>
                 {runBtn(s.command, s.name)}
                 {!isCommandSaved(data.saved, s.command) && !full && (
-                  <IconButton type="button" label={`${t('project.run.saveItem')} ${s.name}`} title={t('project.run.saveItem')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={() => void saveList(addSavedCommand(data.saved, s.name, s.command))}>
+                  <IconButton type="button" label={`${t('project.run.saveItem')} ${s.name}`} title={t('project.run.saveItem')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" disabled={saving} onClick={() => void saveList(addSavedCommand(data.saved, s.name, s.command))}>
                     <Plus size={16} />
                   </IconButton>
                 )}

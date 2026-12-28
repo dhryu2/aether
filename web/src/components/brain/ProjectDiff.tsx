@@ -6,7 +6,7 @@ import type { MutationPreview } from '../../lib/types'
 import { C } from '../../design/tokens'
 import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { useT } from '../../lib/i18n'
-import { Button, Skeleton } from '../ui'
+import { Button, Skeleton, Spinner } from '../ui'
 import { CommentableDiff } from '../CommentableDiff'
 
 const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const
@@ -46,6 +46,7 @@ export function FileDiff({ load, loadKey, scope, path, part, sourceNotes = {} }:
   const [failed, setFailed] = useState(false)
   const [tries, setTries] = useState(0)
   const [slow, setSlow] = useState(false)
+  const [retrying, setRetrying] = useState(false)
 
   useEffect(() => {
     let alive = true
@@ -54,6 +55,7 @@ export function FileDiff({ load, loadKey, scope, path, part, sourceNotes = {} }:
     load()
       .then((r) => { if (alive) { setRes(r); setFailed(false) } })
       .catch(() => { if (alive) setFailed(true) })
+      .finally(() => { if (alive) setRetrying(false) })
     return () => { alive = false; clearTimeout(timer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadKey, tries])
@@ -68,10 +70,16 @@ export function FileDiff({ load, loadKey, scope, path, part, sourceNotes = {} }:
           <Skeleton width="80%" height={18} radius={6} />
         </div>
       )}
+      {res && retrying && (
+        <div role="status" className="flex items-center" style={{ ...note, gap: 8 }}>
+          <Spinner size={13} thickness={2} />
+          {t('brain.loading')}
+        </div>
+      )}
       {failed && (
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 8 }}>
           <div style={note}>{t('project.diff.failed')}</div>
-          <Button tone="gray" height={44} onClick={() => { setFailed(false); setTries((n) => n + 1) }}>{t('project.retry')}</Button>
+          <Button tone="gray" height={44} onClick={() => { setFailed(false); setRetrying(true); setTries((n) => n + 1) }}>{t('project.retry')}</Button>
         </div>
       )}
       {res && edits.length === 0 && <div style={note}>{t('project.diff.none')}</div>}

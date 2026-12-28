@@ -403,7 +403,7 @@ export function SetupScreen() {
 
       <div style={{ display: 'flex', gap: 10, viewTransitionName: 'setup-actions' }}>
         {step > 1 && (
-          <Button type="button" tone="gray" height={h} paddingX={22} fontSize={15} onMouseDown={keepFocus} onClick={() => moveStep((step - 1) as SetupStep)}>{t('setup.back')}</Button>
+          <Button type="button" tone="gray" height={h} paddingX={22} fontSize={15} disabled={busy} onMouseDown={keepFocus} onClick={() => moveStep((step - 1) as SetupStep)}>{t('setup.back')}</Button>
         )}
         <Button type="submit" tone="primary" grow height={h} fontSize={15} busy={busy} looksDisabled={isLast && !v.terms} className="setup-submit" onMouseDown={keepFocus} data-setup-submit={isLast ? '' : undefined} data-setup-next={isLast ? undefined : ''}
           onClick={(e) => { if (e.detail > 1) e.preventDefault() }} // 더블클릭의 두 번째 클릭으로 다음 단계까지 넘어가거나 저장되지 않게 한다

@@ -16,7 +16,8 @@ import { buildTerminalTheme } from '../../lib/terminalTheme'
 import { startTerminalMeasure } from '../../lib/terminalMeasure'
 import { safeHttpUrl } from '../../lib/updateNotice'
 import { getEffectiveTheme, useEffectiveTheme } from '../../lib/theme'
-import { useStore } from '../../lib/store'
+import { actions, useStore } from '../../lib/store'
+import { errMsg } from '../../lib/errors'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
 import { Button } from '../ui'
@@ -69,12 +70,14 @@ export default function TerminalPane({ sessionId, basePath, clientId: fixedClien
   const coarseRef = useRef(s.coarsePointer)
   const [reconnecting, setReconnecting] = useState(false)
   const [needJoin, setNeedJoin] = useState(false)
-  const joinRef = useRef<(() => void) | null>(null)
+  const joinRef = useRef<(() => Promise<unknown>) | null>(null)
+  const [joining, setJoining] = useState(false)
+  const [claiming, setClaiming] = useState(false)
   const [dropped, setDropped] = useState(false)
   const [ctrlOn, setCtrlOn] = useState(false)
   const [otherOwner, setOtherOwner] = useState(false)
   // 키 줄·크기 맞추기 버튼이 효과 안의 큐·창을 쓰기 위한 통로
-  const keyRef = useRef<{ key(k: SpecialKey): void; paste(): void; ctrl(): void; claimSize(): void } | null>(null)
+  const keyRef = useRef<{ key(k: SpecialKey): void; paste(): void; ctrl(): void; claimSize(): Promise<unknown> } | null>(null)
   const ctrlRef = useRef(false)
   const [pasteDenied, setPasteDenied] = useState(false)
 
@@ -250,8 +253,8 @@ export default function TerminalPane({ sessionId, basePath, clientId: fixedClien
       },
       claimSize: () => {
         const d = fit.proposeDimensions()
-        if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows)) return
-        void api.terminalResizeAt(endpoint, clientId, Math.max(20, Math.min(500, d.cols)), Math.max(5, Math.min(200, d.rows))).catch(() => {})
+        if (!d || !Number.isFinite(d.cols) || !Number.isFinite(d.rows)) return Promise.resolve()
+        return api.terminalResizeAt(endpoint, clientId, Math.max(20, Math.min(500, d.cols)), Math.max(5, Math.min(200, d.rows)))
       },
     }
 
@@ -304,7 +307,7 @@ export default function TerminalPane({ sessionId, basePath, clientId: fixedClien
 
     // 폰: 사용자가 터미널을 탭해 키보드가 열릴 때 이 기기가 크기 주인이 아니면 가져온다(안 그러면 입력 줄이 키보드 뒤에 남는다).
     // 데스크탑은 보기만 해도 주인이 바뀌지 않도록 폰에만 건다.
-    const onHostFocusIn = () => { if (!iAmOwner) keyRef.current?.claimSize() }
+    const onHostFocusIn = () => { if (!iAmOwner) void keyRef.current?.claimSize().catch(() => {}) }
     // 키보드 높이가 바뀌면 줄 수를 다시 맞추고 입력 줄이 보이게 아래로 내린다.
     const vv = coarse ? window.visualViewport : null
     let kbRaf = 0
@@ -383,7 +386,8 @@ export default function TerminalPane({ sessionId, basePath, clientId: fixedClien
       const doJoin = onJoinRef.current
         ? onJoinRef.current(clientId, cols, rows)
         : sessionId ? api.startTerminal(sessionId, clientId, cols, rows) : Promise.reject(new Error('no join handler'))
-      void doJoin.then(() => { setNeedJoin(false); backoff = 600; connect() }).catch(() => {})
+      // 스냅샷이 오기 전 빈 화면에는 다시 연결 중 표시를 둔다.
+      return doJoin.then(() => { if (closed) return; setNeedJoin(false); setReconnecting(true); backoff = 600; connect() })
     }
     joinRef.current = join
 
@@ -436,6 +440,22 @@ export default function TerminalPane({ sessionId, basePath, clientId: fixedClien
     if (term) term.options.theme = buildTerminalTheme(readVar, mode)
   }, [mode])
 
+  const join = () => {
+    if (joining) return
+    setJoining(true)
+    void joinRef.current?.()
+      // 재확인 창을 취소한 것은 실패로 알리지 않는다.
+      .catch((e) => { if ((e as { code?: string }).code !== 'reauth_required') actions.showError(errMsg(e)) })
+      .finally(() => setJoining(false))
+  }
+  const claimSize = () => {
+    if (claiming) return
+    setClaiming(true)
+    void keyRef.current?.claimSize()
+      .catch((e) => actions.showError(errMsg(e)))
+      .finally(() => setClaiming(false))
+  }
+
   const narrow = s.isNarrow
   const pill = { padding: '4px 10px', borderRadius: R.full, fontSize: 12, fontWeight: 500 } as const
   return (
@@ -462,7 +482,7 @@ export default function TerminalPane({ sessionId, basePath, clientId: fixedClien
       {otherOwner && (
         <div className="flex items-center justify-end" style={{ flexShrink: 0, gap: 8, paddingTop: 4, fontSize: 12, color: C.label2 }}>
           {t('session.terminal.ownerOther')}
-          <Button tone="gray" height={s.coarsePointer ? 44 : 28} paddingX={10} fontSize={12} onClick={() => keyRef.current?.claimSize()}>{t('session.terminal.ownerFit')}</Button>
+          <Button tone="gray" height={s.coarsePointer ? 44 : 28} paddingX={10} fontSize={12} busy={claiming} onClick={claimSize}>{t('session.terminal.ownerFit')}</Button>
         </div>
       )}
       {s.coarsePointer && (
@@ -476,7 +496,7 @@ export default function TerminalPane({ sessionId, basePath, clientId: fixedClien
           {reconnecting && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.reconnecting')}</div>}
           {needJoin && (
             <div className="flex items-center" style={{ ...pill, gap: 8, background: C.fill, color: C.label2, pointerEvents: 'auto' }}>
-              <Button tone="gray" height={s.coarsePointer ? 44 : 28} paddingX={10} fontSize={12} onClick={() => joinRef.current?.()}>{t('session.terminal.join')}</Button>
+              <Button tone="gray" height={s.coarsePointer ? 44 : 28} paddingX={10} fontSize={12} busy={joining} onClick={join}>{t('session.terminal.join')}</Button>
             </div>
           )}
           {pasteDenied && <div role="status" style={{ ...pill, background: C.fill, color: C.label2 }}>{t('session.terminal.pasteDenied')}</div>}

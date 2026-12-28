@@ -71,11 +71,17 @@ function Tree({ pc, target, onOpen, onSendToChat }: { pc: ProjectChanges; target
   const [all, setAll] = useState<string[] | 'failed' | null>(null)
   const alive = useRef(true)
   useEffect(() => { alive.current = true; return () => { alive.current = false } }, [])
+  // 폴더마다 마지막 요청의 번호. 늦게 온 옛 응답은 버린다.
+  const latest = useRef(new Map<string, number>())
+  const requestSeq = useRef(0)
 
   const fetchDir = useCallback((dir: string) => {
+    const n = ++requestSeq.current
+    latest.current.set(dir, n)
+    const current = () => alive.current && latest.current.get(dir) === n
     projectTargetApi.fileTree(target, dir)
-      .then((r) => alive.current && setCache((c) => ({ ...c, [dir]: { entries: r.entries, truncated: r.truncated } })))
-      .catch(() => alive.current && setCache((c) => ({ ...c, [dir]: 'failed' })))
+      .then((r) => current() && setCache((c) => ({ ...c, [dir]: { entries: r.entries, truncated: r.truncated } })))
+      .catch(() => current() && setCache((c) => ({ ...c, [dir]: 'failed' })))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tKey])
   const load = (dir: string) => {
@@ -94,6 +100,7 @@ function Tree({ pc, target, onOpen, onSendToChat }: { pc: ProjectChanges; target
   }, [searching, all, tKey])
 
   const refresh = () => {
+    latest.current.clear()
     setCache({})
     setOpen([])
     setAll(null)
@@ -139,7 +146,7 @@ function Tree({ pc, target, onOpen, onSendToChat }: { pc: ProjectChanges; target
           aria-label={t('project.files.filter')}
           style={{ flex: 1, minWidth: 0, height: 40, padding: '0 12px', border: 'none', borderRadius: R.field, background: C.fill, color: C.label, fontSize: 15, fontFamily: 'inherit' }}
         />
-        <IconButton type="button" label={t('project.refresh')} title={t('project.refresh')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" onClick={refresh}>
+        <IconButton type="button" label={t('project.refresh')} title={t('project.refresh')} size={36} color={C.label2} lift={false} className="press icon-ghost hit-44" disabled={cache[''] === 'loading'} onClick={refresh}>
           <RefreshCw size={16} className={cache[''] === 'loading' ? 'spin' : undefined} />
         </IconButton>
       </div>
@@ -299,13 +306,21 @@ function Trace({ execId, path, docked }: { execId: string; path: string; docked:
   const t = useT()
   const [res, setRes] = useState<FileTraceResponse | null>(null)
   const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)
   useEffect(() => {
     let live = true
     api.reviewTrace(execId, path).then((r) => live && setRes(r)).catch(() => live && setFailed(true))
     return () => { live = false }
-  }, [execId, path])
+  }, [execId, path, tries])
 
-  if (failed) return <div style={note}>{t('fileViewer.failed')}</div>
+  if (failed) {
+    return (
+      <div className="flex items-center" style={{ ...note, gap: 8 }}>
+        {t('fileViewer.failed')}
+        <button type="button" className="press" style={linkBtn} onClick={() => { setFailed(false); setTries((n) => n + 1) }}>{t('project.retry')}</button>
+      </div>
+    )
+  }
   if (!res) return <div role="status" style={note}>{t('fileViewer.traceScanning')}</div>
   return (
     <div style={{ display: 'flex', flexDirection: 'column', background: C.cell, borderRadius: R.field, overflow: 'hidden' }}>

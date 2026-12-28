@@ -477,7 +477,8 @@ function BackgroundModelRow({
 }) {
   const t = useT()
   const [cfg, setCfg] = useState<BackgroundModelSetting | undefined>(undefined)
-  const [models, setModels] = useState<ModelInfo[]>([])
+  // 어느 서비스의 목록인지 함께 둔다. 서비스를 바꾸면 이전 목록은 바로 쓰지 않는다.
+  const [fetched, setFetched] = useState<{ provider: string; models: ModelInfo[] | 'failed' } | null>(null)
   const [saving, setSaving] = useState(false)
 
   useEffect(() => {
@@ -488,19 +489,18 @@ function BackgroundModelRow({
 
   const selectedProvider = cfg?.provider ?? null
   useEffect(() => {
-    if (!selectedProvider) {
-      setModels([])
-      return
-    }
+    if (!selectedProvider) return
     let alive = true
     api.backgroundModelChoices(selectedProvider).then(
-      (r) => alive && setModels(r.models),
-      () => alive && setModels([]),
+      (r) => alive && setFetched({ provider: selectedProvider, models: r.models }),
+      () => alive && setFetched({ provider: selectedProvider, models: 'failed' }),
     )
     return () => { alive = false }
   }, [selectedProvider])
 
   if (!cfg) return null
+  const choices = fetched && fetched.provider === selectedProvider ? fetched.models : 'loading'
+  const models = Array.isArray(choices) ? choices : []
   const readyMap = availability !== 'loading' && availability !== 'failed' ? availability : undefined
   const availableCount = readyMap ? providers.filter((p) => readyMap[p.id]?.available).length : 0
   if (!selectedProvider && availableCount < 2) return null
@@ -557,13 +557,16 @@ function BackgroundModelRow({
               label={t('settings.backgroundModel.model')}
               options={modelOptions}
               value={cfg.model ?? ''}
-              emptyNote={models.length === 0 ? t('settings.backgroundModel.emptyModels') : undefined}
+              emptyNote={Array.isArray(choices) && choices.length === 0 ? t('settings.backgroundModel.emptyModels') : undefined}
               disabled={saving}
               onChange={(next) => save({ provider: selectedProvider, model: next || null })}
             />
           </>
         )}
       </div>
+      {saving && <Spinner size={14} thickness={2} style={{ margin: '8px 16px 0' }} />}
+      {selectedProvider && choices === 'loading' && <GroupNote>{t('brain.loading')}</GroupNote>}
+      {selectedProvider && choices === 'failed' && <p role="alert" style={{ fontSize: 13, color: C.del, margin: '8px 0 0', padding: '0 16px' }}>{t('settings.backgroundModel.modelsFailed')}</p>}
       <GroupNote>
         {selectedProvider ? `${t('settings.backgroundModel.noteDefault')} ${t('settings.backgroundModel.noteCustom')}` : t('settings.backgroundModel.noteDefault')}
       </GroupNote>
@@ -649,7 +652,8 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
                         onChange={(next) => {
                           setCreds((c) => ({ ...c, [p.id]: next }))
                           // 방식이 바뀌면 사용 가능 여부도 달라진다(키 없음 등).
-                          api.providerAvailability(true).then((r) => setAvailability(r.availability), () => {})
+                          setAvailability('loading')
+                          setAttempt((n) => n + 1)
                         }}
                       />
                     </Collapse>
@@ -678,7 +682,7 @@ export function LlmSection({ hideTitle }: { hideTitle?: boolean }) {
             height={narrow ? 38 : 30}
             paddingX={12}
             fontSize={13}
-            disabled={availability === 'loading'}
+            busy={availability === 'loading'}
             onClick={() => { setAvailability('loading'); setAttempt((n) => n + 1) }}
           >
             {t('settings.llm.recheck')}

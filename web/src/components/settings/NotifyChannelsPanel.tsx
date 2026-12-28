@@ -6,7 +6,7 @@ import { errMsg } from '../../lib/errors'
 import { useT } from '../../lib/i18n'
 import { C, R } from '../../design/tokens'
 import { Button, Switch } from '../ui'
-import { Group, GroupNote, GroupTitle, LoadFailed, Sep } from './parts'
+import { Group, GroupNote, GroupTitle, LoadFailed, Sep, SkeletonRows } from './parts'
 import { rowMin, useNarrow } from './settingsLayout'
 
 type Secret = { value: string; remove: boolean }
@@ -38,7 +38,7 @@ export function NotifyChannelsPanel() {
 
   const title = <div style={{ marginTop: 24 }}><GroupTitle>{t('settings.channels.title')}</GroupTitle></div>
   if (loadFailed) return <>{title}<LoadFailed text={t('settings.channels.unavailable')} retryLabel={t('settings.channels.retry')} onRetry={() => setAttempt((n) => n + 1)} /></>
-  if (!saved || !form) return null
+  if (!saved || !form) return <>{title}<SkeletonRows count={3} /></>
 
   const { webhook, ntfy } = form.view
   const dirty = JSON.stringify(form) !== JSON.stringify(formOf(saved))

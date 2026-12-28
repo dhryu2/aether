@@ -4,6 +4,7 @@ import { Fragment, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode, 
 import { ArrowUp, ChevronLeft, ChevronRight, Pencil } from 'lucide-react'
 import { C, FONT, R } from '../../design/tokens'
 import { useT } from '../../lib/i18n'
+import { Spinner } from '../ui'
 
 function ToolButton({ label, disabled, onClick, narrow, children, pressed, nav }: { label: string; disabled?: boolean; onClick: () => void; narrow: boolean; children: ReactNode; pressed?: boolean; nav: string }) {
   return (
@@ -53,6 +54,7 @@ export function FolderPathBar({
   onSubmit,
   onCloseInput,
   pathError,
+  submitting,
   inputRef,
 }: {
   /** 루트부터 지금 폴더까지. "위치" 화면이면 빈 배열이다. */
@@ -72,6 +74,8 @@ export function FolderPathBar({
   onSubmit: () => void
   onCloseInput: () => void
   pathError: string | null
+  /** 입력한 경로를 여는 중. */
+  submitting: boolean
   inputRef: RefObject<HTMLInputElement | null>
 }) {
   const t = useT()
@@ -133,13 +137,15 @@ export function FolderPathBar({
             value={pathText}
             onChange={(e) => onPathText(e.target.value)}
             onKeyDown={onInputKey}
+            readOnly={submitting}
+            aria-busy={submitting || undefined}
             aria-label={t('session.folderPicker.typePath')}
             aria-invalid={pathError ? true : undefined}
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
             data-folder-path-input=""
-            style={{ flex: 1, minWidth: 0, height: 32, padding: '0 10px', border: 'none', borderRadius: R.chip, background: C.fill, color: C.label, fontFamily: FONT.mono, fontSize: 13 }}
+            style={{ flex: 1, minWidth: 0, height: 32, padding: '0 10px', border: 'none', borderRadius: R.chip, background: C.fill, color: C.label, fontFamily: FONT.mono, fontSize: 13, opacity: submitting ? 0.6 : 1 }}
           />
         ) : (
           <nav
@@ -163,6 +169,7 @@ export function FolderPathBar({
             ))}
           </nav>
         )}
+        {submitting && <Spinner size={14} thickness={2} />}
         <ToolButton label={t('session.folderPicker.typePath')} onClick={onToggleInput} narrow={narrow} pressed={inputOpen} nav="type">
           <Pencil size={16} />
         </ToolButton>

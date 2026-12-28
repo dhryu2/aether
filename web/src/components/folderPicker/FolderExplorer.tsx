@@ -47,6 +47,7 @@ export function FolderExplorer({
   const [inputOpen, setInputOpen] = useState(false)
   const [pathText, setPathText] = useState('')
   const [pathError, setPathError] = useState<string | null>(null)
+  const [submitting, setSubmitting] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -123,7 +124,14 @@ export function FolderExplorer({
     if (inputOpen) inputRef.current?.select()
   }, [inputOpen])
 
+  /** 늦게 돌아온 경로 입력 응답이 지금 위치를 덮어쓰지 않게 버린다. */
+  function cancelSubmit() {
+    submitSeq.current++
+    setSubmitting(false)
+  }
+
   function go(next: At, opts: { select?: string; direction?: 'in' | 'out'; push?: boolean } = {}) {
+    cancelSubmit()
     moved.current = true
     if (opts.push !== false && (at !== null || narrow)) setHistory((h) => [...h, at])
     setDir(opts.direction ?? 'in')
@@ -146,6 +154,7 @@ export function FolderExplorer({
 
   function back() {
     if (!canBack) return
+    cancelSubmit()
     moved.current = true
     const prev = history[history.length - 1]
     setHistory((h) => h.slice(0, -1))
@@ -161,6 +170,7 @@ export function FolderExplorer({
   }
 
   function toggleInput() {
+    cancelSubmit()
     if (inputOpen) {
       setInputOpen(false)
       setPathError(null)
@@ -180,10 +190,12 @@ export function FolderExplorer({
 
   async function submitPath() {
     const text = pathText.trim()
-    if (!text) return
+    if (!text || submitting) return
     const seq = ++submitSeq.current
+    setSubmitting(true)
     const result = await browser.load(text, hidden)
     if (seq !== submitSeq.current) return
+    setSubmitting(false)
     if (result) go(result.path)
     else setPathError(messageOf(browser.failedOf(text, hidden)))
   }
@@ -291,7 +303,9 @@ export function FolderExplorer({
         setPathError(null)
       }}
       onSubmit={() => void submitPath()}
+      submitting={submitting}
       onCloseInput={() => {
+        cancelSubmit()
         setInputOpen(false)
         setPathError(null)
         listRef.current?.focus({ preventScroll: true })

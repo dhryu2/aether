@@ -8,6 +8,8 @@ import type { ProjectTodoItem } from '@shared/project'
 import { C, R } from '../../design/tokens'
 import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/projectTarget'
 import { useT } from '../../lib/i18n'
+import { errMsg } from '../../lib/errors'
+import { actions } from '../../lib/store'
 import { addTodo, appendDecisions, clearDoneTodos, MAX_TODOS, onDecisionsAppended, removeTodo, toggleTodo } from '../../lib/projectNotes'
 import { Markdown } from '../Markdown'
 import { Button, IconButton, SegmentedControl } from '../ui'
@@ -105,9 +107,11 @@ function Notes({ target, rev, onSendToChat }: { target: ProjectTarget; rev: numb
         await projectTargetApi.saveNotes(targetRef.current, latest.current)
       } while (again.current)
       setStatus(dirty.current ? 'saving' : 'saved')
-    } catch {
+    } catch (e) {
       dirty.current = true
       setStatus('failed')
+      // 상태 줄은 목록을 내려 두면 안 보이므로 토스트로도 알린다.
+      actions.showError(`${t('project.run.saveFailed')}: ${errMsg(e)}`)
     } finally {
       inflight.current = false
     }

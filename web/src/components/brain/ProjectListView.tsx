@@ -7,9 +7,10 @@ import type { ProjectListItem } from '@shared/project'
 import { C, R } from '../../design/tokens'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
+import { errMsg } from '../../lib/errors'
 import { mergeProjectListWithRooms, type ProjectSummaryRow } from '../../lib/projectTarget'
 import { actions, useStore } from '../../lib/store'
-import { AttentionDot, Button, IconButton, Spinner } from '../ui'
+import { AttentionDot, Button, IconButton } from '../ui'
 import { HomeGlass } from '../shell/HomeHead'
 import { HOME_HEAD_H } from '../shell/homeLayout'
 import { PullRefreshIndicator } from '../shell/PullRefreshIndicator'
@@ -82,8 +83,8 @@ export function ProjectListView({ onPick }: { onPick: (folderPath: string) => vo
       const r = await api.unpinProject(row.path)
       setServerItems(r.projects)
       actions.showNotice({ title: t('project.list.removed'), message: row.name })
-    } catch {
-      /* 일시 오류 무시 */
+    } catch (e) {
+      actions.showError(errMsg(e))
     } finally {
       setUnpinning(null)
     }
@@ -123,6 +124,13 @@ export function ProjectListView({ onPick }: { onPick: (folderPath: string) => vo
             </button>
           </div>
 
+          {failed && rows.length > 0 && (
+            <div role="status" className="flex items-center" style={{ gap: 8 }}>
+              <span style={{ flex: 1, minWidth: 0, fontSize: 13, color: C.attn }}>{t('project.list.loadFailed')}</span>
+              <Button tone="gray" height={44} busy={loading} onClick={() => void load()}>{t('project.retry')}</Button>
+            </div>
+          )}
+
           {serverItems === null && !failed && rows.length === 0 ? (
             <RowsSkeleton rows={4} />
           ) : failed && rows.length === 0 ? (
@@ -152,6 +160,7 @@ export function ProjectListView({ onPick }: { onPick: (folderPath: string) => vo
                     row={row}
                     onPick={() => onPick(row.path)}
                     unpinning={unpinning === row.path}
+                    unpinDisabled={!!unpinning}
                     onUnpin={row.pinned && row.sessionCount === 0 ? () => void unpin(row) : undefined}
                   />
                 </div>
@@ -180,11 +189,14 @@ function ProjectRow({
   onPick,
   onUnpin,
   unpinning,
+  unpinDisabled,
 }: {
   row: ProjectSummaryRow
   onPick: () => void
   onUnpin?: () => void
   unpinning?: boolean
+  /** 다른 줄을 해제하는 중에도 누를 수 없다. */
+  unpinDisabled?: boolean
 }) {
   const t = useT()
   const Icon = row.isGit ? FolderGit2 : Folder
@@ -300,12 +312,12 @@ function ProjectRow({
           size={36}
           color={C.label3}
           lift={false}
-          disabled={unpinning}
-          aria-busy={unpinning || undefined}
+          busy={unpinning}
+          disabled={unpinDisabled}
           className="press icon-ghost hit-44"
           onClick={onUnpin}
         >
-          {unpinning ? <Spinner size={14} thickness={2} /> : <X size={16} />}
+          <X size={16} />
         </IconButton>
       )}
     </div>

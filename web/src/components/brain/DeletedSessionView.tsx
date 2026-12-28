@@ -12,6 +12,7 @@ import { sessionWorkTitle } from '../../lib/workTitle'
 import { Markdown } from '../Markdown'
 import { AssistantBubble, UserBubble } from '../stream/Bubbles'
 import { captureAnchor, centerOn, createAnchorFixer, termRanges, type PrependAnchor } from '../stream/scrollAnchor'
+import { Spinner } from '../ui'
 import { SessionBadge } from './SearchHits'
 import { projName } from './helpers'
 
@@ -35,6 +36,7 @@ export function DeletedSessionView({ hit, onBack, backLabel }: { hit: SearchHit;
   const [moreBefore, setMoreBefore] = useState(false)
   const [moreAfter, setMoreAfter] = useState(false)
   const [busy, setBusy] = useState<'before' | 'after' | null>(null)
+  const [moreFailed, setMoreFailed] = useState({ before: false, after: false })
   const [expanded, setExpanded] = useState<Set<number>>(new Set())
   const [status, setStatus] = useState<'loading' | 'ok' | 'error'>('loading')
   const rootRef = useRef<HTMLDivElement>(null)
@@ -107,10 +109,13 @@ export function DeletedSessionView({ hit, onBack, backLabel }: { hit: SearchHit;
     }
   }, [rows, expanded, status, term])
 
-  async function loadMore(dir: 'before' | 'after') {
+  async function loadMore(dir: 'before' | 'after', button: HTMLButtonElement) {
     const edge = dir === 'before' ? rows[0] : rows[rows.length - 1]
     if (!edge || busy) return
     setBusy(dir)
+    setMoreFailed((f) => ({ ...f, [dir]: false }))
+    // 누르는 동안 버튼이 비활성이라 초점이 빠진다. 끝나면 버튼으로, 버튼이 사라졌으면 뒤로 버튼으로 돌려준다.
+    const refocus = (more: boolean) => requestAnimationFrame(() => (more ? button : backRef.current)?.focus({ preventScroll: true }))
     try {
       const page = (await api.deletedSessionPage(hit.sessionId, dir === 'before' ? { before: edge.id } : { after: edge.id })).rows
       const more = page.length >= PAGE
@@ -120,12 +125,12 @@ export function DeletedSessionView({ hit, onBack, backLabel }: { hit: SearchHit;
         setMoreBefore(more)
       } else setMoreAfter(more)
       setRows((prev) => mergeRows(prev, page))
-      // 눌렀던 버튼이 사라지면 초점이 갈 곳을 잃으므로 뒤로 버튼에 둔다.
-      if (!more) requestAnimationFrame(() => backRef.current?.focus({ preventScroll: true }))
+      refocus(more)
       failure.reset()
     } catch (error) {
       failure.report(error, { session_id: hit.sessionId })
-      setStatus('error')
+      setMoreFailed((f) => ({ ...f, [dir]: true }))
+      refocus(true)
     } finally {
       setBusy(null)
     }
@@ -136,16 +141,20 @@ export function DeletedSessionView({ hit, onBack, backLabel }: { hit: SearchHit;
   const roleLabel = (row: DeletedSessionRow) => t(row.role === 'user' ? 'brain.role.user' : row.role === 'tool' ? 'brain.role.tool' : 'brain.role.assistant')
   const srLabel = (row: DeletedSessionRow) => <span className="brain-sr">{roleLabel(row)} · {fmtDate(row.ts)}</span>
   const moreButton = (dir: 'before' | 'after') => (
-    <button
-      type="button"
-      className="press hit-44"
-      aria-disabled={busy !== null}
-      aria-busy={busy === dir}
-      onClick={() => void loadMore(dir)}
-      style={{ display: 'block', margin: '0 auto', minHeight: 32, padding: '0 16px', border: 'none', borderRadius: R.full, background: C.fill, color: C.label, fontSize: 13, cursor: 'pointer' }}
-    >
-      {t(dir === 'before' ? 'brain.search.deletedMoreBefore' : 'brain.search.deletedMore')}
-    </button>
+    <>
+      {moreFailed[dir] && <div role="alert" style={{ fontSize: 13, color: C.del, textAlign: 'center', marginBottom: 6 }}>{t('brain.search.deletedFailed')}</div>}
+      <button
+        type="button"
+        className="press hit-44"
+        disabled={busy !== null}
+        aria-busy={busy === dir}
+        onClick={(e) => void loadMore(dir, e.currentTarget)}
+        style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '0 auto', minHeight: 32, padding: '0 16px', border: 'none', borderRadius: R.full, background: C.fill, color: C.label, fontSize: 13, cursor: busy ? 'default' : 'pointer' }}
+      >
+        {busy === dir && <Spinner size={13} thickness={2} />}
+        {t(moreFailed[dir] ? 'project.retry' : dir === 'before' ? 'brain.search.deletedMoreBefore' : 'brain.search.deletedMore')}
+      </button>
+    </>
   )
 
   return (

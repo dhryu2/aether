@@ -45,7 +45,7 @@ export function Switch({
   width = 46,
   height = 28,
   knob = 22,
-  onColor = C.tintFill,
+  onColor = C.primaryFill,
   offColor = C.fill,
   className,
   'data-session-opt': sessionOpt,
@@ -77,8 +77,8 @@ export function Switch({
         ['--knob-x' as string]: `${on ? width - knob - inset * 2 : 0}px`,
         height: knob,
         borderRadius: R.full,
-        // 손잡이는 두 밝기 모드 모두 흰색이다. 카드 면 색을 쓰면 어두운 화면에서 손잡이가 어두워진다.
-        background: C.onTint,
+        // 켜졌을 때 onColor가 기본 먹색/밝은 잉크면 대비되는 onPrimary를, 별도 경고색이면 흰색(onTint)을 쓴다.
+        background: on ? (onColor === C.primaryFill ? C.onPrimary : C.onTint) : C.onTint,
         boxShadow: SH.knob,
       }}
     />

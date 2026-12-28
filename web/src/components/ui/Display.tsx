@@ -42,8 +42,8 @@ export function Dot({ color, size = 6, glow, dashed, className, style }: {
  * 세션 수명 상태 5색(사용자 결정).
  * running/requires_action은 세션이 아니라 '지금 턴'의 상태라 여기 없다 — 따로 처리한다.
  */
-const STATUS: Record<DerivedStatus, { color: string; glow?: string; dashed?: boolean }> = {
-  active: { color: C.ok, glow: alpha.ok(0.7) },
+const STATUS: Record<DerivedStatus, { color: string; dashed?: boolean }> = {
+  active: { color: C.ok },
   interrupted: { color: C.attn },
   ended: { color: C.label3 },
   crashed: { color: C.del },
@@ -52,17 +52,17 @@ const STATUS: Record<DerivedStatus, { color: string; glow?: string; dashed?: boo
 
 export function StatusDot({ status, size = 9 }: { status: DerivedStatus; size?: number }) {
   const d = STATUS[status] ?? STATUS.ended
-  return <Dot color={d.color} size={size} glow={d.glow} dashed={d.dashed} />
+  return <Dot color={d.color} size={size} dashed={d.dashed} />
 }
 
 /**
  * 다음에 사람이 할 일. 수명 점(StatusDot)과 색·의미가 달라 합치지 않는다.
- * 대기=주황, 일함=파랑, 끝남=초록, 실패=빨강, 쉼=회색.
+ * 대기=시그널 오렌지, 일함=중립, 끝남=초록, 실패=빨강, 쉼=회색.
  */
 const ATTENTION: Record<SessionAttention, { color: string }> = {
   waiting: { color: C.attn },
-  running: { color: C.tint },
-  background: { color: C.tint },
+  running: { color: C.label2 },
+  background: { color: C.label2 },
   done: { color: C.ok },
   failed: { color: C.del },
   idle: { color: C.label3 },
@@ -224,7 +224,7 @@ export function Skeleton({ width, height, radius = R.xs, style, ...rest }: {
  * 도넛 회전자. 원래 두 곳이 서로 다른 CSS 애니메이션(`spin`과 `orbit`)으로 같은 모양을 그리고 있었다.
  * 여기서는 index.css에 이미 있던 `.spin` 하나만 쓴다.
  */
-export function Spinner({ size = 26, thickness = 3, color = C.tintFill, track = C.sep, style }: {
+export function Spinner({ size = 26, thickness = 3, color = C.label2, track = C.sep, style }: {
   size?: number
   thickness?: number
   color?: string

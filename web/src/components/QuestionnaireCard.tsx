@@ -48,7 +48,7 @@ const TAG_KEY: Record<RowStatus, string> = {
   checked: '', // 확인 항목은 고른 단추가 상태를 보여 주므로 표시를 붙이지 않는다.
 }
 // 글자가 뜻을 나르고 색은 거든다(색만으로 추천을 나타내지 않는다).
-const TAG_COLOR: Record<RowStatus, string> = { recommended: C.label2, changed: C.tint, needed: C.attn, checked: C.label2 }
+const TAG_COLOR: Record<RowStatus, string> = { recommended: C.label2, changed: C.label, needed: C.attn, checked: C.label2 }
 
 function EnterSwallowInput(props: Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'rows'>) {
   return (

@@ -13,12 +13,12 @@ import { C, MS, R } from '../../design/tokens'
 /** 도구 런에 담기는 호출 하나. `key`는 리스트 렌더용 안정 식별자다. */
 export type ToolEntry = { name: string; input: Record<string, unknown>; result?: ToolResultView; key: string }
 
-/** 파일을 바꾸는 도구만 파랑으로 튀게 — 나머지는 회색. */
+/** 파일을 바꾸는 도구만 조금 더 진한 먹색 글자로 구분 — 나머지는 보조 색. */
 const TOOL_COLOR: Record<string, { c: string; bg: string }> = {
-  Edit: { c: C.tint, bg: C.tintSoft },
-  Write: { c: C.tint, bg: C.tintSoft },
-  MultiEdit: { c: C.tint, bg: C.tintSoft },
-  NotebookEdit: { c: C.tint, bg: C.tintSoft },
+  Edit: { c: C.label, bg: C.fill },
+  Write: { c: C.label, bg: C.fill },
+  MultiEdit: { c: C.label, bg: C.fill },
+  NotebookEdit: { c: C.label, bg: C.fill },
 }
 const TOOL_DEFAULT = { c: C.label2, bg: C.fill }
 
@@ -117,7 +117,7 @@ function LiveRun({ tools, errCount }: { tools: ToolEntry[]; errCount: number }) 
   const lastPath = toolPath(last.input)
   return (
     <div className="self-start font-mono inline-flex items-center" style={{ fontSize: 12, color: C.label3, gap: 7, padding: '2px 2px' }} onContextMenu={onCopyMenu(lastPath, tNow('menu.copy'))}>
-      <span style={{ width: 6, height: 6, borderRadius: '50%', background: C.tintFill, flexShrink: 0 }} />
+      <span style={{ width: 6, height: 6, borderRadius: '50%', background: C.label2, flexShrink: 0 }} />
       <span key={last.key} className="text-swap" style={{ color: C.label2, fontWeight: 600, flexShrink: 0 }}>{last.name}</span>
       {lastPath && (
         <span key={`${last.key}-path`} className="text-swap truncate" style={{ maxWidth: 'min(320px, 52vw)' }} title={lastPath}>
@@ -143,7 +143,7 @@ function SummaryRun({ tools, errCount, onExpand }: { tools: ToolEntry[]; errCoun
       title={t('stream.toolRun.expandTitle')}
       // 회색 알약(시안 A) — 높이 32. 앞의 터미널 아이콘이 "명령 묶음"임을, 끝의 꺾쇠가 펼칠 수 있음을 알린다.
       //   개수는 사람 글(본문 글꼴), 도구 이름·경로는 기계 문자열(고정폭)이다.
-      style={{ height: 32, fontSize: 13, color: C.label2, gap: 7, padding: '0 12px', maxWidth: '100%', background: C.fill, borderRadius: R.full, border: 'none', cursor: 'pointer' }}
+      style={{ height: 30, fontSize: 12.5, color: C.label2, gap: 7, padding: '0 10px', maxWidth: '100%', background: C.cell, borderRadius: R.sm, border: `1px solid ${C.sep}`, cursor: 'pointer' }}
     >
       <SquareTerminal size={14} style={{ flexShrink: 0 }} aria-hidden />
       {tools.length === 1 ? (

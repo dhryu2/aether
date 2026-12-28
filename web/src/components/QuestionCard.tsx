@@ -47,7 +47,7 @@ export function Mark({ multi, on, live }: { multi: boolean; on: boolean; live: b
           marginTop: 1,
           borderRadius: '50%',
           boxSizing: 'border-box',
-          border: on ? `7px solid ${C.tintFill}` : `1.5px solid ${C.label3}`,
+          border: on ? `7px solid ${C.primaryFill}` : `1.5px solid ${C.label3}`,
         }}
       />
     )
@@ -60,13 +60,13 @@ export function Mark({ multi, on, live }: { multi: boolean; on: boolean; live: b
         height: 22,
         flexShrink: 0,
         marginTop: 1,
-        borderRadius: 7,
+        borderRadius: 6,
         boxSizing: 'border-box',
-        border: `1.5px solid ${on ? C.tintFill : C.label3}`,
-        background: on ? C.tintFill : 'transparent',
+        border: `1.5px solid ${on ? C.primaryFill : C.label3}`,
+        background: on ? C.primaryFill : 'transparent',
       }}
     >
-      {on && <Check size={14} strokeWidth={3} className={live ? 'choice-check' : undefined} style={{ color: C.onTint }} />}
+      {on && <Check size={14} strokeWidth={3} className={live ? 'choice-check' : undefined} style={{ color: C.onPrimary }} />}
     </span>
   )
 }

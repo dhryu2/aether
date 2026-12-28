@@ -6,14 +6,14 @@ export const WIDE_QUERY = `(min-width: ${WIDE_MIN}px)`
 export const PANE_MIN_W = 420
 export const PANE_MIN_H = 300
 /** 칸 사이 간격(index.css .pane-grid gap). */
-export const PANE_GAP = 8
+export const PANE_GAP = 1
 /** 3칸을 한 줄로 놓는 대화 영역 폭. 그보다 좁으면 왼쪽 한 칸 + 오른쪽 위아래. */
 export const PANE_THREE_ROW_MIN_W = 1320
 export const MAX_PANES = 4
 export const PANES_KEY = 'aether.panes.v1'
-/** 목록 기둥이 대화 영역에서 가져가는 가로 폭(기둥 + 바깥 여백). 펼침 288 + 20, 접힘 56 + 10. */
-export const SIDEBAR_INSET = 308
-export const SIDEBAR_RAIL_INSET = 66
+/** 목록 기둥이 대화 영역에서 가져가는 가로 폭(도킹 기둥). 펼침 288, 접힘 56. */
+export const SIDEBAR_INSET = 288
+export const SIDEBAR_RAIL_INSET = 56
 
 export function sidebarInset(collapsed: boolean): number {
   return collapsed ? SIDEBAR_RAIL_INSET : SIDEBAR_INSET

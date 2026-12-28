@@ -22,6 +22,8 @@ const P = {
   bg: 'var(--c-bg)',
   /** 묶음 바탕·코드 줄 바탕·회색 면 */
   bg2: 'var(--c-bg2)',
+  /** 왼쪽 도킹 사이드바 바탕 */
+  rail: 'var(--c-rail)',
   /** 카드 면 */
   cell: 'var(--c-cell)',
   /** 카드 안의 한 단계 옅은 면(옛 surface1). 어두운 화면에서 바탕(검정)을 쓰면 창 안에 검은 구멍이 생긴다 */
@@ -46,12 +48,17 @@ const P = {
   fill: 'var(--c-fill)',
   /** 세그먼트에서 선택된 칸. 밝게 흰색, 어둡게 회색 — 어두운 화면에서 카드 면을 쓰면 바탕과 같아져 선택이 안 보인다 */
   segOn: 'var(--c-seg-on)',
-  // ── 강조: 파랑 하나 — 누를 수 있는 것에만 ──
-  /** 파랑 글자·아이콘 */
+  // ── 주요 실행 버튼: 먹색(라이트) · 밝은 잉크(다크) ──
+  /** 주요 실행 버튼 채움(승인·전송·저장 등) */
+  primaryFill: 'var(--c-primary-fill)',
+  /** 주요 실행 버튼 위의 글자 */
+  onPrimary: 'var(--c-on-primary)',
+  // ── 브랜드·지시선: 시그널 오렌지 — 포커스·활성 탭·링크 ──
+  /** 브랜드 강조 글자·아이콘 */
   tint: 'var(--c-tint)',
-  /** 파랑으로 채운 버튼 */
+  /** 브랜드 강조 선·채움 */
   tintFill: 'var(--c-tint-fill)',
-  /** 채운 색 위의 글자(파랑·빨강·주황 채움 공통) */
+  /** 색 채움 위의 흰 글자(브랜드·빨강·주황 채움 공통) */
   onTint: 'var(--c-on-tint)',
   tintSoft: 'var(--c-tint-soft)',
   tintBorder: 'var(--c-tint-border)',
@@ -116,21 +123,21 @@ export const R = {
   /** 아주 작은 배지 */
   sm: 6,
   /** 작은 칩·작은 상자 */
-  chip: 10,
-  /** 일반 버튼·타일(이름과 달리 상자에도 쓰인다 — 위 경고) */
-  btn: 12,
-  /** 알약형 액션·중간 타일(이름과 달리 사진 미리보기에도 쓰인다) */
-  pill: 12,
+  chip: 6,
+  /** 일반 버튼·타일 */
+  btn: 8,
+  /** 세그먼트·중간 타일 */
+  pill: 8,
   /** 배너·입력칸·목록 줄 */
-  field: 12,
+  field: 8,
   /** 카드·팝오버 */
-  card: 18,
+  card: 12,
   /** 강조 카드 */
-  cardLg: 20,
+  cardLg: 12,
   /** 확인 대화상자 */
-  dialog: 20,
-  /** 모달·시트·떠 있는 기둥 */
-  modal: 22,
+  dialog: 14,
+  /** 모달·시트 */
+  modal: 14,
   /** 완전한 원/캡슐 */
   full: 999,
 } as const
@@ -233,9 +240,10 @@ export const FONT = {
  * 자홍·청록은 앱 토큰에 없어 코드 블록 강조와 같은 값을 빌린다. 선택 바탕은 강조색 채움을 카드 바탕에 섞은 값(밝음 22%, 어두움 38%).
  */
 export const TERM = {
+  blue: { light: '#005bc4', dark: '#5aa7ff' },
   magenta: { light: '#a626a4', dark: '#c678dd' },
   cyan: { light: '#0184bc', dark: '#56b6c2' },
-  selection: { light: '#c7def5', dark: '#153a74' },
+  selection: { light: '#e2e2e8', dark: '#2c2f3a' },
   scrollbar: { light: 'rgba(0,0,0,0.28)', dark: 'rgba(255,255,255,0.28)' },
   scrollbarHover: { light: 'rgba(0,0,0,0.42)', dark: 'rgba(255,255,255,0.42)' },
   scrollbarActive: { light: 'rgba(0,0,0,0.55)', dark: 'rgba(255,255,255,0.55)' },

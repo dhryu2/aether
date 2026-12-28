@@ -34,179 +34,191 @@
    새 변수를 넣을 때는 두 블록에 모두 적는다 — web/test/tokens.test.ts가 짝을 검사한다. */
 :root {
   color-scheme: light dark;
-  --c-bg: #f5f5f7;
-  --c-bg2: #ebebf0;
+  --c-bg: #f4f4f6;
+  --c-bg2: #e8e8ee;
+  --c-rail: #ececf0;
   --c-cell: #ffffff;
   --c-cell-hi: #ffffff;
-  --c-cell2: #fafafb;
-  /* 분할 화면 포커스 칸 바탕. 나머지 칸은 화면 바탕(--c-bg) 그대로라 한 단계 밝은 판으로 떠 보인다. */
+  --c-cell2: #f7f7fa;
+  /* 분할 화면 포커스 칸 바탕. 나머지 칸은 화면 바탕(--c-bg) 그대로라 한 단계 밝은 작업면으로 구분된다. */
   --c-pane-focus: #ffffff;
   --c-seg-on: #ffffff;
   --c-label: #1d1d1f;
-  --c-label2: #5e5e66;
-  --c-label3: #6e6e76;
-  --c-label4: #aeaeb2;
-  --c-sep: rgba(60, 60, 67, 0.16);
-  --c-sep-soft: rgba(60, 60, 67, 0.09);
-  --c-fill: rgba(120, 120, 128, 0.12);
-  --c-fill-hi: rgba(120, 120, 128, 0.2);
-  --c-tint: #005bc4;
-  --c-tint-fill: #0068d1;
+  --c-label2: #4e4e56;
+  --c-label3: #63636d;
+  --c-label4: #9d9da7;
+  --c-sep: rgba(24, 24, 27, 0.14);
+  --c-sep-soft: rgba(24, 24, 27, 0.08);
+  --c-fill: rgba(24, 24, 27, 0.06);
+  --c-fill-hi: rgba(24, 24, 27, 0.11);
+  --c-primary-fill: #18181b;
+  --c-on-primary: #ffffff;
+  --c-tint: #b43813;
+  --c-tint-fill: #bd3e18;
   --c-on-tint: #ffffff;
   --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 10%, transparent);
-  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 32%, transparent);
-  --c-attn: #9f4700;
-  --c-attn-fill: #b25000;
-  --c-attn-soft: rgba(255, 141, 40, 0.14);
-  --c-attn-border: color-mix(in srgb, var(--c-attn) 35%, transparent);
-  --c-ok: #1f7a35;
-  --c-ok-soft: rgba(52, 199, 89, 0.12);
+  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 30%, transparent);
+  --c-attn: #b43813;
+  --c-attn-fill: #bd3e18;
+  --c-attn-soft: rgba(189, 62, 24, 0.1);
+  --c-attn-border: color-mix(in srgb, var(--c-attn) 34%, transparent);
+  --c-ok: #136b2f;
+  --c-ok-soft: rgba(19, 107, 47, 0.1);
   --c-ok-border: color-mix(in srgb, var(--c-ok) 32%, transparent);
-  --c-del: #c4262e;
-  --c-del-fill: #c4262e;
-  --c-del-soft: rgba(255, 56, 60, 0.08);
+  --c-del: #b81d25;
+  --c-del-fill: #b81d25;
+  --c-del-soft: rgba(184, 29, 37, 0.09);
   --c-del-border: color-mix(in srgb, var(--c-del) 32%, transparent);
   --c-code-bg: #16161a;
   --c-code-line: #2a2a30;
   /* 막·그림자의 바탕(alpha.ink) */
   --c-shadow: #14141e;
   /* 유리판 — 웹 근사(Apple 공식 재료가 아니다). 흐림은 쓰는 쪽(.frost-*)이 건다. */
-  --c-glass: rgba(255, 255, 255, 0.72);
+  --c-glass: rgba(255, 255, 255, 0.86);
   /* 떠 있는 면의 위쪽 빛 선·가는 테두리(SH.edge) */
   --c-edge-hi: rgba(255, 255, 255, 0.7);
   --c-edge-lo: rgba(0, 0, 0, 0.06);
   --img-edge: rgba(0, 0, 0, 0.1);
   /* 내 말풍선 */
-  --c-bubble: #e9e9ee;
+  --c-bubble: #e8e8ee;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --c-bg: #000000;
-    --c-bg2: #2e2e31;
-    --c-cell: #1c1c1e;
-    --c-cell-hi: #252528;
-    --c-cell2: #232326;
-    --c-pane-focus: #111113;
-    --c-seg-on: #636366;
+    --c-bg: #111215;
+    --c-bg2: #242730;
+    --c-rail: #16181c;
+    --c-cell: #1b1d23;
+    --c-cell-hi: #22252d;
+    --c-cell2: #21242b;
+    --c-pane-focus: #191b21;
+    --c-seg-on: #2c303a;
     --c-label: #f5f5f7;
-    --c-label2: #aeaeb4;
-    --c-label3: #9a9aa1;
-    --c-label4: #636366;
-    --c-sep: rgba(84, 84, 88, 0.55);
-    --c-sep-soft: rgba(84, 84, 88, 0.32);
-    --c-fill: rgba(120, 120, 128, 0.24);
-    --c-fill-hi: rgba(120, 120, 128, 0.34);
-    --c-tint: #4aa3ff;
-    --c-tint-fill: #0a6cff;
+    --c-label2: #a7a8b3;
+    --c-label3: #868894;
+    --c-label4: #5c5e69;
+    --c-sep: rgba(255, 255, 255, 0.12);
+    --c-sep-soft: rgba(255, 255, 255, 0.07);
+    --c-fill: rgba(255, 255, 255, 0.07);
+    --c-fill-hi: rgba(255, 255, 255, 0.12);
+    --c-primary-fill: #f2f2f5;
+    --c-on-primary: #111215;
+    --c-tint: #f57e56;
+    --c-tint-fill: #c9451c;
     --c-on-tint: #ffffff;
-    --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 20%, transparent);
-    --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 45%, transparent);
-    --c-attn: #ffa94d;
-    --c-attn-fill: #b35c00;
-    --c-attn-soft: rgba(255, 146, 48, 0.16);
+    --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 18%, transparent);
+    --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 42%, transparent);
+    --c-attn: #f57e56;
+    --c-attn-fill: #c7471f;
+    --c-attn-soft: rgba(245, 126, 86, 0.14);
     --c-attn-border: color-mix(in srgb, var(--c-attn) 40%, transparent);
-    --c-ok: #30d158;
-    --c-ok-soft: rgba(48, 209, 88, 0.14);
-    --c-ok-border: color-mix(in srgb, var(--c-ok) 38%, transparent);
-    --c-del: #ff6b6e;
+    --c-ok: #4ade80;
+    --c-ok-soft: rgba(74, 222, 128, 0.12);
+    --c-ok-border: color-mix(in srgb, var(--c-ok) 36%, transparent);
+    --c-del: #f87171;
     --c-del-fill: #d9363e;
-    --c-del-soft: rgba(255, 66, 69, 0.14);
-    --c-del-border: color-mix(in srgb, var(--c-del) 38%, transparent);
-    --c-code-bg: #0c0c0e;
-    --c-code-line: #2c2c2e;
+    --c-del-soft: rgba(248, 113, 113, 0.13);
+    --c-del-border: color-mix(in srgb, var(--c-del) 36%, transparent);
+    --c-code-bg: #0c0d10;
+    --c-code-line: #272a32;
     --c-shadow: #000000;
-    --c-glass: rgba(36, 36, 40, 0.78);
-    --c-edge-hi: rgba(255, 255, 255, 0.1);
-    --c-edge-lo: rgba(255, 255, 255, 0.08);
+    --c-glass: rgba(27, 29, 35, 0.88);
+    --c-edge-hi: rgba(255, 255, 255, 0.08);
+    --c-edge-lo: rgba(255, 255, 255, 0.07);
     --img-edge: rgba(255, 255, 255, 0.1);
-    --c-bubble: #2c2c2e;
+    --c-bubble: #242730;
   }
 }
 /* 화면 테마를 손으로 고정했을 때(설정 → 화면 테마). html에 data-theme가 붙으면 기기 설정보다 이 블록이 이긴다.
    값은 위 두 벌을 그대로 옮겨 적은 것이다. 위를 고치면 여기도 같이 고친다 — web/test/theme.test.ts가 같은지 검사한다. */
 :root[data-theme='light'] {
   color-scheme: light;
-  --c-bg: #f5f5f7;
-  --c-bg2: #ebebf0;
+  --c-bg: #f4f4f6;
+  --c-bg2: #e8e8ee;
+  --c-rail: #ececf0;
   --c-cell: #ffffff;
   --c-cell-hi: #ffffff;
-  --c-cell2: #fafafb;
+  --c-cell2: #f7f7fa;
   --c-pane-focus: #ffffff;
   --c-seg-on: #ffffff;
   --c-label: #1d1d1f;
-  --c-label2: #5e5e66;
-  --c-label3: #6e6e76;
-  --c-label4: #aeaeb2;
-  --c-sep: rgba(60, 60, 67, 0.16);
-  --c-sep-soft: rgba(60, 60, 67, 0.09);
-  --c-fill: rgba(120, 120, 128, 0.12);
-  --c-fill-hi: rgba(120, 120, 128, 0.2);
-  --c-tint: #005bc4;
-  --c-tint-fill: #0068d1;
+  --c-label2: #4e4e56;
+  --c-label3: #63636d;
+  --c-label4: #9d9da7;
+  --c-sep: rgba(24, 24, 27, 0.14);
+  --c-sep-soft: rgba(24, 24, 27, 0.08);
+  --c-fill: rgba(24, 24, 27, 0.06);
+  --c-fill-hi: rgba(24, 24, 27, 0.11);
+  --c-primary-fill: #18181b;
+  --c-on-primary: #ffffff;
+  --c-tint: #b43813;
+  --c-tint-fill: #bd3e18;
   --c-on-tint: #ffffff;
   --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 10%, transparent);
-  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 32%, transparent);
-  --c-attn: #9f4700;
-  --c-attn-fill: #b25000;
-  --c-attn-soft: rgba(255, 141, 40, 0.14);
-  --c-attn-border: color-mix(in srgb, var(--c-attn) 35%, transparent);
-  --c-ok: #1f7a35;
-  --c-ok-soft: rgba(52, 199, 89, 0.12);
+  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 30%, transparent);
+  --c-attn: #b43813;
+  --c-attn-fill: #bd3e18;
+  --c-attn-soft: rgba(189, 62, 24, 0.1);
+  --c-attn-border: color-mix(in srgb, var(--c-attn) 34%, transparent);
+  --c-ok: #136b2f;
+  --c-ok-soft: rgba(19, 107, 47, 0.1);
   --c-ok-border: color-mix(in srgb, var(--c-ok) 32%, transparent);
-  --c-del: #c4262e;
-  --c-del-fill: #c4262e;
-  --c-del-soft: rgba(255, 56, 60, 0.08);
+  --c-del: #b81d25;
+  --c-del-fill: #b81d25;
+  --c-del-soft: rgba(184, 29, 37, 0.09);
   --c-del-border: color-mix(in srgb, var(--c-del) 32%, transparent);
   --c-code-bg: #16161a;
   --c-code-line: #2a2a30;
   --c-shadow: #14141e;
-  --c-glass: rgba(255, 255, 255, 0.72);
+  --c-glass: rgba(255, 255, 255, 0.86);
   --c-edge-hi: rgba(255, 255, 255, 0.7);
   --c-edge-lo: rgba(0, 0, 0, 0.06);
   --img-edge: rgba(0, 0, 0, 0.1);
-  --c-bubble: #e9e9ee;
+  --c-bubble: #e8e8ee;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --c-bg: #000000;
-  --c-bg2: #2e2e31;
-  --c-cell: #1c1c1e;
-  --c-cell-hi: #252528;
-  --c-cell2: #232326;
-  --c-pane-focus: #111113;
-  --c-seg-on: #636366;
+  --c-bg: #111215;
+  --c-bg2: #242730;
+  --c-rail: #16181c;
+  --c-cell: #1b1d23;
+  --c-cell-hi: #22252d;
+  --c-cell2: #21242b;
+  --c-pane-focus: #191b21;
+  --c-seg-on: #2c303a;
   --c-label: #f5f5f7;
-  --c-label2: #aeaeb4;
-  --c-label3: #9a9aa1;
-  --c-label4: #636366;
-  --c-sep: rgba(84, 84, 88, 0.55);
-  --c-sep-soft: rgba(84, 84, 88, 0.32);
-  --c-fill: rgba(120, 120, 128, 0.24);
-  --c-fill-hi: rgba(120, 120, 128, 0.34);
-  --c-tint: #4aa3ff;
-  --c-tint-fill: #0a6cff;
+  --c-label2: #a7a8b3;
+  --c-label3: #868894;
+  --c-label4: #5c5e69;
+  --c-sep: rgba(255, 255, 255, 0.12);
+  --c-sep-soft: rgba(255, 255, 255, 0.07);
+  --c-fill: rgba(255, 255, 255, 0.07);
+  --c-fill-hi: rgba(255, 255, 255, 0.12);
+  --c-primary-fill: #f2f2f5;
+  --c-on-primary: #111215;
+  --c-tint: #f57e56;
+  --c-tint-fill: #c9451c;
   --c-on-tint: #ffffff;
-  --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 20%, transparent);
-  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 45%, transparent);
-  --c-attn: #ffa94d;
-  --c-attn-fill: #b35c00;
-  --c-attn-soft: rgba(255, 146, 48, 0.16);
+  --c-tint-soft: color-mix(in srgb, var(--c-tint-fill) 18%, transparent);
+  --c-tint-border: color-mix(in srgb, var(--c-tint-fill) 42%, transparent);
+  --c-attn: #f57e56;
+  --c-attn-fill: #c7471f;
+  --c-attn-soft: rgba(245, 126, 86, 0.14);
   --c-attn-border: color-mix(in srgb, var(--c-attn) 40%, transparent);
-  --c-ok: #30d158;
-  --c-ok-soft: rgba(48, 209, 88, 0.14);
-  --c-ok-border: color-mix(in srgb, var(--c-ok) 38%, transparent);
-  --c-del: #ff6b6e;
+  --c-ok: #4ade80;
+  --c-ok-soft: rgba(74, 222, 128, 0.12);
+  --c-ok-border: color-mix(in srgb, var(--c-ok) 36%, transparent);
+  --c-del: #f87171;
   --c-del-fill: #d9363e;
-  --c-del-soft: rgba(255, 66, 69, 0.14);
-  --c-del-border: color-mix(in srgb, var(--c-del) 38%, transparent);
-  --c-code-bg: #0c0c0e;
-  --c-code-line: #2c2c2e;
+  --c-del-soft: rgba(248, 113, 113, 0.13);
+  --c-del-border: color-mix(in srgb, var(--c-del) 36%, transparent);
+  --c-code-bg: #0c0d10;
+  --c-code-line: #272a32;
   --c-shadow: #000000;
-  --c-glass: rgba(36, 36, 40, 0.78);
-  --c-edge-hi: rgba(255, 255, 255, 0.1);
-  --c-edge-lo: rgba(255, 255, 255, 0.08);
+  --c-glass: rgba(27, 29, 35, 0.88);
+  --c-edge-hi: rgba(255, 255, 255, 0.08);
+  --c-edge-lo: rgba(255, 255, 255, 0.07);
   --img-edge: rgba(255, 255, 255, 0.1);
-  --c-bubble: #2c2c2e;
+  --c-bubble: #242730;
 }
 
 /* ── 움직임 값 ──
@@ -271,7 +283,8 @@ body {
 h1, h2, h3 { text-wrap: balance; }
 p { text-wrap: pretty; }
 .md p { text-wrap: wrap; } /* 답이 흘러나오는 동안 앞줄이 다시 나뉘며 흔들리지 않게 */
-textarea, input { word-break: normal; }
+::selection { background: color-mix(in srgb, var(--c-tint-fill) 18%, transparent); }
+textarea, input { word-break: normal; caret-color: var(--c-tint-fill); }
 
 /* ── 모바일 ── */
 /* 탭 시 회색 플래시 제거 */
@@ -499,8 +512,8 @@ a,
 [data-folder-list] { outline: none; }
 [data-folder-list]:focus-visible:not(:has([aria-selected="true"])) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 [data-folder-opt][aria-selected="true"] { background: var(--c-fill) !important; }
-[data-folder-list]:focus [data-folder-opt][aria-selected="true"] { background: var(--c-tint-fill) !important; }
-[data-folder-list]:focus [data-folder-opt][aria-selected="true"] * { color: var(--c-on-tint) !important; }
+[data-folder-list]:focus [data-folder-opt][aria-selected="true"] { background: var(--c-primary-fill) !important; }
+[data-folder-list]:focus [data-folder-opt][aria-selected="true"] * { color: var(--c-on-primary) !important; }
 [data-folder-place][aria-current="location"] { background: var(--c-fill) !important; }
 /* 긴 목록은 화면 밖 줄의 배치를 건너뛴다. 가상화 라이브러리 없이 수천 줄을 견디는 장치다. */
 .folder-row { content-visibility: auto; contain-intrinsic-size: auto 44px; }
@@ -607,37 +620,37 @@ a,
   scroll-padding-top: var(--bar-h, 0px);
 }
 
-/* 칸은 격자로 놓고, 사이는 8px. 선은 긋지 않는다. 열리고 닫힐 때는 투명도만, 0.2초. */
+/* 칸은 격자로 놓고, 분할일 때는 1px 구조선으로 가른다. 한 칸일 때는 격자 바탕이 비치지 않는다. */
 .pane-grid {
   display: grid;
   flex: 1;
   min-width: 0;
   min-height: 0;
-  gap: 8px;
+  gap: 0;
 }
-/* 칸이 나뉘면 포커스 칸이 둥근 판으로 뜬다. 그 판이 창 끝에 붙지 않게 목록 기둥과 같은 10px 여백을 둔다.
-   한 칸일 때는 대화가 상단 섬 밑까지 깔려야 해서 여백을 두지 않는다. */
 .main-edge[data-split='1'] > .pane-grid {
-  padding: 10px max(10px, env(safe-area-inset-right)) 10px 10px;
+  padding: 0;
+  gap: 1px;
+  background: var(--c-sep);
 }
 .pane-grid > .session-pane {
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+  background-color: var(--c-bg);
 }
-/* 칸이 둘 이상일 때만, 포커스 칸 바탕을 한 단계 밝은 판(--c-pane-focus)으로 칠한다. 나머지 칸은 화면 바탕 그대로다.
-   글자 색은 바꾸지 않아 두 칸의 본문 대비가 같다(opacity·블러는 대비를 떨어뜨려 쓰지 않는다). 파랑 선은 쓰지 않는다.
-   밝기 차 ΔL*: 라이트 3.4, 다크 5.1. 고대비 설정에서만 회색 선을 더한다. */
+/* 칸이 둘 이상일 때 포커스 칸 바탕을 한 단계 밝은 작업면(--c-pane-focus)으로 칠한다. */
 .session-pane[data-pane-multi='1'] {
-  border-radius: 22px;
+  border-radius: 0;
   transition: background-color var(--dur-press) var(--ease-state);
 }
 .session-pane[data-pane-multi='1'][data-split-focused='1'] { background-color: var(--c-pane-focus); }
 @media (prefers-contrast: more) {
-  .session-pane[data-pane-multi='1'][data-split-focused='1'] { box-shadow: inset 0 0 0 1px var(--c-sep); }
+  .session-pane[data-pane-multi='1'][data-split-focused='1'] { outline: 2px solid var(--c-label); outline-offset: -2px; }
 }
 @media (forced-colors: active) {
-  .session-pane[data-pane-multi='1'][data-split-focused='1'] { outline: 2px solid CanvasText; }
+  .session-pane[data-pane-multi='1'] { border: 1px solid CanvasText; }
+  .session-pane[data-pane-multi='1'][data-split-focused='1'] { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 @keyframes pane-in { from { opacity: 0; transform: scale(0.985); } to { opacity: 1; transform: none; } }
 .pane-in {
@@ -677,7 +690,8 @@ a,
 .bubble-user {
   background: var(--c-bubble);
   color: var(--c-label);
-  border-radius: 20px;
+  border: 1px solid var(--c-sep-soft);
+  border-radius: 12px;
 }
 .bubble-assistant {
   background: transparent;
@@ -748,16 +762,16 @@ a,
    세로줄과 그 여백을 음수 여백으로 왼쪽 틈에 내보낸다. 그래서 글이 시작하는 세로선이 답과 같고,
    알림이 답으로 바뀌어도 글자가 옆으로 튀지 않는다. */
 .work-note {
-  border-left: 2px solid var(--c-sep);
+  border-left: 1px solid var(--c-sep);
   padding-left: 12px;
-  margin-left: -14px;
+  margin-left: -13px;
 }
 
 /* 도구 칩 */
 .tool-chip {
-  background: var(--c-fill);
-  border: 1px solid transparent;
-  border-radius: 999px;
+  background: var(--c-cell);
+  border: 1px solid var(--c-sep);
+  border-radius: 8px;
 }
 
 /* 팝오버 표면 — ModelPicker·EffortPicker·입력창 ＋ 메뉴·슬래시 메뉴 공용(컨테이너 recipe 통일). overflow는 컴포넌트별 인라인.
@@ -799,17 +813,25 @@ a,
   bottom: 0;
   pointer-events: none;
 }
-.aether-composer :is(.glass, [role='listbox'], .popover-surface) { pointer-events: auto; }
+.aether-composer :is(.glass, .composer-box, .composer-bar, [role='listbox'], .popover-surface) { pointer-events: auto; }
 .aether-composer :is([role='listbox'], .popover-surface) {
   max-height: calc(var(--pane-h, 100vh) - var(--composer-h, 0px) - var(--bar-h, 0px) - 16px);
   overflow-y: auto !important;
 }
 .composer-box {
-  border-radius: 26px;
-  /* 입력칸은 뒤 대화가 비치지 않게 불투명하다. 그림자와 가장자리 선은 .glass에서 물려받는다(2026-11-02 사용자 판단). */
-  background: var(--c-cell-hi);
+  border-radius: 12px;
+  background: var(--c-cell);
+  border: 1px solid var(--c-sep);
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
+  transition: border-color var(--dur-press) var(--ease-state);
+}
+.composer-box:focus-within {
+  border-color: var(--c-tint-fill);
+}
+.composer-bar {
+  background: var(--c-cell);
+  border: 1px solid var(--c-sep);
 }
 .composer-box textarea::placeholder {
   color: var(--c-label3);
@@ -1018,9 +1040,22 @@ a,
 @media (prefers-reduced-motion: reduce) {
   .row-flash { animation: none; }
 }
-/* 지금 보는 줄 — 옅은 파랑 면만. 테두리는 긋지 않는다(재설계 3단계). on 뒤에 둬야 이긴다. */
+/* 지금 보는 줄 — 밝은 작업 면과 1px 테두리로 현재 선택을 또렷하게 드러낸다. on 뒤에 둬야 이긴다. */
 .session-row-current,
-.session-row-current:hover { background-color: var(--c-tint-soft); }
+.session-row-current:hover {
+  background-color: var(--c-cell);
+  box-shadow: inset 0 0 0 1px var(--c-sep);
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root:not([data-theme='light'])) .session-row-current,
+  :where(:root:not([data-theme='light'])) .session-row-current:hover {
+    background-color: var(--c-cell2);
+  }
+}
+:where(:root[data-theme='dark']) .session-row-current,
+:where(:root[data-theme='dark']) .session-row-current:hover {
+  background-color: var(--c-cell2);
+}
 /* 마우스 기기 — 시간은 모든 줄이 같은 오른쪽 끝에 서고, 올리면 그 자리가 메뉴 버튼으로 바뀐다. 글이 버튼 밑으로 흐려지며 들어간다. */
 .row-actions { flex-shrink: 0; }
 @media (hover: hover) and (pointer: fine) {
@@ -1140,13 +1175,10 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
    순간이라 다른 움직임보다 길다. 800ms였다가 결과를 기다리게 만든다는 판단으로 450ms로 줄였다(2026-10-02). */
 @keyframes card-settle {
   0% {
-    box-shadow: 0 0 7px 0 var(--settle-ring), var(--card-shadow);
-  }
-  22% {
-    box-shadow: 0 0 12px 11px var(--settle-ring), var(--card-shadow);
+    box-shadow: 0 0 0 2px var(--settle-ring), var(--card-shadow);
   }
   100% {
-    box-shadow: 0 0 16px 30px transparent, var(--card-shadow);
+    box-shadow: 0 0 0 0 transparent, var(--card-shadow);
   }
 }
 /* backwards = 끝나면 키프레임 값을 버리고 카드 자신의 그림자로 돌아간다. 키프레임 안에도 카드 그림자(--card-shadow)를
@@ -1186,11 +1218,11 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
   transition: background var(--dur-press) var(--ease-state), border-color var(--dur-press) var(--ease-state);
 }
 .check::before {
-  content: ''; width: 62%; height: 62%; background: var(--c-on-tint); opacity: 0; transform: scale(0.5);
+  content: ''; width: 62%; height: 62%; background: var(--c-on-primary); opacity: 0; transform: scale(0.5);
   clip-path: polygon(14% 47%, 2% 60%, 38% 94%, 98% 22%, 85% 10%, 37% 68%);
   transition: opacity var(--dur-press) var(--ease-state), transform var(--dur-press) var(--ease-enter);
 }
-.check:checked { background: var(--c-tint-fill); border-color: var(--c-tint-fill); }
+.check:checked { background: var(--c-primary-fill); border-color: var(--c-primary-fill); }
 .check:checked::before { opacity: 1; transform: none; }
 .check[aria-invalid] { border-color: var(--c-del); }
 @media (forced-colors: active) { .check { appearance: auto; } .check::before { content: none; } }
@@ -1202,20 +1234,15 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
   color: var(--c-label3);
 }
 
-/* 결정 카드의 면(재설계 4단계) — 내용이라 유리가 아닌 불투명 면. 그림자는 밝은 화면에서만 낮고 옅게,
-   어두운 화면에서는 카드 면(#1c1c1e)과 바탕(검정)의 밝기 차이가 층을 맡는다. */
-/* overflow: hidden = 결정 순간 결과 줄이 아래에서 올라오는 동안(settle-in) 카드 경계 밖으로 비치지 않게 자른다. */
+/* 결정 카드의 면 — 1px 구조선으로 경계를 명확히 한다(그림자 중복 금지). */
 .action-card {
   scroll-margin-top: 16px; /* 「카드 보기」로 스크롤할 때 위쪽 고정 요소에 붙지 않게 */
-  --card-shadow: 0 1px 2px color-mix(in srgb, var(--c-shadow) 4%, transparent), 0 8px 24px color-mix(in srgb, var(--c-shadow) 5%, transparent);
+  --card-shadow: 0 0 0 transparent;
   background: var(--c-cell);
+  border: 1px solid var(--c-sep);
   box-shadow: var(--card-shadow);
   overflow: hidden;
 }
-@media (prefers-color-scheme: dark) {
-  :where(:root:not([data-theme='light'])) .action-card { --card-shadow: 0 0 0 transparent; }
-}
-:where(:root[data-theme='dark']) .action-card { --card-shadow: 0 0 0 transparent; }
 /* 질문지 카드 맨 아래 전송 푸터 — 카드 안쪽 여백(18, 폰 16)만큼 음수 마진으로 좌우·하단 끝까지 채운다.
    하단 둥근 모서리는 .action-card의 overflow: hidden이 자른다. 밝게는 화면 바탕색, 어둡게는 카드보다 한 단계 밝은 면
    (다크에서 --c-bg는 검정이라 쓰지 않는다). */
@@ -1370,26 +1397,26 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 .modal-ghost .window-in { animation: window-out var(--dur-out) var(--ease-exit) forwards; }
 .modal-ghost .sheet-up { animation: sheet-down var(--dur-out) var(--ease-exit) forwards; }
 
-/* 검정 창이 검정 바탕에 묻히지 않게. 창 안의 면을 통째로 한 단계 밝게 띄우고 가장자리 선을 긋는다. 인라인 그림자보다 이 규칙이 이긴다. */
+/* 다크 창이 어두운 바탕에 묻히지 않게 차콜 슬레이트 계층으로 한 단계 띄우고 1px 선을 긋는다. */
 @media (prefers-color-scheme: dark) {
   :where(:root:not([data-theme='light'])) .window-frame {
     box-shadow: none !important;
-    border: 0.5px solid var(--c-sep);
-    --c-bg: #1c1c1e;
-    --c-bg2: #252528;
-    --c-cell: #2c2c2e;
-    --c-cell-hi: #2c2c2e;
-    --c-cell2: #363639;
+    border: 1px solid var(--c-sep);
+    --c-bg: #181a20;
+    --c-bg2: #22252d;
+    --c-cell: #20232b;
+    --c-cell-hi: #262933;
+    --c-cell2: #282c36;
   }
 }
 :where(:root[data-theme='dark']) .window-frame {
   box-shadow: none !important;
-  border: 0.5px solid var(--c-sep);
-  --c-bg: #1c1c1e;
-  --c-bg2: #252528;
-  --c-cell: #2c2c2e;
-  --c-cell-hi: #2c2c2e;
-  --c-cell2: #363639;
+  border: 1px solid var(--c-sep);
+  --c-bg: #181a20;
+  --c-bg2: #22252d;
+  --c-cell: #20232b;
+  --c-cell-hi: #262933;
+  --c-cell2: #282c36;
 }
 
 /* Agent Brain 탭을 바꿨을 때. 본문이 옆에서 들어온다. 탭 다섯 개가 같은 자리를 쓰므로
@@ -1581,23 +1608,25 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 .chev-rot[data-open='1'] { transform: rotate(90deg); }
 .chev-flip[data-open='1'] { transform: rotate(180deg); }
 
-/* 오른쪽 도킹 패널의 겉 껍질. 폭·여백·투명도만 움직이고 안쪽 aside는 고정 폭이라 글자가 다시 줄바꿈되지 않는다. */
+/* 오른쪽 도킹 패널의 겉 껍질. 화면 오른쪽 끝에 밀착하고 왼쪽 1px 구조선으로 대화 칸과 가른다. */
 .brain-dock-shell {
   display: flex;
   flex-shrink: 0;
   overflow: hidden;
   width: 0;
-  margin: 10px 0;
+  margin: 0;
   opacity: 0;
   pointer-events: none;
-  transition: width var(--dur-out) var(--ease-exit), margin var(--dur-out) var(--ease-exit), opacity var(--dur-out) var(--ease-exit);
+  border-left: 0 solid var(--c-sep);
+  transition: width var(--dur-out) var(--ease-exit), opacity var(--dur-out) var(--ease-exit);
 }
 .brain-dock-shell[data-open='1'] {
-  width: clamp(360px, 34vw, 520px);
-  margin: 10px max(10px, env(safe-area-inset-right)) 10px 0;
+  width: calc(clamp(360px, 34vw, 520px) + env(safe-area-inset-right));
+  margin: 0;
   opacity: 1;
   pointer-events: auto;
-  transition: width var(--dur-nav) var(--ease-spring), margin var(--dur-nav) var(--ease-spring), opacity var(--dur-in) var(--ease-state);
+  border-left-width: 1px;
+  transition: width var(--dur-nav) var(--ease-spring), opacity var(--dur-in) var(--ease-state);
 }
 
 /* 찾기 막대와 '맨 아래로' 버튼의 나감·들어옴. 나갈 때는 --dur-out으로 더 빨리 빠진다. */
@@ -1726,7 +1755,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 }
 .send-menu {
   transform-origin: calc(100% - 18px) 100%;
-  animation: send-menu-in var(--dur-in) cubic-bezier(0.2, 0.9, 0.25, 1.08) both;
+  animation: send-menu-in var(--dur-in) var(--ease-enter) both;
 }
 .send-menu-item {
   display: flex;

@@ -16,7 +16,7 @@ export function statusTone(status: TeamTaskStatus): { color: string; bg: string 
   if (status === 'done') return { color: C.ok, bg: C.okSoft }
   if (status === 'failed') return { color: C.del, bg: C.delSoft }
   if (status === 'waiting') return { color: C.attn, bg: C.attnSoft }
-  return { color: C.tint, bg: C.tintSoft }
+  return { color: C.label2, bg: C.fill }
 }
 
 export function StatusIcon({ status }: { status: TeamTaskStatus }) {

@@ -40,7 +40,7 @@ const TONE: Record<BadgeTone, { fg: string; bg: string }> = {
   attn: { fg: C.attn, bg: C.attnSoft },
   ok: { fg: C.ok, bg: C.okSoft },
   del: { fg: C.del, bg: C.delSoft },
-  tint: { fg: C.tint, bg: C.tintSoft },
+  tint: { fg: C.label2, bg: C.fill },
 }
 
 const note = { fontSize: 13, lineHeight: 1.45, color: C.label2 } as const

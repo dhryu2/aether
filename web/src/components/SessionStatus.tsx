@@ -53,7 +53,7 @@ function UsageBlock({ label, pct, detail }: { label: string; pct: number | null;
           aria-valuenow={Math.round(shown)}
           style={{ height: 4, borderRadius: R.full, background: C.fill, overflow: 'hidden', marginTop: 8 }}
         >
-          <div className="bar-fill" style={{ width: '100%', height: '100%', transform: `scaleX(${shown / 100})`, background: high ? C.attn : C.tint }} />
+          <div className="bar-fill" style={{ width: '100%', height: '100%', transform: `scaleX(${shown / 100})`, background: high ? C.attn : C.label2 }} />
         </div>
       )}
       {detail && <div style={{ fontSize: 12.5, color: C.label3, marginTop: 6 }}>{detail}</div>}

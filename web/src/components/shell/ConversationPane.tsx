@@ -214,10 +214,11 @@ export function ConversationPane({
           style={{
             flexShrink: 0,
             gap: 8,
-            height: 42,
+            height: 46,
             marginTop: top ? 'var(--bar-h, 0px)' : 0,
-            padding: '0 10px 0 14px',
-            borderBottom: `0.5px solid ${C.sepSoft}`,
+            padding: '0 12px 0 16px',
+            background: focused || !multi ? C.cell : C.bg,
+            borderBottom: `1px solid ${C.sep}`,
           }}
         >
           {/* 좁은 칸에서는 제목 묶음만 잘린다. 줄 전체를 자르면 오른쪽 단추의 팝오버까지 잘린다. */}
@@ -406,8 +407,8 @@ export function ConversationPane({
 /** 대화 상단의 충돌 안내 한 줄. warn이 아니면 정보 색이다. wrap은 긴 글을 자르지 않고 줄을 바꾼다. */
 function ConflictBanner({ mark, warn, wrap, text, onOpen, onClose }: { mark: 'file' | 'worktree'; warn: boolean; wrap?: boolean; text: string; onOpen: () => void; onClose: () => void }) {
   const t = useT()
-  const ink = warn ? C.attn : C.tint
-  const border = warn ? C.attnBorder : C.tintBorder
+  const ink = warn ? C.attn : C.label2
+  const border = warn ? C.attnBorder : C.sep
   const Icon = warn ? FileWarning : Info
   return (
     <div
@@ -417,8 +418,8 @@ function ConflictBanner({ mark, warn, wrap, text, onOpen, onClose }: { mark: 'fi
         flexShrink: 0,
         gap: 8,
         padding: '6px 12px',
-        background: warn ? C.attnSoft : C.tintSoft,
-        borderBottom: `0.5px solid ${border}`,
+        background: warn ? C.attnSoft : C.fill,
+        borderBottom: `1px solid ${border}`,
         fontSize: 12,
         color: ink,
       }}
@@ -435,8 +436,8 @@ function ConflictBanner({ mark, warn, wrap, text, onOpen, onClose }: { mark: 'fi
           flexShrink: 0,
           height: 24,
           padding: '0 8px',
-          border: `0.5px solid ${border}`,
-          borderRadius: R.full,
+          border: `1px solid ${border}`,
+          borderRadius: R.sm,
           background: C.cell,
           color: ink,
           fontSize: 11.5,

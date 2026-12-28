@@ -230,13 +230,14 @@ function BrainPanelContent({
       style={
         docked
           ? {
-              width: 'clamp(360px, 34vw, 520px)',
+              width: '100%',
               height: '100%',
               margin: 0,
+              paddingRight: 'env(safe-area-inset-right)',
               flexShrink: 0,
-              borderRadius: R.modal,
+              borderRadius: 0,
               background: C.cell,
-              border: `0.5px solid ${C.sep}`,
+              border: 'none',
               overflow: 'hidden',
             }
           : {
@@ -298,9 +299,9 @@ function BrainPanelContent({
                   </div>
                   {pc.data?.isGit && pc.data.branch && (
                     <span
-                      className="inline-flex items-center"
+                      className="inline-flex items-center font-mono"
                       aria-label={t('project.branchLabel', { name: pc.data.branch })}
-                      style={{ maxWidth: '45%', gap: 4, marginTop: docked ? 2 : 0, padding: '1px 8px', borderRadius: R.full, background: C.tintSoft, color: C.tint, fontSize: 11.5, fontWeight: 600, flexShrink: 0 }}
+                      style={{ maxWidth: '45%', gap: 4, marginTop: docked ? 2 : 0, padding: '1px 7px', borderRadius: R.xs, background: C.cell2, border: `1px solid ${C.sepSoft}`, color: C.label2, fontSize: 11.5, fontWeight: 500, flexShrink: 0 }}
                     >
                       <GitBranch size={12} aria-hidden style={{ flexShrink: 0 }} />
                       <span className="truncate">{pc.data.branch}</span>

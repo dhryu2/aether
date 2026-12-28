@@ -13,7 +13,8 @@ export function buildTerminalTheme(read: (name: string) => string, mode: Mode): 
   const red = v('--c-del')
   const green = v('--c-ok')
   const yellow = v('--c-attn')
-  const blue = v('--c-tint')
+  const blue = TERM.blue[mode]
+  const cursor = v('--c-tint')
   const black = light ? v('--c-label') : v('--c-label4')
   const white = light ? v('--c-label3') : v('--c-label2')
   const brightBlack = light ? v('--c-label2') : v('--c-label3')
@@ -21,7 +22,7 @@ export function buildTerminalTheme(read: (name: string) => string, mode: Mode): 
   return {
     background: v('--c-cell'),
     foreground: v('--c-label'),
-    cursor: blue,
+    cursor,
     cursorAccent: v('--c-cell'),
     selectionBackground: TERM.selection[mode],
     // xterm 기본 스크롤바는 바탕과 거의 같아 안 보인다. 글자색 계열 반투명으로 둔다.

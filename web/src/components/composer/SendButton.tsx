@@ -142,7 +142,7 @@ export function SendButton({
       aria-label={t('composer.send.aria')}
       height={size}
       paddingX={0}
-      radius={R.full}
+      radius={R.btn}
       style={{
         width: size,
         flexShrink: 0,

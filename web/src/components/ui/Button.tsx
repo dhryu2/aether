@@ -12,12 +12,12 @@ export type ButtonTone = 'primary' | 'tintSoft' | 'gray' | 'danger' | 'warn'
 type ToneStyle = { background: string; color: string; border: string }
 
 const TONE: Record<ButtonTone, ToneStyle> = {
-  /** 파랑 채움 = 실행·주요 행동. 한 화면에 하나. */
-  primary: { background: C.tintFill, color: C.onTint, border: 'none' },
-  /** 연한 파랑 + 테두리 = 보조 긍정 행동(패스키 같은 다른 방법). 주요 행동 곁에서 위계를 낮춘다. */
+  /** 먹색(라이트)·밝은 잉크(다크) 채움 = 실행·주요 행동. 한 화면에 하나. */
+  primary: { background: C.primaryFill, color: C.onPrimary, border: 'none' },
+  /** 연한 브랜드 색 + 테두리 = 보조 긍정 행동(패스키 같은 다른 방법). 주요 행동 곁에서 위계를 낮춘다. */
   tintSoft: { background: C.tintSoft, color: C.tint, border: `1px solid ${C.tintBorder}` },
-  /** 회색 채움 = 거부·취소·부차 행동. */
-  gray: { background: C.fill, color: C.label, border: 'none' },
+  /** 1px 구조선 보조 버튼 = 거부·취소·부차 행동. */
+  gray: { background: C.cell, color: C.label, border: `1px solid ${C.sep}` },
   /** 삭제처럼 되돌릴 수 없는 행동. */
   danger: { background: C.delFill, color: C.onTint, border: 'none' },
   /** 초기화처럼 위험하지만 파괴적이지 않은 행동. */
@@ -52,8 +52,7 @@ export function Button({
   tone = 'gray',
   children,
   height = 40,
-  // 버튼은 알약. R.pill은 상자에도 쓰이는 이름이라 12다. 여기서는 full을 쓴다.
-  radius = R.full,
+  radius = R.btn,
   fontSize = 13.5,
   paddingX = 18,
   fullWidth,

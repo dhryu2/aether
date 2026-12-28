@@ -65,8 +65,8 @@ function rowTone(room: WorkspaceRoom, live: boolean, turn: TurnState): Tone {
 }
 const TONE_COLOR: Record<Exclude<Tone, null>, string> = {
   attn: C.attn,
-  run: C.tint,
-  bg: C.tint,
+  run: C.label2,
+  bg: C.label2,
   ok: C.ok,
   del: C.del,
   idle: C.label2,
@@ -279,7 +279,7 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
             {room.terminal
               ? <SquareTerminal size={13} style={{ flexShrink: 0 }} aria-hidden />
               : tone === 'run'
-                ? <Spinner size={12} thickness={2} color={C.tint} track={alpha.tint(0.22)} />
+                ? <Spinner size={12} thickness={2} color={C.label2} track={C.sep} />
                 : Icon && <Icon size={13} style={{ flexShrink: 0 }} aria-hidden />}
             <span className="truncate">{meta}</span>
           </span>
@@ -490,7 +490,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   const filterBox = (
       <label
         className="side-search hit-44 hit-44-under flex items-center"
-        style={{ flexShrink: 0, gap: 8, height: fullScreen ? 40 : 36, padding: '0 8px 0 12px', borderRadius: fullScreen ? R.field : R.chip, background: C.fill, color: C.label3, marginBottom: fullScreen ? 10 : undefined }}
+        style={{ flexShrink: 0, gap: 8, height: fullScreen ? 40 : 34, padding: '0 8px 0 10px', borderRadius: fullScreen ? R.field : R.btn, background: C.cell, border: `1px solid ${C.sep}`, color: C.label3, marginBottom: fullScreen ? 10 : undefined }}
       >
         {fullScreen ? <Search size={17} style={{ flexShrink: 0 }} aria-hidden /> : <ListFilter size={15} style={{ flexShrink: 0 }} aria-hidden />}
         <input
@@ -519,18 +519,30 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
 
   return (
     <aside
-      className={fullScreen ? 'flex min-h-0 flex-1 flex-col' : 'glass side-anim flex min-h-0 flex-col'}
+      className={fullScreen ? 'flex min-h-0 flex-1 flex-col' : narrow ? 'side-anim flex min-h-0 flex-col' : 'side-anim flex min-h-0 flex-col'}
       style={{
         // 폭은 양쪽 다 직접 준다. 모바일 상위 탭 전체 화면(fullScreen)은 가로를 꽉 채운다.
-        width: fullScreen ? '100%' : narrow ? 'min(320px, calc(100vw - 16px))' : rail ? 56 : 288,
+        // 데스크톱은 화면 왼쪽 끝에 밀착한 도킹 패널이며, 안전 영역은 paddingLeft와 폭에 포함한다.
+        width: fullScreen
+          ? '100%'
+          : narrow
+            ? 'min(320px, calc(100vw - 16px))'
+            : rail
+              ? 'calc(56px + env(safe-area-inset-left))'
+              : 'calc(288px + env(safe-area-inset-left))',
         overflow: rail ? 'hidden' : undefined,
         height: fullScreen ? '100%' : narrow ? '100%' : undefined,
-        margin: fullScreen || narrow ? 0 : '10px 0 10px max(10px, env(safe-area-inset-left))',
+        margin: 0,
         flexShrink: fullScreen ? 1 : 0,
         gap: 10,
-        padding: fullScreen ? 0 : '14px 10px 10px',
-        borderRadius: fullScreen ? 0 : R.modal,
-        background: fullScreen ? C.bg : undefined,
+        padding: fullScreen
+          ? 0
+          : narrow
+            ? '14px 10px 10px'
+            : '12px 10px 10px max(10px, env(safe-area-inset-left))',
+        borderRadius: fullScreen ? 0 : narrow ? R.modal : 0,
+        background: fullScreen ? C.bg : C.rail,
+        borderRight: fullScreen ? undefined : `1px solid ${C.sep}`,
       }}
     >
       {rail ? (

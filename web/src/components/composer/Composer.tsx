@@ -833,7 +833,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
               한때 이 버튼들이 글 칸과 한 줄에 있어서 폰에서는 글 칸이 손가락 두 개 폭으로 줄었다(2026-10-06 사용자 판단).
               첨부 미리보기는 알약 안 맨 위에 붙는다. 대화 칸 어디에 파일을 끌어 놓아도 첨부된다(칸 전체 리스너는 위의 outerRef 효과). */}
           <div
-            className="glass composer-box flex flex-col"
+            className="composer-box flex flex-col"
             style={{ padding: 6, minWidth: 0 }}
           >
             {briefMode && (

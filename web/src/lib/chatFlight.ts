@@ -145,7 +145,7 @@ export function landFlight(el: HTMLElement, sessionId: string, key: string, text
   })
   flightLayer().appendChild(pill)
   const keys = (t: FlightRect): Keyframe[] => [
-    { left: `${o.left}px`, top: `${o.top}px`, width: `${o.width}px`, height: `${o.height}px`, borderRadius: '26px', backgroundColor: flight.originBg },
+    { left: `${o.left}px`, top: `${o.top}px`, width: `${o.width}px`, height: `${o.height}px`, borderRadius: '12px', backgroundColor: flight.originBg },
     { backgroundColor: cs.backgroundColor, offset: 0.14 },
     { left: `${t.left}px`, top: `${t.top}px`, width: `${t.width}px`, height: `${t.height}px`, borderRadius: cs.borderRadius, backgroundColor: cs.backgroundColor },
   ]

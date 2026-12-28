@@ -223,7 +223,7 @@ export function UnifiedDiff({ m, at, comments, onAddComment, onRemoveComment }: 
   )
 }
 
-const noteBox = { margin: '4px 10px 8px', padding: '8px 12px', borderRadius: 10, background: C.tintSoft, fontFamily: 'var(--font-sans)', lineHeight: 1.45 } as const
+const noteBox = { margin: '4px 10px 8px', padding: '8px 12px', borderRadius: 8, background: C.cell2, border: `1px solid ${C.sep}`, fontFamily: 'var(--font-sans)', lineHeight: 1.45 } as const
 
 /** 줄 아래에 붙은 지적. 누르면 고친다. */
 function CommentNote({ comment, label, onClick }: { comment: DiffComment; label: string; onClick: () => void }) {
@@ -233,9 +233,9 @@ function CommentNote({ comment, label, onClick }: { comment: DiffComment; label:
       className="press-row hit-44"
       aria-label={`${label}: ${comment.text}`}
       onClick={onClick}
-      style={{ ...noteBox, display: 'flex', alignItems: 'flex-start', gap: 8, width: 'calc(100% - 20px)', border: 'none', textAlign: 'left', cursor: 'pointer', fontSize: 13.5, color: C.label }}
+      style={{ ...noteBox, display: 'flex', alignItems: 'flex-start', gap: 8, width: 'calc(100% - 20px)', textAlign: 'left', cursor: 'pointer', fontSize: 13.5, color: C.label }}
     >
-      <MessageSquare size={14} aria-hidden style={{ flexShrink: 0, marginTop: 3, color: C.tint }} />
+      <MessageSquare size={14} aria-hidden style={{ flexShrink: 0, marginTop: 3, color: C.label2 }} />
       <span style={{ minWidth: 0, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{comment.text}</span>
     </button>
   )

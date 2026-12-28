@@ -10,7 +10,7 @@ import { Dot } from './ui'
 // 재설계 A: 상단 제목 섬 아래 줄에 들어가므로 상자 없이 점과 글자만 둔다.
 const MAP: Record<ConnState, { key: string; color: string } | null> = {
   connected: null, // 정상 — 표시 없음
-  connecting: { key: 'nav.conn.connecting', color: C.tint },
+  connecting: { key: 'nav.conn.connecting', color: C.label2 },
   reconnecting: { key: 'nav.conn.reconnecting', color: C.attn },
   offline: { key: 'nav.conn.offline', color: C.del },
 }

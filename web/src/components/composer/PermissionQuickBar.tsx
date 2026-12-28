@@ -19,8 +19,8 @@ export function PermissionQuickBar({ perm, isNarrow, seq, sessionId = null }: { 
   return (
     // 입력창 위에 뜬 유리 알약(재설계 4단계). 기다림은 주황 방패 아이콘이 알린다 — 테두리는 칠하지 않는다.
     <div
-      className="glass flex items-center card-in"
-      style={{ gap: 9, padding: '6px 6px 6px 14px', borderRadius: R.full }}
+      className="composer-bar flex items-center card-in"
+      style={{ gap: 9, padding: '6px 6px 6px 14px', borderRadius: R.card }}
     >
       <ShieldAlert size={16} style={{ color: C.attn, flexShrink: 0 }} />
       <span className="truncate" style={{ flex: 1, minWidth: 0, fontSize: 13, color: C.label2 }} title={label}>

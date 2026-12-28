@@ -43,7 +43,7 @@ export function InterruptButton({ sessionId, size }: { sessionId: string; size: 
         background: armed ? C.delFill : C.fill,
         boxShadow: armed ? `0 0 0 3px ${alpha.del(0.22)}` : 'none',
         color: armed ? C.onTint : C.label,
-        borderRadius: R.full,
+        borderRadius: R.btn,
         flexShrink: 0,
       }}
     >

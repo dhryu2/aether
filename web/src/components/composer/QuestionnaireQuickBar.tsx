@@ -13,7 +13,7 @@ export function QuestionnaireQuickBar({ id, isNarrow }: { id: string; isNarrow: 
   if (!snap || !shouldShowQnQuickBar(snap, footerShown)) return null
   const summary = snap.failed ? t('session.questionnaire.sendFailed') : `${t('session.questionnaire.progress', { done: snap.done, total: snap.total })} · ${snap.statusText}`
   return (
-    <div className="glass flex items-center card-in" style={{ gap: 9, padding: '6px 6px 6px 14px', borderRadius: R.full }}>
+    <div className="composer-bar flex items-center card-in" style={{ gap: 9, padding: '6px 6px 6px 14px', borderRadius: R.card }}>
       <button
         type="button"
         onClick={snap.scrollToCard}

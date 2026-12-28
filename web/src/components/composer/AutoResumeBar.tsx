@@ -24,9 +24,9 @@ function defaultRetryTime(now = Date.now()): string {
 const btn: CSSProperties = {
   minHeight: 36,
   padding: '0 12px',
-  border: 'none',
-  borderRadius: R.full,
-  background: C.fill,
+  border: `1px solid ${C.sep}`,
+  borderRadius: R.btn,
+  background: C.cell,
   color: C.label,
   fontSize: 13,
   fontWeight: 500,
@@ -126,12 +126,12 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
 
   return (
     <div
-      className="glass"
+      className="composer-bar"
       data-testid="auto-resume-bar"
       style={{ borderRadius: R.card, minWidth: 0, padding: '6px 10px 6px 14px' }}
     >
       <div className="flex flex-wrap items-center" style={{ gap: 6, minWidth: 0 }}>
-        <Icon size={16} aria-hidden style={{ flexShrink: 0, color: gaveUp ? C.attn : C.tint }} />
+        <Icon size={16} aria-hidden style={{ flexShrink: 0, color: gaveUp ? C.attn : C.label2 }} />
         <span className="truncate" style={{ flex: '1 1 160px', minWidth: 0, fontSize: 13, fontWeight: 600, color: gaveUp ? C.attn : C.label }}>
           {summary}
           <span style={{ fontWeight: 400, color: C.label2 }}> · {sentence !== null ? `「${sentence}」` : t('composer.autoResume.handoffAction')}</span>

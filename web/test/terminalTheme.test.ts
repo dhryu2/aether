@@ -26,7 +26,7 @@ check('bright 색은 기본 색과 같다', (['Red', 'Green', 'Yellow', 'Blue', 
 }))
 check('자홍·청록은 두 모드에서 다른 상수', light.magenta === '#a626a4' && dark.magenta === '#c678dd' && light.cyan === '#0184bc' && dark.cyan === '#56b6c2')
 check('스크롤바 색이 두 모드 모두 있다', !!light.scrollbarSliderBackground && !!dark.scrollbarSliderHoverBackground && light.scrollbarSliderActiveBackground !== dark.scrollbarSliderActiveBackground)
-check('선택 바탕 상수', light.selectionBackground === '#c7def5' && dark.selectionBackground === '#153a74')
+check('선택 바탕 상수', light.selectionBackground === '#e2e2e8' && dark.selectionBackground === '#2c2f3a')
 
 check('빈 표본의 백분위는 0', percentile([], 95) === 0)
 const s = summarize([5, 1, 3, 2, 4, 10, 9, 8, 7, 6])

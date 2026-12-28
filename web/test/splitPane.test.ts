@@ -40,8 +40,8 @@ function check(name: string, cond: boolean) {
 check('칸 하나 최소 폭 420 두 개가 안 들어가면 1칸', paneCapacity(800, 900) === 1)
 check('폭만 넓고 높이가 모자라면 2칸', paneCapacity(1200, 600) === 2)
 check('폭과 높이가 되면 4칸', paneCapacity(1000, 680) === 4)
-check('폭 경계: 847은 1칸, 848은 2칸(420×2 + 간격 8)', paneCapacity(847, 300) === 1 && paneCapacity(848, 300) === 2)
-check('높이 경계: 607은 2칸, 608은 4칸(300×2 + 간격 8)', paneCapacity(900, 607) === 2 && paneCapacity(900, 608) === 4)
+check('폭 경계: 840은 1칸, 841은 2칸(420×2 + 간격 1)', paneCapacity(840, 300) === 1 && paneCapacity(841, 300) === 2)
+check('높이 경계: 600은 2칸, 601은 4칸(300×2 + 간격 1)', paneCapacity(900, 600) === 2 && paneCapacity(900, 601) === 4)
 check('3칸 한 줄: 폭 1320 이상이고 높이가 4칸에 모자랄 때', paneCapacity(1320, 600) === 3 && paneCapacity(1319, 600) === 2)
 check('높이가 칸 최소(300)에 못 미치면 3칸 한 줄도 아니다', paneCapacity(1400, 299) === 2)
 check('창이 1100 미만이면 1칸', visibleCapacity(false, 1400, 900) === 1)
@@ -183,15 +183,15 @@ check('칸 번호: 칸이 하나면 0', paneNumberOf('a', 'a', [], 4) === 0)
 check('칸 번호: 숨은 칸은 0', paneNumberOf('c', 'a', ['b', 'c'], 2) === 0)
 
 // ── 목록 접기: 칸 수 경계(대화 영역 폭 = 창 폭 − 기둥 폭) ──
-check('기둥 폭: 펼침 308, 접힘 66', sidebarInset(false) === 308 && sidebarInset(true) === 66)
+check('기둥 폭: 펼침 288, 접힘 56', sidebarInset(false) === 288 && sidebarInset(true) === 56)
 {
   const cap = (winW: number, winH: number, collapsed: boolean) => paneCapacity(winW - sidebarInset(collapsed), winH)
-  check('1366x800 펼침 W=1058 → 4칸', cap(1366, 800, false) === 4)
-  check('1366x800 접힘 W=1300 → 4칸', cap(1366, 800, true) === 4)
-  check('1280x720 펼침 W=972 → 4칸', cap(1280, 720, false) === 4)
-  check('1280x720 접힘 W=1214 → 4칸', cap(1280, 720, true) === 4)
+  check('1366x800 펼침 W=1078 → 4칸', cap(1366, 800, false) === 4)
+  check('1366x800 접힘 W=1310 → 4칸', cap(1366, 800, true) === 4)
+  check('1280x720 펼침 W=992 → 4칸', cap(1280, 720, false) === 4)
+  check('1280x720 접힘 W=1224 → 4칸', cap(1280, 720, true) === 4)
   check('높이 모자라면 접어도 2칸', cap(1366, 600, true) === 2)
-  check('펼침 1100 창은 W=792라 1칸', cap(1100, 800, false) === 1)
+  check('펼침 1100 창은 W=812라 1칸', cap(1100, 800, false) === 1)
 }
 
 if (failed) {

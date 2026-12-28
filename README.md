@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://aether.dhryu.dev"><strong>Website</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>Download for macOS &amp; Windows</strong></a>
+  <a href="https://aether.dhryu.dev"><strong>Website</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>Download for macOS &amp; Windows</strong></a> · <a href="https://github.com/dhryu2/aether/releases"><strong>Releases</strong></a>
 </p>
 
 <p align="center">
@@ -30,7 +30,14 @@
   </picture>
 </p>
 
-Aether is an app you install on your own computer. Instead of watching a terminal, you hand work to AI agents in a chat window, answer their questions and approval requests in place, review diffs beside the chat, and switch straight into the CLI terminal whenever you need it.
+Aether is a lightweight self-hosted chat and terminal hub for AI coding agents. Instead of running a heavy Electron window or juggling raw terminals, you keep a small background server on your own machine, work in a structured chat UI (or install it as a standalone web app), review diffs inline, and drop into the live CLI terminal whenever you need it.
+
+**Why Aether?**
+
+- **Lightweight always-on server, no Electron** — Runs quietly from your menu bar, system tray, or Linux `systemd` (no heavy bundled browser), and keeps processing queued messages even when you close the tab.
+- **Chat UI + live CLI terminal in one click** — Answer approvals, questions, and inline diff comments in chat, then toggle any live session into its native CLI terminal and back without losing context.
+- **Multi-agent & vendor-neutral** — Use Claude Code, Codex, Grok, Antigravity, Ollama, and any ACP-compatible agent side by side, and hand off work with your decisions intact when one hits a usage limit.
+- **Local-first & zero telemetry** — No Aether account, no usage statistics sent anywhere, everything stored in a single local SQLite database with backup/restore and full JSON export.
 
 ## Features
 

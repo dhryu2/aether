@@ -20,7 +20,7 @@
 </p>
 
 <p align="center">
-  <a href="https://aether.dhryu.dev"><strong>웹사이트</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>macOS · Windows 다운로드</strong></a>
+  <a href="https://aether.dhryu.dev"><strong>웹사이트</strong></a> · <a href="https://aether.dhryu.dev/#install"><strong>macOS · Windows 다운로드</strong></a> · <a href="https://github.com/dhryu2/aether/releases"><strong>릴리스</strong></a>
 </p>
 
 <p align="center">
@@ -30,7 +30,14 @@
   </picture>
 </p>
 
-Aether는 내 컴퓨터에 설치해 쓰는 앱입니다. 터미널을 지켜보는 대신 채팅 화면에서 AI 에이전트에게 작업을 맡기고, 질문과 승인 요청에 바로 답합니다. 대화 옆에서 바뀐 파일을 검토하고, 필요할 때는 터미널 화면으로 바로 전환할 수도 있습니다.
+Aether는 내 컴퓨터에 가볍게 올려 두고 쓰는 AI 코딩 에이전트용 셀프호스트 채팅·터미널 허브입니다. 무거운 Electron 창을 띄우거나 터미널 창 여러 개를 오가는 대신, 작은 백그라운드 서버를 켜 두고 구조화된 채팅 화면(또는 독립 웹 앱 창)에서 작업과 코드 검토를 처리하며 필요할 때는 클릭 한 번으로 실제 CLI 터미널로 전환합니다.
+
+**왜 Aether인가요?**
+
+- **Electron 없는 가벼운 상시 서버** — 메뉴 막대·트레이 앱이나 리눅스 `systemd`로 가볍게 돌며, 브라우저 탭을 닫아도 대기 메시지를 순서대로 이어서 처리합니다.
+- **채팅 화면과 실제 CLI 터미널 1클릭 왕복** — 승인 카드, 질문지, 변경 줄 코멘트는 채팅에서 깔끔하게 처리하고, 직접 조작이 필요할 때는 실행 중인 세션을 그대로 터미널로 열어 다룹니다.
+- **여러 AI를 한곳에서 중립적으로** — Claude Code, Codex, Grok, Antigravity, Ollama와 ACP 호환 에이전트를 나란히 쓰고, 한도에 막히면 내가 내린 결정까지 담아 다른 AI로 바로 넘깁니다.
+- **로컬 우선 · 사용 통계(텔레메트리) 없음** — 별도 계정이나 통계 수집 없이 모든 기록을 내 컴퓨터의 SQLite 파일 하나에 보관하며, 백업·복원과 전체 JSON 내보내기를 지원합니다.
 
 ## 특징
 

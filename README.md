@@ -122,8 +122,14 @@ Other agents that speak ACP (Agent Client Protocol) can be added in Settings and
 
 Download the installer for your system from <https://aether.dhryu.dev>.
 
-- **macOS (Apple Silicon):** Open the `.dmg` file and drag Aether into your Applications folder. On first launch, if macOS warns that the app is not signed, open System Settings > Privacy & Security and click "Open Anyway".
+- **macOS (Apple Silicon):** Open the `.dmg` file and drag Aether into your Applications folder. On first launch, if macOS warns that the app is not signed, open System Settings > Privacy & Security and click "Open Anyway". If it is still blocked and you downloaded the file from the official site (check the SHA256 checksum on the download page), you can clear the quarantine flag in Terminal:
+
+  ```bash
+  xattr -rd com.apple.quarantine /Applications/Aether.app
+  ```
 - **Windows (64-bit):** Run the `.exe` installer (no administrator rights needed). If Windows SmartScreen warns you, click "More info" and then "Run anyway". Once installed, Aether runs from the system tray.
+
+To use Aether in its own window instead of a browser tab, install it as a web app from the Chrome or Edge address bar or from Settings > General (the Aether tray app still needs to be running).
 
 Installers are available for macOS (Apple Silicon) and Windows (64-bit). There is no Linux installer; on Linux, run Aether from source as a headless server.
 

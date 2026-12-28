@@ -78,6 +78,8 @@ export const composer: Dict = {
   'composer.send.brief': { ko: '브리프로 보내기', en: 'Send as a brief' },
   'composer.send.briefSub': { ko: '확인할 사항을 먼저 정리해 묻고 진행해요', en: 'Lists what to confirm, asks, then proceeds' },
   'composer.send.more': { ko: '길게 누르거나 우클릭하면 브리프로 보낼 수 있어요', en: 'Press and hold, or right-click, to send as a brief' },
+  'composer.brief.chip': { ko: '브리프', en: 'Brief' },
+  'composer.brief.off': { ko: '브리프 모드 끄기', en: 'Turn off brief mode' },
   'composer.slash.brief': { ko: '브리프 만들기', en: 'Make a brief' },
   'composer.slash.list': { ko: '슬래시 명령', en: 'Slash commands' },
   'composer.mention.list': { ko: '파일', en: 'Files' },

@@ -232,6 +232,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
           </div>
         ) : (
           <EmptyHero
+            onStartBrief={() => actions.startBrief(id)}
             name={sessionWorkTitle(thisSession ?? { displayName: '' }, t('stream.emptyHero.newName'))}
             below={thisSession ? <ProjectRecap sessionId={id} project={projectKey(thisSession)} /> : undefined}
           />

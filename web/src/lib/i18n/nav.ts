@@ -253,6 +253,9 @@ export const nav: Dict = {
   'nav.conn.detail.offline': { ko: '인터넷 연결 안 됨', en: 'No internet connection' },
 
   // 빈 세션 히어로
+  'nav.topbar.help': { ko: '도움말', en: 'Help' },
+  'nav.emptyHero.startBrief': { ko: '브리프로 시작', en: 'Start with a brief' },
+  'nav.emptyHero.guide': { ko: '주요 기능 보기', en: 'See key features' },
   'nav.emptyHero.title': { ko: '{name} 시작', en: 'Start {name}' },
   'nav.emptyHero.desc': { ko: '메시지를 입력해 대화를 시작하세요.', en: 'Type a message to start the conversation.' },
 

@@ -179,6 +179,13 @@ export function GeneralSection({ hideTitle }: { hideTitle?: boolean }) {
       <GroupNote>{t('settings.view.note')}</GroupNote>
       <IdleSleepRow />
       <AppInstallRow />
+      <div style={{ marginTop: 24 }}>
+        <Group>
+          <TextRow onClick={() => { actions.closeSettings(); actions.openShortcuts('guide') }}>
+            {t('settings.guide.title')}
+          </TextRow>
+        </Group>
+      </div>
     </section>
   )
 }

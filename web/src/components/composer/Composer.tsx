@@ -7,7 +7,7 @@
 //  화면 조각은 composer/ 아래로, 순수 로직은 lib/attachments.ts·lib/slashCommands.ts·lib/composerBlocks.ts로 분리했다.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
-import { Upload } from 'lucide-react'
+import { ListChecks, Upload, X } from 'lucide-react'
 import { errMsg } from '../../lib/errors'
 import { actions, busyWith, commandKey, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore } from '../../lib/store'
 import { drafts } from '../../lib/drafts'
@@ -30,7 +30,7 @@ import {
 import { useT } from '../../lib/i18n'
 import { appendMention } from '../../lib/projectFiles'
 import { reloadGuard } from '../../lib/contractReload'
-import { C, Z, alpha } from '../../design/tokens'
+import { C, R, Z, alpha } from '../../design/tokens'
 import { MAX_ATTACH, classify, isHeic, parseFile, pasteDecision, pastedName, splitParsed, type Attachment, type PendingAttach, type Rejected } from '../../lib/attachments'
 import { buildSlashCmds, parseSlashCommand, withBriefAlias, type SlashCmd } from '../../lib/slashCommands'
 import { ctxOf } from '../ctxOf'
@@ -125,6 +125,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     reloadGuard.attachments++ // 첨부가 남은 칸이 있으면 자동 새로고침을 미룬다(칸이 여럿이라 개수로 센다)
     return () => { reloadGuard.attachments-- }
   }, [hasAttach])
+  const [briefMode, setBriefMode] = useState(false) // 다음 한 번만 브리프로 보낸다(드래프트엔 미포함=휘발)
   const [slashSel, setSlashSel] = useState(0)
   const [sent, setSent] = useState(0) // 보낸 횟수 — 바뀔 때마다 전송 버튼이 한 번 눌린다(SendButton)
   const [slashClosed, setSlashClosed] = useState(false) // Esc로 닫음(다음 입력 시 재오픈)
@@ -295,6 +296,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     pendingFocus.current = null
     setBlocks(decodeDraft(drafts.get(sessionId)))
     setAttach([]) // 첨부는 세션 전환 시 비움(휘발)
+    setBriefMode(false)
     attachGen.current++
     setPending([])
     cancelledPending.current.clear()
@@ -417,6 +419,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const reset = () => {
     commit([textBlock('')])
     setAttach([])
+    setBriefMode(false)
     closeMention()
   }
   // 슬래시 메뉴에서 명령 선택 → "/model " 채우고 포커스(인자 입력 대기). 메뉴는 공백 때문에 자동 닫힘.
@@ -502,7 +505,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
       return
     }
     const packed = pack()
-    deliver(packed.finalText, packed.images, packed.documents, false, packed.texts)
+    deliver(packed.finalText, packed.images, packed.documents, briefMode, packed.texts)
   }
   // 갈래는 입력 전체를 요구로 보낸다. 슬래시 명령으로 실행하지 않고, 다음 글에 남지 않는다.
   const submitBrief = () => {
@@ -604,7 +607,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
         const packed = pack()
         if (packed.finalText.trim()) rememberPrompt(sessionId, packed.finalText)
         launch(packed.finalText)
-        actions.enqueue(packed.finalText, packed.images, packed.documents, sessionId, false, packed.texts)
+        actions.enqueue(packed.finalText, packed.images, packed.documents, sessionId, briefMode, packed.texts)
         reset()
       }
       void actions.sendQueuedNow(execId)
@@ -756,6 +759,13 @@ export function Composer({ sessionId }: { sessionId: string }) {
     if (last) armFocus(last.id, last.value.length)
   }
 
+  // 빈 화면의 '브리프로 시작' — 신호의 id는 실행 id라 방 id로 그려진 칸도 받는다.
+  const briefReq = s.composerBrief
+  useSignal(briefReq && (briefReq.id === sessionId || briefReq.id === execId) ? briefReq.nonce : undefined, () => {
+    setBriefMode(true)
+    focusLastText()
+  })
+
   // placeholder — 문자열이라 memo 얕은비교로 값이 실제 바뀔 때(로딩·턴 전환)만 textarea 갱신.
   const placeholder = loading
     ? t('composer.placeholder.loading')
@@ -826,6 +836,21 @@ export function Composer({ sessionId }: { sessionId: string }) {
             className="glass composer-box flex flex-col"
             style={{ padding: 6, minWidth: 0 }}
           >
+            {briefMode && (
+              <button
+                type="button"
+                data-brief-chip
+                onClick={() => { setBriefMode(false); focusLastText() }}
+                aria-label={t('composer.brief.off')}
+                title={t('composer.brief.off')}
+                className="press hit-44 relative inline-flex items-center self-start"
+                style={{ gap: 6, height: 28, margin: '2px 2px 4px', padding: '0 10px', borderRadius: R.full, border: 'none', background: C.tintSoft, color: C.label, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
+              >
+                <ListChecks size={14} aria-hidden style={{ color: C.tint }} />
+                {t('composer.brief.chip')}
+                <X size={14} aria-hidden style={{ color: C.label2 }} />
+              </button>
+            )}
             {(attach.length > 0 || pending.length > 0) && <AttachmentPreview items={attach} pending={pending} onRemove={removeAttach} onCancelPending={cancelPending} onExpand={expandAttach} />}
             {/* 여백을 눌러도 마지막 글 칸이 켜진다. hit-44-under = 넓힌 누름 범위를 글 칸 밑에 깐다(index.css). */}
             <div
@@ -888,6 +913,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
                 size={btn}
                 onFiles={(files) => void addFiles(files)}
                 onBrowse={() => actions.openFileViewer(execId)}
+                briefMode={briefMode}
+                onToggleBrief={() => { setBriefMode((v) => !v); focusLastText() }}
               />
               {/* 칸 수와 관계없이 같은 자리에 모델·강도·권한 칩을 둔다. 500px 미만과 폰은 요약 칩(권한 글자 상시 노출)으로 묶는다. */}
               {active && (s.isNarrow || chipsTight) && (

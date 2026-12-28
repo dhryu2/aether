@@ -38,6 +38,7 @@ export const settings: Dict = {
   'settings.idleSleep.minutes': { ko: '{n}분', en: '{n} min' },
   'settings.idleSleep.off': { ko: '끄기', en: 'Off' },
 
+  'settings.guide.title': { ko: '사용 가이드 · 단축키', en: 'Guide · Shortcuts' },
   'settings.appInstall.title': { ko: '독립 창으로 열기', en: 'Open in its own window' },
   'settings.appInstall.action': { ko: '앱 설치', en: 'Install app' },
   'settings.appInstall.notePrompt': {

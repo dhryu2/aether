@@ -314,7 +314,8 @@ export type State = {
   vapidPublic: string // 서버 VAPID public 키(빈 문자열 = 푸시 미지원/미설정)
   pushEnabled: boolean // 이 기기가 현재 푸시 구독 중인지
   settingsOpen: boolean
-  shortcutsOpen: boolean // 단축키 도움말 오버레이(? 키) 열림 여부
+  shortcutsOpen: boolean // 도움말 오버레이(? 키) 열림 여부
+  shortcutsTab: 'guide' | 'shortcuts'
   loadingSessions: boolean
   error: string | null
   /** 오류가 들어온 횟수. 글이 같아도 새로 들어온 것을 알림이 알아보게 한다(shell/Toasts.tsx). */
@@ -399,6 +400,7 @@ export type State = {
   /** 폰 대화방 안에서 연 현재 세션 고정 프로젝트 시트(null이면 닫힘). */
   mobileProjectSheet: { roomId: string; execId: string } | null
   composerFill: { id: string; text: string; nonce: number; append?: boolean; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
+  composerBrief: { id: string; nonce: number } | null // 입력창 밖에서 브리프 모드를 켜 달라는 신호. id=대상 세션.
   // 활성 세션이 실제로 고를 수 있는 모델 목록(GET /api/sessions/:id/models). 예비 목록은 없다 — 못 받으면 빈 손이다.
   availableModels: ModelInfo[] | null
   // 그 목록을 받아오는 중에 무슨 일이 있었는지. 화면이 세 가지 다른 안내를 해야 해서 실패를 한 덩어리로 뭉치지 않는다.
@@ -447,6 +449,7 @@ let state: State = {
   pushEnabled: false,
   settingsOpen: false,
   shortcutsOpen: false,
+  shortcutsTab: 'shortcuts',
   loadingSessions: true,
   error: null,
   errorSeq: 0,
@@ -493,6 +496,7 @@ let state: State = {
   mobileProjectPath: null,
   mobileProjectSheet: null,
   composerFill: null,
+  composerBrief: null,
   availableModels: null,
   modelsStatus: 'loading',
   permissionPolicy: null,
@@ -3062,7 +3066,9 @@ export const actions = {
       ...(tab ? { brainTab: toBrainTab(tab) } : {}),
     }),
   closeMobileProjectSheet: () => set({ mobileProjectSheet: null }),
-  openShortcuts: () => set({ shortcutsOpen: true }),
+  openShortcuts: (tab: State['shortcutsTab'] = 'shortcuts') => set({ shortcutsOpen: true, shortcutsTab: tab }),
+  setShortcutsTab: (shortcutsTab: State['shortcutsTab']) => set({ shortcutsTab }),
+  startBrief: (id: string) => set({ composerBrief: { id, nonce: Date.now() } }),
   closeShortcuts: () => set({ shortcutsOpen: false }),
 
   // 현재 이 기기의 구독 여부를 SW에서 조회해 pushEnabled 동기화.

@@ -912,6 +912,18 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
         <ServerSwitchButton size={36} iconSize={19} />
         <IconButton
           type="button"
+          label={t('nav.topbar.help')}
+          title={t('nav.topbar.help')}
+          onClick={() => { leaveDrawer(); actions.openShortcuts('guide') }}
+          className="hit-44 press icon-ghost"
+          size={36}
+          color={C.label2}
+          lift={false}
+        >
+          <CircleHelp size={19} />
+        </IconButton>
+        <IconButton
+          type="button"
           label={t('nav.topbar.settings')}
           title={t('nav.topbar.settings')}
           onClick={() => { leaveDrawer(); actions.openSettings() }}

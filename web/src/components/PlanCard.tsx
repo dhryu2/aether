@@ -63,6 +63,7 @@ export function PlanCard({ req, resolved }: { req: PlanRequest; resolved?: 'appr
         <div style={{ display: 'grid', gap: 10 }}>
           <textarea
             value={note}
+            disabled={!!sent}
             onChange={(e) => setNote(e.target.value)}
             placeholder={t('session.plan.revisePlaceholder')}
             rows={3}

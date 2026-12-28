@@ -166,7 +166,7 @@ export type DialogState = {
 }
 
 export type SettingBusy = { permission?: boolean; model?: boolean; effort?: boolean }
-export type BusyNotice = { id: number; text: string }
+export type BusyNotice = { id: number; text: string; key?: string }
 
 // 일반 알림 — 알리기만 하고 사용자가 할 일은 없는 소식. 화면 위 가운데에 잠깐 떴다 사라진다(shell/Toasts.tsx).
 export type Notice = {
@@ -326,6 +326,10 @@ export type State = {
   busyNotices: BusyNotice[]
   /** 세션별 설정(권한·모델·추론 강도) 변경 진행 중 여부. 키는 실행 id. */
   settingBusy: Record<string, SettingBusy>
+  /** 중단을 요청하고 턴이 실제로 끝나기를 기다리는 세션. 키는 실행 id. */
+  interrupting: Record<string, boolean>
+  /** 대기 메시지를 지금 보내는 중인 세션. 키는 실행 id. */
+  flushingQueued: Record<string, boolean>
   drawerOpen: boolean
   modalOpen: boolean
   modalCwd: string | null // 새 작업 창을 열 때 미리 고를 폴더. null이면 루트부터 고른다.
@@ -450,6 +454,8 @@ let state: State = {
   noticeSeq: 0,
   busyNotices: [],
   settingBusy: {},
+  interrupting: {},
+  flushingQueued: {},
   drawerOpen: false,
   modalOpen: false,
   modalCwd: null,
@@ -512,9 +518,18 @@ function setSettingBusy(id: string, key: keyof SettingBusy, busy: boolean) {
   set({ settingBusy: nextMap })
 }
 
-async function withBusyNotice<T>(text: string, fn: () => Promise<T>): Promise<T> {
+/** 같은 key의 작업이 아직 진행 중인가. */
+export function busyWith(s: State, key: string): boolean {
+  return s.busyNotices.some((b) => b.key === key)
+}
+export const rewindKey = (execId: string) => `rewind:${execId}`
+export const commandKey = (execId: string, command: string) => `command:${execId}:${command}`
+
+/** 진행 토스트를 띄우고 fn을 돌린다. 같은 key가 진행 중이면 아무것도 하지 않고 undefined를 준다. */
+async function withBusyNotice<T>(text: string, key: string, fn: () => Promise<T>): Promise<T | undefined> {
+  if (busyWith(state, key)) return undefined
   const id = ++busyNoticeSeq
-  set({ busyNotices: [...state.busyNotices, { id, text }] })
+  set({ busyNotices: [...state.busyNotices, { id, text, key }] })
   try {
     return await fn()
   } finally {
@@ -552,6 +567,14 @@ let wakingTask: Promise<void> | null = null // 위 깨우기가 끝나는 약속
 //   길면 한참 전에 누른 Esc가 살아 있다가 엉뚱한 순간의 Esc와 합쳐져 작업을 날린다.
 const INTERRUPT_ARM_MS = 2000
 let armTimer: ReturnType<typeof setTimeout> | undefined
+// 중단 요청 뒤 턴이 끝났다는 사건을 기다리는 한도. 지나면 버튼을 풀어 다시 누를 수 있게 한다.
+const STOP_TIMEOUT_MS = 12_000
+/**
+ * 지금 턴에 보낸 중단 요청. 턴이 끝나면 지우므로, 늦은 응답은 자기 기록이 아니면 아무것도 바꾸지 않는다.
+ * token = 가장 최근 요청의 번호. live = 실패하지 않은 요청 수(0이 되면 중단된 적 없는 턴이다).
+ */
+type StopRequest = { token: number; live: number; timer?: ReturnType<typeof setTimeout> }
+const stopRequests = new Map<string, StopRequest>()
 type BrainSearchRequest = {
   query: string
   sort: 'relevance' | 'recent' | 'oldest'
@@ -572,6 +595,14 @@ function set(patch: Partial<State>) {
     savePanes()
     // 확대 칸이 아닌 곳으로 포커스가 가거나 칸이 사라지면 확대를 푼다(모든 경로가 이 한 곳을 지난다).
     if (state.zoomedId) state.zoomedId = zoomAfterChange(state.zoomedId, paneIds(state.activeId, state.sideIds), state.focusedId)
+  }
+  // 전송 실패처럼 종료 사건 없이 턴이 닫혀도 중단 잠금이 다음 턴으로 넘어가지 않게 한다.
+  if (patch.pendingSend) {
+    for (const id of [...stopRequests.keys()]) {
+      if (composerTurn(state, id) !== 'idle') continue
+      endStop(id)
+      if (flushAfterStop.delete(id)) endSendNow(id)
+    }
   }
   emit()
 }
@@ -760,6 +791,10 @@ export function composerTurn(s: State, id: string | null): TurnState {
   if (turn !== 'requires_action' || !id) return turn
   const items = s.convos[id]
   return pendingQuestionnaire(items) && !pendingPermission(items) && !pendingQuestion(items) && !pendingPlan(items) ? 'idle' : turn
+}
+/** 이 칸(방 id 또는 실행 id)이 중단 중인가. */
+export function isInterrupting(s: State, roomId: string): boolean {
+  return !!s.interrupting[executionIdFor(s.rooms, roomId) ?? '']
 }
 export function activeTurn(s: State): TurnState {
   return sessionTurn(s, s.activeId)
@@ -1110,7 +1145,7 @@ function evictOffscreenConvos() {
   if (convoTouchOrder.length <= MAX_CACHED_CONVOS) return
   const protectedIds = new Set<string>(visibleExecIds())
   for (const id of convoTouchOrder) {
-    if (state.pendingSend[id] || state.loadingConvo[id] || oldestPendingCardSeq(state.convos[id]) !== null) {
+    if (state.pendingSend[id] || state.loadingConvo[id] || stopRequests.has(id) || oldestPendingCardSeq(state.convos[id]) !== null) {
       protectedIds.add(id)
     }
   }
@@ -1163,6 +1198,7 @@ function flushIngest() {
   let slashChanged = false
   let answersChanged = false
   const flushIds: string[] = [] // 이 탭이 지금 보내기로 멈춘 턴이 끝난 세션
+  const stoppedIds: string[] = [] // 이 탭이 중단을 요청한 턴이 끝난 세션
   const endedIds: string[] = [] // 턴이 끝난 세션(정상 종료·중단·크래시 모두) — 모델 목록 조용한 재시도 시점
   for (const id of ids) {
     const evs = pendingEvents[id]
@@ -1183,7 +1219,14 @@ function flushIngest() {
       arr.push(ev)
       if (ev.seq > maxSeq) maxSeq = ev.seq
       // 대기 메시지는 서버가 턴 끝을 보고 보낸다. 여기서는 진행 중 표시만 푼다.
-      if (turnCompletedOf(ev) || ev.kind === 'status') released = true
+      if (turnCompletedOf(ev) || ev.kind === 'status') {
+        released = true
+        // 문구는 종료 사건 바로 뒤에 둔다. 같은 묶음에 다음 말이 있어도 새 턴을 닫지 않는다.
+        if (stopRequests.has(id) && !stoppedIds.includes(id)) {
+          stoppedIds.push(id)
+          arr.push(stopNotice())
+        }
+      }
       // 슬래시 명령 목록 갱신 — 마지막 관측이 유효(since=0 replay로 새로고침에도 복원).
       const names = commandsAvailableOf(ev)
       if (names) { slashCommands[id] = names; slashChanged = true }
@@ -1204,6 +1247,7 @@ function flushIngest() {
     ...(slashChanged ? { slashCommands } : {}),
     ...(answersChanged ? { answers } : {}),
   })
+  for (const id of stoppedIds) endStop(id)
   // 이벤트는 "목록이 바뀌었다"는 신호이고, 설명·별칭·실행 성격의 정본은 runtime interface다.
   if (slashChanged) {
     for (const vid of visibleExecIds()) {
@@ -1217,7 +1261,69 @@ function flushIngest() {
     const id = chromeId()
     if (id && endedIds.includes(id)) void actions.fetchModels(id, { quiet: true })
   }
-  for (const id of flushIds) void flushQueue(id)
+  for (const id of flushIds) void flushNow(id)
+}
+
+// ── 응답 중단 ── 요청이 성공해도 턴은 아직 돌고 있다. 종료 사건이 와야 화면에서도 끝난다.
+const stopNotice = (): LocalEvent => ({ seq: localSeq--, ts: Date.now(), kind: 'local_notice', variant: 'stop', detail: t('core.notice.stopped') })
+
+function setExecFlag(key: 'interrupting' | 'flushingQueued', id: string, on: boolean) {
+  if (!!state[key][id] === on) return
+  const next = { ...state[key] }
+  if (on) next[id] = true
+  else delete next[id]
+  set(key === 'interrupting' ? { interrupting: next } : { flushingQueued: next })
+}
+
+/** 중단 요청의 기록·타이머·잠금을 지운다. */
+function endStop(id: string) {
+  clearTimeout(stopRequests.get(id)?.timer)
+  stopRequests.delete(id)
+  setExecFlag('interrupting', id, false)
+}
+
+/** 종료 사건이 오지 않을 턴을 화면에서 닫는다. 지금 보내기를 기다리던 대기 메시지는 보낸다. */
+function closeStoppedTurn(id: string) {
+  const send = flushAfterStop.delete(id)
+  endStop(id)
+  if (composerTurn(state, id) !== 'idle') {
+    set({ pendingSend: { ...state.pendingSend, [id]: false } })
+    pushLocal(id, stopNotice())
+  }
+  if (send) void flushNow(id)
+}
+
+/** 중단 버튼과 지금 보내기가 함께 쓰는 중단. 이미 중단 중이면 다시 요청하지 않는다. */
+async function stopTurn(id: string) {
+  if (state.interrupting[id] || composerTurn(state, id) === 'idle') return
+  const request: StopRequest = stopRequests.get(id) ?? { token: 0, live: 0 }
+  const token = ++request.token
+  request.live++
+  stopRequests.set(id, request)
+  clearTimeout(request.timer)
+  request.timer = setTimeout(() => {
+    const attention = state.sessions.find((x) => x.id === id)?.attention
+    // 서버가 아직 일하는 중이면 다시 누를 수 있게만 한다. 기록과 전송 예약은 뒤늦은 종료 사건이 쓴다.
+    if (attention === 'running' || attention === 'waiting') {
+      setExecFlag('interrupting', id, false)
+      endSendNow(id)
+    } else closeStoppedTurn(id)
+  }, STOP_TIMEOUT_MS)
+  setExecFlag('interrupting', id, true)
+  try {
+    const r = await api.interrupt(id)
+    if (r.alreadyStopped && stopRequests.get(id) === request && request.token === token) closeStoppedTurn(id)
+  } catch (e) {
+    if (stopRequests.get(id) !== request) return // 그 턴은 이미 끝났다
+    request.live--
+    if (request.token !== token) return
+    const open = composerTurn(state, id) !== 'idle'
+    clearTimeout(request.timer)
+    if (request.live === 0) endStop(id)
+    else setExecFlag('interrupting', id, false)
+    cancelSendNow(id)
+    if (open) set({ error: errMsg(e) })
+  }
 }
 
 // ── 대기 메시지 ── 정본은 서버다. 서버가 턴 끝에 차례로 보내므로 이 탭이 닫혀 있어도 나간다.
@@ -1246,6 +1352,30 @@ async function flushQueue(execId: string) {
     const code = (e as { code?: string }).code
     if (code !== 'busy' && code !== 'empty') set({ error: errMsg(e) })
   }
+}
+
+/** 지금 보내기 한 번을 가리키는 표. 저장을 기다리는 사이 취소하고 다시 눌러도 두 번 보내지 않게 한다. */
+const sendNowRuns = new Map<string, symbol>()
+function beginSendNow(execId: string): symbol {
+  const run = Symbol()
+  sendNowRuns.set(execId, run)
+  setExecFlag('flushingQueued', execId, true)
+  return run
+}
+/** run을 주면 그 실행이 아직 최신일 때만 끝낸다. */
+function endSendNow(execId: string, run?: symbol) {
+  if (run && sendNowRuns.get(execId) !== run) return
+  sendNowRuns.delete(execId)
+  setExecFlag('flushingQueued', execId, false)
+}
+function cancelSendNow(execId: string) {
+  flushAfterStop.delete(execId)
+  endSendNow(execId)
+}
+async function flushNow(execId: string) {
+  const run = beginSendNow(execId)
+  await flushQueue(execId)
+  endSendNow(execId, run)
 }
 
 /** 대기 메시지를 빼서 돌려준다. 이미 나갔으면 null이다. */
@@ -1344,8 +1474,8 @@ export function __caughtUpForTest(id: string, info?: CaughtUpInfo): void {
   markCaughtUp(id, info)
 }
 
-export function __ingestForTest(id: string, ev: AetherEvent): void {
-  ingest(id, ev)
+export function __ingestForTest(id: string, ...evs: AetherEvent[]): void {
+  for (const ev of evs) ingest(id, ev)
   flushIngest()
 }
 
@@ -1612,6 +1742,8 @@ function dropLocalSessionState(id: string) {
   delete convos[id]
   delete lastSeq[id]
   delete pendingSend[id]
+  endStop(id)
+  cancelSendNow(id)
   delete queued[id]
   serverQueues.delete(id)
   delete loadingConvo[id]
@@ -2177,6 +2309,10 @@ export const actions = {
     const id = execOf(roomId)
     if (!roomId || !id) return false
     const text = `/${command}${args.trim() ? ` ${args.trim()}` : ''}`
+    if (!startsTurn && busyWith(state, commandKey(id, command))) {
+      actions.showNotice({ title: t('nav.busy.commandRunning', { command }) })
+      return false
+    }
     const lseq = localSeq--
     if (startsTurn) {
       signalScrollBottom(id)
@@ -2184,8 +2320,12 @@ export const actions = {
       set({ pendingSend: { ...state.pendingSend, [id]: true } })
     }
     try {
-      await ensureAwake(id)
-      const result = await api.executeCommand(id, command, args)
+      const run = async () => {
+        await ensureAwake(id)
+        return api.executeCommand(id, command, args)
+      }
+      const result = await (startsTurn ? run() : withBusyNotice(t('nav.busy.command', { command }), commandKey(id, command), run))
+      if (!result) return false
       if (startsTurn && !result.startsTurn) set({ pendingSend: { ...state.pendingSend, [id]: false } })
       else if (!startsTurn && result.startsTurn) set({ pendingSend: { ...state.pendingSend, [id]: true } })
       if (result.sessionUpdate?.model) {
@@ -2378,17 +2518,15 @@ export const actions = {
 
   // 대기 메시지를 지금 보낸다. 턴이 돌고 있으면 멈추고, 그 턴이 끝난 것을 보고 보낸다.
   async sendQueuedNow(execId: string) {
-    if (!execId) return
+    if (!execId || state.flushingQueued[execId]) return
+    const run = beginSendNow(execId)
     await queueAddsDone(execId)
-    if (!queuedFor(state, execId).length) return
-    if (sessionTurn(state, execId) !== 'running') return flushQueue(execId)
+    if (sendNowRuns.get(execId) !== run) return // 저장을 기다리는 사이 중단 버튼이 취소했다
+    if (!queuedFor(state, execId).length) return endSendNow(execId, run)
+    if (!state.interrupting[execId] && sessionTurn(state, execId) !== 'running') return flushNow(execId)
     flushAfterStop.add(execId)
-    try {
-      await api.interrupt(execId)
-    } catch {
-      // 공통 API가 실패를 처리했으므로 전송 예약만 취소한다.
-      flushAfterStop.delete(execId)
-    }
+    // 실패하면 stopTurn이 예약을 취소하고 오류를 알린다.
+    await stopTurn(execId)
   },
 
   // 대기 메시지 취소(인덱스 아님 — 목록이 줄어도 정확히 그 항목만 제거).
@@ -2593,23 +2731,18 @@ export const actions = {
     }
   },
 
+  // sessionId = 방 id 또는 실행 id. 실행 id를 그대로 넘기면 보이는 칸을 못 찾아 포커스 칸이 멈춘다.
   async interrupt(sessionId?: string) {
-    const roomId = paneTargetId(sessionId)
+    const roomId = paneTargetId(sessionId && roomOf(sessionId))
     // 무장 해제가 먼저다. 아래 early return 뒤에 두면, 멈출 세션이 없을 때 "ESC" 글자가 풀리지 않고 굳는다.
     actions.disarmInterrupt(roomId ?? undefined)
     if (!roomId) return
     const room = findRoom(state.rooms, roomId)
     const id = roomExecutionId(room) ?? room?.sourceSessionId
     if (!id) return
-    flushAfterStop.delete(id)
-    try {
-      await api.interrupt(id)
-    } catch {
-      /* 이미 끝난 턴일 수 있음 */
-    }
     // 대기 메시지는 지우지 않는다. 서버가 붙들어 두고, 사람이 지금 보내기를 누르거나 다음 턴이 정상으로 끝나면 보낸다.
-    set({ pendingSend: { ...state.pendingSend, [id]: false } })
-    pushLocal(id, { seq: localSeq--, ts: Date.now(), kind: 'local_notice', variant: 'stop', detail: t('core.notice.stopped') })
+    cancelSendNow(id)
+    await stopTurn(id)
   },
 
   /**
@@ -2621,7 +2754,7 @@ export const actions = {
    */
   armOrInterrupt() {
     const roomId = chromeRoomId(state)
-    if (!roomId) return
+    if (!roomId || isInterrupting(state, roomId)) return
     if (state.interruptArmedId === roomId) { void actions.interrupt(roomId); return }
     // 다른 칸이 무장돼 있었으면 그 무장은 버리고 지금 칸을 새로 무장한다(칸을 옮긴 뒤 한 번에 멈추지 않게).
     clearTimeout(armTimer)
@@ -2686,7 +2819,7 @@ export const actions = {
   },
 
   async archiveSession(id: string) {
-    if (!(await withBusyNotice(t('nav.busy.archive'), () => actions.setArchived(id, true)))) return
+    if (!(await withBusyNotice(t('nav.busy.archive'), `archive:${id}`, () => actions.setArchived(id, true)))) return
     actions.showNotice({
       icon: Archive,
       title: t('nav.toast.archived'),
@@ -2698,7 +2831,7 @@ export const actions = {
 
   async unarchiveSession(id: string, opts?: { undo?: boolean; quiet?: boolean }) {
     const run = () => actions.setArchived(id, false)
-    if (!(await (opts?.quiet ? run() : withBusyNotice(t('nav.busy.unarchive'), run)))) return
+    if (!(await (opts?.quiet ? run() : withBusyNotice(t('nav.busy.unarchive'), `unarchive:${id}`, run)))) return
     if (!opts?.undo) {
       actions.showNotice({ title: t('nav.toast.unarchived') })
       return
@@ -2792,7 +2925,7 @@ export const actions = {
   async applyWorkspace(id?: string) {
     const target = id || state.activeId
     if (!target) return
-    await withBusyNotice(t('nav.busy.applyWorkspace'), async () => {
+    await withBusyNotice(t('nav.busy.applyWorkspace'), `applyWorkspace:${target}`, async () => {
       try {
         await api.applyWorkspace(target)
         await actions.refreshSessions()
@@ -3030,11 +3163,11 @@ export const actions = {
   bumpProviderAuth: () => set({ providerAuthRev: state.providerAuthRev + 1 }),
   /** 사람의 답을 기다리는 넘기기를 취소한다(서버가 작업을 지운다). 결과 알림은 실시간 갱신으로 온다. */
   async cancelHandoff(sessionId: string) {
-    await withBusyNotice(t('nav.busy.cancelHandoff'), async () => {
+    await withBusyNotice(t('nav.busy.cancelHandoff'), `cancelHandoff:${sessionId}`, async () => {
       try {
         await api.clearHandoff(sessionId)
       } catch (e) {
-        actions.showNotice({ title: errMsg(e) })
+        set({ error: errMsg(e) })
       }
     })
   },
@@ -3215,7 +3348,7 @@ export const actions = {
 
   async exportTranscript(id: string) {
     if (!id) return
-    await withBusyNotice(t('nav.busy.exportTranscript'), async () => {
+    await withBusyNotice(t('nav.busy.exportTranscript'), `exportTranscript:${id}`, async () => {
       try {
         const page = await api.getEvents(id, { before: Number.MAX_SAFE_INTEGER, from: 0 })
         const labels =
@@ -3248,13 +3381,15 @@ export const actions = {
       actions.showNotice({ title: t('session.rewind.busy') })
       return
     }
-    let preview: Awaited<ReturnType<typeof api.rewindPreview>>
+    let preview: Awaited<ReturnType<typeof api.rewindPreview>> | undefined
     try {
-      preview = await withBusyNotice(t('session.rewind.preparing'), () => api.rewindPreview(execId, seq))
+      preview = await withBusyNotice(t('session.rewind.preparing'), rewindKey(execId), () => api.rewindPreview(execId, seq))
     } catch (e) {
       set({ error: errMsg(e) })
       return
     }
+    if (!preview) return // 같은 세션에서 이미 준비 중이다
+    const { planKey } = preview
     const fileList = (paths: string[]) =>
       paths.length > 3 ? `${paths.slice(0, 3).join(', ')} ${t('session.rewind.moreFiles', { n: paths.length - 3 })}` : paths.join(', ')
     // 안내는 두 줄까지: 대화에 일어나는 일, 파일에 일어나는 일.
@@ -3274,7 +3409,7 @@ export const actions = {
     const scopeLine = preview.snapshot ? t('session.rewind.snapshot') : preview.sharedCwd ? t('session.rewind.sharedCwd') : ''
     const branchLine = preview.branchChanged ? t('session.rewind.branchChanged', preview.branchChanged) : ''
     const notes = [t(drafts.get(execId).trim() ? 'session.rewind.messageDraft' : 'session.rewind.message'), filesLine + unbackedLine, removesLine, branchLine, scopeLine]
-    const run = (restoreFiles: boolean) => actions.rewind(execId, seq, restoreFiles, message, { rethrow: true, planKey: preview.planKey })
+    const run = (restoreFiles: boolean) => actions.rewind(execId, seq, restoreFiles, message, { rethrow: true, planKey })
     const hasFiles = preview.restore.length > 0
     actions.showConfirm({
       tone: 'warn',

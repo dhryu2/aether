@@ -53,6 +53,8 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
       queued: queued.length ? queued : NO_QUEUED,
       queueHeld: st.queued[id]?.held === true,
       turn: sessionTurn(st, id),
+      stopping: !!st.interrupting[id],
+      flushing: !!st.flushingQueued[id],
       loading: !!st.loadingConvo[id], // 초기 백로그 replay 중(caught_up 게이트)
       older: st.older[id], // 무한스크롤 페이징 상태(초기 replay 꼬리 절단 시 세팅)
       providerName: providerName(st, thisSession?.provider),
@@ -198,10 +200,10 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
                 턴이 끝나면 성공·실패·당황만 1.8초 보여 주고 치운다. 마지막 240ms는 투명도로 내려간다. */}
             {presence.mounted && (
               <div className={`msg-in-bot flex flex-col${presence.leaving ? ' chamding-leave' : ''}`}>
-                <RunningOrb onGoAnswer={pendingSeq != null ? () => actions.jumpInSession(pendingSeq, id) : undefined} phase={presence.shown} revealed={presence.revealed} ending={presence.endAt != null} taskKey={presence.epoch} />
+                <RunningOrb onGoAnswer={pendingSeq != null ? () => actions.jumpInSession(pendingSeq, id) : undefined} phase={presence.shown} revealed={presence.revealed} ending={presence.endAt != null} taskKey={presence.epoch} stopping={s.stopping} />
               </div>
             )}
-            {queued.map((q) => (
+            {queued.map((q, idx) => (
               <QueuedBubble
                 key={q.qid}
                 qid={q.qid}
@@ -210,6 +212,8 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
                 imageCount={q.images?.length ?? 0}
                 textCount={q.textNames?.length ?? 0}
                 held={s.queueHeld}
+                flushing={s.flushing}
+                sendingNow={s.flushing && idx === 0}
                 canSendNow={turn === 'running' || turn === 'idle'}
                 onCancel={() => (id ? actions.dequeue(id, q.qid) : undefined)}
                 onEdit={() => (id ? actions.editQueued(id, q.qid) : undefined)}

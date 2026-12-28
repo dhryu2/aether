@@ -191,7 +191,12 @@ function Toast({ kind, seq, icon, iconColor, title, message, action, onDone }: {
           type="button"
           className="press hit-44"
           // 초점을 가져오지 않는다 — 눌러야 키보드·낭독기 초점이 이 버튼으로 온다.
-          onClick={() => { action.onClick(); setLeaving(true) }}
+          disabled={leaving}
+          onClick={() => {
+            if (leaving) return
+            action.onClick()
+            setLeaving(true)
+          }}
           style={{
             flexShrink: 0,
             minHeight: 32,

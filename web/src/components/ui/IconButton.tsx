@@ -7,6 +7,7 @@
  */
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode, Ref } from 'react'
 import { C, R } from '../../design/tokens'
+import { Spinner } from './Display'
 
 /** 배경·테두리까지 있는 색 있는 아이콘 버튼(사이드바 세션 카드의 이름변경·초기화·삭제). */
 export type IconTone = 'info' | 'warn' | 'danger'
@@ -38,6 +39,8 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'style' | 'children' 
    * 원래 이 효과가 없던 자리를 그대로 두려면 false를 준다.
    */
   lift?: boolean
+  /** 처리 중. 누를 수 없게 하고 아이콘 자리에 진행 표시를 돌린다. */
+  busy?: boolean
   ref?: Ref<HTMLButtonElement>
   style?: CSSProperties
 }
@@ -55,14 +58,18 @@ export function IconButton({
   className,
   style,
   ref,
+  busy,
+  disabled,
   ...rest
 }: Props) {
   const t = tone ? TONE[tone] : null
+  // 처리 중(busy)은 흐리게 하지 않는다. 진행 표시가 보여야 한다.
+  const off = !busy && !!disabled
   return (
     <button
       ref={ref}
       aria-label={label}
-      className={[lift && 'lift', 'inline-flex items-center justify-center', className]
+      className={[lift && !off && !busy && 'lift', 'inline-flex items-center justify-center', className]
         .filter(Boolean)
         .join(' ')}
       style={{
@@ -76,10 +83,14 @@ export function IconButton({
         cursor: 'pointer',
         ...(nudge && { marginTop: -8, marginRight: -8 }),
         ...style,
+        ...((off || busy) && { cursor: 'default' }),
+        ...(off && style?.opacity === undefined && { opacity: 0.45 }),
       }}
+      aria-busy={busy || undefined}
       {...rest}
+      disabled={disabled || busy}
     >
-      {children}
+      {busy ? <Spinner size={Math.max(12, Math.round(size * 0.45))} thickness={2} color="currentColor" track="transparent" /> : children}
     </button>
   )
 }

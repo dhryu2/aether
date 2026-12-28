@@ -68,6 +68,17 @@ function NewSessionWindow() {
   // 서비스마다 지금 고를 수 있는지. 받기 전(null)이나 받지 못했으면('failed') 막지 않는다. 서버가 만들 때 다시 확인한다.
   const [availability, setAvailability] = useState<AvailabilityState>(null)
   const [recheckSeq, setRecheckSeq] = useState(0)
+  // 다시 확인하는 동안 직전 결과와 경고를 그대로 둔다. 비우면 시작 버튼이 잠깐 켜진다.
+  const [rechecking, setRechecking] = useState(false)
+  const [retryingList, setRetryingList] = useState(false)
+  // 만드는 중에 창을 닫을 수 있다(복사본 만들기는 오래 걸린다). 닫힌 뒤의 실패는 알림으로 띄운다.
+  const aliveRef = useRef(true)
+  useEffect(() => {
+    aliveRef.current = true
+    return () => {
+      aliveRef.current = false
+    }
+  }, [])
   const authRev = s.providerAuthRev
 
   // 부팅 때 서비스 목록을 못 받았으면(비어 있으면) 창이 열릴 때 다시 받는다. 안 그러면 새로고침 전까지 세션을 못 만든다.
@@ -92,11 +103,15 @@ function NewSessionWindow() {
     const fresh = authRev > 0 || recheckSeq > 0
     api.providerAvailability(fresh)
       .then((r) => {
-        if (alive) setAvailability(r.availability)
+        if (!alive) return
+        setAvailability(r.availability)
+        setRechecking(false)
       })
       .catch((error) => {
         reportClientError(error, { component: 'session', operation: 'web.new_session.availability', severity: 'warning' })
-        if (alive) setAvailability('failed')
+        if (!alive) return
+        setAvailability('failed')
+        setRechecking(false)
       })
     return () => {
       alive = false
@@ -244,6 +259,7 @@ function NewSessionWindow() {
     const r = fanout
       ? await actions.startSameWork(picked || undefined, { ...opts, providers: selectedIds, prompt })
       : await actions.createSession(picked || undefined, { ...opts, provider: soloId ?? '', model: pickedModel || undefined })
+    if (!r.ok && !aliveRef.current) actions.showError(r.error)
     setCreating(false)
     if (!r.ok) {
       setError(r.error)
@@ -365,7 +381,8 @@ function NewSessionWindow() {
                         height={narrow ? 38 : 28}
                         paddingX={10}
                         fontSize={12.5}
-                        onClick={() => { setAvailability(null); setRecheckSeq((n) => n + 1) }}
+                        busy={rechecking}
+                        onClick={() => { setRechecking(true); setRecheckSeq((n) => n + 1) }}
                       >
                         {t('session.newSession.recheckAvailability')}
                       </Button>
@@ -404,7 +421,8 @@ function NewSessionWindow() {
                     height={narrow ? 40 : 32}
                     paddingX={12}
                     fontSize={13}
-                    onClick={() => { setAvailability(null); setRecheckSeq((n) => n + 1) }}
+                    busy={rechecking}
+                    onClick={() => { setRechecking(true); setRecheckSeq((n) => n + 1) }}
                   >
                     {t('session.newSession.recheckAvailability')}
                   </Button>
@@ -417,9 +435,25 @@ function NewSessionWindow() {
               </p>
             )}
             {view.notice === 'noList' && (
-              <p role="status" data-session-opt="no-provider-list" style={{ fontSize: 13, color: C.del, lineHeight: 1.45, margin: 0, padding: '0 16px' }}>
-                {t('session.newSession.noProviderList')}
-              </p>
+              <div className="flex flex-wrap items-center" style={{ gap: 8, padding: '0 16px' }}>
+                <p role="status" data-session-opt="no-provider-list" style={{ fontSize: 13, color: C.del, lineHeight: 1.45, margin: 0 }}>
+                  {t('session.newSession.noProviderList')}
+                </p>
+                <Button
+                  type="button"
+                  tone="gray"
+                  height={narrow ? 40 : 32}
+                  paddingX={12}
+                  fontSize={13}
+                  busy={retryingList}
+                  onClick={() => {
+                    setRetryingList(true)
+                    void actions.loadProviders().finally(() => setRetryingList(false))
+                  }}
+                >
+                  {t('session.model.retry')}
+                </Button>
+              </div>
             )}
             {view.notice === 'checkFailed' && (
               <p role="status" data-session-opt="availability-failed" style={{ fontSize: 13, color: C.label2, lineHeight: 1.45, margin: 0, padding: '0 16px' }}>

@@ -11,6 +11,7 @@ import { advanceEntranceState, createEntranceState, entranceKindOf } from '../..
 import { flightHides, getFlights, landFlightsOf, subscribeFlights } from '../../lib/chatFlight'
 import type { AetherEvent } from '../../lib/types'
 import { C, FONT, R } from '../../design/tokens'
+import { Spinner } from '../ui'
 import { Markdown } from '../Markdown'
 import { PermissionCard } from '../PermissionCard'
 import { PlanCard } from '../PlanCard'
@@ -262,7 +263,12 @@ function RewoundNote({ sessionId, after, until, messages }: { sessionId: string;
       {open && (
         <div className="flex flex-col" style={{ gap: 14, marginTop: 8, paddingLeft: 12, borderLeft: `2px solid ${C.sep}` }}>
           <div style={{ fontSize: 12, color: C.label3 }}>{t('stream.rewound.heading')}</div>
-          {phase === 'loading' && <div style={{ fontSize: 13, color: C.label3 }}>{t('stream.rewound.loading')}</div>}
+          {phase === 'loading' && (
+            <div role="status" className="flex items-center" style={{ gap: 8, fontSize: 13, color: C.label3 }}>
+              <Spinner size={12} thickness={2} />
+              {t('stream.rewound.loading')}
+            </div>
+          )}
           {phase === 'failed' && (
             <button type="button" onClick={() => void load()} className="press self-start cursor-pointer" style={{ fontSize: 13, color: C.label3 }}>
               {t('stream.rewound.failed')}

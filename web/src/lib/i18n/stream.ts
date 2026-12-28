@@ -143,6 +143,7 @@ export const stream: Dict = {
   'stream.runningOrb.text': { ko: '생각하는 중…', en: 'running · thinking…' },
   'stream.runningOrb.workingText': { ko: '작업 중…', en: 'running · working…' },
   'stream.runningOrb.waitingText': { ko: '응답 대기 중…', en: 'waiting for your answer…' },
+  'stream.runningOrb.stoppingText': { ko: '응답 중단 중…', en: 'Stopping response…' },
   'stream.runningOrb.goAnswer': { ko: '응답하러 가기', en: 'Go to answer' },
 
   // 스켈레톤 · 이전 대화 로딩

@@ -66,11 +66,12 @@ export function MobileWaitingView() {
   const picked = liveSelection(selected, shownPerms)
 
   const resolveOne = async (sessionId: string, permissionId: string, decision: 'allow' | 'deny') => {
-    if (resolving[permissionId]) return
+    if (busy || resolving[permissionId]) return
     setResolving((cur) => ({ ...cur, [permissionId]: decision }))
     try {
       const r = await resolveInOrder([{ sessionId, permissionId }], (sid, pid) => api.resolvePermission(sid, pid, decision))
       setFailed(r.failed)
+      if (r.failed > 0) actions.showError(t('nav.inbox.failedCount', { n: r.failed }))
       if (r.failed === 0) {
         setPerms((p) => ({ ...p, [sessionId]: (p[sessionId] ?? []).filter((x) => x.id !== permissionId) }))
       }
@@ -100,6 +101,7 @@ export function MobileWaitingView() {
           const r = await resolveInOrder(pairs, (sid, pid) => api.resolvePermission(sid, pid, 'allow'))
           setSelected(new Set())
           setFailed(r.failed)
+          if (r.failed > 0) actions.showError(t('nav.inbox.failedCount', { n: r.failed }))
           await refresh(pairs.map((x) => x.sessionId))
         } finally {
           setBusy(false)
@@ -138,14 +140,14 @@ export function MobileWaitingView() {
         ) : (
           <div className="flex flex-col" style={{ gap: 10, flexShrink: 0 }}>
             {failed > 0 && (
-              <div style={{ padding: '10px 12px', borderRadius: R.field, background: C.delSoft, color: C.del, fontSize: 13 }}>
-                {t('nav.inbox.failed', { n: failed })}
+              <div role="alert" style={{ padding: '10px 12px', borderRadius: R.field, background: C.delSoft, color: C.del, fontSize: 13 }}>
+                {t('nav.inbox.failedCount', { n: failed })}
               </div>
             )}
             {picked.length > 0 && (
               <div className="flex items-center justify-between" style={{ padding: '8px 12px', borderRadius: R.field, background: C.cell, border: `0.5px solid ${C.sep}` }}>
                 <span style={{ fontSize: 13, color: C.label2 }}>{t('nav.inbox.selected', { n: picked.length })}</span>
-                <Button tone="primary" height={38} paddingX={14} fontSize={13} busy={busy} onClick={allowPicked}>
+                <Button tone="primary" height={38} paddingX={14} fontSize={13} busy={busy} disabled={Object.keys(resolving).length > 0} onClick={allowPicked}>
                   {t('nav.inbox.allowPicked', { n: picked.length })}
                 </Button>
               </div>
@@ -200,6 +202,7 @@ export function MobileWaitingView() {
                       showCheck={showCheck}
                       selected={selected}
                       resolving={resolving}
+                      locked={busy}
                       onToggle={(pid) =>
                         setSelected((cur) => {
                           const next = new Set(cur)

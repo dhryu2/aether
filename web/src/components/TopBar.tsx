@@ -25,7 +25,7 @@ import { ctxOf } from './ctxOf'
 import { ModelPicker } from './ModelPicker'
 import { EffortPicker } from './EffortPicker'
 import { PermissionPicker } from './PermissionPicker'
-import { AttentionDot, Button, IconButton, PopoverSurface } from './ui'
+import { AttentionDot, Button, IconButton, PopoverSurface, Spinner } from './ui'
 import { InboxPermissions } from './InboxPermissions'
 import { MenuItem } from './WorkMenu'
 import { sessionContextMenu } from './sessionMenu'
@@ -50,17 +50,22 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
   const [resolving, setResolving] = useState<Record<string, 'allow' | 'deny'>>({})
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(0)
+  // 요청 상세를 못 받은 세션. 받는 중과 나눠 보이고 다시 시도할 수 있게 한다.
+  const [loadFailed, setLoadFailed] = useState<ReadonlySet<string>>(() => new Set())
+  const markFailed = (id: string, on: boolean) => setLoadFailed((cur) => { const n = new Set(cur); if (on) n.add(id); else n.delete(id); return n })
   useDismiss(ref, () => setOpen(false), open && !s.dialog, '[data-attention-chip],[data-hand-list],[data-window="confirm"]')
   // 권한 줄만 요청을 받아 온다. 질문·계획·끊긴 요청 줄은 지금처럼 미리보기만 보인다.
   const permIds = inboxRows(s.rooms).flatMap((r) => (r.attentionKind === 'permission' && executionId(r) ? [executionId(r)!] : []))
   // shortcut: 줄의 attentionSince·attentionPreview가 바뀔 때만 다시 받는다. 첫 요청이 그대로인 채 새 요청이 끼면 목록을 다시 열 때까지 안 보인다. 필요하면 요청 도착 사건을 구독한다.
   const permKey = inboxRows(s.rooms).filter((r) => r.attentionKind === 'permission').map((r) => `${executionId(r)}|${r.attentionSince}|${r.attentionPreview}`).join(',')
   const refresh = (ids: string[]) => Promise.all([...new Set(ids)].map(async (id) => {
+    markFailed(id, false)
     try {
       const { pending } = await api.getPendingPermissions(id)
       setPerms((p) => ({ ...p, [id]: pending }))
     } catch {
       setPerms((p) => Object.fromEntries(Object.entries(p).filter(([k]) => k !== id))) // 못 받으면 미리보기로 돌아간다
+      markFailed(id, true)
     }
   }))
   useEffect(() => {
@@ -88,7 +93,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
   const showCheck = shownPerms.filter(inlinePermissionOk).length >= 2
   const picked = liveSelection(selected, shownPerms)
   const resolveOne = async (sessionId: string, permissionId: string, decision: 'allow' | 'deny') => {
-    if (resolving[permissionId]) return
+    if (busy || resolving[permissionId]) return
     setResolving((cur) => ({ ...cur, [permissionId]: decision }))
     try {
       const r = await resolveInOrder([{ sessionId, permissionId }], (sid, pid) => api.resolvePermission(sid, pid, decision))
@@ -132,6 +137,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
   const list = open && (
     <PopoverSurface
       role="listbox"
+      aria-label={t('nav.topbar.attentionChipTitle')}
       direction="down"
       align={inSidebar ? 'left' : 'right'}
       minWidth={260}
@@ -209,10 +215,26 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
               showCheck={showCheck}
               narrow={s.isNarrow}
               resolving={resolving}
+              locked={busy}
               onToggle={(id) => setSelected((cur) => { const n = new Set(cur); if (!n.delete(id)) n.add(id); return n })}
               onResolve={(id, d) => void resolveOne(executionId(row)!, id, d)}
               onOpen={() => pick(row)}
             />
+          )}
+          {row.attentionKind === 'permission' && executionId(row) && perms[executionId(row)!] === undefined && (
+            loadFailed.has(executionId(row)!) ? (
+              <div role="alert" className="flex flex-wrap items-center" style={{ gap: 8, fontSize: 12.5, color: C.del }}>
+                <span>{t('nav.inbox.detailFailed')}</span>
+                <Button tone="gray" height={s.isNarrow ? 44 : 32} paddingX={12} fontSize={13} onClick={() => void refresh([executionId(row)!])}>
+                  {t('nav.inbox.detailRetry')}
+                </Button>
+              </div>
+            ) : (
+              <div role="status" className="flex items-center" style={{ gap: 8, fontSize: 12.5, color: C.label2 }}>
+                <Spinner size={12} thickness={2} />
+                <span>{t('nav.inbox.detailLoading')}</span>
+              </div>
+            )
           )}
         </div>
       ))}
@@ -220,7 +242,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
         <div className="flex flex-col" style={{ gap: 8, padding: '10px 12px', borderTop: `1px solid ${C.sepSoft}` }}>
           {failed > 0 && <div role="alert" style={{ fontSize: 12.5, color: C.del }}>{t('nav.inbox.failedCount', { n: failed })}</div>}
           {showCheck && (
-            <Button tone="primary" height={s.isNarrow ? 44 : 32} fontSize={13} disabled={picked.length === 0 || busy} onClick={allowPicked}>
+            <Button tone="primary" height={s.isNarrow ? 44 : 32} fontSize={13} disabled={picked.length === 0 || busy || Object.keys(resolving).length > 0} onClick={allowPicked}>
               {t('nav.inbox.allowSelected', { n: picked.length })}
             </Button>
           )}
@@ -255,7 +277,6 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
 /** 제목 섬 아래 줄의 작은 표시(격리·반영 필요). 누를 수 없으므로 상자 없이 글자만. */
 export function Tag({ opt, color, children }: { opt: string; color: string; children: string }) {
   return (
-    <span data-session-opt={opt} style={{ flexShrink: 0, fontSize: 12, fontWeight: 500, color }}>
       {children}
     </span>
   )

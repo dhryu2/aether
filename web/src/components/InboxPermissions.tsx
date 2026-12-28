@@ -16,6 +16,7 @@ export function InboxPermissions({
   onOpen,
   narrow,
   resolving,
+  locked,
 }: {
   requests: PermissionRequest[]
   selected: ReadonlySet<string>
@@ -26,6 +27,8 @@ export function InboxPermissions({
   narrow: boolean
   /** 단건 승인·거부를 서버에 보내는 중인 요청 id → 선택한 결정. */
   resolving?: Readonly<Record<string, 'allow' | 'deny'>>
+  /** 일괄 승인 중. 단건 단추와 고르기 칸을 잠근다. */
+  locked?: boolean
 }) {
   const t = useT()
   const h = narrow ? 44 : 32
@@ -61,6 +64,7 @@ export function InboxPermissions({
                 <input
                   type="checkbox"
                   checked={selected.has(req.id)}
+                  disabled={locked || Object.keys(resolving ?? {}).length > 0}
                   onChange={() => onToggle(req.id)}
                   aria-label={t('nav.inbox.select')}
                   className="check"
@@ -84,7 +88,7 @@ export function InboxPermissions({
                   paddingX={narrow ? 0 : 16}
                   fontSize={13}
                   busy={resolving?.[req.id] === 'deny'}
-                  disabled={!!resolving?.[req.id] && resolving[req.id] !== 'deny'}
+                  disabled={locked || (!!resolving?.[req.id] && resolving[req.id] !== 'deny')}
                   style={narrow ? { flex: 1 } : undefined}
                   onClick={() => onResolve(req.id, 'deny')}
                 >
@@ -96,7 +100,7 @@ export function InboxPermissions({
                   paddingX={narrow ? 0 : 16}
                   fontSize={13}
                   busy={resolving?.[req.id] === 'allow'}
-                  disabled={!!resolving?.[req.id] && resolving[req.id] !== 'allow'}
+                  disabled={locked || (!!resolving?.[req.id] && resolving[req.id] !== 'allow')}
                   style={narrow ? { flex: 1 } : undefined}
                   onClick={() => onResolve(req.id, 'allow')}
                 >

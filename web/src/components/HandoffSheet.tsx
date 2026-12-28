@@ -134,6 +134,11 @@ function FormWindow({ sessionId }: { sessionId: string }) {
     if (!r.ok) setError(r.error)
   }
 
+  // 요청을 보내는 동안에는 닫지 않는다(Esc·바깥 누름·X·취소).
+  const close = () => {
+    if (!busy) actions.closeHandoff()
+  }
+
   const submitBtn = (
     <Button
       key="submit"
@@ -151,16 +156,16 @@ function FormWindow({ sessionId }: { sessionId: string }) {
     </Button>
   )
   const cancelBtn = (
-    <Button key="cancel" tone="gray" height={narrow ? 50 : 40} paddingX={18} fontSize={15} fullWidth={narrow} disabled={busy} onClick={actions.closeHandoff}>
+    <Button key="cancel" tone="gray" height={narrow ? 50 : 40} paddingX={18} fontSize={15} fullWidth={narrow} disabled={busy} onClick={close}>
       {t('handoff.cancel')}
     </Button>
   )
 
   return (
-    <ModalShell onClose={actions.closeHandoff} zIndex={Z.root.handoff}>
+    <ModalShell onClose={close} zIndex={Z.root.handoff}>
       <Anchor rect={rect}>
       <ModalCard variant="sheet" maxWidth={480} style={CARD_CLICKABLE} data-window="handoff" data-modal="handoff">
-        <ModalHeader title={t('handoff.title')} onClose={actions.closeHandoff} closeLabel={t('common.close')} />
+        <ModalHeader title={t('handoff.title')} onClose={close} closeLabel={t('common.close')} />
         <div style={{ display: 'flex', flexDirection: 'column', gap: 22, minWidth: 0 }}>
           {limited && (
             <section>
@@ -319,26 +324,31 @@ function ReviewWindow({ sessionId }: { sessionId: string }) {
     if (!r.ok) setError(r.error)
   }
 
+  // 요청을 보내는 동안에는 닫지 않는다(Esc·바깥 누름·X·취소).
+  const close = () => {
+    if (!busy) actions.closeHandoff()
+  }
+
   const submitBtn = (
     <Button key="submit" tone="primary" height={narrow ? 50 : 40} paddingX={18} fontSize={15} fullWidth={narrow} busy={busy} disabled={!chosen} aria-describedby={error ? errorId : undefined} data-session-opt="review-submit" onClick={() => void submit()}>
       {t('handoff.review.submit')}
     </Button>
   )
   const cancelBtn = (
-    <Button key="cancel" tone="gray" height={narrow ? 50 : 40} paddingX={18} fontSize={15} fullWidth={narrow} disabled={busy} onClick={actions.closeHandoff}>
+    <Button key="cancel" tone="gray" height={narrow ? 50 : 40} paddingX={18} fontSize={15} fullWidth={narrow} disabled={busy} onClick={close}>
       {t('handoff.cancel')}
     </Button>
   )
   return (
-    <ModalShell onClose={actions.closeHandoff} zIndex={Z.root.handoff}>
+    <ModalShell onClose={close} zIndex={Z.root.handoff}>
       <Anchor rect={rect}>
         <ModalCard variant="sheet" maxWidth={480} style={CARD_CLICKABLE} data-window="handoff" data-modal="review-request">
-          <ModalHeader title={t('handoff.review.title')} onClose={actions.closeHandoff} closeLabel={t('common.close')} />
+          <ModalHeader title={t('handoff.review.title')} onClose={close} closeLabel={t('common.close')} />
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
             <section>
               <GroupTitle>{t('handoff.review.ai')}</GroupTitle>
               <SegmentedControl
-                items={choices.map((p) => ({ value: p.id, label: p.id === item?.provider ? `${p.displayName} (${t('handoff.review.current')})` : p.displayName }))}
+                items={choices.map((p) => ({ value: p.id, label: p.id === item?.provider ? `${p.displayName} (${t('handoff.review.current')})` : p.displayName, disabled: busy }))}
                 value={chosen}
                 onChange={setPicked}
                 fullWidth

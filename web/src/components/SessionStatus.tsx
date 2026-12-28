@@ -99,16 +99,20 @@ export function SessionStatus() {
   const latestId = useRef(id)
 
   const loadAccount = async (fresh: boolean) => {
-    setRefreshing(true)
     try {
       setAccount((await api.accountUsage(fresh)).providers)
       setAccountFailed(false)
     } catch {
       // 이미 그린 값이 있으면 두고, 실패했다는 안내를 함께 보인다.
       setAccountFailed(true)
-    } finally {
-      setRefreshing(false)
     }
+  }
+
+  // 새로고침 표시는 함께 시작한 요청이 모두 끝날 때까지 둔다.
+  const whileRefreshing = async (loads: Promise<void>[]) => {
+    setRefreshing(true)
+    await Promise.allSettled(loads)
+    setRefreshing(false)
   }
 
   const loadSession = async () => {
@@ -130,7 +134,7 @@ export function SessionStatus() {
     }
   }
 
-  useEffect(() => { void loadAccount(false) }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void whileRefreshing([loadAccount(false)]) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     // 세션을 바꾸면 이전 세션의 값을 새 세션 아래에 두지 않는다. 늦게 온 이전 응답도 버린다.
     latestId.current = id
@@ -176,11 +180,11 @@ export function SessionStatus() {
             label={t('common.refresh')}
             size={narrow ? 30 : 28}
             className={narrow ? 'hit-44' : undefined}
-            disabled={refreshing}
-            onClick={() => { void loadAccount(true); void loadSession() }}
+            busy={refreshing}
+            onClick={() => void whileRefreshing([loadAccount(true), loadSession()])}
             style={{ background: C.fill, color: C.label2 }}
           >
-            <RefreshCw size={14} className={refreshing ? 'spin' : undefined} />
+            <RefreshCw size={14} />
           </IconButton>
         </div>
         {accountLoading && (

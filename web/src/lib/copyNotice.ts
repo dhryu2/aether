@@ -10,4 +10,5 @@ export function canCopy(): boolean {
 
 export async function copyWithNotice(text: string): Promise<void> {
   if (await writeClipboard(text)) actions.showNotice({ title: t('menu.copied') })
+  else actions.showError(t('common.copyFailed'))
 }

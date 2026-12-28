@@ -38,6 +38,8 @@ export const nav: Dict = {
   'nav.busy.archive': { ko: '세션을 보관하는 중…', en: 'Archiving session…' },
   'nav.busy.unarchive': { ko: '보관을 해제하는 중…', en: 'Unarchiving session…' },
   'nav.busy.cancelHandoff': { ko: '넘기기를 취소하는 중…', en: 'Canceling handoff…' },
+  'nav.busy.command': { ko: '/{command} 명령을 실행하는 중…', en: 'Running /{command}…' },
+  'nav.busy.commandRunning': { ko: '/{command} 명령을 이미 실행하고 있어요', en: '/{command} is already running' },
   'nav.session.archivedBanner': {
     ko: '보관된 세션이에요. 이어서 대화하려면 보관을 해제하세요.',
     en: 'This work is archived. Unarchive it to continue.',
@@ -335,6 +337,9 @@ export const nav: Dict = {
   'nav.inbox.openSession': { ko: '세션에서 보기', en: 'View in session' },
   'nav.inbox.needsSession': { ko: '전체 내용은 세션에서 확인하세요', en: 'Review the full request in the session' },
   'nav.inbox.select': { ko: '이 요청 선택', en: 'Select this request' },
+  'nav.inbox.detailLoading': { ko: '요청 내용을 불러오는 중…', en: 'Loading request details…' },
+  'nav.inbox.detailFailed': { ko: '요청 내용을 불러오지 못했어요.', en: "Couldn't load the request details." },
+  'nav.inbox.detailRetry': { ko: '다시 시도', en: 'Try again' },
   // nav.inbox.failed는 상태 라벨('실패')이 이미 쓰고 있어 키를 달리한다.
   'nav.inbox.failedCount': { ko: '{n}개를 처리하지 못했어요. 다시 시도해 주세요.', en: "Couldn't handle {n}. Please try again." },
 }

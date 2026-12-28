@@ -27,7 +27,7 @@ const CHAMDING_H = 44
 //   끝없이 도는 움직임은 참딩만 쓴다. 점은 "지금 도는 중"이라는 실제 상태다.
 //   마무리가 시작될 때 슬롯이 없던 칸은 그 동안 점에도 문구에도 자리를 내주지 않는다.
 //   다른 칸이 끝나 슬롯이 넘어와도 성공 참딩이 잠깐 튀어나오지 않게 하려는 것이다.
-export function RunningOrb({ phase, revealed, ending, taskKey, onGoAnswer }: { phase: ChamdingPhase; revealed: boolean; ending: boolean; taskKey: number; onGoAnswer?: () => void }) {
+export function RunningOrb({ phase, revealed, ending, taskKey, stopping = false, onGoAnswer }: { phase: ChamdingPhase; revealed: boolean; ending: boolean; taskKey: number; stopping?: boolean; onGoAnswer?: () => void }) {
   const t = useT()
   // 등장 동작은 처음 한 번만. 도구가 도는 동안 감췄다 다시 보일 때 되풀이되지 않게 끝나면 클래스를 뗀다.
   const [entering, setEntering] = useState(true)
@@ -41,11 +41,13 @@ export function RunningOrb({ phase, revealed, ending, taskKey, onGoAnswer }: { p
   if (ending && !liveSlot) return null
   const text = ending
     ? null
-    : phase === 'waiting'
-      ? t('stream.runningOrb.waitingText')
-      : phase === 'working' || phase === 'error'
-        ? t('stream.runningOrb.workingText')
-        : t('stream.runningOrb.text')
+    : stopping
+      ? t('stream.runningOrb.stoppingText')
+      : phase === 'waiting'
+        ? t('stream.runningOrb.waitingText')
+        : phase === 'working' || phase === 'error'
+          ? t('stream.runningOrb.workingText')
+          : t('stream.runningOrb.text')
   return (
     <div className="self-start flex items-center" style={{ gap: hasSlot ? 8 : 10 }}>
       {hasSlot ? (
@@ -61,7 +63,7 @@ export function RunningOrb({ phase, revealed, ending, taskKey, onGoAnswer }: { p
           마무리 중에는 결과 글이 이미 있으므로 문구를 비운다. */}
       {text != null && <span key={text} className="text-swap" style={{ fontSize: 14, color: C.label2 }}>{text}</span>}
       {/* 대기 중이고 답할 카드가 있으면 그 카드로 보낸다. 터치 영역 44px는 패딩으로 채운다. */}
-      {!ending && phase === 'waiting' && onGoAnswer && (
+      {!ending && !stopping && phase === 'waiting' && onGoAnswer && (
         <button className="press" type="button" onClick={onGoAnswer} style={{ minHeight: 44, minWidth: 44, padding: '0 10px', fontSize: 14, color: C.tint, background: 'none', border: 'none', cursor: 'pointer' }}>
           {t('stream.runningOrb.goAnswer')}
         </button>

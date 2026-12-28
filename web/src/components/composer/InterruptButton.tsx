@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import { Square } from 'lucide-react'
 import { C, R, alpha } from '../../design/tokens'
-import { actions, useStoreSelector } from '../../lib/store'
+import { actions, isInterrupting, useStoreSelector } from '../../lib/store'
 import { useT } from '../../lib/i18n'
+import { Spinner } from '../ui'
 
 // 진행 중인 턴 중단(Stop) — 입력창 알약 안, 전송 버튼 왼쪽의 회색 동그라미에 네모 아이콘(재설계 4단계, 시안 A).
 //   글자("중단")는 빼고 이름은 aria-label·title로만 준다. 폰과 컴퓨터가 같은 모양이다.
@@ -17,15 +18,18 @@ import { useT } from '../../lib/i18n'
 export function InterruptButton({ sessionId, size }: { sessionId: string; size: number }) {
   const t = useT()
   const armed = useStoreSelector((s) => s.interruptArmedId === sessionId)
+  const stopping = useStoreSelector((s) => isInterrupting(s, sessionId))
 
   // 멈출 것이 사라지면(턴 종료·세션 전환으로 이 버튼이 내려가면) 이 칸의 무장도 함께 푼다.
   //   안 그러면 다음 턴이 시작될 때 "ESC" 글자가 붙은 채로 버튼이 나타난다.
   useEffect(() => () => actions.disarmInterrupt(sessionId), [sessionId])
 
-  const label = armed ? t('composer.interrupt.armedAria') : t('composer.interrupt.aria')
+  const label = stopping ? t('composer.interrupt.stopping') : armed ? t('composer.interrupt.armedAria') : t('composer.interrupt.aria')
   return (
     <button
       onClick={() => actions.interrupt(sessionId)}
+      disabled={stopping}
+      aria-busy={stopping || undefined}
       aria-label={label}
       title={label}
       // stop-in = 제자리에서 작게 시작해 커진다(index.css). 턴이 시작돼 이 버튼이 입력칸 자리를
@@ -43,7 +47,9 @@ export function InterruptButton({ sessionId, size }: { sessionId: string; size: 
         flexShrink: 0,
       }}
     >
-      {armed ? (
+      {stopping ? (
+        <Spinner size={15} thickness={2} color="currentColor" track="transparent" />
+      ) : armed ? (
         // 버튼 폭이 아이콘 하나 크기라 글자를 작게 쓴다. 자간을 조금 벌리는 건 키캡처럼 읽히게 하려는 것 —
         //   이건 문구가 아니라 눌러야 할 키 이름이다. 굵게(800) 쓰는 이유도 같다 — 다음 행동을 알리는 경고다.
         <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: 0.5 }}>ESC</span>

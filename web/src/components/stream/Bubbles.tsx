@@ -2,7 +2,7 @@
 import { memo, useCallback, useMemo, useState, useSyncExternalStore, type CSSProperties } from 'react'
 import { Copy, Pencil, Send, Undo2, X } from 'lucide-react'
 import type { UserImage, UserDoc, TextAttachment } from '../../lib/types'
-import { actions, sessionTurn, useSessionArchived, useStore } from '../../lib/store'
+import { actions, busyWith, rewindKey, sessionTurn, useSessionArchived, useStore, useStoreSelector } from '../../lib/store'
 import { bubbleBlocks } from '../../lib/composerBlocks'
 import { useCopy } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
@@ -68,6 +68,7 @@ export const UserBubble = memo(function UserBubble({
   const canCopy = typeof navigator !== 'undefined' && !!navigator.clipboard && text.trim().length > 0
   const archived = useSessionArchived(sessionId)
   const canRewind = seq != null && seq > 0 && !archived // 보관된 세션은 읽기 전용 — 서버도 409
+  const rewinding = useStoreSelector((s) => busyWith(s, rewindKey(sessionId)))
   const land = useCallback((el: HTMLDivElement | null) => {
     if (el && flightKey) landFlight(el, sessionId, flightKey, text)
   }, [sessionId, flightKey]) // eslint-disable-line react-hooks/exhaustive-deps -- 처음 그려질 때 한 번만 비행을 시작한다
@@ -92,7 +93,7 @@ export const UserBubble = memo(function UserBubble({
               style={flying ? { ...USER_TEXT, visibility: 'hidden' } : USER_TEXT}
               onContextMenu={onContextMenuFor(() => menuOf(
                 copyItem(text, t('stream.userBubble.copy')),
-                canRewind && <MenuItem onClick={() => void actions.requestRewind(sessionId, seq, { text, images, documents, texts })}>{t('stream.userBubble.rewind')}</MenuItem>,
+                canRewind && <MenuItem disabled={rewinding} onClick={() => void actions.requestRewind(sessionId, seq, { text, images, documents, texts })}>{t('stream.userBubble.rewind')}</MenuItem>,
               ))}
             >
               <UserText text={text} />
@@ -117,11 +118,13 @@ export const UserBubble = memo(function UserBubble({
           {canRewind && (
             <button
               type="button"
+              disabled={rewinding}
+              aria-busy={rewinding || undefined}
               onClick={() => void actions.requestRewind(sessionId, seq, { text, images, documents, texts })}
               aria-label={t('stream.userBubble.rewind')}
               title={t('stream.userBubble.rewindTitle')}
               className="msg-action lift hit-44 inline-flex items-center justify-center"
-              style={{ width: 28, height: 28, borderRadius: R.sm, color: C.label3 }}
+              style={{ width: 28, height: 28, borderRadius: R.sm, color: C.label3, opacity: rewinding ? 0.4 : undefined }}
             >
               <Undo2 size={15} />
             </button>
@@ -148,6 +151,7 @@ function AutoSentNote({ sessionId, seq }: { sessionId: string; seq?: number }) {
       break
     }
   }
+  const stopping = !!s.interrupting[sessionId]
   const canStop = seq != null && lastUser === seq && sessionTurn(s, sessionId) !== 'idle'
   return (
     <div className="flex items-center" style={{ gap: 8, fontSize: 12.5, color: C.label2 }}>
@@ -155,11 +159,14 @@ function AutoSentNote({ sessionId, seq }: { sessionId: string; seq?: number }) {
       {canStop && (
         <button
           type="button"
+          disabled={stopping}
+          aria-busy={stopping || undefined}
           onClick={() => actions.interrupt(sessionId)}
-          className="press hit-44"
-          style={{ height: 24, padding: '0 10px', border: 'none', borderRadius: R.full, background: C.fill, color: C.label, fontSize: 12.5, fontWeight: 500, cursor: 'pointer' }}
+          className="press hit-44 inline-flex items-center"
+          style={{ gap: 6, height: 24, padding: '0 10px', border: 'none', borderRadius: R.full, background: C.fill, color: C.label, fontSize: 12.5, fontWeight: 500, cursor: stopping ? 'default' : 'pointer' }}
         >
-          {t('stream.userBubble.autoStop')}
+          {stopping && <Spinner size={12} thickness={2} color="currentColor" track="transparent" />}
+          {t(stopping ? 'stream.runningOrb.stoppingText' : 'stream.userBubble.autoStop')}
         </button>
       )}
     </div>
@@ -176,6 +183,8 @@ export function QueuedBubble({
   onSendNow,
   canSendNow = false,
   held = false,
+  flushing = false,
+  sendingNow = false,
   sessionId,
   qid,
 }: {
@@ -187,6 +196,10 @@ export function QueuedBubble({
   onSendNow: () => void | Promise<unknown>
   canSendNow?: boolean
   held?: boolean
+  /** 이 세션이 대기 메시지를 지금 보내는 중이라 모든 대기 말풍선의 버튼을 잠근다. */
+  flushing?: boolean
+  /** 지금 나가는 말풍선(맨 앞)이다. 보내기 자리에 스피너를 보인다. */
+  sendingNow?: boolean
   /** 입력창 알약에서 날아오게 할 비행표의 주인(대화 칸의 실행 세션 id). */
   sessionId: string
   /** 대기 항목 id — 비행을 이 말풍선에 묶는다. */
@@ -194,8 +207,9 @@ export function QueuedBubble({
 }) {
   const t = useT()
   const [busy, setBusy] = useState<'send' | 'edit' | 'cancel' | null>(null)
+  const locked = !!busy || flushing
   const run = (kind: 'send' | 'edit' | 'cancel', fn: () => void | Promise<unknown>) => {
-    if (busy) return
+    if (locked) return
     const res = fn()
     if (res && typeof (res as PromiseLike<unknown>).then === 'function') {
       setBusy(kind)
@@ -215,38 +229,38 @@ export function QueuedBubble({
       {canSendNow && (
         <button
           type="button"
-          disabled={!!busy}
-          aria-busy={busy === 'send' || undefined}
+          disabled={locked}
+          aria-busy={sendingNow || undefined}
           onClick={() => run('send', onSendNow)}
           aria-label={t('stream.queued.sendNow')}
           title={t('stream.queued.sendNow')}
           className="flex items-center justify-center lift hit-44"
-          style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: busy && busy !== 'send' ? 0.4 : undefined }}
+          style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: locked && !sendingNow ? 0.4 : undefined }}
         >
-          {busy === 'send' ? <Spinner size={13} thickness={2} /> : <Send size={14} />}
+          {sendingNow ? <Spinner size={13} thickness={2} /> : <Send size={14} />}
         </button>
       )}
       <button
         type="button"
-        disabled={!!busy}
+        disabled={locked}
         aria-busy={busy === 'edit' || undefined}
         onClick={() => run('edit', onEdit)}
         aria-label={t('stream.queued.edit')}
         title={t('stream.queued.edit')}
         className="flex items-center justify-center lift hit-44"
-        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: busy && busy !== 'edit' ? 0.4 : undefined }}
+        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: locked && busy !== 'edit' ? 0.4 : undefined }}
       >
         {busy === 'edit' ? <Spinner size={13} thickness={2} /> : <Pencil size={14} />}
       </button>
       <button
         type="button"
-        disabled={!!busy}
+        disabled={locked}
         aria-busy={busy === 'cancel' || undefined}
         onClick={() => run('cancel', onCancel)}
         aria-label={t('stream.queued.cancel')}
         title={t('stream.queued.cancel')}
         className="flex items-center justify-center lift hit-44"
-        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: busy && busy !== 'cancel' ? 0.4 : undefined }}
+        style={{ width: 26, height: 26, marginTop: 8, color: C.label3, flexShrink: 0, borderRadius: R.full, opacity: locked && busy !== 'cancel' ? 0.4 : undefined }}
       >
         {busy === 'cancel' ? <Spinner size={13} thickness={2} /> : <X size={14} />}
       </button>
@@ -257,9 +271,9 @@ export function QueuedBubble({
         title={t(held ? 'stream.queued.held' : 'stream.queued.title')}
         onContextMenu={onContextMenuFor(() => (
           <>
-            {canSendNow && <MenuItem onClick={onSendNow}>{t('stream.queued.sendNow')}</MenuItem>}
-            <MenuItem onClick={onEdit}>{t('stream.queued.edit')}</MenuItem>
-            <MenuItem onClick={onCancel}>{t('stream.queued.cancel')}</MenuItem>
+            {canSendNow && <MenuItem disabled={locked} onClick={() => run('send', onSendNow)}>{t('stream.queued.sendNow')}</MenuItem>}
+            <MenuItem disabled={locked} onClick={() => run('edit', onEdit)}>{t('stream.queued.edit')}</MenuItem>
+            <MenuItem disabled={locked} onClick={() => run('cancel', onCancel)}>{t('stream.queued.cancel')}</MenuItem>
           </>
         ))}
       >

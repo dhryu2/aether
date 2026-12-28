@@ -5,6 +5,7 @@ import { reportClientError } from '../../lib/errorReporting'
 import { useT } from '../../lib/i18n'
 import { C } from '../../design/tokens'
 import { Button } from '../ui'
+import { SuspenseFallback } from '../shell/SuspenseFallback'
 
 type Props = { sessionId: string }
 
@@ -30,5 +31,5 @@ function LoadFailed({ sessionId }: Props) {
 }
 
 export function TerminalSlot({ sessionId }: Props) {
-  return <Suspense fallback={null}><Pane sessionId={sessionId} /></Suspense>
+  return <Suspense fallback={<SuspenseFallback />}><Pane sessionId={sessionId} /></Suspense>
 }

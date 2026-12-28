@@ -5,7 +5,7 @@ import { C, R } from '../../design/tokens'
 import { useT } from '../../lib/i18n'
 import { backgroundAnnouncement } from '../../lib/backgroundTasks'
 import type { BackgroundTask } from '../../lib/types'
-import { Collapse } from '../ui'
+import { Collapse, Spinner } from '../ui'
 import { StatusIcon, statusTone } from '../stream/TeamRun'
 import { MenuItem } from '../WorkMenu'
 import { copyItem, menuOf, onContextMenuFor } from '../contextMenuFor'
@@ -51,6 +51,13 @@ export function BackgroundTasksStrip({ tasks, canStop, stopping, onStop, onStopA
   const list = shown.tasks
   const h = 44 // 눌림 영역 44px 이상
   const bodyId = `bg-tasks-${bodyUid}`
+  const allStopping = list.every((x) => stopping.has(x.id))
+  const stoppingLabel = (
+    <span className="inline-flex items-center" style={{ gap: 5 }}>
+      <Spinner size={12} thickness={2} color="currentColor" track="transparent" />
+      {t('composer.background.stopping')}
+    </span>
+  )
   return (
     <div
       className={clsx('glass', shown.leaving ? 'bg-strip-out' : 'bg-strip-in')}
@@ -94,7 +101,8 @@ export function BackgroundTasksStrip({ tasks, canStop, stopping, onStop, onStopA
             type="button"
             className="press"
             aria-label={t('composer.background.stopAllLabel')}
-            disabled={list.every((x) => stopping.has(x.id))}
+            aria-busy={allStopping || undefined}
+            disabled={allStopping}
             onClick={onStopAll}
             style={{
               flexShrink: 0,
@@ -108,10 +116,10 @@ export function BackgroundTasksStrip({ tasks, canStop, stopping, onStop, onStopA
               fontSize: 13,
               fontWeight: 600,
               cursor: 'pointer',
-              opacity: list.every((x) => stopping.has(x.id)) ? 0.5 : 1,
+              opacity: allStopping ? 0.5 : 1,
             }}
           >
-            {t('composer.background.stopAll')}
+            {allStopping ? stoppingLabel : t('composer.background.stopAll')}
           </button>
         )}
       </div>
@@ -146,6 +154,7 @@ export function BackgroundTasksStrip({ tasks, canStop, stopping, onStop, onStopA
                     type="button"
                     className="press"
                     aria-label={t('composer.background.stopOneLabel', { desc })}
+                    aria-busy={stopping.has(task.id) || undefined}
                     disabled={stopping.has(task.id)}
                     onClick={() => onStop(task.id)}
                     style={{
@@ -161,7 +170,7 @@ export function BackgroundTasksStrip({ tasks, canStop, stopping, onStop, onStopA
                       opacity: stopping.has(task.id) ? 0.5 : 1,
                     }}
                   >
-                    {t('composer.background.stopOne')}
+                    {stopping.has(task.id) ? stoppingLabel : t('composer.background.stopOne')}
                   </button>
                 )}
               </li>

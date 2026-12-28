@@ -207,6 +207,11 @@ export function ComposerSummaryChip({ roomId }: { roomId: string }) {
               <div style={{ fontSize: 11.5, fontWeight: 600, color: C.label3, padding: '0 6px 6px' }}>{t('composer.summary.model')}</div>
               {asleep ? (
                 <div style={{ fontSize: 12, color: C.label2, padding: '4px 6px' }}>{t('session.model.asleepMsg')}</div>
+              ) : s.modelsStatus === 'loading' ? (
+                <div role="status" className="flex items-center" style={{ gap: 8, fontSize: 12, color: C.label2, padding: '4px 6px' }}>
+                  <Spinner size={12} thickness={2} />
+                  {t('session.model.checking')}
+                </div>
               ) : failed ? (
                 <div style={{ padding: '4px 6px' }}>
                   <div style={{ fontSize: 12, color: C.label2 }}>{t('session.model.failedTitle')}</div>

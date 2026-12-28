@@ -76,6 +76,8 @@ function Screen({ fromVersion, targetVersion, pageUrl, waiting }: { fromVersion:
   const target = useRef(targetVersion)
   const boxRef = useRef<HTMLDivElement>(null)
   const [err, setErr] = useState<string | null>(null) // 취소·다시 시도 실패를 화면 안에 알린다(오류 토스트는 이 화면 뒤에 가려진다)
+  const [canceling, setCanceling] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const link = safeHttpUrl(pageUrl)
   const btnH = narrow ? 50 : 44
 
@@ -129,6 +131,8 @@ function Screen({ fromVersion, targetVersion, pageUrl, waiting }: { fromVersion:
 
   // 취소 응답의 설치 상태가 idle일 때만 닫는다. 이미 설치로 넘어갔으면 그 화면을 보이고, 요청이 실패하면 알리고 폴링을 계속한다.
   const cancel = async () => {
+    if (canceling) return
+    setCanceling(true)
     setErr(null)
     try {
       const r = (await api.cancelUpdate()) as Partial<UpdateStatusResponse>
@@ -136,16 +140,22 @@ function Screen({ fromVersion, targetVersion, pageUrl, waiting }: { fromVersion:
       else if (r.install?.phase === 'installing') setStep({ step: 'installing' })
     } catch (e) {
       setErr(errMsg(e))
+    } finally {
+      setCanceling(false)
     }
   }
   const retry = async () => {
+    if (retrying) return
     setErr(null)
     if (!target.current) return setErr(t('update.fail.handoff'))
+    setRetrying(true)
     try {
       await api.installUpdate(target.current)
       setRound((n) => n + 1)
     } catch (e) {
       setErr(errMsg(e))
+    } finally {
+      setRetrying(false)
     }
   }
   const openLink = () => { if (link) window.open(link, '_blank', 'noopener,noreferrer') }
@@ -162,8 +172,8 @@ function Screen({ fromVersion, targetVersion, pageUrl, waiting }: { fromVersion:
     title = version ? t('update.progress.title', { version }) : t('update.progress.preparing')
     body = step.step === 'installing' ? t('update.progress.installing') : t('update.progress.downloading')
   }
-  const btn = (label: string, onClick: () => void, tone: 'primary' | 'gray' = 'gray') => (
-    <Button type="button" tone={tone} height={btnH} paddingX={22} fontSize={15} onClick={onClick}>{label}</Button>
+  const btn = (label: string, onClick: () => void, tone: 'primary' | 'gray' = 'gray', state?: { busy?: boolean; disabled?: boolean }) => (
+    <Button type="button" tone={tone} height={btnH} paddingX={22} fontSize={15} {...state} onClick={onClick}>{label}</Button>
   )
 
   // 예약 대기 중에는 앱을 덮지 않는다. 작업을 계속하면서 언제든 취소할 수 있게 띠만 띄운다.
@@ -174,7 +184,7 @@ function Screen({ fromVersion, targetVersion, pageUrl, waiting }: { fromVersion:
           <span role="status" aria-live="polite" className="tabular-nums">{running ? t('update.waiting', { n: running }) : t('update.waiting.soon')}</span>
           {err && <div role="alert" style={{ color: C.del }}>{err}</div>}
         </div>
-        <Button type="button" tone="gray" height={44} paddingX={16} fontSize={14} onClick={() => void cancel()}>{t('update.waiting.cancel')}</Button>
+        <Button type="button" tone="gray" height={44} paddingX={16} fontSize={14} busy={canceling} onClick={() => void cancel()}>{t('update.waiting.cancel')}</Button>
       </div>
     </div>
   )
@@ -197,16 +207,16 @@ function Screen({ fromVersion, targetVersion, pageUrl, waiting }: { fromVersion:
         {step.step === 'installing' && <Bar />}
         {err && <p role="alert" style={{ margin: 0, fontSize: 14, color: C.del }}>{err}</p>}
         <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'center', gap: 10, marginTop: 12 }}>
-          {(step.step === 'checking' || step.step === 'downloading') && btn(t('update.progress.cancel'), () => void cancel())}
+          {(step.step === 'checking' || step.step === 'downloading') && btn(t('update.progress.cancel'), () => void cancel(), 'gray', { busy: canceling })}
           {step.step === 'slow' && <>
             {btn(t('update.slow.check'), again)}
             {link && btn(t('update.manual'), openLink)}
             {btn(t('common.close'), actions.closeUpdateProgress)}
           </>}
           {(step.step === 'failed' || step.step === 'rolledBack') && <>
-            {btn(t('update.fail.retry'), () => void retry(), 'primary')}
-            {link && btn(t('update.fail.manual'), openLink)}
-            {btn(t('common.close'), actions.closeUpdateProgress)}
+            {btn(t('update.fail.retry'), () => void retry(), 'primary', { busy: retrying })}
+            {link && btn(t('update.fail.manual'), openLink, 'gray', { disabled: retrying })}
+            {btn(t('common.close'), actions.closeUpdateProgress, 'gray', { disabled: retrying })}
           </>}
         </div>
       </div>

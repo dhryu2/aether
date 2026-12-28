@@ -1,8 +1,10 @@
 import { reportClientError } from './errorReporting'
+import { t } from './i18n'
+import { actions } from './store'
 // 공용 UI 훅 — 여러 화면이 똑같이 반복하던 곁가지 동작을 한 곳에.
 //   onClose는 ref에 담아 최신값을 부르되 effect deps에서 제외한다 → 팝오버·모달이 열린 채 부모가 자주 리렌더돼도
 //   (스트리밍 시 useStore가 초당 ~60회) 리스너를 재구독하지 않는다.
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type PointerEvent as ReactPointerEvent, type RefObject, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 
 // 바깥을 누르거나 Esc로 닫기 — 팝오버 공용(ModelPicker·EffortPicker·입력창 ＋ 메뉴·슬래시 명령·찾기 바).
 //   마우스 이벤트가 아니라 pointer 이벤트를 듣는다: iOS Safari는 버튼이 아닌 영역을 손가락으로 눌렀을 때
@@ -92,20 +94,21 @@ export async function writeClipboard(text: string): Promise<boolean> {
 
 // 클립보드 복사 + "복사됨" 잠깐 표시 — Markdown의 코드블록과 로그인 화면이 각자 같은 코드를 갖고 있었다.
 //   원래 두 구현 모두 화면을 떠날 때 타이머를 정리하지 않아, 복사 직후 창을 닫으면 사라진 컴포넌트에 상태를 쓰려 했다.
-export function useCopy(resetMs = 1500) {
+/** onFail: 토스트가 안 보이는 화면(로그인)은 직접 알린다. */
+export function useCopy(resetMs = 1500, onFail?: () => void) {
   const [copied, setCopied] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   const copy = useCallback(
     (text: string) => {
       void writeClipboard(text).then(ok => {
-        if (!ok) return
+        if (!ok) return onFail ? onFail() : actions.showError(t('common.copyFailed'))
         setCopied(true)
         clearTimeout(timer.current)
         timer.current = setTimeout(() => setCopied(false), resetMs)
       })
     },
-    [resetMs],
+    [resetMs, onFail],
   )
   return { copied, copy }
 }
@@ -256,4 +259,47 @@ function subscribeNow(fn: () => void) {
 /** 30초마다 갱신되는 현재 시각(ms). 「N분째」 같은 상대 시간 표기용. */
 export function useNow(): number {
   return useSyncExternalStore(subscribeNow, () => nowValue)
+}
+
+// 떠 있는 선택 목록의 키보드 조작. 열면 고른 줄(없으면 첫 줄)에 초점을 두고 화살표·Home·End로 옮긴다.
+//   Esc와 선택 뒤에는 여는 버튼으로 초점을 돌려준다. wrapRef와 onKeyDown은 버튼과 목록을 함께 감싼 요소에 단다.
+export function useListKeys(open: boolean, setOpen: (open: boolean) => void) {
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  // 방금 닫힌 목록의 잔상(.popover-ghost)에도 줄이 남아 있으므로 뺀다.
+  const options = () => [...(wrapRef.current?.querySelectorAll<HTMLElement>('.popover-surface:not(.popover-ghost) [role="option"]') ?? [])]
+  useEffect(() => {
+    if (!open) return
+    const list = options()
+    ;(list.find((el) => el.getAttribute('aria-selected') === 'true') ?? list[0])?.focus({ preventScroll: true })
+  }, [open])
+  const close = () => {
+    setOpen(false)
+    triggerRef.current?.focus({ preventScroll: true })
+  }
+  const onKeyDown = (e: ReactKeyboardEvent) => {
+    if (!open) return
+    if (e.key === 'Escape') {
+      // 뒤의 창이나 전역 단축키까지 Esc를 받지 않게 여기서 멈춘다.
+      e.preventDefault()
+      e.stopPropagation()
+      close()
+      return
+    }
+    // Tab은 막지 않는다. 버튼으로 초점을 옮긴 뒤 브라우저가 거기서 다음 칸으로 넘긴다.
+    if (e.key === 'Tab') return close()
+    const list = options()
+    const at = list.indexOf(document.activeElement as HTMLElement)
+    const last = list.length - 1
+    const next = e.key === 'ArrowDown' ? (at >= last ? 0 : at + 1)
+      : e.key === 'ArrowUp' ? (at <= 0 ? last : at - 1)
+      : e.key === 'Home' ? 0
+      : e.key === 'End' ? last
+      : -1
+    if (next < 0 || !list[next]) return
+    e.preventDefault()
+    e.stopPropagation()
+    list[next].focus()
+  }
+  return { wrapRef, triggerRef, close, onKeyDown }
 }

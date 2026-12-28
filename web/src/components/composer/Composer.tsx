@@ -5,10 +5,11 @@
 //  · 세션별 드래프트(⑤): 입력을 활성세션 키로 sessionStorage 보관 → 전환 시 분리·새로고침 생존.
 //  · 슬래시 메뉴(⑥): "/" 입력 시 명령 목록(필터·↑↓·Enter/Tab 채우기·Esc 닫기)으로 발견성 제공.
 //  화면 조각은 composer/ 아래로, 순수 로직은 lib/attachments.ts·lib/slashCommands.ts·lib/composerBlocks.ts로 분리했다.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { Upload } from 'lucide-react'
-import { actions, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore } from '../../lib/store'
+import { errMsg } from '../../lib/errors'
+import { actions, busyWith, commandKey, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore } from '../../lib/store'
 import { drafts } from '../../lib/drafts'
 import { useDismiss, useSignal } from '../../lib/hooks'
 import {
@@ -90,7 +91,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const active = execId ? s.sessions.find((x) => x.id === execId) : undefined
   const turn = composerTurn(s, execId)
   const bgTasks = active?.backgroundTasks ?? NO_TASKS
-  // 중지를 보낸 뒤 목록이 바뀔 때까지 그 작업의 중지 버튼은 비활성이다. 실패하면(오류 안내는 공통 API가 낸다) 다시 누를 수 있게 푼다.
+  // 중지를 보낸 뒤 목록이 바뀔 때까지 그 작업의 중지 버튼은 비활성이다. 실패하면 알리고 다시 누를 수 있게 푼다.
   const [bgStopping, setBgStopping] = useState<ReadonlySet<string>>(() => new Set())
   useEffect(() => {
     setBgStopping((cur) => {
@@ -102,7 +103,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const stopBgTask = (taskId: string) => {
     if (!execId) return
     setBgStopping((cur) => new Set(cur).add(taskId))
-    void api.stopBackgroundTask(execId, taskId).catch(() => {
+    void api.stopBackgroundTask(execId, taskId).catch((e) => {
+      actions.showError(errMsg(e))
       setBgStopping((cur) => {
         const next = new Set(cur)
         next.delete(taskId)
@@ -267,11 +269,15 @@ export function Composer({ sessionId }: { sessionId: string }) {
   const mentionLive = !!mention && mentionBlock?.kind === 'text' && mentionBlock.value[mention.start] === '@'
   const mentionRows = mentionLive && fileList?.id === execId ? rankFiles(fileList.files, mention.query).map((f) => {
     const cut = f.lastIndexOf('/')
-    return { name: f, cmd: f.slice(cut + 1), arg: cut >= 0 ? f.slice(0, cut) : '', desc: '' }
+    return { name: f, cmd: f.slice(cut + 1), arg: cut >= 0 ? f.slice(0, cut) : '', desc: '', title: f }
   }) : []
   const showMention = mentionRows.length > 0 && !showSlash && !loading
   const mentionIdx = Math.min(mentionSel, Math.max(0, mentionRows.length - 1))
   useDismiss(slashBoxRef, closeMention, showMention)
+  // 두 메뉴는 함께 열리지 않으므로 칸마다 id 하나를 같이 쓴다.
+  const menuId = useId()
+  const menuBlockId = showSlash ? blocks[0]?.id : showMention ? mention?.blockId : undefined
+  const activeOptionId = `${menuId}-${showSlash ? sel : mentionIdx}`
   const mentionOpen = mentionLive && !!execId
   useEffect(() => {
     if (!mentionOpen) return
@@ -489,8 +495,10 @@ export function Composer({ sessionId }: { sessionId: string }) {
         reset()
         return
       }
+      // 같은 명령이 아직 실행 중이면 저장소가 알림만 띄운다. 입력한 글은 남긴다.
+      const blocked = !slash.startsTurn && busyWith(s, commandKey(execId, slash.name))
       void actions.executeCommand(slash.name, slash.arguments, slash.startsTurn, sessionId)
-      reset()
+      if (!blocked) reset()
       return
     }
     const packed = pack()
@@ -589,7 +597,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
     if (e.key !== 'Enter' || !(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || e.nativeEvent.isComposing) return false
     e.preventDefault()
     if (loading) return true
-    if (turn === 'running') {
+    // 대기 메시지를 이미 지금 보내는 중이면 새 글은 줄에만 넣는다. 두 번째 지금 보내기는 저장소가 막는다.
+    if (turn === 'running' || s.flushingQueued[execId]) {
       if (!canSend && queuedFor(s, execId).length === 0) return true
       if (canSend) {
         const packed = pack()
@@ -808,8 +817,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
         )}
         {/* 500px 미만 좁은 칸과 폰은 아랫줄의 단일 요약 칩을 쓰므로 별도 칩 줄을 띄우지 않는다. */}
         <div ref={slashBoxRef} style={{ position: 'relative' }}>
-          {showSlash && <SlashMenu cmds={slashCmds} sel={sel} onHover={setSlashSel} onPick={acceptSlash} />}
-          {showMention && <SlashMenu cmds={mentionRows} sel={mentionIdx} onHover={setMentionSel} onPick={(r) => acceptMention(r.name)} />}
+          {showSlash && <SlashMenu id={menuId} label={t('composer.slash.list')} cmds={slashCmds} sel={sel} onHover={setSlashSel} onPick={acceptSlash} />}
+          {showMention && <SlashMenu id={menuId} label={t('composer.mention.list')} cmds={mentionRows} sel={mentionIdx} onHover={setMentionSel} onPick={(r) => acceptMention(r.name)} />}
           {/* 알약 하나가 두 줄이다. 윗줄은 글 칸이 폭을 다 쓰고, 아랫줄 왼쪽에 ＋, 오른쪽에 마이크·중단·전송이 있다.
               한때 이 버튼들이 글 칸과 한 줄에 있어서 폰에서는 글 칸이 손가락 두 개 폭으로 줄었다(2026-10-06 사용자 판단).
               첨부 미리보기는 알약 안 맨 위에 붙는다. 대화 칸 어디에 파일을 끌어 놓아도 첨부된다(칸 전체 리스너는 위의 outerRef 효과). */}
@@ -856,6 +865,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
                     onKeyDown={stableTextKey}
                     onPaste={stablePaste}
                     sendOnEnter={!s.isNarrow}
+                    menuId={block.id === menuBlockId ? menuId : undefined}
+                    activeOptionId={block.id === menuBlockId ? activeOptionId : undefined}
                   />
                 ),
               )}

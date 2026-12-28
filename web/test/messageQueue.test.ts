@@ -7,7 +7,7 @@ const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: strin
 Object.assign(globalThis, { localStorage: storage, sessionStorage: storage })
 
 const { api } = await import('../src/lib/api')
-const { actions, getState, queuedFor, __ingestForTest, __setStateForTest } = await import('../src/lib/store')
+const { actions, getState, queuedFor, __caughtUpForTest, __ingestForTest, __setStateForTest } = await import('../src/lib/store')
 import type { AetherEvent, QueuedMessage, QueuedMessageView, QueueState, WorkspaceRoom } from '../src/lib/types'
 
 let pass = 0
@@ -118,6 +118,68 @@ actions.enqueue('더', undefined, undefined, ROOM)
 await tick(5)
 await actions.interrupt(ROOM)
 eq('멈춰도 대기 메시지를 지우지 않는다', texts(), ['남을 말', '더'])
+
+// 지금 보내기와 중단이 겹칠 때
+let seq = 10
+const endTurn = async () => {
+  __ingestForTest(EXEC, { seq: seq++, ts: 1, kind: 'status', status: 'interrupted' } as AetherEvent)
+  await tick(5)
+}
+const startTurn = () => __setStateForTest({ pendingSend: { [EXEC]: true }, error: null })
+const flushing = () => !!getState().flushingQueued[EXEC]
+const reset = (...next: string[]) => {
+  items = next.map((text) => ({ qid: text, createdAt: 1, text }))
+  interrupts = flushes = 0
+  __caughtUpForTest(EXEC, { queue: queue() })
+  startTurn()
+}
+
+reset()
+gate = new Promise((r) => (open = r))
+actions.enqueue('저장 중', undefined, undefined, ROOM)
+const first = actions.sendQueuedNow(EXEC)
+const second = actions.sendQueuedNow(EXEC)
+eq('저장을 기다리는 동안에도 보내는 중으로 보인다', [flushing(), interrupts], [true, 0])
+open()
+await Promise.all([first, second])
+eq('저장 중에 두 번 눌러도 중단은 한 번이다', [interrupts, flushes, flushing()], [1, 0, true])
+await endTurn()
+eq('전송도 한 번이고 표시가 풀린다', [interrupts, flushes, flushing()], [1, 1, false])
+gate = null
+
+// 저장을 기다리는 사이 중단 버튼으로 취소하고 다시 눌러도 앞의 실행이 살아나 두 번 보내지 않는다
+reset()
+gate = new Promise((r) => (open = r))
+actions.enqueue('다시', undefined, undefined, ROOM)
+const cancelled = actions.sendQueuedNow(EXEC)
+await actions.interrupt(ROOM)
+eq('중단 버튼은 전송 예약을 취소한다', [flushing(), interrupts], [false, 1])
+await endTurn()
+const again = actions.sendQueuedNow(EXEC)
+open()
+await Promise.all([cancelled, again])
+eq('취소한 실행은 보내지 않는다', [interrupts, flushes, flushing()], [1, 1, false])
+gate = null
+
+reset('기다림')
+await actions.interrupt(ROOM)
+await actions.sendQueuedNow(EXEC)
+eq('이미 중단 중이면 중단을 더 보내지 않는다', [interrupts, flushes, flushing()], [1, 0, true])
+await endTurn()
+eq('그 턴이 끝나면 보낸다', [interrupts, flushes, flushing()], [1, 1, false])
+
+reset('실패')
+const okInterrupt = api.interrupt
+api.interrupt = (async () => { throw new Error('끊김') }) as typeof api.interrupt
+await actions.sendQueuedNow(EXEC)
+eq('중단에 실패하면 예약을 취소하고 오류를 알린다', [flushing(), !!getState().interrupting[EXEC], !!getState().error], [false, false, true])
+api.interrupt = okInterrupt
+await endTurn()
+eq('취소된 예약은 턴이 끝나도 보내지 않는다', flushes, 0)
+startTurn()
+await actions.sendQueuedNow(EXEC)
+await endTurn()
+eq('다시 누르면 보낸다', [interrupts, flushes], [1, 1])
 
 console.log(`\n${fail ? '❌' : '✅'} messageQueue: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

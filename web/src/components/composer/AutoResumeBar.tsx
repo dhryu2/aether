@@ -86,6 +86,8 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
     setCanceling(true)
     try {
       await api.cancelAutoResume(execId)
+      // 실시간 갱신이 오기 전에 예전 예약이 다시 눌리지 않게 목록을 맞춘 뒤 푼다.
+      await actions.refreshSessions()
     } catch (e) {
       fail(e)
     } finally {
@@ -94,6 +96,7 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
   }
 
   const save = async () => {
+    if (saving) return
     const body: { at?: number; text?: string } = {}
     // 포기한 예약은 시각을 다시 정해야 살아난다. 그 밖에는 시각 칸을 건드렸을 때만 보낸다.
     if (gaveUp || timeDirty) {
@@ -109,6 +112,7 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
     setSaving(true)
     try {
       await api.editAutoResume(execId, body)
+      await actions.refreshSessions()
       setEditing(false)
     } catch (e) {
       fail(e)
@@ -178,6 +182,7 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
               type="time"
               step={STEP_SECONDS}
               autoFocus
+              disabled={saving}
               value={time}
               onChange={(e) => {
                 setTime(e.target.value)
@@ -189,7 +194,7 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
           {sentence !== null && (
             <label className="flex flex-col" style={{ gap: 3, flex: '1 1 200px', minWidth: 0, fontSize: 12, color: C.label2 }}>
               {t('composer.autoResume.textLabel')}
-              <input id={`${uid}-text`} className="sheet-field" type="text" maxLength={2000} value={text} onChange={(e) => setText(e.target.value)} style={field} />
+              <input id={`${uid}-text`} className="sheet-field" type="text" maxLength={2000} disabled={saving} value={text} onChange={(e) => setText(e.target.value)} style={field} />
             </label>
           )}
           <span className="flex items-center" style={{ gap: 6 }}>

@@ -34,6 +34,7 @@ export const composer: Dict = {
   'composer.background.stopAll': { ko: '모두 중지', en: 'Stop all' },
   'composer.background.stopAllLabel': { ko: '백그라운드 작업 모두 중지', en: 'Stop all background tasks' },
   'composer.background.stopOne': { ko: '중지', en: 'Stop' },
+  'composer.background.stopping': { ko: '중지 중…', en: 'Stopping…' },
   'composer.background.stopOneLabel': { ko: '이 작업 중지: {desc}', en: 'Stop this task: {desc}' },
   'composer.background.announce.more': { ko: '백그라운드 작업 {n}개가 진행 중이에요.', en: '{n} tasks are running in the background.' },
   'composer.background.announce.less': { ko: '백그라운드 작업 하나가 끝났어요. 남은 작업은 {n}개예요.', en: 'A background task finished. {n} remaining.' },
@@ -58,6 +59,7 @@ export const composer: Dict = {
 
   // 중단(Stop) 버튼
   'composer.interrupt.aria': { ko: '중단', en: 'Stop' },
+  'composer.interrupt.stopping': { ko: '응답 중단 중…', en: 'Stopping response…' },
   // Esc를 한 번 눌러 무장된 상태 — 버튼이 "ESC"로 바뀌어 다음 한 번이 무엇을 할지 알린다.
   'composer.interrupt.armedAria': { ko: 'Esc를 한 번 더 누르면 중단돼요', en: 'Press Esc again to stop' },
 
@@ -77,6 +79,8 @@ export const composer: Dict = {
   'composer.send.briefSub': { ko: '확인할 사항을 먼저 정리해 묻고 진행해요', en: 'Lists what to confirm, asks, then proceeds' },
   'composer.send.more': { ko: '길게 누르거나 우클릭하면 브리프로 보낼 수 있어요', en: 'Press and hold, or right-click, to send as a brief' },
   'composer.slash.brief': { ko: '브리프 만들기', en: 'Make a brief' },
+  'composer.slash.list': { ko: '슬래시 명령', en: 'Slash commands' },
+  'composer.mention.list': { ko: '파일', en: 'Files' },
 
   // placeholder
   'composer.placeholder.loading': { ko: '대화를 불러오는 중…', en: 'Loading conversation…' },
@@ -95,6 +99,10 @@ export const composer: Dict = {
     en: 'Dictate into the box. Chrome may send audio to Google. It is not sent to this server.',
   },
   'composer.mic.stop': { ko: '음성 입력 중지', en: 'Stop dictation' },
+  'composer.mic.error.denied': { ko: '마이크 사용이 허용되지 않았어요. 브라우저 설정에서 허용해 주세요.', en: 'Microphone access is blocked. Allow it in your browser settings.' },
+  'composer.mic.error.noMic': { ko: '마이크를 찾지 못했어요. 연결을 확인해 주세요.', en: 'No microphone found. Check that one is connected.' },
+  'composer.mic.error.network': { ko: '네트워크 문제로 음성을 인식하지 못했어요.', en: 'Speech recognition failed because of a network problem.' },
+  'composer.mic.error.failed': { ko: '음성 입력을 시작하지 못했어요. 다시 눌러 주세요.', en: 'Could not use dictation. Try again.' },
 
   // 입력창 안의 코드 상자. plain은 언어를 안 적었을 때의 표시라 번역하지 않는다.
   'composer.code.collapse': { ko: '접기', en: 'Collapse' },

@@ -68,12 +68,14 @@ function Options({
   draft,
   narrow,
   groupRef,
+  disabled,
   onChange,
 }: {
   q: QuestionnaireQuestion
   draft: Draft
   narrow: boolean
   groupRef: Ref<HTMLDivElement>
+  disabled: boolean
   onChange: (d: Draft) => void
 }) {
   const t = useT()
@@ -93,6 +95,7 @@ function Options({
         <div className="choice-row" style={{ padding: '12px 16px' }}>
           <textarea
             value={draft.custom}
+            disabled={disabled}
             onChange={(e) => onChange(setCustom(q, draft, e.target.value))}
             maxLength={MAX_TEXT}
             rows={3}
@@ -112,6 +115,7 @@ function Options({
                 type="button"
                 role={multi ? 'checkbox' : 'radio'}
                 aria-checked={on}
+                disabled={disabled}
                 onClick={() => onChange(pickOption(q, draft, o.label))}
                 className="choice-row press flex w-full text-left"
                 style={rowStyle}
@@ -129,6 +133,7 @@ function Options({
             <Mark multi={multi} on={!!draft.custom.trim()} live />
             <EnterSwallowInput
               value={draft.custom}
+              disabled={disabled}
               onChange={(e) => onChange(setCustom(q, draft, e.target.value))}
               placeholder={t('session.questionnaire.customPlaceholder')}
               aria-label={`${q.text} — ${t('session.questionnaire.customPlaceholder')}`}
@@ -142,6 +147,7 @@ function Options({
         <span style={{ fontSize: 13, color: C.label2, flexShrink: 0 }}>{t('session.questionnaire.note')}</span>
         <EnterSwallowInput
           value={draft.note}
+          disabled={disabled}
           onChange={(e) => onChange({ ...draft, note: e.target.value })}
           aria-label={`${q.text} — ${t('session.questionnaire.note')}`}
           className="choice-other"
@@ -153,7 +159,7 @@ function Options({
 }
 
 /** 확인 항목 — 접지 않고 「정상 / 이상」 두 단추를 늘 보인다. 「이상」일 때만 메모 칸이 열린다. */
-function CheckAnswer({ q, draft, narrow, onChange }: { q: QuestionnaireQuestion; draft: Draft; narrow: boolean; onChange: (d: Draft) => void }) {
+function CheckAnswer({ q, draft, narrow, disabled, onChange }: { q: QuestionnaireQuestion; draft: Draft; narrow: boolean; disabled: boolean; onChange: (d: Draft) => void }) {
   const t = useT()
   return (
     <div className="flex flex-col" style={{ gap: 8, paddingBottom: 12 }}>
@@ -170,6 +176,7 @@ function CheckAnswer({ q, draft, narrow, onChange }: { q: QuestionnaireQuestion;
               height={narrow ? 48 : 44}
               fontSize={15}
               aria-pressed={on}
+              disabled={disabled}
               onClick={() => onChange(pickOption(q, draft, o.label))}
               style={{
                 flexBasis: 0,
@@ -188,6 +195,7 @@ function CheckAnswer({ q, draft, narrow, onChange }: { q: QuestionnaireQuestion;
           <span style={{ fontSize: 13, color: C.label2 }}>{t('session.questionnaire.memo')}</span>
           <EnterSwallowInput
             value={draft.note}
+            disabled={disabled}
             onChange={(e) => onChange({ ...draft, note: e.target.value })}
             style={{
               width: '100%',
@@ -225,7 +233,7 @@ export function QuestionnaireCard({
   const [drafts, setDrafts] = useState<Drafts>(() => memory.get(id)?.drafts ?? initialDrafts(questions))
   const [expanded, setExpanded] = useState<string | null>(null)
   const [busy, setBusy] = useState<'send' | 'skip' | null>(null)
-  const [failed, setFailed] = useState(false)
+  const [failed, setFailed] = useState<'send' | 'skip' | null>(null)
   // 서버 사건이 오기 전에 보내기가 성공했으면 읽기 전용으로 먼저 바꾼다. 되돌리기로 다시 열리면 푼다.
   const [sentOk, setSentOk] = useState(false)
   const [skipOk, setSkipOk] = useState(false)
@@ -259,7 +267,7 @@ export function QuestionnaireCard({
   function change(qid: string, next: Draft) {
     const all = { ...drafts, [qid]: next }
     setDrafts(all)
-    setFailed(false)
+    setFailed(null)
     memory.set(id, { drafts: all, sent: memory.get(id)?.sent ?? null })
   }
   function toggle(qid: string) {
@@ -272,21 +280,21 @@ export function QuestionnaireCard({
     const sent = answerMessageId(memory.get(id)?.sent, answers, () => crypto.randomUUID())
     memory.set(id, { drafts, sent })
     setBusy('send')
-    setFailed(false)
+    setFailed(null)
     const ok = await actions.sendQuestionnaireAnswer(sessionId, id, answers, sent.id)
     setBusy(null)
     if (ok) setSentOk(true)
-    else setFailed(true)
+    else setFailed('send')
   }
 
   async function skip() {
     if (busy || readOnly) return
     setBusy('skip')
-    setFailed(false)
+    setFailed(null)
     const ok = await actions.skipQuestionnaire(sessionId, id)
     setBusy(null)
     if (ok) setSkipOk(true)
-    else setFailed(true)
+    else setFailed('skip')
   }
 
   // 확인 항목의 결과는 모두 답한 뒤에만 말한다. 확인 항목이 있으면 「추천대로」 글은 쓰지 않는다.
@@ -316,7 +324,7 @@ export function QuestionnaireCard({
       clearQnSnapshot(id)
       return
     }
-    setQnSnapshot(id, { done: view.answered, total: view.total, statusText, asIs: view.asIs, busy: busy === 'send', failed, submit: stableSubmit, scrollToCard })
+    setQnSnapshot(id, { done: view.answered, total: view.total, statusText, asIs: view.asIs, busy: busy === 'send', failed: failed === 'send', submit: stableSubmit, scrollToCard })
   }, [readOnly, id, view.answered, view.total, statusText, view.asIs, busy, failed, stableSubmit, scrollToCard])
   useEffect(() => () => clearQnSnapshot(id), [id])
   useReportQnFooter(id, footerRef, !readOnly)
@@ -392,7 +400,7 @@ export function QuestionnaireCard({
                 </button>
               )}
               {check && !readOnly && (
-                <CheckAnswer q={row.q} draft={drafts[row.q.id] ?? NO_DRAFT} narrow={narrow} onChange={(next) => change(row.q.id, next)} />
+                <CheckAnswer q={row.q} draft={drafts[row.q.id] ?? NO_DRAFT} narrow={narrow} disabled={!!busy} onChange={(next) => change(row.q.id, next)} />
               )}
               {open && (
                 <div id={panelId} className="flex flex-col" style={{ gap: 8, paddingBottom: 12 }}>
@@ -401,11 +409,13 @@ export function QuestionnaireCard({
                     draft={drafts[row.q.id] ?? NO_DRAFT}
                     narrow={narrow}
                     groupRef={groupRef}
+                    disabled={!!busy}
                     onChange={(next) => change(row.q.id, next)}
                   />
                   {row.status !== 'needed' && (
                     <button className="press"
                       type="button"
+                      disabled={!!busy}
                       onClick={() => change(row.q.id, clearAnswer(drafts[row.q.id] ?? NO_DRAFT))}
                       style={{
                         alignSelf: 'flex-end',
@@ -444,7 +454,7 @@ export function QuestionnaireCard({
         <div ref={footerRef} className="questionnaire-footer">
           {failed && (
             <div role="alert" style={{ width: '100%', fontSize: 13, color: C.del }}>
-              {t('session.questionnaire.sendFailed')}
+              {t(failed === 'skip' ? 'session.questionnaire.skipFailed' : 'session.questionnaire.sendFailed')}
             </div>
           )}
           <span style={{ fontSize: 13, fontWeight: 500, color: C.label2, minWidth: 0 }}>{statusText}</span>

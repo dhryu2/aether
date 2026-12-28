@@ -457,7 +457,7 @@ export const api = {
   terminalStreamUrl: (id: string, clientId: string) =>
     api.terminalStreamUrlAt(`/api/sessions/${id}/terminal`, clientId),
 
-  interrupt: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/interrupt`, { method: 'POST' }),
+  interrupt: (id: string) => req<{ ok: true; alreadyStopped?: boolean }>(`/api/sessions/${id}/interrupt`, { method: 'POST' }),
 
   // 대기 메시지. 서버가 들고 있다가 턴이 끝나면 차례로 보낸다. 바뀐 목록은 대화 스트림으로도 온다.
   enqueueMessage: (id: string, body: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; brief?: boolean; clientMessageId: string }) =>

@@ -4,7 +4,7 @@ import { markdownToPlain } from '../src/lib/plainText'
 import { eventsToMarkdown } from '../src/lib/transcriptMarkdown'
 import { stepUserSeq, userSeqsOf } from '../src/lib/userJump'
 import { codeFileName } from '../src/lib/codeFileName'
-import { dictationLang, finalTranscript } from '../src/lib/dictation'
+import { dictationErrorKey, dictationLang, finalTranscript } from '../src/lib/dictation'
 import { deriveTurn, withRewindIdle, type ConvoItem } from '../src/lib/store'
 import { buildStreamSegments } from '../src/lib/streamSegments'
 
@@ -55,6 +55,12 @@ check(codeFileName('../etc', 1) === 'code-1.etc', '경로 기호는 빼고 짧�
 check(codeFileName('...', 1) === 'code-1.txt', '글자가 없으면 txt')
 
 check(dictationLang('ko') === 'ko-KR' && dictationLang('en') === 'en-US', '말 입력 언어는 화면 언어를 따른다')
+check(dictationErrorKey('aborted') === null && dictationErrorKey('no-speech') === null, '사람이 멈췄거나 말이 없던 것은 알리지 않는다')
+check(
+  dictationErrorKey('not-allowed') === 'composer.mic.error.denied' && dictationErrorKey('audio-capture') === 'composer.mic.error.noMic'
+    && dictationErrorKey('network') === 'composer.mic.error.network' && dictationErrorKey(undefined) === 'composer.mic.error.failed',
+  '말 입력 실패는 원인에 맞는 안내를 고른다',
+)
 const spoken = finalTranscript(
   [
     { isFinal: true, 0: { transcript: '안녕' } },

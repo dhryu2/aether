@@ -282,6 +282,7 @@ export const session: Dict = {
   'session.questionnaire.customPlaceholder': { ko: '직접 입력…', en: 'Type your own…' },
   'session.questionnaire.textPlaceholder': { ko: '답을 입력하세요', en: 'Type your answer' },
   'session.questionnaire.skip': { ko: '건너뛰기', en: 'Skip' },
+  'session.questionnaire.skipFailed': { ko: '건너뛰지 못했어요. 다시 눌러 주세요.', en: 'Could not skip. Please try again.' },
   'session.questionnaire.skipped': { ko: '건너뜀', en: 'No answer' },
   'session.questionnaire.sendRecommended': { ko: '보내기', en: 'Send' },
   'session.questionnaire.sendAsIs': { ko: '이대로 보내기', en: 'Send as is' },

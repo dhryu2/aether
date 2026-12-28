@@ -74,6 +74,7 @@ const EXTRA_SUITES: { name: string; file: string }[] = [
   { name: "web:appViewport", file: path.join(TEST_DIR, "..", "..", "web", "test", "appViewport.test.ts") },
   { name: "web:tokens", file: path.join(TEST_DIR, "..", "..", "web", "test", "tokens.test.ts") },
   { name: "web:interruptArm", file: path.join(TEST_DIR, "..", "..", "web", "test", "interruptArm.test.ts") },
+  { name: "web:interruptState", file: path.join(TEST_DIR, "..", "..", "web", "test", "interruptState.test.ts") },
   { name: "web:storeSelector", file: path.join(TEST_DIR, "..", "..", "web", "test", "storeSelector.test.ts") },
   { name: "web:theme", file: path.join(TEST_DIR, "..", "..", "web", "test", "theme.test.ts") },
   { name: "web:pwaInstall", file: path.join(TEST_DIR, "..", "..", "web", "test", "pwaInstall.test.ts") },

@@ -77,6 +77,7 @@ function QuestionBlock({
   sel,
   other,
   locked,
+  disabled,
   narrow,
   onPick,
   onOther,
@@ -87,6 +88,8 @@ function QuestionBlock({
   sel: Set<string>
   other: string
   locked: boolean
+  /** 답을 보내는 중. */
+  disabled: boolean
   narrow: boolean
   onPick: (label: string) => void
   onOther: (v: string) => void
@@ -144,6 +147,7 @@ function QuestionBlock({
             ) : (
               <AutoGrowInput
                 value={other}
+                disabled={disabled}
                 onChange={(e) => onOther(e.target.value)}
                 // Enter = '답변 보내기' 누른 것과 동일(IME 조합 중·Shift+Enter는 제외 — 한글 잠재버그 방지, task2)
                 onKeyDown={(e) => {
@@ -243,6 +247,7 @@ export function QuestionCard({
             sel={shown.sel}
             other={shown.other}
             locked={locked}
+            disabled={!!sent}
             narrow={narrow}
             onPick={(l) => pick(qi, l)}
             onOther={(v) => setOtherText(qi, v)}

@@ -34,3 +34,12 @@ export function finalTranscript(results: ArrayLike<SpeechResultRow>, fromIndex: 
   }
   return { text, next: index };
 }
+
+/** 인식 실패 코드(SpeechRecognition의 error, 또는 시작 실패 예외 이름)에 맞는 안내 키. 사람이 멈췄거나 말이 없던 경우는 null. */
+export function dictationErrorKey(code: string | undefined): string | null {
+  if (code === "aborted" || code === "no-speech") return null;
+  if (code === "not-allowed" || code === "service-not-allowed" || code === "NotAllowedError" || code === "SecurityError") return "composer.mic.error.denied";
+  if (code === "audio-capture") return "composer.mic.error.noMic";
+  if (code === "network") return "composer.mic.error.network";
+  return "composer.mic.error.failed";
+}

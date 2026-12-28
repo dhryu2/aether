@@ -1,7 +1,7 @@
 {
   "name": "aether-server",
   "version": "0.0.0",
-  "aetherReleaseVersion": "0.1.17",
+  "aetherReleaseVersion": "0.1.18",
   "private": true,
   "type": "module",
   "scripts": {

@@ -23,6 +23,7 @@ const template = path.resolve(arg("template") ?? path.join(REPO, "deploy/site/in
 const icon = path.resolve(arg("icon") ?? path.join(REPO, "web/public/icon-512.png"));
 const font = path.join(REPO, "web/node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2");
 const mono = path.join(REPO, "web/node_modules/@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2");
+const monoMedium = path.join(REPO, "web/node_modules/@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2");
 
 const heroDir = path.join(REPO, "deploy/readme");
 const NOTES_MAX = 4000;
@@ -39,14 +40,15 @@ const targets = [
   { os: "win", arch: "x64", name: `Aether-${version}-win-x64.exe` },
   { os: "mac", arch: "arm64", name: `Aether-${version}-mac-arm64.dmg` },
 ];
-const heroes = ["ko", "en"].flatMap((l) => ["light", "dark"].map((m) => `hero-${l}-${m}.png`));
+const shots = ["hero", "review", "split", "terminal", "phone"].flatMap((s) => ["ko", "en"].map((l) => `${s}-${l}-light.png`));
 const siteAssets = ["chamding.png", "og-image.png"];
 const notesFile = path.join(notesDir, `${version}.md`);
+const notesEnFile = path.join(notesDir, `${version}.en.md`);
 if (!fs.existsSync(notesFile)) fail(`이번 버전 내용 파일이 없습니다: ${notesFile}`);
 for (const t of targets) {
   if (!fs.statSync(path.join(installers, t.name), { throwIfNoEntry: false })?.isFile()) fail(`설치 파일이 없습니다: ${path.join(installers, t.name)}`);
 }
-for (const f of [template, icon, font, mono, path.join(termsDir, `${TERMS_VERSION}.html`), ...heroes.map((h) => path.join(heroDir, h)), ...siteAssets.map((a) => path.join(heroDir, a))]) if (!fs.existsSync(f)) fail(`재료 파일이 없습니다: ${f}`);
+for (const f of [template, icon, font, mono, monoMedium, path.join(termsDir, `${TERMS_VERSION}.html`), ...shots.map((s) => path.join(heroDir, s)), ...siteAssets.map((a) => path.join(heroDir, a))]) if (!fs.existsSync(f)) fail(`재료 파일이 없습니다: ${f}`);
 
 function sha256(file) {
   const h = crypto.createHash("sha256");
@@ -58,6 +60,7 @@ const files = targets.map((t) => {
   return { ...t, size: fs.statSync(p).size, sha256: sha256(p) };
 });
 const notes = fs.readFileSync(notesFile, "utf8").trim();
+const notesEn = fs.existsSync(notesEnFile) ? fs.readFileSync(notesEnFile, "utf8").trim() : null;
 // 서버(server/update/check.ts)의 version.json 검증이 notes를 4000자까지만 받는다. 넘으면 모든 설치본이 새 버전을 못 알아본다.
 if (notes.length > NOTES_MAX) fail(`이번 버전 내용이 ${NOTES_MAX}자를 넘습니다(${notes.length}자): ${notesFile}`);
 const versionJson = { version, releasedAt, notes, files };
@@ -76,10 +79,11 @@ fs.mkdirSync(out, { recursive: true });
 for (const t of targets) fs.copyFileSync(path.join(installers, t.name), path.join(out, t.name));
 fs.cpSync(termsDir, path.join(out, "terms"), { recursive: true });
 fs.copyFileSync(icon, path.join(out, "icon.png"));
-for (const h of heroes) fs.copyFileSync(path.join(heroDir, h), path.join(out, h));
+for (const s of shots) fs.copyFileSync(path.join(heroDir, s), path.join(out, s));
 for (const a of siteAssets) fs.copyFileSync(path.join(heroDir, a), path.join(out, a));
 fs.copyFileSync(font, path.join(out, path.basename(font))); // shortcut: 2MB 전체 글꼴을 그대로 쓴다, 페이지 첫 표시가 느리다는 보고가 있으면 쓰는 글자만 추리기
 fs.copyFileSync(mono, path.join(out, path.basename(mono)));
+fs.copyFileSync(monoMedium, path.join(out, path.basename(monoMedium)));
 // 두 글꼴은 SIL OFL 1.1이라 글꼴을 배포할 때 라이선스 원문을 함께 둔다.
 fs.copyFileSync(path.join(REPO, "web/node_modules/pretendard/dist/LICENSE.txt"), path.join(out, "Pretendard-LICENSE.txt"));
 fs.copyFileSync(path.join(REPO, "web/node_modules/@fontsource/geist-mono/LICENSE"), path.join(out, "GeistMono-LICENSE.txt"));
@@ -99,10 +103,11 @@ if (signingKey) {
 
 const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const inline = JSON.stringify(versionJson).replace(/</g, "\\u003c"); // </script> 방지
+const inlineNotesEn = JSON.stringify(notesEn).replace(/</g, "\\u003c");
 const noscript = files.map((f) => `<li><a href="${esc(encodeURI(f.name))}">${esc(f.name)}</a></li>`).join("");
 let html = fs.readFileSync(template, "utf8");
 for (const key of ["__VERSION_JSON__", "__NOSCRIPT_FILES__"]) if (!html.includes(key)) fail(`템플릿에 ${key} 자리가 없습니다`);
-html = html.replace("__VERSION_JSON__", () => inline).replace("__NOSCRIPT_FILES__", () => noscript);
+html = html.replace("__VERSION_JSON__", () => inline).replace("__NOSCRIPT_FILES__", () => noscript).replace("__NOTES_EN_JSON__", () => inlineNotesEn);
 fs.writeFileSync(path.join(out, "index.html"), html);
 
 console.log(`완료: ${out}`);

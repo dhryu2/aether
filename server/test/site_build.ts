@@ -47,10 +47,11 @@ check(Object.keys(fm).sort().join() === "arch,name,os,sha256,size", "files 항�
 check(vj.notes.startsWith("- 첫째"), "notes는 notes 파일 내용");
 check(sha(fs.readFileSync(path.join(out, MAC))) === fm.sha256, "복사된 설치 파일이 원본과 같다");
 check(fs.existsSync(path.join(out, "icon.png")) && fs.existsSync(path.join(out, "chamding.png")) && fs.existsSync(path.join(out, "og-image.png")), "마스코트와 공유 미리보기 이미지 복사");
-check(["ko", "en"].every((l) => ["light", "dark"].every((m) => fs.existsSync(path.join(out, `hero-${l}-${m}.png`)))), "첫 화면 그림 4장 복사");
+const SHOTS = ["hero", "review", "split", "terminal", "phone"].flatMap((s) => ["ko", "en"].map((l) => `${s}-${l}-light.png`));
+check(SHOTS.every((s) => fs.existsSync(path.join(out, s))), "화면 그림 10장 복사");
 const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
-check(html.includes("Download for Windows") && html.includes("hero-en-dark.png") && html.includes("chamding.png") && html.includes("og-image.png"), "윈도우 다운로드 문구와 첫 화면·마스코트·공유 그림이 들어 있다");
-check(!html.includes("__VERSION_JSON__") && !html.includes("__NOSCRIPT_FILES__"), "템플릿 자리 치환됨");
+check(html.includes("Download for Windows") && html.includes("hero-en-light.png") && html.includes("review-en-light.png") && html.includes("chamding.png") && html.includes("og-image.png"), "윈도우 다운로드 문구와 화면·마스코트·공유 그림이 들어 있다");
+check(!html.includes("__VERSION_JSON__") && !html.includes("__NOSCRIPT_FILES__") && !html.includes("__NOTES_EN_JSON__"), "템플릿 자리 치환됨");
 check((html.match(/<\/script>/g) ?? []).length === 2, "notes의 </script>가 스크립트를 끊지 못한다(이스케이프)");
 const inline = /<script id="data" type="application\/json">([\s\S]*?)<\/script>/.exec(html)![1];
 check(JSON.parse(inline).files.length === 2 && JSON.parse(inline).notes.includes("</script>"), "인라인 JSON이 version.json과 같다");
@@ -58,7 +59,15 @@ check(html.includes(`href="${WIN}"`) && html.includes(`href="${MAC}"`), "스크�
 check(!/src="https?:|<link[^>]+href="https?:|@import|url\(\s*["']?https?:/.test(html), "외부 자원 참조 없음");
 check(/<title>Aether — /.test(html) && !/document\.title=[^;]*version/.test(html), "탭 제목에 버전을 넣지 않는다");
 check(html.includes('href="https://github.com/dhryu2/aether"') && html.includes('href="#features"'), "GitHub 링크와 페이지 안 링크");
-check(fs.readdirSync(out).sort().join() === [WIN, MAC, ...["ko", "en"].flatMap((l) => ["light", "dark"].map((m) => `hero-${l}-${m}.png`)), "PretendardVariable.woff2", "Pretendard-LICENSE.txt", "chamding.png", "geist-mono-latin-400-normal.woff2", "GeistMono-LICENSE.txt", "icon.png", "index.html", "og-image.png", "terms", "version.json"].sort().join(), "출력은 정해진 17개 항목뿐", fs.readdirSync(out));
+check(fs.readdirSync(out).sort().join() === [WIN, MAC, ...SHOTS, "PretendardVariable.woff2", "Pretendard-LICENSE.txt", "chamding.png", "geist-mono-latin-400-normal.woff2", "geist-mono-latin-500-normal.woff2", "GeistMono-LICENSE.txt", "icon.png", "index.html", "og-image.png", "terms", "version.json"].sort().join(), "출력은 정해진 24개 항목뿐", fs.readdirSync(out));
+
+// 선택적 영문 변경 사항 파일(<버전>.en.md)이 있으면 HTML에 안전하게 주입된다
+fs.writeFileSync(path.join(notes, "1.2.3.en.md"), "- English </script> note\n");
+const outEn = path.join(tmp, "site-en");
+check(run(outEn).status === 0, "영문 변경 사항 파일이 있어도 정상 빌드");
+const htmlEn = fs.readFileSync(path.join(outEn, "index.html"), "utf8");
+check((htmlEn.match(/<\/script>/g) ?? []).length === 2 && htmlEn.includes("English \\u003c/script> note"), "영문 변경 사항이 이스케이프되어 HTML에 들어간다");
+fs.rmSync(path.join(notes, "1.2.3.en.md"));
 
 const termsPage = fs.readFileSync(path.join(out, "terms", `${TERMS_VERSION}.html`), "utf8");
 check(html.includes(`href="terms/${TERMS_VERSION}.html"`), "footer가 지금 판의 사용 조건을 가리킨다");

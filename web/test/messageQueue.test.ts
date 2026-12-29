@@ -181,5 +181,64 @@ await actions.sendQueuedNow(EXEC)
 await endTurn()
 eq('다시 누르면 보낸다', [interrupts, flushes], [1, 1])
 
+// 직접 전송 중에 덧붙인 대기 메시지는 그 전송이 서버에 닿은 뒤에 나간다
+api.listSessions = (async () => { throw new Error('없음') }) as typeof api.listSessions
+let answer!: () => void
+let sendFails = false
+const directIds: string[] = []
+api.sendMessage = (async (...args: Parameters<typeof api.sendMessage>) => {
+  directIds.push(args[4] as string)
+  await new Promise<void>((r) => (answer = r))
+  if (sendFails) throw new Error('boom')
+  return { ok: true }
+}) as typeof api.sendMessage
+for (const failing of [false, true]) {
+  items = []
+  __caughtUpForTest(EXEC, { queue: queue() })
+  posts.length = 0
+  sendFails = failing
+  __setStateForTest({ composerFill: null, composerFills: {}, pendingSend: {} })
+  const direct = actions.sendTo(ROOM, '먼저')
+  actions.enqueue('뒤이어', undefined, undefined, ROOM)
+  await tick(5)
+  eq('직접 전송 중에도 대기 말풍선은 바로 보이고 저장은 기다린다', [texts(), posts.length], [['뒤이어'], 0])
+  answer()
+  await direct
+  await tick(5)
+  eq(failing ? '직접 전송이 실패해도 대기 메시지는 나간다' : '응답 뒤에 대기 메시지를 보낸다', posts.map((p) => p.text), ['뒤이어'])
+}
+
+// 입력창 복원은 방마다 순서대로 남고, 소비해도 같은 식별자로 다시 보낸다
+const fills = (room: string) => (getState().composerFills[room] ?? []).map((f) => [f.text, !!f.brief])
+__setStateForTest({ composerFill: null, composerFills: {} })
+__setStateForTest({ composerFills: { 'dm:other': [{ id: 'dm:other', text: '다른 방 글', nonce: 1 }] } })
+failNext = true
+actions.enqueue('대기 실패', undefined, undefined, ROOM, true)
+await tick(5)
+const failedSend = actions.sendTo(EXEC, '전송 실패', undefined, undefined, true)
+answer()
+await failedSend
+eq('연속 실패해도 앞 항목이 남고 브리프 표시가 따라온다(실행 id로 보내도 방 id)', fills(ROOM), [['대기 실패', true], ['전송 실패', true]])
+eq('다른 방의 복원과 섞이지 않는다', fills('dm:other'), [['다른 방 글', false]])
+eq('같은 밀리초에도 nonce가 다르다', new Set((getState().composerFills[ROOM] ?? []).map((f) => f.nonce)).size, 2)
+const failedId = directIds.at(-1)
+for (const f of getState().composerFills[ROOM] ?? []) actions.consumeComposerFill(ROOM, f.nonce)
+eq('소비하면 빈 방 키는 지우고 최근 복원은 남긴다', [ROOM in getState().composerFills, getState().composerFill?.text], [false, '전송 실패'])
+sendFails = false
+actions.editMessage('아직 반영 전', ROOM)
+__setStateForTest({ composerFill: { id: ROOM, text: '전송 실패', nonce: 1, clientMessageId: failedId } })
+const retry = actions.sendTo(ROOM, '전송 실패')
+answer()
+await retry
+eq('같은 식별자로 재전송하고 반영 전의 다른 복원은 남긴다', [directIds.at(-1) === failedId, fills(ROOM), getState().composerFill], [true, [['아직 반영 전', false]], null])
+items = [{ qid: 'b', createdAt: 1, text: '브리프 대기' }]
+__caughtUpForTest(EXEC, { queue: queue() })
+const remove = api.removeQueued
+api.removeQueued = (async () => ({ item: { qid: 'b', createdAt: 1, text: '브리프 대기', brief: true } as QueuedMessage, queue: queue() })) as typeof api.removeQueued
+__setStateForTest({ composerFills: {} })
+await actions.editQueued(EXEC, 'b')
+eq('대기 메시지를 고치면 브리프 표시가 돌아온다', fills(ROOM), [['브리프 대기', true]])
+api.removeQueued = remove
+
 console.log(`\n${fail ? '❌' : '✅'} messageQueue: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

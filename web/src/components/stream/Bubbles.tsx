@@ -177,6 +177,7 @@ function AutoSentNote({ sessionId, seq }: { sessionId: string; seq?: number }) {
 export function QueuedBubble({
   text,
   imageCount = 0,
+  docCount = 0,
   textCount = 0,
   onCancel,
   onEdit,
@@ -190,6 +191,7 @@ export function QueuedBubble({
 }: {
   text: string
   imageCount?: number
+  docCount?: number
   textCount?: number
   onCancel: () => void | Promise<unknown>
   onEdit: () => void | Promise<unknown>
@@ -277,8 +279,13 @@ export function QueuedBubble({
           </>
         ))}
       >
-        {imageCount > 0 && <span style={{ opacity: 0.8 }}>{t('stream.queued.images', { count: imageCount })}{text ? ' ' : ''}</span>}
-        {textCount > 0 && <span style={{ opacity: 0.8 }}>{t('stream.queued.texts', { count: textCount })}{text ? ' ' : ''}</span>}
+        {[
+          imageCount > 0 && t('stream.queued.images', { count: imageCount }),
+          docCount > 0 && t('stream.queued.docs', { count: docCount }),
+          textCount > 0 && t('stream.queued.texts', { count: textCount }),
+        ].filter(Boolean).map((label, i, all) => (
+          <span key={i} style={{ opacity: 0.8 }}>{label}{i < all.length - 1 || text ? ' ' : ''}</span>
+        ))}
         <UserText text={text} />
       </div>
     </div>

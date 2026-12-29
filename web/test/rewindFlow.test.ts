@@ -1,7 +1,7 @@
 // 「되돌리기」: 확인창의 선택, 파일 복원 여부, 입력창 복원을 저장소 수준에서 본다.
 import { api } from '../src/lib/api'
 import { drafts } from '../src/lib/drafts'
-import { actions, getState, __caughtUpForTest, __ingestForTest } from '../src/lib/store'
+import { actions, composerTurn, deriveTurn, getState, sessionTurn, withRewindIdle, __caughtUpForTest, __ingestForTest, type ConvoItem } from '../src/lib/store'
 
 let pass = 0
 let fail = 0
@@ -89,6 +89,26 @@ async function main() {
   plain?.onConfirm?.()
   await new Promise((resolve) => setTimeout(resolve, 0))
   eq('파일이 없으면 파일 복원을 요청하지 않는다', sent, [true, false])
+
+  // 되돌리는 동안에는 입력이 대기열로 가도록 작업 중으로 본다.
+  for (const failing of [false, true]) {
+    let release!: () => void
+    api.rewind = async () => {
+      await new Promise<void>((resolve) => (release = resolve))
+      if (failing) throw new Error('boom')
+      return { restored: [], skipped: [], after: 0, until: 2, idleSeq: 3 }
+    }
+    const before = sessionTurn(getState(), sid)
+    const running = actions.rewind(sid, 1)
+    eq('되감기 중에는 작업 중이다', [sessionTurn(getState(), sid), composerTurn(getState(), sid)], ['operation', 'operation'])
+    release()
+    await running
+    eq(failing ? '실패 뒤 원래 상태로 돌아온다' : '성공 뒤 원래 상태로 돌아온다', [sessionTurn(getState(), sid), sid in getState().rewinding], [before, false])
+  }
+  const late = [{ seq: 1, ts: 1, kind: 'user_msg', text: '남겨' }, { seq: -1, ts: 1, kind: 'local_user', text: '임시' }, { seq: 5, ts: 5, kind: 'user_msg', text: '대기' }] as unknown as ConvoItem[]
+  const ordered = withRewindIdle(late, 4)
+  eq('완료는 뒤늦게 온 말보다 앞에 넣는다', ordered.map((item) => item.seq), [1, -1, 4, 5])
+  eq('그 뒤의 말은 진행 중이다', deriveTurn(ordered, false), 'running')
 
   console.log(`\n${fail === 0 ? '✅' : '❌'} rewindFlow: ${pass} PASS / ${fail} FAIL`)
   if (fail) process.exit(1)

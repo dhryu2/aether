@@ -37,6 +37,8 @@ check(compactOutcome(sdk({ type: "system", subtype: "compact_boundary", compact_
  */
 function harness() {
   const operations: RuntimeCommandOperation[] = [];
+  /** 소비한 메시지와 operation 사건의 순서. */
+  const log: string[] = [];
   const pushed: string[] = [];
   const queue: SDKMessage[] = [];
   let wake: (() => void) | null = null;
@@ -56,7 +58,7 @@ function harness() {
   };
   const rt = Object.create(ClaudeRuntime.prototype) as ClaudeRuntime;
   Object.assign(rt, {
-    opts: { onResumeKey: () => {}, onCommandOperation: (o: RuntimeCommandOperation) => operations.push(o) },
+    opts: { onResumeKey: () => {}, onCommandOperation: (o: RuntimeCommandOperation) => (operations.push(o), log.push(`op:${o.state}`)) },
     qh,
     input: { push: (text: string) => pushed.push(text), close: () => {} },
     commandOperation: null,
@@ -64,7 +66,10 @@ function harness() {
   });
   const seen: unknown[] = [];
   const pump = (async () => {
-    for await (const ev of rt.events()) seen.push(ev);
+    for await (const ev of rt.events()) {
+      seen.push(ev);
+      log.push(`ev:${(ev.msg as SDKMessage).type}`);
+    }
   })();
   const flush = () => new Promise((r) => setTimeout(r, 5));
   const feed = async (...msgs: SDKMessage[]) => {
@@ -77,7 +82,7 @@ function harness() {
     wake?.();
     await pump;
   };
-  return { rt, operations, pushed, seen, feed, end };
+  return { rt, operations, log, pushed, seen, feed, end };
 }
 
 async function main() {
@@ -93,10 +98,10 @@ async function main() {
     await h.feed(STATUS_COMPACTING, STATUS_COMPACTING);
     check(h.operations.length === 1, "2e 반복되는 압축 중 상태는 카드를 늘리지 않는다", h.operations);
     await h.feed(STATUS_DONE("success"));
-    check(h.operations.length === 2 && h.operations[1].state === "completed", "2f 성공 결과 신호가 완료 카드로 바뀐다", h.operations);
-    check(h.operations[1]?.operationId === h.operations[0].operationId, "2g 완료 카드가 시작 카드와 같은 작업을 닫는다", h.operations);
+    check(h.operations.length === 1, "2f 성공 결과 신호만으로는 아직 닫지 않는다", h.operations);
     await h.feed(sdk({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual" } }), RESULT);
-    check(h.operations.length === 2, "2h 뒤따르는 턴 종료가 이미 닫힌 작업을 다시 건드리지 않는다", h.operations);
+    check(h.operations.length === 2 && h.operations[1].state === "completed" && h.operations[1].operationId === h.operations[0].operationId, "2g 턴 종료 뒤 같은 작업을 완료 카드로 닫는다", h.operations);
+    check(h.log.indexOf("ev:result") >= 0 && h.log.indexOf("ev:result") < h.log.indexOf("op:completed"), "2h result를 소비자가 처리한 뒤에 완료 사건이 온다", h.log);
     check(h.seen.length === 5, "2i 원본 메시지는 삼키지 않고 그대로 흘려보낸다", h.seen.length);
     await h.end();
     check(h.operations.length === 2, "2j 스트림이 끝나도 닫힌 작업을 다시 닫지 않는다", h.operations);
@@ -132,7 +137,9 @@ async function main() {
     await h.rt.compactContext();
     check(h.pushed[0] === "/compact" && h.operations[0]?.state === "started", "5a compactContext도 시작 카드를 낸다", { pushed: h.pushed, ops: h.operations });
     await h.feed(STATUS_COMPACTING, STATUS_DONE("failed"));
-    check(h.operations[1]?.state === "failed", "5b 실패 결과 신호는 실패 카드로 닫힌다", h.operations);
+    check(h.operations.length === 1, "5b 실패 결과 신호만으로는 아직 닫지 않는다", h.operations);
+    await h.feed(RESULT);
+    check(h.operations[1]?.state === "failed" && h.log.indexOf("ev:result") < h.log.indexOf("op:failed"), "5c 턴 종료 뒤 실패 카드로 닫힌다", h.log);
     await h.end();
   }
 

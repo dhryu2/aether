@@ -212,6 +212,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
                 sessionId={id}
                 text={q.text}
                 imageCount={q.images?.length ?? 0}
+                docCount={q.documents?.length ?? 0}
                 textCount={q.textNames?.length ?? 0}
                 held={s.queueHeld}
                 flushing={s.flushing}

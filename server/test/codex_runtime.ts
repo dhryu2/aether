@@ -166,7 +166,13 @@ async function main() {
   // ── ①b provider 중립 명령 계약: 목록과 실행이 app-server RPC로 이어진다 ──
   {
     const operations: import("../providers/types").RuntimeCommandOperation[] = [];
-    const h = start({ onCommandOperation: (operation) => operations.push(operation) });
+    let seenAtDone: string[] = [];
+    const h = start({
+      onCommandOperation: (operation) => {
+        operations.push(operation);
+        if (operation.state !== "started") seenAtDone = h.methodsOf(h.events);
+      },
+    });
     const commands = await h.rt.listCommands();
     check(commands.some((c) => c.name === "compact" && c.startsTurn === false), "①b /compact가 비턴 명령으로 노출된다", commands);
     check(commands.some((c) => c.name === "review" && c.startsTurn === true), "①b /review가 턴 명령으로 노출된다", commands);
@@ -185,6 +191,7 @@ async function main() {
     check(!overlapping.accepted, "①b 진행 중 operation을 새 명령이 덮어쓰지 못한다", overlapping);
     check(await until(() => operations.length === 2), "①b 압축 완료 알림이 공통 operation 완료로 흐른다", operations);
     check(operations[1]?.state === "completed" && operations[1]?.operationId === operations[0]?.operationId, "①b 완료 알림이 같은 operation을 완료 상태로 닫는다", operations);
+    check(seenAtDone.includes("turn/completed"), "①b 압축 턴의 turn/completed를 소비한 뒤에 완료 사건이 온다", seenAtDone);
     check(!h.methodsOf(h.events).includes("thread/compacted"), "①b deprecated thread/compacted 없이 현재 contextCompaction 완료 신호로 닫는다", h.methodsOf(h.events));
 
     const review = await h.rt.executeCommand({ name: "review", arguments: "base main" });
@@ -1010,6 +1017,21 @@ async function main() {
     check((await h.calls()).filter((c) => c.method === "turn/interrupt").length === 1, `⑧b ${label}: 중단 요청이 한 번 나간다`);
     h.rt.push({ text: "다음 메시지" });
     check(await until(() => turnsDone(h) === 2, 8000), `⑧b ${label}: 다음 메시지가 취소되지 않고 진행된다`, h.methodsOf(h.events).filter((m) => m === "error").length);
+    await h.rt.dispose();
+  }
+
+  // ── ⑧d 결과 신호와 턴 종료 사이에는 닫지 않고, 결과 신호 없이 끝난 압축 턴은 실패로 닫는다 ──
+  for (const [hold, want, label] of [[{ legacy: true }, "completed", "옛 신호와 새 신호가 다 와도"], [{ noItem: true }, "failed", "결과 신호가 없으면"]] as const) {
+    const states: string[] = [];
+    const h = start({ onCommandOperation: (o) => states.push(o.state) });
+    await h.rt.handshake();
+    const server = (h.rt as unknown as { server: { request: (m: string, p?: unknown) => Promise<unknown> } }).server;
+    await server.request("test/compactHold", hold);
+    await h.rt.compactContext();
+    await sleep(150);
+    check(states.join() === "started", `⑧d ${label}: 턴이 끝나기 전에는 닫지 않는다`, states);
+    await server.request("test/compactRelease");
+    check(await until(() => states.length === 2) && states[1] === want, `⑧d ${label}: 턴이 끝나면 ${want}로 닫는다`, states);
     await h.rt.dispose();
   }
 

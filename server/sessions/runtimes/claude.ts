@@ -204,6 +204,8 @@ export class ClaudeRuntime implements AgentRuntime {
   private readonly autoApproveTools: ReadonlySet<string>;
   /** `/compact`처럼 모델 턴이 아닌 단독 명령 작업. SDK 압축 결과 신호와 짝짓는다. */
   private commandOperation: RuntimeCommandOperation | null = null;
+  /** 압축 결과 신호가 먼저 와도 그 명령 턴의 `result`까지는 작업을 닫지 않으려고 보류한다. */
+  private pendingCompactOutcome: "completed" | "failed" | null = null;
   /**
    * 넣은 입력의 `result`를 다 받았는가. `/compact`를 진행 중인 턴 뒤에 줄 세우면 그 턴의 `result`가 압축
    * 작업을 닫아 버리므로, Codex처럼 쉬고 있을 때만 받는다. 입력 여러 개가 한 턴으로 합쳐져도 `result`에서
@@ -476,10 +478,12 @@ export class ClaudeRuntime implements AgentRuntime {
           void reportError(failure, { component: "session", operation: "session.turn", session_id: this.opts.sessionId, model: this.opts.model, provider: "claude" });
         }
         if (endsClaudeTurn(msg)) this.idle = true;
-        const outcome = this.commandOperation ? compactOutcome(msg) : null;
-        if (outcome) this.finishCommandOperation(outcome);
+        const outcome = this.commandOperation && !endsClaudeTurn(msg) ? compactOutcome(msg) : null;
+        if (outcome) this.pendingCompactOutcome = outcome;
         const raw: { kind: "sdk"; msg: SDKMessage } = { kind: "sdk", msg };
         yield raw;
+        // yield 뒤에 닫는다. 먼저 닫으면 `result`를 처리하기 전에 다음 입력이 나가 그 턴이 닫혀 버린다.
+        if (endsClaudeTurn(msg)) this.finishCommandOperation(this.pendingCompactOutcome ?? "failed");
       }
     } catch (e) {
       throw e instanceof Error ? classifyServiceError(e) : e;
@@ -648,6 +652,7 @@ export class ClaudeRuntime implements AgentRuntime {
       detail: st("notice.command.compact.started"),
       blocksInput: true,
     };
+    this.pendingCompactOutcome = null;
     this.commandOperation = operation;
     this.opts.onCommandOperation?.(operation);
   }

@@ -269,6 +269,8 @@ export class CodexRuntime implements AgentRuntime {
   private startedTurnId: string | null = null;
   /** `/compact`처럼 모델 턴이 아닌 단독 명령 작업. app-server 완료 알림과 짝짓는다. */
   private commandOperation: RuntimeCommandOperation | null = null;
+  /** 압축 완료 신호는 그 압축 턴의 `turn/completed`보다 먼저 오므로, 턴이 끝날 때까지 결과를 보류한다. */
+  private pendingCompactOutcome: "completed" | null = null;
   /**
    * 턴 시작 응답보다 **먼저** 도착한 완료 알림의 턴 식별자.
    *
@@ -291,7 +293,7 @@ export class CodexRuntime implements AgentRuntime {
   private readonly fileChanges = new Map<string, { path: string; diff: string; isCreate?: boolean; isDelete?: boolean; movePath?: string }[]>();
 
   // ── 이벤트 스트림(단독 소비 계약 — LiveSession.run 하나만 순회한다) ──
-  private readonly pending: RawProviderEventBody[] = [];
+  private readonly pending: { raw: RawProviderEventBody; after?: () => void }[] = [];
   private wake: (() => void) | null = null;
   private streamEnded = false;
   private streamError: Error | null = null;
@@ -918,6 +920,7 @@ export class CodexRuntime implements AgentRuntime {
       detail: st("notice.command.compact.started"),
       blocksInput: true,
     };
+    this.pendingCompactOutcome = null;
     this.commandOperation = operation;
     this.opts.onCommandOperation?.(operation);
     try {
@@ -942,20 +945,28 @@ export class CodexRuntime implements AgentRuntime {
   // ── 이벤트 스트림 ──
 
   async *events(): AsyncIterable<RawProviderEventBody> {
-    for (;;) {
-      if (this.pending.length === 0) {
-        if (this.streamError) throw this.streamError;
-        if (this.streamEnded) return;
-        await new Promise<void>((r) => (this.wake = r));
-        continue;
+    try {
+      for (;;) {
+        if (this.pending.length === 0) {
+          if (this.streamError) throw this.streamError;
+          if (this.streamEnded) return;
+          await new Promise<void>((r) => (this.wake = r));
+          continue;
+        }
+        const { raw, after } = this.pending.shift()!;
+        yield raw;
+        after?.();
       }
-      yield this.pending.shift()!;
+    } finally {
+      // 스트림이 끝나거나 죽으면 압축 중 표시가 영원히 남지 않게 닫는다.
+      this.finishCommandOperation("failed");
     }
   }
 
-  private emit(msg: ServerNotification) {
+  /** `after`는 소비자가 이 이벤트를 처리한 뒤에 돈다. */
+  private emit(msg: ServerNotification, after?: () => void) {
     const raw: { kind: "codex"; msg: ServerNotification } = { kind: "codex", msg };
-    this.pending.push(raw);
+    this.pending.push({ raw, after });
     this.wake?.();
     this.wake = null;
   }
@@ -1024,7 +1035,9 @@ export class CodexRuntime implements AgentRuntime {
       // 현재 정본은 item/completed(contextCompaction), 옛 버전은 thread/compacted다. 이 고유 신호를
       // 공통 operation 완료 사건으로 바꾸고 원본은 삼켜서 완료 카드가 두 번 쌓이지 않게 한다.
       // 자동 압축은 commandOperation이 없으므로 아래 기존 codec 경로를 그대로 탄다.
-      this.finishCommandOperation("completed");
+      // 옛 신호만 오고 압축 턴이 없으면 기다릴 종료 알림이 없으니 바로 닫는다.
+      if (n.method === "thread/compacted" && !this.startedTurnId && !this.pendingCompactOutcome) this.finishCommandOperation("completed");
+      else this.pendingCompactOutcome = "completed";
       return;
     }
     if (isSessionIrrelevant(n.method, this.capabilities.usage)) return;
@@ -1038,7 +1051,13 @@ export class CodexRuntime implements AgentRuntime {
       this.lastUsage = { totalTokens: u.last.totalTokens, maxTokens: u.modelContextWindow ?? 0 };
     }
     this.rememberFileChanges(notification);
-    this.emit(notification);
+    // 압축 턴의 끝은 소비된 뒤에 작업을 닫는다. 결과 신호 없이 끝났으면(실패·중단) 실패로 닫아 입력이 계속 막히지 않게 한다.
+    let after: (() => void) | undefined;
+    if (notification.method === "turn/completed" && this.commandOperation && notification.params.turn?.id !== this.activeTurnId) {
+      const outcome = this.pendingCompactOutcome ?? "failed";
+      after = () => this.finishCommandOperation(outcome);
+    }
+    this.emit(notification, after);
     // 턴 종료는 이벤트를 내보낸 *뒤에* 처리한다 — 다음 턴이 먼저 시작돼 순서가 뒤엉키지 않게.
     if (notification.method !== "turn/completed") return;
     const turn = notification.params.turn;

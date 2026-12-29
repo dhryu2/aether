@@ -5,6 +5,7 @@ import {
   codeLabel,
   decodeDraft,
   encodeDraft,
+  mergeRestored,
   bubbleBlocks,
   openCodeAt,
   openingFence,
@@ -105,6 +106,10 @@ const bubbleOnlyCode = bubbleBlocks('```\nx\n```')
 check(shape(bubbleOnlyCode) === 'c::"x"', '코드만 보낸 글에는 빈 글 칸이 생기지 않는다', shape(bubbleOnlyCode))
 const bubbleUnclosed = bubbleBlocks('앞\n```ts\nlet x = 1')
 check(bubbleUnclosed.every((block) => block.kind === 'text'), '닫히지 않은 표시는 말풍선에서도 글이다', shape(bubbleUnclosed))
+
+check(mergeRestored('', '복원') === '복원' && mergeRestored('  \n', '복원') === '복원', '쓰던 글이 없으면 복원 글 그대로다')
+check(mergeRestored('쓰던 글', '복원') === '쓰던 글\n복원', '쓰던 글 뒤에 줄바꿈으로 잇는다')
+check(mergeRestored('쓰던 글', '') === '쓰던 글', '첨부만 돌아오면 쓰던 글을 둔다')
 
 console.log(`\n${fail ? '❌' : '✅'} composer blocks: ${pass} passed, ${fail} failed`)
 process.exit(fail ? 1 : 0)

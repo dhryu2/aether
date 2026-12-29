@@ -9,7 +9,8 @@ export function endsClaudeTurn(msg: SDKMessage): boolean {
 }
 
 /**
- * 직접 시킨 `/compact`가 끝났는지 SDK 메시지에서 읽는다. 끝이 아니면 null.
+ * 직접 시킨 `/compact`의 결과를 SDK 메시지에서 읽는다. 결과를 알 수 없는 메시지면 null.
+ * 결과 신호를 받아도 작업은 뒤따르는 `result`를 처리한 뒤에 닫는다(runtime이 보류한다).
  *
  * 실측(2026-09-30, haiku): 정상 압축은 `status:"compacting"` 상태가 오다가 `compact_result`를 실은 상태
  * 신호로 끝나고, 뒤이어 명령 턴의 `result`가 온다. 대화가 비어 있으면 상태 신호 없이

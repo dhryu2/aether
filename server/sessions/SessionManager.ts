@@ -915,11 +915,35 @@ class SessionManager {
     // 먼저 검사해야 두 번째 요청의 finally가 첫 요청의 표시를 지우지 않는다.
     if (this.rewindsInFlight.has(id) || this.teardowns.has(id)) throw new RewindError("busy");
     this.rewindsInFlight.add(id);
+    const headBefore = queueHead(id)?.qid;
+    let rewound = false;
     try {
-      return await this.rewindInner(id, seq, restoreFiles, planKey);
+      const out = await this.rewindInner(id, seq, restoreFiles, planKey);
+      rewound = true;
+      return out;
     } finally {
       this.rewindsInFlight.delete(id);
+      this.settleQueueAfterRewind(id, headBefore, rewound);
     }
+  }
+
+  /**
+   * 되감은 세션은 끝난 상태라 `drainQueue`가 아무것도 못 한다. 되감는 중에 새로 넣은 말만 깨워서 보내고,
+   * 나머지는 사람이 생각한 대화가 달라졌을 수 있어 붙들어 화면이 알리게 한다.
+   */
+  private settleQueueAfterRewind(id: string, headBefore: string | undefined, rewound: boolean): void {
+    const head = queueHead(id);
+    if (!head || isQueueHeld(id)) return;
+    const added = head.qid !== headBefore;
+    if (added && rewound) {
+      void this.flushQueue(id).catch((e) => {
+        setQueueHeld(id, true);
+        if (!(e instanceof RewindError)) void reportError(e, { component: "session", operation: "session.queue.send", session_id: id });
+      });
+      return;
+    }
+    const live = this.sessions.get(id);
+    if (added || !live || live.isEnded) setQueueHeld(id, true);
   }
 
   private async rewindInner(id: string, seq: number, restoreFiles: boolean, planKey?: string): Promise<RewindOutcome> {

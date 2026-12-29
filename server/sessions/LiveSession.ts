@@ -1661,6 +1661,11 @@ export class LiveSession {
     for (const e of store.eventsNewestFirst(this.id)) if (visible(e)) yield e;
   }
 
+  /** 턴 밖에서 뜬 카드가 닫히면 대기 메시지를 막던 이유가 풀렸을 수 있다. */
+  private recheckIdle() {
+    if (!this.turnOpen && !this.disposed && !this.ended) this.onIdle?.(this, false);
+  }
+
   // ── 권한 ──
   /**
    * runtime의 권한 요청 → 카드 발행 후 사용자 결정까지 hold. 반환은 allow/deny만(인자 수정 통로 없음 — H1).
@@ -1706,6 +1711,7 @@ export class LiveSession {
         if (this.pending.delete(req.id)) {
           this.ingest({ kind: "permission_resolved", id: req.id, decision: "deny" });
           settle({ allow: false, message: st("notice.proto.interrupted") });
+          this.recheckIdle();
         }
       };
       if (ask.signal.aborted) onAbort();
@@ -1739,6 +1745,7 @@ export class LiveSession {
         if (this.pendingQuestions.delete(req.id)) {
           this.ingest({ kind: "question_resolved", id: req.id, answered: false });
           settle({ answered: false, reason: st("notice.proto.interrupted") });
+          this.recheckIdle();
         }
       };
       if (ask.signal.aborted) onAbort();
@@ -1761,6 +1768,7 @@ export class LiveSession {
     // 디스크 throw가 resolve를 건너뛰지 못하도록 ingest는 내부 try/catch로 격리됨(데드락 방지).
     this.ingest({ kind: "permission_resolved", id: permissionId, decision });
     p.resolve(decision === "allow" ? { allow: true } : { allow: false, message: st("notice.proto.userDenied") });
+    this.recheckIdle();
     return true;
   }
 
@@ -1781,6 +1789,7 @@ export class LiveSession {
     const shown = answers.map((a) => (a.custom ? [...a.chosen, a.custom] : [...a.chosen]));
     this.ingest({ kind: "question_resolved", id: questionId, answered: true, answers: shown });
     p.resolve({ answered: true, answers });
+    this.recheckIdle();
     return true;
   }
 
@@ -1809,6 +1818,7 @@ export class LiveSession {
         if (this.pendingPlans.delete(req.id)) {
           this.ingest({ kind: "plan_resolved", id: req.id, decision: "cancel" });
           settle({ decision: "cancel" });
+          this.recheckIdle();
         }
       };
       if (ask.signal.aborted) onAbort();
@@ -1826,6 +1836,7 @@ export class LiveSession {
       const sent = this.push(outcome.message.trim());
       if (sent instanceof Promise) sent.catch((e) => { void reportError(e, { component: "session", operation: "session.plan.send", session_id: this.id }); console.error("[aether] 계획 수정 글 전달 실패:", e); });
     }
+    this.recheckIdle(); // 수정 글이 먼저 입력 문을 잡은 뒤에 본다
     return true;
   }
 

@@ -487,6 +487,14 @@ function main() {
         }
         return ok({ data: [{ cwd: String((params.cwds as string[] | undefined)?.[0] ?? ""), skills: [{ name: "fake-skill" }], errors: [] }] });
 
+      case "test/compactHold":
+        // 압축 턴의 turn/completed를 test/compactRelease까지 붙잡는다(결과 신호와 턴 종료 사이를 관측하려고).
+        (globalThis as { compactHold?: unknown }).compactHold = params;
+        return ok({});
+      case "test/compactRelease":
+        (globalThis as { compactRelease?: () => void }).compactRelease?.();
+        return ok({});
+
       /** 목록 읽기를 느리게 실패시키는 스위치. */
       case "test/skillsListFailSlow":
         skillsListFailSlow = params.on !== false;
@@ -520,8 +528,13 @@ function main() {
         send({ jsonrpc: "2.0", method: "turn/started", params: { threadId, turn: { id: turnId, items: [], itemsView: "notLoaded", status: "inProgress", error: null, startedAt: 1, completedAt: null, durationMs: null } } });
         send({ jsonrpc: "2.0", method: "item/started", params: { threadId, turnId, startedAtMs: 1, item } });
         setTimeout(() => {
-          send({ jsonrpc: "2.0", method: "item/completed", params: { threadId, turnId, completedAtMs: 2, item } });
-          send({ jsonrpc: "2.0", method: "turn/completed", params: { threadId, turn: { id: turnId, items: [], itemsView: "notLoaded", status: "completed", error: null, startedAt: 1, completedAt: 2, durationMs: 30 } } });
+          const g = globalThis as { compactHold?: { noItem?: boolean; legacy?: boolean }; compactRelease?: () => void };
+          const hold = g.compactHold;
+          if (hold?.legacy) send({ jsonrpc: "2.0", method: "thread/compacted", params: { threadId, turnId } });
+          if (!hold?.noItem) send({ jsonrpc: "2.0", method: "item/completed", params: { threadId, turnId, completedAtMs: 2, item } });
+          const done = () => send({ jsonrpc: "2.0", method: "turn/completed", params: { threadId, turn: { id: turnId, items: [], itemsView: "notLoaded", status: "completed", error: null, startedAt: 1, completedAt: 2, durationMs: 30 } } });
+          if (hold) g.compactRelease = done;
+          else done();
         }, 30);
         return;
       }

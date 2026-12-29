@@ -6,11 +6,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { QueuedMessage, QueueState } from "../../shared/http";
+import type { RuntimeStartOptions } from "../providers/types";
+import type { LiveSession as Live } from "../sessions/LiveSession";
 
 const DATA = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-queue-data-")));
 const ROOT = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "aether-queue-root-")));
 process.env.AETHER_DATA_DIR = DATA;
 process.env.AETHER_PROJECT_ROOT = ROOT;
+const { makeFakeCodexBin } = await import("./support/fakeAppServer");
+process.env.AETHER_CODEX_BIN = makeFakeCodexBin().bin;
 
 const { attachNotify } = await import("../notify/coordinator");
 const { sessionManager } = await import("../sessions/SessionManager");
@@ -19,6 +23,10 @@ const store = await import("../sessions/persistence");
 const queue = await import("../sessions/messageQueue");
 const mock = await import("./support/mockProvider");
 const { __registerProviderForTest } = await import("../providers/registry");
+const { ClaudeRuntime } = await import("../sessions/runtimes/claude");
+const { CodexRuntime } = await import("../sessions/runtimes/codex");
+const { claudeCodec } = await import("../sessions/codec/claude");
+const { codexCodec } = await import("../sessions/codec/codex");
 const express = (await import("express")).default;
 const { sessionsRouter } = await import("../routes/sessions");
 const { streamRouter } = await import("../routes/stream");
@@ -354,6 +362,162 @@ console.log("\n=== 여러 화면에 실시간으로 알린다 ===");
     for (const c of ctrls) c.abort();
     mock.mockState.manualReply = false;
     sessionManager.delete(id);
+  }
+}
+
+console.log("\n=== 턴 밖에서 뜬 카드가 닫히면 대기 메시지가 나간다 ===");
+{
+  const cards = [
+    ["권한", (o: RuntimeStartOptions, signal: AbortSignal) => o.onPermission({ toolName: "mock_write", input: {}, toolUseID: "t", signal }), (l: Live) => l.resolvePermission(l.pendingPermissions()[0].id, "allow")],
+    ["질문", (o: RuntimeStartOptions, signal: AbortSignal) => o.onQuestion({ toolUseID: "t", questions: [], signal }), (l: Live) => l.resolveQuestion(l.pendingQuestionList()[0].id, [])],
+    ["계획", (o: RuntimeStartOptions, signal: AbortSignal) => o.onPlan!({ planId: "p", text: "계획", signal }), (l: Live) => l.resolvePlan(l.pendingPlanList()[0].id, { decision: "cancel" })],
+  ] as const;
+  for (const [name, open, resolve] of cards) {
+    for (const abort of [false, true]) {
+      const { live, id, rt } = mk();
+      try {
+        const ctrl = new AbortController();
+        void open((rt as unknown as { opts: RuntimeStartOptions }).opts, ctrl.signal);
+        await add(id, "카드 뒤에 할 말");
+        await sleep(30);
+        eq(`${name}: 카드가 열려 있으면 보내지 않는다`, said(id), []);
+        if (abort) ctrl.abort();
+        else resolve(live);
+        check(await waitUntil(() => said(id).at(-1) === "카드 뒤에 할 말"), `${name}: ${abort ? "취소" : "답"}하면 저절로 나간다`, said(id));
+      } finally {
+        sessionManager.delete(id);
+      }
+    }
+  }
+  const { live, id, rt } = mk();
+  try {
+    mock.mockState.manualReply = true;
+    void (rt as unknown as { opts: RuntimeStartOptions }).opts.onPlan!({ planId: "p", text: "계획", signal: new AbortController().signal });
+    await add(id, "대기 말");
+    live.resolvePlan(live.pendingPlanList()[0].id, { decision: "revise", message: "수정 글" });
+    await waitUntil(() => said(id).length === 1);
+    await sleep(50);
+    eq("계획 수정: 수정 글이 먼저 나가고 대기 메시지는 기다린다", [said(id), texts(id)], [["수정 글"], ["대기 말"]]);
+    rt.emitRaw({ t: "done" });
+    check(await waitUntil(() => said(id).at(-1) === "대기 말"), "계획 수정: 그 턴이 끝나면 대기 메시지가 나간다", said(id));
+  } finally {
+    mock.mockState.manualReply = false;
+    sessionManager.delete(id);
+  }
+}
+
+console.log("\n=== 되감는 중에 넣은 대기 메시지 ===");
+for (const added of [true, false]) {
+  const { live, id } = mk();
+  const realDispose = mock.lastMockRuntime!.dispose.bind(mock.lastMockRuntime);
+  let release: () => void = () => {};
+  try {
+    await live.push("첫 말");
+    await waitUntil(() => !live.isTurnOpen);
+    const gate = new Promise<void>((r) => (release = r));
+    mock.lastMockRuntime!.dispose = () => gate.then(realDispose);
+    const seq = store.readRecentEvents(id).find((e) => e.kind === "user_msg")!.seq;
+    if (!added) queue.enqueueMessage(id, { text: "원래 있던 말" });
+    const before = mock.mockState.pushCalls;
+    const rewinding = sessionManager.rewind(id, seq, false);
+    if (added) eq("되감는 중에도 대기열에는 들어간다", (await add(id, "되감는 중 넣은 말")).status, 201);
+    release();
+    await rewinding;
+    if (added) {
+      check(await waitUntil(() => said(id).includes("되감는 중 넣은 말") && texts(id).length === 0), "되감기가 끝나면 새 실행기로 나간다", [said(id), texts(id)]);
+      await sleep(50);
+      eq("정확히 한 번", mock.mockState.pushCalls - before, 1);
+    } else {
+      await sleep(50);
+      eq("원래 있던 말은 저절로 나가지 않고 붙들린다", [mock.mockState.pushCalls - before, texts(id), queue.isQueueHeld(id)], [0, ["원래 있던 말"], true]);
+    }
+  } finally {
+    release();
+    sessionManager.delete(id);
+  }
+}
+
+console.log("\n=== 실제 실행기의 /compact 중 대기 메시지 ===");
+const done = (id: string) => store.readRecentEvents(id).find((e) => e.kind === "command_operation" && (e as unknown as { state: string }).state !== "started") as unknown as { seq: number; state: string } | undefined;
+
+/** 진짜 ClaudeRuntime에 가짜 SDK 스트림만 끼운다(생성자는 SDK 프로세스를 띄우므로 우회한다). */
+function fakeClaude(opts: RuntimeStartOptions) {
+  const msgs: unknown[] = [];
+  const pushed: string[] = [];
+  let wake: (() => void) | null = null;
+  let ended = false;
+  const qh = {
+    async *[Symbol.asyncIterator]() {
+      for (;;) {
+        if (msgs.length) yield msgs.shift();
+        else if (ended) return;
+        else await new Promise<void>((r) => (wake = r));
+      }
+    },
+    supportedCommands: async () => [],
+    supportedModels: async () => [],
+    getContextUsage: async () => ({ totalTokens: 0, maxTokens: 0 }),
+    interrupt: async () => {},
+  };
+  const end = () => ((ended = true), wake?.());
+  const rt = Object.assign(Object.create(ClaudeRuntime.prototype), {
+    provider: "claude", capabilities: mock.lastMockRuntime?.capabilities, opts, qh, idle: true, commandOperation: null,
+    permissionMode: "manual", autoStart: Promise.resolve(), input: { push: (t: string) => pushed.push(t), close: end },
+  });
+  const feed = (msg: object) => (msgs.push({ session_id: "s", uuid: "u", ...msg }), wake?.());
+  return { rt, pushed, feed, end };
+}
+
+async function compactSession(provider: "claude" | "codex") {
+  let claude: ReturnType<typeof fakeClaude> | undefined;
+  const restore = __registerProviderForTest({
+    ...mock.mockEntry,
+    id: provider,
+    codec: provider === "claude" ? claudeCodec : codexCodec,
+    isValidResumeKey: () => true,
+    createRuntime: (opts) => (provider === "claude" ? (claude = fakeClaude(opts)).rt : new CodexRuntime(opts)),
+  });
+  const live = sessionManager.create({ cwd: ROOT, provider });
+  restore();
+  const rt = (live as unknown as { runtime: InstanceType<typeof CodexRuntime> }).runtime;
+  const server = (rt as unknown as { server: { request: (m: string, p?: unknown) => Promise<unknown> } }).server;
+  if (provider === "codex") {
+    await rt.handshake();
+    await server.request("test/compactHold", {});
+  }
+  eq(`${provider}: /compact를 받는다`, (await live.executeCommand({ name: "compact", arguments: "" })).accepted, true);
+  return { live, id: live.id, claude, server };
+}
+
+for (const provider of ["claude", "codex"] as const) {
+  const s = await compactSession(provider);
+  try {
+    await add(s.id, "@@slow@@ 압축 뒤 말");
+    if (s.claude) s.claude.feed({ type: "system", subtype: "status", status: null, compact_result: "success" });
+    await sleep(200); // Codex는 가짜 서버가 30ms 뒤에 완료 항목을 보낸다
+    eq(`${provider}: 결과 신호만으로는 보내지 않는다`, [said(s.id), texts(s.id).length, done(s.id)], [[], 1, undefined]);
+    if (s.claude) s.claude.feed({ type: "result", subtype: "success", is_error: false, result: "" });
+    else await s.server.request("test/compactRelease");
+    check(await waitUntil(() => said(s.id).length === 1), `${provider}: 턴 종료 뒤 대기 메시지가 나간다`, said(s.id));
+    await sleep(100);
+    const userSeq = store.readRecentEvents(s.id).find((e) => e.kind === "user_msg")!.seq;
+    eq(`${provider}: 완료 사건이 먼저이고 새 턴은 열린 채다`, [done(s.id)?.state, done(s.id)!.seq < userSeq, s.live.isTurnOpen], ["completed", true, true]);
+  } finally {
+    sessionManager.delete(s.id);
+  }
+}
+for (const provider of ["claude", "codex"] as const) {
+  const s = await compactSession(provider);
+  try {
+    await add(s.id, "실행기가 죽어도 남을 말");
+    await sleep(100);
+    if (s.claude) s.claude.end();
+    else await s.server.request("test/crash").catch(() => {});
+    await waitUntil(() => s.live.isEnded);
+    await sleep(100);
+    eq(`${provider}: 압축 중 실행기가 죽으면 대기 메시지가 붙들려 남는다`, [done(s.id)?.state, said(s.id), texts(s.id), queue.isQueueHeld(s.id)], ["failed", [], ["실행기가 죽어도 남을 말"], true]);
+  } finally {
+    sessionManager.delete(s.id);
   }
 }
 

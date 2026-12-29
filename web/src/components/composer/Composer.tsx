@@ -9,7 +9,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from 'react-dom'
 import { ListChecks, Upload, X } from 'lucide-react'
 import { errMsg } from '../../lib/errors'
-import { actions, busyWith, commandKey, composerTurn, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore } from '../../lib/store'
+import { actions, busyWith, commandKey, composerTurn, getState, modelList, pendingPermission, queuedFor, slashCommandsFor, slashRichFor, supportedEfforts, useStore } from '../../lib/store'
 import { drafts } from '../../lib/drafts'
 import { useDismiss, useSignal } from '../../lib/hooks'
 import {
@@ -17,6 +17,7 @@ import {
   closeCodeAt,
   decodeDraft,
   encodeDraft,
+  mergeRestored,
   neighborBlock,
   openCodeAt,
   removeEmptyCode,
@@ -306,18 +307,32 @@ export function Composer({ sessionId }: { sessionId: string }) {
     setBrowse({ cursor: null, draft: '' })
   }, [sessionId])
 
-  // 메시지 재전송·편집 — store.composerFill이 갱신되면 그 텍스트를 입력에 로드+포커스(커서 끝).
-  //   대상 세션이 아니면 신호(nonce)를 넘기지 않아 아무 일도 일어나지 않는다(오염 방지).
-  const fill = s.composerFill
-  useSignal(fill && fill.id === sessionId ? fill.nonce : undefined, () => {
-    if (!fill) return
-    const next = blocksFromMessage(fill.append ? appendMention(serializeBlocks(blocks), fill.text) : fill.text)
+  // 입력 변경 — 로컬 state + 세션 드래프트 동시 갱신(키스트로크당 store set 안 함 → Stream 재렌더 회피).
+  const commit = (next: ComposerBlock[]) => {
     setBlocks(next)
     drafts.set(sessionId, encodeDraft(next))
-    const last = [...next].reverse().find((block) => block.kind === 'text')
+  }
+
+  // 메시지 재전송·편집·전송 실패 복원 — 이 방의 미반영 목록을 순서대로 모두 넣고 지운다. 마운트 직후에도 돈다.
+  const fills = s.composerFills[sessionId]
+  /* eslint-disable react-hooks/set-state-in-effect -- 저장소에 쌓인 복원을 입력창 상태로 옮기는 일이다 */
+  useEffect(() => {
+    // 렌더 값이 아니라 지금 목록을 읽는다. 효과가 두 번 돌아도 두 번 넣지 않는다.
+    const list = getState().composerFills[sessionId]
+    if (!list?.length) return
+    for (const fill of list) actions.consumeComposerFill(sessionId, fill.nonce)
+    const draft = serializeBlocks(decodeDraft(drafts.get(sessionId)))
+    const text = list.reduce((cur, fill) => (fill.append ? appendMention(cur, fill.text) : mergeRestored(cur, fill.text)), draft)
+    let shown = blocks
+    if (text !== draft) {
+      shown = blocksFromMessage(text)
+      commit(shown)
+    }
+    const last = [...shown].reverse().find((block) => block.kind === 'text')
     if (last) armFocus(last.id, last.value.length)
-    if (fill.append) return // 이어 붙이기는 첨부를 건드리지 않는다
-    const restored: Attachment[] = [
+    if (list.some((fill) => fill.brief)) setBriefMode(true)
+    // 이어 붙이기(append)는 첨부를 건드리지 않는다.
+    const restored = list.filter((fill) => !fill.append).flatMap((fill): Attachment[] => [
       ...(fill.images ?? []).map((img) =>
         'ref' in img
           ? { kind: 'image' as const, name: 'image', media_type: img.media_type, data: '', ref: img.ref, url: api.attachmentUrl(execId, img.ref) }
@@ -334,9 +349,12 @@ export function Composer({ sessionId }: { sessionId: string }) {
         media_type: 'text/plain',
         data: tf.data,
       })),
-    ]
-    setAttach(restored)
-  })
+    ])
+    if (!restored.length) return
+    if (attach.length + restored.length > MAX_ATTACH) actions.showNotice({ title: t('composer.attachNote.overflow', { max: MAX_ATTACH }) })
+    setAttach((prev) => [...prev, ...restored].slice(0, MAX_ATTACH))
+  }, [fills, sessionId]) // eslint-disable-line react-hooks/exhaustive-deps -- 새 복원이 생길 때만 돈다
+  /* eslint-enable react-hooks/set-state-in-effect */
 
   // 떠 있는 입력창의 높이를 대화 칸(부모 .session-pane)에 --composer-h로 알린다. 여러 줄·첨부·승인 줄·칩으로
   //   높이가 바뀔 때마다 다시 잰다. 대화 칸의 아래 여백과 '맨 아래로' 버튼 위치가 이 값을 따른다(index.css).
@@ -410,11 +428,6 @@ export function Composer({ sessionId }: { sessionId: string }) {
     }
   }, [])
 
-  // 입력 변경 — 로컬 state + 세션 드래프트 동시 갱신(키스트로크당 store set 안 함 → Stream 재렌더 회피).
-  const commit = (next: ComposerBlock[]) => {
-    setBlocks(next)
-    drafts.set(sessionId, encodeDraft(next))
-  }
   // 전송/명령 처리 후 입력·드래프트·첨부 클리어.
   const reset = () => {
     commit([textBlock('')])

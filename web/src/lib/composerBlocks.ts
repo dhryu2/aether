@@ -290,3 +290,9 @@ export function blocksFromMessage(text: string): ComposerBlock[] {
   if (blocks.length === 0) return [textBlock(text)]
   return normalizeBlocks(blocks)
 }
+
+/** 입력창에 돌아온 글을 쓰던 글 뒤에 잇는다. 쓰던 글이 없으면 그대로 써야 재전송 때 같은 글이 된다. */
+export function mergeRestored(current: string, restored: string): string {
+  if (!restored) return current
+  return current.trim() ? `${current}\n${restored}` : restored
+}

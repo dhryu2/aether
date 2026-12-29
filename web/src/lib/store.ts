@@ -269,6 +269,9 @@ export type ConvoItem = AetherEvent | LocalEvent
 /** 모델 목록 취득 결과. 화면이 상태마다 다른 것을 보여줘야 해서 실패를 한 덩어리로 뭉치지 않는다. */
 export type ModelsStatus = 'loading' | 'ok' | 'asleep' | 'failed'
 
+/** 입력창으로 돌려보내는 글과 첨부. id=대상 방(오염 방지). */
+export type ComposerFill = { id: string; text: string; nonce: number; append?: boolean; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string; brief?: boolean }
+
 export type State = {
   /** 방 목록. 새 화면 정본. */
   rooms: WorkspaceRoom[]
@@ -402,7 +405,9 @@ export type State = {
   mobileProjectPath: string | null
   /** 폰 대화방 안에서 연 현재 세션 고정 프로젝트 시트(null이면 닫힘). */
   mobileProjectSheet: { roomId: string; execId: string } | null
-  composerFill: { id: string; text: string; nonce: number; append?: boolean; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[]; clientMessageId?: string } | null // 재전송·편집·전송실패 복원. id=대상 세션(오염 방지).
+  composerFill: ComposerFill | null // 가장 최근의 복원. 재전송 때 같은 식별자를 찾는 데 쓴다.
+  composerFills: Record<string, ComposerFill[]> // 방 id → 입력창이 아직 반영하지 않은 복원
+  rewinding: Record<string, boolean> // 실행 id → 되돌리는 중
   composerBrief: { id: string; nonce: number } | null // 입력창 밖에서 브리프 모드를 켜 달라는 신호. id=대상 세션.
   // 활성 세션이 실제로 고를 수 있는 모델 목록(GET /api/sessions/:id/models). 예비 목록은 없다 — 못 받으면 빈 손이다.
   availableModels: ModelInfo[] | null
@@ -510,6 +515,8 @@ const freshState = (): State => ({
   mobileProjectPath: null,
   mobileProjectSheet: null,
   composerFill: null,
+  composerFills: {},
+  rewinding: {},
   composerBrief: null,
   availableModels: null,
   modelsStatus: 'loading',
@@ -696,7 +703,10 @@ function applyChromeFacets(id: string | null) {
 /** 되돌린 뒤에 서버가 붙인 조용한 완료를 목록에 넣는다. 이미 있으면 그대로 둔다. */
 export function withRewindIdle(items: ConvoItem[], idleSeq: number | undefined, ts = Date.now()): ConvoItem[] {
   if (!idleSeq || items.some((item) => item.seq === idleSeq)) return items
-  return [...items, { seq: idleSeq, ts, kind: 'status', status: 'completed' }]
+  // 되감기 직후 나간 대기 메시지가 응답보다 먼저 와 있을 수 있어 순번 자리에 넣는다.
+  const found = items.findIndex((item) => item.seq > idleSeq)
+  const at = found < 0 ? items.length : found
+  return [...items.slice(0, at), { seq: idleSeq, ts, kind: 'status', status: 'completed' }, ...items.slice(at)]
 }
 
 export function getState() {
@@ -810,6 +820,7 @@ export function queuedFor(s: State, execId: string): QueuedMessageView[] {
 }
 export function sessionTurn(s: State, id: string | null): TurnState {
   if (!id) return 'idle'
+  if (s.rewinding?.[id]) return 'operation'
   return deriveTurn(s.convos[id], !!s.pendingSend[id])
 }
 /**
@@ -1325,7 +1336,8 @@ function closeStoppedTurn(id: string) {
 
 /** 중단 버튼과 지금 보내기가 함께 쓰는 중단. 이미 중단 중이면 다시 요청하지 않는다. */
 async function stopTurn(id: string) {
-  if (state.interrupting[id] || composerTurn(state, id) === 'idle') return
+  // 되돌리는 중에는 멈출 턴이 없다. 자동 전송 말풍선의 중단 버튼이 이때도 보일 수 있다.
+  if (state.interrupting[id] || state.rewinding[id] || composerTurn(state, id) === 'idle') return
   const request: StopRequest = stopRequests.get(id) ?? { token: 0, live: 0 }
   const token = ++request.token
   request.live++
@@ -1360,6 +1372,25 @@ async function stopTurn(id: string) {
 const serverQueues = new Map<string, QueueState>()
 /** 아직 서버에 저장 중인 메시지. 끝날 때까지 목록 끝에 함께 보인다. */
 const queueAdds = new Map<string, Map<string, { view: QueuedMessageView; done: Promise<void> }>>()
+
+/** 실행 id → 아직 서버가 받지 않은 직접 전송. 대기 메시지가 앞질러 가지 않게 기다린다. 거부되지 않는다. */
+const directSends = new Map<string, Promise<unknown>>()
+
+let fillNonce = 0
+/** 입력창 복원 하나를 그 방의 목록 끝에 더한다. */
+function addFill(fill: Omit<ComposerFill, 'nonce'>): Pick<State, 'composerFill' | 'composerFills'> {
+  fillNonce = Math.max(Date.now(), fillNonce + 1) // 같은 밀리초에 두 번 만들어도 달라야 한다
+  const next = { ...fill, nonce: fillNonce }
+  return { composerFill: next, composerFills: { ...state.composerFills, [next.id]: [...(state.composerFills[next.id] ?? []), next] } }
+}
+/** 한 방의 미반영 복원에서 조건에 맞는 것을 뺀다. */
+function dropFills(roomId: string, drop: (fill: ComposerFill) => boolean): State['composerFills'] {
+  const fills = { ...state.composerFills }
+  const left = (fills[roomId] ?? []).filter((fill) => !drop(fill))
+  if (left.length) fills[roomId] = left
+  else delete fills[roomId]
+  return fills
+}
 
 function showQueue(execId: string) {
   const server = serverQueues.get(execId) ?? { rev: 0, held: false, items: [] }
@@ -1899,7 +1930,7 @@ function resetForServer(id: string | null) {
   wakingTask = null
   for (const record of [seen, pendingEvents]) for (const key of Object.keys(record)) delete record[key]
   for (const cache of [everCaughtUp, modelFetchTokens, stopRequests, modelCache, policyCache, permissionModesCache, wakeForListTried,
-    flushAfterStop, userCursor, serverQueues, queueAdds, sendNowRuns, myHandoffs]) cache.clear()
+    flushAfterStop, userCursor, serverQueues, queueAdds, directSends, sendNowRuns, myHandoffs]) cache.clear()
   convoTouchOrder.length = 0
 
   const prev = state
@@ -2540,6 +2571,10 @@ export const actions = {
       if (auto) set({ sessions: state.sessions.map((x) => (x.id === sid ? { ...x, displayName: auto } : x)) })
     }
     set({ pendingSend: { ...state.pendingSend, [sid]: true } })
+    let done!: () => void
+    const sending = Promise.all([directSends.get(sid), new Promise<void>((resolve) => (done = resolve))])
+    directSends.set(sid, sending)
+    void sending.then(() => { if (directSends.get(sid) === sending) directSends.delete(sid) })
     try {
       // 브리프도 일반 전송처럼 잠든 세션을 깨운다.
       if (isSessionAsleep(state.sessions, sid)) await actions.wakeSession(sid)
@@ -2554,7 +2589,8 @@ export const actions = {
         })
       }
       actions.refreshSessions()
-      if (state.composerFill?.id === id || state.composerFill?.id === sid) set({ composerFill: null })
+      if (state.composerFill?.id === roomKey) set({ composerFill: null })
+      set({ composerFills: dropFills(roomKey, (fill) => fill.clientMessageId === clientMessageId) })
       if (!policyCache.get(sid)) void actions.fetchPermissionPolicy(sid)
       const modelsStatus = modelCache.get(sid)?.status
       if (modelsStatus === 'asleep' || modelsStatus === 'failed') void actions.fetchModels(sid)
@@ -2564,9 +2600,11 @@ export const actions = {
         error: e instanceof RequestTimeoutError ? t('session.send.timeout') : errMsg(e),
         pendingSend: { ...state.pendingSend, [sid]: false },
         convos: { ...state.convos, [sid]: (state.convos[sid] ?? []).filter((it) => !(it.kind === 'local_user' && it.seq === lseq)) },
-        composerFill: { id, text: trimmed, nonce: Date.now(), images, documents, texts, clientMessageId },
+        ...addFill({ id: roomKey, text: trimmed, images, documents, texts, clientMessageId, brief: brief === true }),
       })
       return false
+    } finally {
+      done()
     }
   },
 
@@ -2624,12 +2662,13 @@ export const actions = {
         forget()
         applyQueue(id, r.queue)
         if (state.composerFill?.clientMessageId === qid) set({ composerFill: null })
+        set({ composerFills: dropFills(roomId, (fill) => fill.clientMessageId === qid) })
       } catch (e) {
         forget()
         showQueue(id)
         set({
           error: e instanceof RequestTimeoutError ? t('session.send.timeout') : errMsg(e),
-          composerFill: { id: roomId, text: trimmed, nonce: Date.now(), images, documents, texts, clientMessageId: qid },
+          ...addFill({ id: roomId, text: trimmed, images, documents, texts, clientMessageId: qid, brief: brief === true }),
         })
       }
     }
@@ -2641,7 +2680,7 @@ export const actions = {
     const adds = queueAdds.get(id) ?? new Map()
     queueAdds.set(id, adds)
     // 앞의 것이 저장된 뒤에 보낸다. 동시에 보내면 큰 첨부가 있는 앞 메시지가 뒤로 밀린다.
-    const before = queueAddsDone(id)
+    const before = Promise.all([queueAddsDone(id), directSends.get(id)])
     const view: QueuedMessageView = { qid, createdAt: Date.now(), text: trimmed, images: images as ImageRef[] | undefined, documents: documents as DocRef[] | undefined, textNames: texts?.map((x) => x.name) }
     adds.set(qid, { view, done: before.then(save) })
     showQueue(id)
@@ -2669,7 +2708,7 @@ export const actions = {
   // 대기 중인 글을 입력창으로 되돌리고 줄에서 뺀다. 그림과 문서도 같이 돌아온다.
   async editQueued(execId: string, qid: string) {
     const item = await takeQueued(execId, qid)
-    if (item) set({ composerFill: { id: roomOf(execId), text: item.text, nonce: Date.now(), images: item.images, documents: item.documents, texts: item.texts } })
+    if (item) set(addFill({ id: roomOf(execId), text: item.text, images: item.images, documents: item.documents, texts: item.texts, brief: item.brief }))
   },
 
   // 대기 메시지를 지금 보낸다. 턴이 돌고 있으면 멈추고, 그 턴이 끝난 것을 보고 보낸다.
@@ -3590,6 +3629,7 @@ export const actions = {
   },
 
   async rewind(execId: string, seq: number, restoreFiles = false, message?: { text: string; images?: UserImage[]; documents?: UserDoc[]; texts?: TextAttachment[] }, opts?: { rethrow?: boolean; planKey?: string }) {
+    set({ rewinding: { ...state.rewinding, [execId]: true } })
     try {
       const result = await api.rewind(execId, seq, restoreFiles, opts?.planKey)
       const ranges = result.hiddenRanges ?? [...(state.rewound[execId] ?? []), { after: result.after, until: result.until, messages: 0 }]
@@ -3601,7 +3641,7 @@ export const actions = {
       //   입력창은 방 id로 자기 몫을 고르므로 실행 id를 방 id로 바꿔 넣는다.
       set({
         convos: { ...state.convos, [execId]: arr },
-        ...(message ? { composerFill: { id: roomOf(execId), text: message.text, nonce: Date.now(), images: message.images, documents: message.documents, texts: message.texts } } : {}),
+        ...(message ? addFill({ id: roomOf(execId), text: message.text, images: message.images, documents: message.documents, texts: message.texts }) : {}),
       })
       if (result.skipped.length) {
         actions.showNotice({
@@ -3615,6 +3655,10 @@ export const actions = {
     } catch (e) {
       if (opts?.rethrow) throw e
       set({ error: errMsg(e) })
+    } finally {
+      const rewinding = { ...state.rewinding }
+      delete rewinding[execId]
+      set({ rewinding })
     }
   },
 
@@ -3631,7 +3675,12 @@ export const actions = {
   editMessage(text: string, sessionId?: string, opts?: { append?: boolean }) {
     const id = paneTargetId(sessionId)
     if (!text || !id) return
-    set({ composerFill: { id, text, nonce: Date.now(), ...(opts?.append ? { append: true } : {}) } })
+    set(addFill({ id, text, ...(opts?.append ? { append: true } : {}) }))
+  },
+
+  /** 입력창이 복원을 반영했다. composerFill은 재전송 식별자를 위해 남긴다. */
+  consumeComposerFill(sessionId: string, nonce: number) {
+    set({ composerFills: dropFills(sessionId, (fill) => fill.nonce === nonce) })
   },
 
   focusPane(id: string) {

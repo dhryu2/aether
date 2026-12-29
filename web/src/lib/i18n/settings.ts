@@ -331,7 +331,7 @@ export const settings: Dict = {
   'settings.logs.retry': { ko: '다시 시도', en: 'Try again' },
 
   'settings.backup.export': { ko: '모든 대화 기록 내보내기 (JSON)', en: 'Export all conversations (JSON)' },
-  'settings.backup.export.note': { ko: '보관된 세션은 30일 뒤 원본이 정리되므로 필요하면 미리 내보내세요.', en: 'Archived sessions lose their originals after 30 days, so export them beforehand if you need them.' },
+  'settings.backup.export.note': { ko: '활성 세션과 보관된 세션의 대화 기록을 하나의 JSON 파일로 내려받아요.', en: 'Downloads active and archived conversation history as a single JSON file.' },
   'settings.backup.export.reauth': { ko: '비밀번호를 확인해야 내보낼 수 있어요.', en: 'Confirm your password to export.' },
   'settings.backup.export.failed': { ko: '내보내지 못했어요. 서버 연결을 확인하고 다시 눌러 주세요.', en: 'Could not export. Check the server connection and try again.' },
 

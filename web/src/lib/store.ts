@@ -32,6 +32,7 @@ import {
   WIDE_QUERY,
   besideVictimIndex,
   decideClosePane,
+  decideClosePaneForSession,
   decideOpenBeside,
   decideReconnectMask,
   decideSelectSession,
@@ -2824,6 +2825,15 @@ export const actions = {
 
   async archiveSession(id: string) {
     if (!(await withBusyNotice(t('nav.busy.archive'), `archive:${id}`, () => actions.setArchived(id, true)))) return
+    // 열려 있는 세션을 보관하면 해당 칸을 닫아 기본 화면(분할 중이면 남은 칸, 모바일이면 목록)으로 돌아간다.
+    const prevActive = state.activeId
+    const closed = decideClosePaneForSession(id, roomOf(id), state.activeId, state.sideIds, state.focusedId)
+    if (closed) {
+      commitPanes(closed)
+      if (state.isNarrow && state.mobileInChat && (!state.activeId || prevActive !== state.activeId)) {
+        set({ mobileInChat: false, mobileProjectSheet: null })
+      }
+    }
     actions.showNotice({
       icon: Archive,
       title: t('nav.toast.archived'),

@@ -4,6 +4,7 @@
  */
 import {
   decideClosePane,
+  decideClosePaneForSession,
   decideOpenBeside,
   decideReconnectMask,
   decideSelectSession,
@@ -93,6 +94,16 @@ const closed = decideClosePane('a', 'a', ['b', 'c'], 'a')
 check('첫 칸을 닫으면 다음이 첫 칸', closed.activeId === 'b' && closed.sideIds.join() === 'c' && closed.focusedId === 'b')
 const closedSide = decideClosePane('b', 'a', ['b'], 'a', )
 check('옆 칸만 닫으면 포커스는 그대로', closedSide.activeId === 'a' && closedSide.sideIds.length === 0 && closedSide.focusedId === 'a')
+
+const closedOnly = decideClosePaneForSession('a', 'dm:a', 'dm:a', [], 'dm:a')
+check('열려 있는 유일한 세션을 보관하면 기본 화면(null)으로 닫힌다', closedOnly !== null && closedOnly.activeId === null && closedOnly.sideIds.length === 0 && closedOnly.focusedId === null)
+const closedByExec = decideClosePaneForSession('a', 'dm:a', 'a', [], 'a')
+check('실행 id로 열려 있어도 보관 시 닫힌다', closedByExec !== null && closedByExec.activeId === null)
+const closedSplitPrimary = decideClosePaneForSession('a', 'dm:a', 'dm:a', ['dm:b'], 'dm:a')
+check('분할 중 첫 칸을 보관하면 남은 칸이 첫 칸이 된다', closedSplitPrimary !== null && closedSplitPrimary.activeId === 'dm:b' && closedSplitPrimary.sideIds.length === 0 && closedSplitPrimary.focusedId === 'dm:b')
+const closedSplitSide = decideClosePaneForSession('b', 'dm:b', 'dm:a', ['dm:b'], 'dm:b')
+check('분할 중 옆 칸을 보관하면 첫 칸만 남는다', closedSplitSide !== null && closedSplitSide.activeId === 'dm:a' && closedSplitSide.sideIds.length === 0 && closedSplitSide.focusedId === 'dm:a')
+check('열려 있지 않은 세션을 보관하면 칸을 건드리지 않는다', decideClosePaneForSession('c', 'dm:c', 'dm:a', ['dm:b'], 'dm:a') === null)
 
 const maskGone = decideReconnectMask(null, true)
 check('첫 칸이 없으면 재연결 가림막과 타이머를 내린다', maskGone.cancelTimer && maskGone.reconnectMask === false)

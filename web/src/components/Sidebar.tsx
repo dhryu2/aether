@@ -419,7 +419,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   }
 
   const toggleArchive = () => {
-    // 펼칠 때 서버와 맞춘다. 그 사이 자동 정리로 보관 세션이 정리된 세션으로 바뀌었을 수 있다.
+    // 펼칠 때 서버 목록과 맞춘다.
     if (!archiveOpen) void actions.refreshSessions()
     setArchiveOpen((prev) => {
       try {
@@ -469,12 +469,9 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
   const searching = query.trim() !== ''
   const archiveExpanded = archiveOpen || (searching && (archivedShown.length > 0 || compactedShown.length > 0))
   const compactedExpanded = compactedOpen || (searching && compactedShown.length > 0)
-  // 지금 보는 세션이 보관됨이면 그 목록을 펼치고 줄이 보이게 한다(저장값은 바꾸지 않는다).
+  // 보관됨 탭이 이미 펼쳐져 있을 때만 현재 보는 보관 줄을 화면 안으로 맞춘다(자동으로 펼치지 않는다).
   const currentId = focusedSessionId(s.focusedId, s.activeId, s.sideIds, visibleCapacity(s.isWide, s.paneW, s.paneH))
   const currentArchived = !!currentId && archivedRooms.some((r) => r.id === currentId)
-  useEffect(() => {
-    if (currentArchived) setArchiveOpen(true)
-  }, [currentId, currentArchived])
   useEffect(() => {
     if (!currentId || !currentArchived || !archiveExpanded) return
     const show = () => document.querySelector(`[data-room-id="${CSS.escape(currentId)}"]`)?.scrollIntoView({ block: 'nearest' })

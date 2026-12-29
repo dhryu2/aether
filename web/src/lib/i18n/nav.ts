@@ -27,8 +27,8 @@ export const nav: Dict = {
   'nav.session.archiveBusy': { ko: '작업이 끝난 뒤에 보관할 수 있어요', en: 'Available once the work finishes' },
   'nav.toast.archived': { ko: '세션을 보관했어요', en: 'Work archived' },
   'nav.toast.archivedHint': {
-    ko: '「보관됨」에서 다시 볼 수 있어요. 30일이 지나면 읽기 전용 기록으로 정리돼요',
-    en: 'Find it under Archived. After 30 days it becomes a read-only record',
+    ko: '「보관됨」에서 언제든 다시 보고 보관을 해제할 수 있어요.',
+    en: 'Find it under Archived and unarchive it anytime.',
   },
   'nav.toast.undo': { ko: '실행 취소', en: 'Undo' },
   'nav.toast.unarchived': { ko: '보관을 해제했어요', en: 'Unarchived' },

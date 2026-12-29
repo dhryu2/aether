@@ -226,6 +226,23 @@ export function decideClosePane(
 }
 
 /**
+ * 보관된 세션이 열린 칸에 들어 있으면 그 칸을 닫은 뒤의 배치를 돌려준다.
+ * 열린 칸에 없으면 null이다. 방 id와 실행 id를 모두 대응한다.
+ */
+export function decideClosePaneForSession(
+  execId: string,
+  roomId: string,
+  activeId: string | null,
+  sideIds: readonly string[],
+  focusedId: string | null,
+): PaneSnap | null {
+  const open = paneIds(activeId, sideIds)
+  const target = open.find((id) => id === roomId || id === execId)
+  if (!target) return null
+  return decideClosePane(target, activeId, sideIds, focusedId)
+}
+
+/**
  * 칸 자리를 한 칸 옮긴다(delta -1 왼쪽, +1 오른쪽). 보이는 칸(visibleCount) 안에서만 이웃과 맞바꾼다.
  * 끝이거나 없는 id면 순서를 그대로 돌려준다.
  */

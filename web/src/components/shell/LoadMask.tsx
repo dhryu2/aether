@@ -7,6 +7,7 @@ import { useT } from '../../lib/i18n'
 import { connDetail } from '../../lib/connectionDiagnosis'
 import { useStoreSelector } from '../../lib/store'
 import { useDelayedFlag } from '../../lib/hooks'
+import { RemoteEscape } from '../RemoteEscape'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
 import { C, Z } from '../../design/tokens'
@@ -64,6 +65,8 @@ export function LoadMask({ reconnecting, closing }: { reconnecting: boolean; clo
             )}
           </div>
         )}
+        {/* 원격이 느리거나 꺼져 있어도 돌아갈 수 있어야 한다. */}
+        {!closing && <div style={{ marginTop: 16 }}><RemoteEscape /></div>}
       </div>
     </div>
   )

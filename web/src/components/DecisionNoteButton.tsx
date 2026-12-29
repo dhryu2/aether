@@ -4,12 +4,15 @@ import { Check, NotebookPen } from 'lucide-react'
 import { api } from '../lib/api'
 import { announceDecisions, appendDecisions, type DecisionNote } from '../lib/projectNotes'
 import { useStoreSelector } from '../lib/store'
+import { subscribeActiveRemote } from '../lib/remoteTarget'
 import { useT } from '../lib/i18n'
 import { C } from '../design/tokens'
 import { Button } from './ui'
 
 // 메모는 통째로 읽고 통째로 쓴다. 카드 둘을 잇달아 눌러도 앞의 줄이 사라지지 않게 차례로 처리한다.
 let queue: Promise<unknown> = Promise.resolve()
+// 옛 서버의 응답은 끝나지 않으므로 서버를 바꾸면 줄을 새로 세운다.
+subscribeActiveRemote(() => { queue = Promise.resolve() })
 
 function record(sessionId: string, items: readonly DecisionNote[]): Promise<void> {
   const next = queue.then(async () => {

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ArchiveRestore, DatabaseZap } from 'lucide-react'
 import type { BackupItem, BackupListResponse, DbStats } from '@shared/http'
+import { resolveApiUrl } from '../../lib/remoteTarget'
 import { actions } from '../../lib/store'
 import { api } from '../../lib/api'
 import { bytes, fmtShortDateTime } from '../../lib/format'
@@ -181,7 +182,7 @@ function ExportAll() {
     try {
       await api.checkExportAll()
       const link = document.createElement('a')
-      link.href = '/api/system/export-all'
+      link.href = resolveApiUrl('/api/system/export-all')
       link.download = ''
       document.body.appendChild(link)
       link.click()

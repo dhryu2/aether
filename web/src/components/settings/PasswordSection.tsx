@@ -133,12 +133,13 @@ export function PasswordSection() {
       </form>
       <p id={`${id}-note`} style={{ fontSize: 13, color: C.label2, lineHeight: 1.45, margin: '8px 0 0', padding: '0 16px' }}>{t('settings.password.note')}</p>
       <GroupNote><span style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{t('settings.password.forgot')}</span></GroupNote>
-      <div style={{ marginTop: 24 }}>
+      {/* 이 버튼은 주 서버에서 로그아웃한다. 원격 서버의 설정에서는 뜻이 달라 보이므로 그리지 않는다. */}
+      {!getState().activeRemoteId && <div style={{ marginTop: 24 }}>
         <Group>
           <TextRow onClick={requestLogout}>{t('settings.logout.action')}</TextRow>
         </Group>
         <GroupNote>{t('settings.logout.note')}</GroupNote>
-      </div>
+      </div>}
     </section>
   )
 }

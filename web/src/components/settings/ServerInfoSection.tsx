@@ -220,6 +220,12 @@ function TrustGroup() {
             <ValueRow label={t('settings.channels.title')} value={channels ? `${channels} · ${t(policy.externalNotify.includeBody ? 'settings.trust.withBody' : 'settings.trust.noBody')}` : onOff(false)} />
             <Sep />
             <ValueRow label={t('settings.trust.remote')} value={policy.remoteAccess.unknown ? t('settings.trust.unknown') : onOff(policy.remoteAccess.tailscale)} />
+            {!!policy.remoteServers?.count && (
+              <>
+                <Sep />
+                <StackRow label={t('settings.servers.title')} value={policy.remoteServers.hosts.join(', ')} />
+              </>
+            )}
             <Sep />
             <StackRow label={t('settings.llm.title')} value={<span style={{ fontFamily: 'var(--font-sans)' }}>{policy.providers.join(', ')}</span>} />
           </Group>

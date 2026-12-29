@@ -5,6 +5,7 @@ import { parsePresenceSession, parsePresenceSnapshot } from './attention'
 import { createClientErrorReporter } from './errors'
 import { reconnectAfterRefresh } from './sessionRefresh'
 import { openSse, type SseHandle } from './sseTransport'
+import { getActiveRemoteId, resolveApiUrl } from './remoteTarget'
 import type { ProjectCommandStreamEvent } from '@shared/project'
 import type { AetherEvent, CaughtUpInfo, ConnState, PresenceSession, PresenceSnapshot, QueueState } from './types'
 
@@ -31,6 +32,7 @@ export function openStream(
   onQueue: (queue: QueueState) => void, // 대기 메시지가 바뀔 때마다 오는 전체 목록(처음 것은 caught_up에 실린다)
   onDiagnosis?: (d: ConnDiagnosis | null) => void, // 주면 끊길 때마다 원인을 관측해 알린다(첫 칸 통로만)
 ): StreamHandle {
+  const remote = getActiveRemoteId() // 재연결도 처음 연 서버로 간다
   let handle: SseHandle | null = null
   let closed = false
   let backoff = 600
@@ -47,7 +49,7 @@ export function openStream(
     onConn(everConnected ? 'reconnecting' : 'connecting')
     bump()
     handle = openSse({
-      url: `/api/sessions/${sessionId}/stream?since=${getSince()}`,
+      url: resolveApiUrl(`/api/sessions/${sessionId}/stream?since=${getSince()}`, remote),
       sessionId,
       onOpen: () => {
         backoff = 600
@@ -187,6 +189,7 @@ function openKeptStream(
   onMessage: (data: string) => void,
   onNamed: (name: string, data: unknown) => void,
 ): StreamHandle {
+  const target = resolveApiUrl(url) // 재연결도 처음 연 서버로 간다
   let handle: SseHandle | null = null
   let closed = false
   let backoff = 600
@@ -198,7 +201,7 @@ function openKeptStream(
     if (closed) return
     bump()
     handle = openSse({
-      url,
+      url: target,
       onOpen: () => {
         backoff = 600
         bump()

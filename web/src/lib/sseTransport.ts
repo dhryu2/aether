@@ -3,6 +3,7 @@ import { authHeaders } from './clientAuth'
 import { classifyTransportError } from './api'
 import { isExpectedClientError } from './errorReporting'
 import { createClientErrorReporter } from './errors'
+import { resolveApiUrl } from './remoteTarget'
 
 // 재연결 때도 같은 통로의 실패 억제를 유지하며, 사건을 정상 처리하면 해제한다.
 const streamFailures = new Map<string, ReturnType<typeof createClientErrorReporter>>()
@@ -177,6 +178,7 @@ export function openSse(opts: OpenSseOpts): SseHandle {
     throw new Error('SSE URL에 token 질의를 붙이면 안 된다')
   }
   // 설정 일회용 값이 있거나 호출부가 머리글을 요구하면 EventSource가 못 붙이므로 fetch 스트림을 쓴다.
-  if (Object.keys(authHeaders()).length || (opts.headers && Object.keys(opts.headers).length)) return openFetchStream(opts)
-  return openEventSource(opts)
+  const routed = { ...opts, url: resolveApiUrl(opts.url) } // 안 바꾼 주소로 부른 곳의 안전망. 이미 바꾼 주소는 그대로다.
+  if (Object.keys(authHeaders()).length || (opts.headers && Object.keys(opts.headers).length)) return openFetchStream(routed)
+  return openEventSource(routed)
 }

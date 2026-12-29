@@ -14,11 +14,17 @@ import { C, FONT } from '../../design/tokens'
 import { Button, Collapse, Skeleton } from '../ui'
 import { DiffCommentBar } from '../CommentableDiff'
 import { FileDiff } from '../brain/ProjectDiff'
+import { subscribeActiveRemote } from '../../lib/remoteTarget'
 
 const CACHE_MAX = 200
 const cache = new Map<string, TurnReceiptResponse>()
 // 대화를 열면 카드 여러 장이 한꺼번에 뜬다. 서버가 git을 여러 번 돌리지 않게 한 장씩 차례로 묻는다.
 let queue: Promise<unknown> = Promise.resolve()
+// 옛 서버의 응답은 끝나지 않으므로 서버를 바꾸면 줄을 새로 세운다.
+subscribeActiveRemote(() => {
+  queue = Promise.resolve()
+  cache.clear()
+})
 
 /** 차례가 왔을 때 카드가 이미 사라졌으면(wanted가 false) 묻지 않고 null을 준다. */
 function loadReceipt(key: string, sessionId: string, turnSeq: number, wanted: () => boolean): Promise<TurnReceiptResponse | null> {

@@ -129,7 +129,7 @@ export function AuthGate({ children }: Props) {
   // 부팅이 0.7초 안에 끝나면 참딩은 안 띄운다. 자리는 미리 비워 둔다.
   const bootReady = useDelayedFlag(phase === 'booting', 700)
   const bootH = 88
-  const passkeyOk = usePasskeyAvailable(phase === 'login')
+  const passkeyOk = usePasskeyAvailable(phase === 'login', true)
 
   useEffect(() => {
     if (!lockUntil) return

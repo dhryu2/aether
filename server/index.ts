@@ -2,14 +2,15 @@
  * Aether 백엔드 부팅. 상시 단일 Node 프로세스(Next.js 아님 — live 세션 보유 필요).
  *
  * 미들웨어 순서(load-bearing, 바꾸지 말 것):
- *   helmet → compression(SSE filter) → cookie-parser → /api/sessions 인증 게이트 → express.json(limit)
+ *   helmet → compression(SSE filter) → cookie-parser → /api/sessions 인증 게이트 → /api/remotes 인증 게이트·중계(본문 원본) → express.json(limit)
  *   → /api/health (공개) → /api/auth (공개)
- *   → 보호 라우터 → streamRouter(SSE 먼저) → sessionsRouter → /api/search(보호) → /api/fs(보호)
+ *   → 보호 라우터(/api/remotes 관리 포함) → streamRouter(SSE 먼저) → sessionsRouter → /api/search(보호) → /api/fs(보호)
  *   → /api 404 가드 → static + SPA fallback → 에러 핸들러(맨 끝)
  *
  * 인증은 기본 off(config.authMode). 게이트는 /api/sessions 앞에만(health·auth는 공개 = 로그인 경로 보장).
  */
 import fs from "node:fs";
+import { randomUUID } from "node:crypto";
 import express from "express";
 import pkg from "./package.json" with { type: "json" };
 import { startErrorCollection, reportError, getErrorJournal } from "./observability/report";
@@ -67,6 +68,10 @@ import { configureDatabase } from "./db/sqlite";
 import { installServerLog, serverLogDir } from "./observability/serverLog";
 import { probeDatabase } from "./db/status";
 import { closeStaleRemoteAccess } from "./remote/tailscaleServe";
+import { remoteStore } from "./remotes/store";
+import { createRemoteClient } from "./remotes/client";
+import { createRemoteMonitor } from "./remotes/monitor";
+import { createRemotesRouters } from "./routes/remotes";
 
 // 오류 수집기도 같은 파일에 쓰므로 수집 시작 전에 경로를 정한다.
 configureDatabase({ path: config.dbPath });
@@ -89,6 +94,12 @@ process.on("uncaughtException", (err) => {
   void shutdown(1);
 });
 
+// 다른 Aether 서버 연동. instanceId는 자기 자신을 원격으로 등록하는 것을 알아보는 값이다.
+const instanceId = randomUUID();
+const remoteClient = createRemoteClient(remoteStore);
+const remoteMonitor = createRemoteMonitor(remoteStore, remoteClient);
+const remotes = createRemotesRouters({ store: remoteStore, client: remoteClient, monitor: remoteMonitor, selfInstanceId: instanceId });
+
 // graceful shutdown — 모든 세션 중단 + 보류 권한 정리(launchd KeepAlive 재시작 시 좀비 promise 방지).
 let shuttingDown = false;
 async function shutdown(code = 0) {
@@ -96,6 +107,7 @@ async function shutdown(code = 0) {
   shuttingDown = true;
   // 정리 중 무엇이 실패해도 프로세스는 끝나야 한다. shuttingDown 때문에 다시 부를 수 없어, 여기서 못 끝내면 서버가 영구히 남는다.
   try {
+    remoteMonitor.stop();
     projectCommandRunner.disposeAll(); // 「실행」 탭 명령 프로세스가 고아로 남지 않게
     const terminalsDone = Promise.allSettled([sessionManager.stopAllTerminals(), serverTerminal.shutdown()]); // 세션 interrupt와 같은 대기 안에서 함께 끝낸다
     sessionManager.noteRestartCut();
@@ -155,6 +167,8 @@ app.patch("/api/sessions/:id/queue/:qid", express.json({ limit: config.imageBody
 app.post("/api/sessions/:id/terminal/input", express.json({ limit: "512kb", inflate: false }));
 app.use("/api/server-terminal", createAuthMiddleware(selectStrategy()));
 app.post("/api/server-terminal/input", express.json({ limit: "512kb", inflate: false }));
+// 원격 중계는 본문을 바이트 그대로 넘기므로 전역 json 앞에 둔다. 게이트는 여기 한 번이면 관리 라우트에도 걸린다.
+app.use("/api/remotes", createAuthMiddleware(selectStrategy()), remotes.proxyRouter);
 app.use(express.json({ limit: config.bodyLimit, inflate: false }));
 
 // ── 인증 (기본 off). password 모드는 시크릿 fail-fast + serve loopback 신뢰 ──
@@ -176,7 +190,7 @@ if (config.authMode === "password") {
 // database 칸은 Express 생존(HTTP 200)과 DB 생존을 분리한다.
 app.get("/api/health", (_req, res) => {
   const database = probeDatabase();
-  res.json({ ok: true, version: pkg.aetherReleaseVersion, serverVersion: pkg.version, database, auth: config.authMode });
+  res.json({ ok: true, version: pkg.aetherReleaseVersion, serverVersion: pkg.version, database, auth: config.authMode, instanceId });
 });
 app.use("/api/auth", authRouter); // login/logout — 게이트 앞이라 로그인 경로 보장
 
@@ -263,6 +277,9 @@ app.use("/api/locale", localeRouter);
 app.use("/api/notify-channels", createAuthMiddleware(selectStrategy()));
 app.use("/api/notify-channels", notifyChannelsRouter);
 
+// 다른 Aether 서버 관리(인증 게이트는 위에서 걸었다).
+app.use("/api/remotes", remotes.crudRouter);
+
 // API 404는 항상 JSON(SPA fallback이 HTML로 가로채는 것 방지)
 app.use("/api/{*splat}", (_req, res) => {
   res.status(404).json({ error: st("routes.common.apiNotFound") });
@@ -305,6 +322,7 @@ setRestartHandler(() => void shutdown(1));
 const onListen = () => {
   updateInstaller.markHealthy();
   announceListening(config.port);
+  remoteMonitor.start();
   if (isParentSupervised) writeShortcut(appPaths().configDir, config.port);
   console.log(`[aether] 백엔드 기동 → http://${config.host}:${config.port} (HTTPS 종단=tailscale serve)`);
   if (restored) console.log(`[aether] 세션 ${restored}개 복원 — message 시 resume`);

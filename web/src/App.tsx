@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type CS
 import { HomeHead } from './components/shell/HomeHead'
 import { useEdgeBack, BACK_PARALLAX_PCT } from './components/shell/useEdgeBack'
 import { MOBILE_TOP_TABS, useHomeTabSwipe } from './components/shell/useHomeTabSwipe'
-import { actions, useStore, showLoadMask } from './lib/store'
+import { actions, useStore, useStoreSelector, showLoadMask } from './lib/store'
 import { paneLayout, visibleCapacity, visibleSessionIds } from './lib/splitPane'
 import { useBodyScrollLock, useExitAnim } from './lib/hooks'
 import { useT } from './lib/i18n'
@@ -46,6 +46,30 @@ function PaneNoteAnnouncer() {
   )
 }
 
+/** 서버를 바꾼 것을 낭독기에 알리고 초점을 전환 버튼(없으면 본문)에 돌려준다. 화면을 새로 마운트해도 남도록 그 밖에 둔다. */
+function ServerAnnouncer() {
+  const t = useT()
+  const id = useStoreSelector((s) => s.activeRemoteId)
+  const name = useStoreSelector((s) => s.remotes.find((r) => r.id === s.activeRemoteId)?.name ?? s.selfName) || t('nav.servers.self')
+  const [prev, setPrev] = useState(id)
+  const [note, setNote] = useState('')
+  if (prev !== id) {
+    setPrev(id)
+    setNote(t('nav.servers.switched', { name }))
+  }
+  useEffect(() => {
+    if (!note) return
+    const frame = requestAnimationFrame(() => {
+      const button = [...document.querySelectorAll<HTMLElement>('[data-server-switch]')].find((el) => !el.closest('[inert]') && el.offsetParent)
+      const target = button ?? document.querySelector<HTMLElement>('main')
+      if (target?.tagName === 'MAIN') target.tabIndex = -1
+      target?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [note])
+  return <div className="sr-only" role="status" aria-live="polite">{note}</div>
+}
+
 /** 대화방 층의 마운트와 열림. 들어올 때는 화면 밖에 그린 뒤 두 프레임 지나 밀어 넣고, 나갈 때는 이동이 끝난 뒤 내린다. */
 function useChatLayer(inChat: boolean) {
   const [mounted, setMounted] = useState(inChat)
@@ -68,7 +92,8 @@ export default function App() {
   const sheetCount = useSyncExternalStore(modalStack.subscribe, modalStack.phoneSheetCount)
   const paneObs = useRef<ResizeObserver | null>(null)
   useGlobalShortcuts(s)
-  const title = tabTitle(s.rooms, s.presenceLive)
+  const remoteName = s.remotes.find((r) => r.id === s.activeRemoteId)?.name
+  const title = (remoteName ? `[${remoteName}] ` : '') + tabTitle(s.rooms, s.presenceLive)
   useEffect(() => { if (document.title !== title) document.title = title }, [title])
   useEffect(() => {
     if (!s.booting) void actions.refreshFileConflicts()
@@ -157,7 +182,8 @@ export default function App() {
 
   return (
     <AuthGate>
-      <div className="app-root">
+      {/* 서버를 바꾸면 목록·폼·터미널 같은 컴포넌트 안의 상태를 통째로 버린다. */}
+      <div className="app-root" key={s.activeRemoteId ?? 'self'}>
         <div
           className="sheet-back relative z-10 flex h-full flex-col"
           inert={narrow && s.drawerOpen ? true : undefined}
@@ -226,6 +252,7 @@ export default function App() {
         <PaneNoteAnnouncer />
         <Overlays />
       </div>
+      <ServerAnnouncer />
     </AuthGate>
   )
 }

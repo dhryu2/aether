@@ -1,13 +1,16 @@
 // 연결이 끊겼을 때 원인을 추측하지 않고, 브라우저가 실제로 관측한 것만 구분한다.
 import { authHeaders } from './clientAuth'
 import { refreshSessionOnce, type RefreshResult } from './sessionRefresh'
+import { getActiveRemoteId, resolveApiUrl } from './remoteTarget'
 
-export type ConnDiagnosisKind = 'offline' | 'auth_expired' | 'server_error' | 'server_unreachable'
-export type ConnObservation = { online: boolean; httpStatus?: number; lastErrorKind?: 'network' | 'timeout' }
+// remote_*는 원격 서버를 볼 때 주 서버는 살아 있고 그 너머가 막힌 경우다.
+export type ConnDiagnosisKind = 'offline' | 'auth_expired' | 'server_error' | 'server_unreachable' | 'remote_auth_required' | 'remote_unreachable'
+export type ConnObservation = { online: boolean; httpStatus?: number; lastErrorKind?: 'network' | 'timeout'; remoteCode?: string }
 export type ConnDiagnosis = { kind: ConnDiagnosisKind; httpStatus?: number; online: boolean }
 
-export function diagnoseConnection({ online, httpStatus, lastErrorKind }: ConnObservation): ConnDiagnosisKind | null {
+export function diagnoseConnection({ online, httpStatus, lastErrorKind, remoteCode }: ConnObservation): ConnDiagnosisKind | null {
   if (!online) return 'offline'
+  if (remoteCode === 'remote_auth_required' || remoteCode === 'remote_unreachable') return remoteCode
   if (httpStatus === 401 || httpStatus === 403) return 'auth_expired'
   if (httpStatus !== undefined && httpStatus >= 500) return 'server_error'
   return lastErrorKind ? 'server_unreachable' : null
@@ -35,17 +38,25 @@ export async function probeConnection(deps: ProbeDeps = defaultDeps): Promise<Co
   if (!deps.online()) return observed({ online: false })
   const ctrl = new AbortController()
   const to = setTimeout(() => ctrl.abort(), deps.timeoutMs)
+  const remote = getActiveRemoteId()
   try {
-    const res = await fetch('/api/system/info', { credentials: 'same-origin', cache: 'no-store', headers: authHeaders(), signal: ctrl.signal })
-    void res.body?.cancel().catch(() => {})
+    const res = await fetch(resolveApiUrl('/api/system/info', remote), { credentials: 'same-origin', cache: 'no-store', headers: authHeaders(), signal: ctrl.signal })
+    let remoteCode: string | undefined
+    if (remote && res.status === 502) remoteCode = ((await res.json().catch(() => null)) as { code?: string } | null)?.code
+    else void res.body?.cancel().catch(() => {})
     if (res.status === 401) {
       // 액세스 쿠키는 주기적으로 만료된다. 갱신까지 거절돼야 로그인 만료다.
       const r = await deps.refresh()
       if (r === 'ok') return null
       if (r === 'error') return observed({ online: deps.online(), lastErrorKind: 'network' })
     }
-    return observed({ online: deps.online(), httpStatus: res.status })
+    return observed({ online: deps.online(), httpStatus: res.status, ...(remoteCode ? { remoteCode } : {}) })
   } catch {
+    // 원격이 답하지 않아도 여기로 온다. 주 서버가 바로 답하면 막힌 곳은 원격이다.
+    if (remote && ctrl.signal.aborted) {
+      const hub = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(deps.timeoutMs) }).catch(() => null)
+      if (hub?.ok) return observed({ online: deps.online(), remoteCode: 'remote_unreachable' })
+    }
     return observed({ online: deps.online(), lastErrorKind: ctrl.signal.aborted ? 'timeout' : 'network' })
   } finally {
     clearTimeout(to)

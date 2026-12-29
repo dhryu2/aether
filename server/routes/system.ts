@@ -37,6 +37,7 @@ import { requireReauth } from "../auth/reauth";
 import { deliverSecurityPush, pushActive } from "../push";
 import { readChannels } from "../notify/channels";
 import { listProviders } from "../providers/registry";
+import { remoteStore } from "../remotes/store";
 import { writeExport } from "../sessions/exportArchive";
 import { st } from "../i18n";
 import { termsUrl } from "../../shared/terms";
@@ -78,6 +79,7 @@ systemRouter.get("/network-policy", async (_req: Request, res: Response) => {
   const base = enabled ? normalizeUpdateUrl(config.updateUrl) : undefined;
   const { webhook, ntfy } = readChannels();
   const remote = await remoteAccessStatus();
+  const remoteHosts = remoteStore.list().map((r) => new URL(r.url).host);
   const body: NetworkPolicyResponse = {
     telemetry: false,
     updateCheck: { enabled, ...(base ? { host: new URL(base).host } : {}) },
@@ -89,6 +91,7 @@ systemRouter.get("/network-policy", async (_req: Request, res: Response) => {
     },
     remoteAccess: { tailscale: remote.state === "on", ...(remote.state === "unsupported" || (remote.state === "offline" && remote.error) ? { unknown: true as const } : {}) },
     providers: listProviders().map((p) => p.services.displayName),
+    remoteServers: { count: remoteHosts.length, hosts: remoteHosts },
   };
   res.json(body);
 });

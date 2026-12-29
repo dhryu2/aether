@@ -721,7 +721,33 @@ export type NetworkPolicyResponse = {
   remoteAccess: { tailscale: boolean; unknown?: true };
   /** 등록된 AI 서비스의 표시 이름. */
   providers: string[];
+  /** 이 서버가 중계하는 다른 Aether 서버. 토큰·비밀번호는 싣지 않는다. */
+  remoteServers?: { count: number; hosts: string[] };
 };
+
+/** 등록한 원격 Aether 서버의 상태. auth_required는 저장한 로그인이 더는 통하지 않아 다시 로그인해야 하는 상태다. */
+export type RemoteServerStatus = "online" | "offline" | "auth_required" | "unknown";
+/** 원격 서버 한 줄. 토큰은 절대 싣지 않고 저장돼 있는지만 알린다. */
+export type RemoteServerView = {
+  id: string;
+  name: string;
+  url: string;
+  authMode?: "off" | "tailscale" | "password";
+  version?: string;
+  status: RemoteServerStatus;
+  /** 사람의 확인을 기다리는 세션 수. */
+  waitingCount: number;
+  runningCount: number;
+  lastCheckedAt?: number;
+  error?: string;
+  hasToken: boolean;
+};
+/** GET /api/remotes. selfName은 지금 화면을 준 주 서버의 이름. */
+export type RemoteServersResponse = { selfName: string; servers: RemoteServerView[] };
+/** POST /api/remotes. password는 원격 로그인에 한 번만 쓰고 저장하지 않는다. */
+export type CreateRemoteServerRequest = { name?: string; url: string; password?: string };
+/** PATCH /api/remotes/:id. */
+export type UpdateRemoteServerRequest = { name?: string; url?: string; password?: string };
 
 /** 새 버전 확인 결과(GET /api/system/update). enabled=false면 나머지는 비어 있다. */
 export type UpdateStatusResponse = {

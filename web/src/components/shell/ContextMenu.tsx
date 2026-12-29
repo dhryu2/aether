@@ -66,7 +66,7 @@ function MenuLayer({ menu }: { menu: Menu }) {
   useLayoutEffect(() => {
     const node = ref.current
     if (!node) return
-    const first = node.querySelector<HTMLElement>('[role="menuitem"]')
+    const first = node.querySelector<HTMLElement>('[role^="menuitem"]')
     ;(menu.byKeyboard && first ? first : node).focus({ preventScroll: true })
   }, [menu])
   useEffect(() => () => {
@@ -98,7 +98,7 @@ function MenuLayer({ menu }: { menu: Menu }) {
   }, [])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+    const items = Array.from(ref.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])
     const at = items.indexOf(document.activeElement as HTMLElement)
     const move = (to: number) => {
       event.preventDefault()

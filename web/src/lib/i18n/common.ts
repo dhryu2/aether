@@ -6,6 +6,7 @@ export const common: Dict = {
   'common.cancel': { ko: '취소', en: 'Cancel' },
   'common.confirm': { ko: '확인', en: 'OK' },
   'reauth.title': { ko: '비밀번호를 다시 확인해요', en: 'Confirm your password' },
+  'reauth.remote': { ko: '「{name}」 서버의 비밀번호를 넣어 주세요.', en: 'Enter the password for “{name}”.' },
   'reauth.body': { ko: '중요한 작업이라 비밀번호를 한 번 더 확인해요. 확인 후 5분 동안은 다시 묻지 않아요.', en: 'This is an important action, so we ask for your password once more. We will not ask again for 5 minutes.' },
   'reauth.label': { ko: '비밀번호', en: 'Password' },
   'reauth.wrong': { ko: '비밀번호가 맞지 않아요. 다시 입력해 주세요.', en: 'The password is not right. Please try again.' },

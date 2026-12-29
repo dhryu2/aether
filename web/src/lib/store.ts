@@ -8,6 +8,8 @@ import { refreshOrExpire } from './sessionRefresh'
 import { authHeaders } from './clientAuth'
 import { pickClientMessageId } from './clientMessageId'
 import { applyContractReload } from './contractReload'
+import { getActiveRemoteId, resolveApiUrl, setActiveRemoteId } from './remoteTarget'
+import { resolveReauth } from './reauth'
 import type { ConnDiagnosis } from './connectionDiagnosis'
 import { openPresenceStream, openStream, type CaughtUpInfo, type StreamHandle } from './sse'
 import { mergePresenceSnapshot, mergePresenceUpdate, mergeRoomPresenceSnapshot, mergeRoomPresenceUpdate } from './attention'
@@ -63,7 +65,7 @@ import type { AetherEvent, ConnState, DocRef, HandoffRequestBody, ImageRef, Queu
 import { hitTerm, toBrainTab, type CompactedSession, type SearchHit, type BrainTab } from './brain'
 import { openBlockReason } from './searchPalette'
 import type { Locale } from './i18n/types'
-import type { HiddenRangeSummary } from '@shared/http'
+import type { HiddenRangeSummary, RemoteServerView } from '@shared/http'
 import { parseTranscriptView, nextTranscriptView, type TranscriptView } from './transcriptView'
 import { deriveWorkTitle } from '../../../shared/workTitle'
 import { mergeOlderPageEvents, nextOlderBoundary } from '../components/stream/olderHistorySearch'
@@ -414,9 +416,20 @@ export type State = {
   permissionModes: PermissionMode[] | null
   // 서버가 알려준 provider 목록(id·표시 이름). 부팅 시 1회 취득. null = 아직 못 받음.
   providers: ProviderList | null
+  // ── 다른 Aether 서버 ── 목록과 로그인은 주 서버가 들고, 화면은 고른 서버를 중계로 본다.
+  /** 화면을 준 주 서버의 이름. */
+  selfName: string
+  remotes: RemoteServerView[]
+  /** 지금 보는 원격 서버. null이면 주 서버. */
+  activeRemoteId: string | null
+  /** 서버를 바꿔 새 서버의 목록을 받는 중. */
+  switchingServer: boolean
+  /** 설정의 「다른 Aether 서버」를 바로 열어 달라는 신호. loginId면 그 서버의 로그인 폼까지 연다. */
+  serversFocus: { loginId?: string } | null
 }
 
-let state: State = {
+/** 처음 상태. 서버를 바꿀 때도 여기서 다시 시작하고, 기기의 것만 골라 남긴다(resetForServer). */
+const freshState = (): State => ({
   locale: loadLocale(),
   transcriptView: loadTranscriptView(),
   limitWarning: loadLimitWarning(),
@@ -504,7 +517,14 @@ let state: State = {
   permissionModes: null,
   facetsRev: 0,
   providers: null,
-}
+  selfName: '',
+  remotes: [],
+  activeRemoteId: getActiveRemoteId(),
+  switchingServer: false,
+  serversFocus: null,
+})
+
+let state: State = freshState()
 
 const listeners = new Set<() => void>()
 const seen: Record<string, Set<number>> = {} // 비반응형 dedup(real seq)
@@ -611,10 +631,15 @@ function set(patch: Partial<State>) {
   }
   emit()
 }
+// 칸 저장본은 서버마다 따로 둔다.
+const panesKey = () => {
+  const remote = getActiveRemoteId()
+  return remote ? `${PANES_KEY}:${remote}` : PANES_KEY
+}
 function savePanes() {
   try {
     const ids = paneIds(state.activeId, state.sideIds)
-    localStorage.setItem(PANES_KEY, serializePanes({
+    localStorage.setItem(panesKey(), serializePanes({
       ids,
       focusedId: state.focusedId && ids.includes(state.focusedId) ? state.focusedId : (ids[0] ?? null),
     }))
@@ -626,7 +651,7 @@ function savePanes() {
 }
 function loadPanes() {
   try {
-    const panes = parsePanes(localStorage.getItem(PANES_KEY))
+    const panes = parsePanes(localStorage.getItem(panesKey()))
     paneReadFailure.reset()
     return panes
   } catch (error) {
@@ -1413,8 +1438,9 @@ function moveOldQueueToDrafts() {
 }
 
 // 전송 중이거나 대기 메시지를 서버에 저장하는 중이면 자동 새로고침으로 날리지 않는다(첨부는 reloadGuard가 따로 안다).
+// 원격 서버와 버전이 다른 것은 새로고침해도 고쳐지지 않으므로 안내만 한다.
 function reloadBusy(): boolean {
-  return Object.values(state.pendingSend).some(Boolean) || queueAdds.size > 0
+  return !!getActiveRemoteId() || Object.values(state.pendingSend).some(Boolean) || queueAdds.size > 0
 }
 
 // 초기 replay 완료(caught_up) 처리 — 받은 백로그를 동기 드레인한 뒤 로딩 해제.
@@ -1794,13 +1820,13 @@ async function executeBrainSearch(request: BrainSearchRequest, token: number) {
     // Agent Brain(사람)의 검색은 채팅만 — 도구 호출·결과(actions)는 제외. AI 툴은 별도 경로라 풀검색 유지.
     const fromTsN = request.fromTs ? Number(request.fromTs) : undefined
     const toTsN = request.toTs ? Number(request.toTs) : undefined
-    const url = searchRequestUrl({
+    const url = resolveApiUrl(searchRequestUrl({
       q: request.query.trim(),
       sort: request.sort,
       chatOnly: true,
       fromTs: typeof fromTsN === 'number' && Number.isFinite(fromTsN) ? fromTsN : undefined,
       toTs: typeof toTsN === 'number' && Number.isFinite(toTsN) ? toTsN : undefined,
-    })
+    }))
     const send = () => fetch(url, { credentials: 'same-origin', headers: { ...authHeaders() } })
     let res = await send()
     if (res.status === 401 && (await refreshOrExpire()) === 'ok') res = await send() // 액세스 만료면 갱신 뒤 한 번만 다시
@@ -1842,13 +1868,181 @@ function applyLocale(locale: Locale) {
   set({ locale })
 }
 
+// ── 다른 Aether 서버 ──
+/** 서버를 바꿀 때마다 오른다. 늦게 끝난 옛 연결이 화면을 건드리지 않게 한다. */
+let connectGen = 0
+let remotesTask: Promise<boolean> | null = null
+let listLoaded = false // 지금 보는 서버의 세션 목록을 한 번이라도 받았는가
+const REMOTES_POLL_MS = 30_000
+
+/** 옛 서버의 통로, 타이머, 캐시를 버리고 화면 상태를 새로 시작한다. */
+function resetForServer(id: string | null) {
+  connectGen++
+  listLoaded = false
+  resolveReauth(false) // 재확인 창은 취소로 닫는다
+  stream?.close()
+  stream = null
+  for (const key of [...sideStreams.keys()]) closeSideStream(key)
+  controlStream?.close()
+  controlStream = null
+  presence?.close()
+  presence = null
+  for (const key of Object.keys(loadingTimers)) { clearTimeout(loadingTimers[key]); delete loadingTimers[key] }
+  if (reconnectMaskTimer) clearTimeout(reconnectMaskTimer)
+  reconnectMaskTimer = null
+  if (conflictTimer) clearTimeout(conflictTimer)
+  conflictTimer = null
+  clearTimeout(armTimer)
+  for (const request of stopRequests.values()) clearTimeout(request.timer)
+  brainSearch.cancel()
+  wakingId = null
+  wakingTask = null
+  for (const record of [seen, pendingEvents]) for (const key of Object.keys(record)) delete record[key]
+  for (const cache of [everCaughtUp, modelFetchTokens, stopRequests, modelCache, policyCache, permissionModesCache, wakeForListTried,
+    flushAfterStop, userCursor, serverQueues, queueAdds, sendNowRuns, myHandoffs]) cache.clear()
+  convoTouchOrder.length = 0
+
+  const prev = state
+  setActiveRemoteId(id)
+  // set()을 거치지 않는다. 비운 칸이 저장본을 덮으면 안 된다.
+  state = {
+    ...freshState(),
+    locale: prev.locale, transcriptView: prev.transcriptView, limitWarning: prev.limitWarning, sidebarCollapsed: prev.sidebarCollapsed,
+    isNarrow: prev.isNarrow, isWide: prev.isWide, coarsePointer: prev.coarsePointer, paneW: prev.paneW, paneH: prev.paneH,
+    vapidPublic: prev.vapidPublic, pushEnabled: prev.pushEnabled, errorSeq: prev.errorSeq, noticeSeq: prev.noticeSeq,
+    mobileTopTab: prev.mobileTopTab, dismissedFileConflicts: prev.dismissedFileConflicts,
+    selfName: prev.selfName, remotes: prev.remotes,
+    switchingServer: true,
+  }
+  emit()
+}
+
+/** 지금 보는 서버의 목록을 받고 주의 통로를 열고 저장한 칸을 되살린다. */
+async function connectServer(deepLink: DeepLinkTarget | null = null) {
+  const gen = connectGen
+  await actions.loadProviders()
+  if (gen !== connectGen) return
+  await actions.refreshSessions()
+  if (gen !== connectGen) return
+  if (!presence && typeof window !== 'undefined') {
+    presence = openPresenceStream(
+      (snap) => {
+        if (applyContractReload(snap.contractVersion, AGENT_EVENT_CONTRACT_VERSION, reloadBusy())) set({ contractMismatch: true })
+        const before = state.rooms
+        set({
+          presenceLive: true,
+          rooms: mergeRoomPresenceSnapshot(state.rooms, snap.channels),
+          sessions: mergePresenceSnapshot(state.sessions, snap.sessions),
+        })
+        reactToHandoff(before, state.rooms)
+      },
+      (row) => {
+        // 실시간 갱신의 id는 실행 id다. 사이드바는 방 목록을, 입력창 위 백그라운드 띠는 세션 목록을 본다.
+        const before = state.rooms
+        const wasRunning = state.sessions.find((x) => x.id === row.id)?.attention === 'running'
+        set({ rooms: mergeRoomPresenceUpdate(state.rooms, row), sessions: mergePresenceUpdate(state.sessions, row) })
+        reactToHandoff(before, state.rooms)
+        if (wasRunning && row.attention !== 'running') refreshConflictsSoon()
+      },
+    )
+  }
+  moveOldQueueToDrafts()
+  restorePanes(deepLink)
+  set({ booting: false, switchingServer: false }) // 세션 선택 완료 → 부팅 마스크 해제(활성세션 있으면 Stream의 ChatSkeleton이 이어받고, 없으면 NoActive 표시)
+  if (getActiveRemoteId()) void actions.refreshRemotes() // 목록을 못 받았으면 안내가 상태를 알아야 한다
+}
+
+/** 저장된 칸을 복원한다. 목록에 없는 방은 버린다. 저장된 칸이 없으면 첫 1대1, 그것도 없으면 빈 화면. */
+function restorePanes(deepLink: DeepLinkTarget | null) {
+  const alive = alivePaneIds()
+  const stored = loadPanes()
+  let ids = stored.ids.filter((id) => alive.has(id))
+  let focused: string | null = stored.focusedId && ids.includes(stored.focusedId) ? stored.focusedId : (ids[0] ?? null)
+  const deepRoom = deepLink
+    ? (state.rooms.find((r) => r.id === deepLink.sessionId) ?? state.rooms.find((r) => r.sourceSessionId === deepLink.sessionId))
+    : undefined
+  if (deepRoom && deepRoom.status !== 'corrupted') {
+    const decided = decideSelectSession(
+      deepRoom.id,
+      ids[0] ?? null,
+      ids.slice(1),
+      focused,
+      paneCapNow(),
+      false,
+      ids,
+    )
+    ids = paneIds(decided.activeId, decided.sideIds)
+    focused = decided.focusedId
+  }
+  if (!ids.length) {
+    const first = state.rooms.find((r) => r.status !== 'corrupted')
+    if (first) {
+      ids = [first.id]
+      focused = first.id
+    }
+  }
+  if (ids[0]) {
+    commitPanes({ activeId: ids[0], sideIds: ids.slice(1), focusedId: focused })
+    if (deepRoom && state.isNarrow) set({ mobileInChat: true })
+    if (deepRoom && deepLink?.seq != null) {
+      const targetExec = roomExecutionId(deepRoom) ?? deepRoom.id
+      set({ jumpToSeq: { id: targetExec, seq: deepLink.seq, nonce: Date.now() } })
+    }
+  }
+}
+
+/** 꺼졌거나 로그인이 끝난 원격에 붙어 목록을 못 받았으면, 연결됨으로 바뀐 뒤 다시 받는다. */
+function recoverServer() {
+  const active = getActiveRemoteId()
+  if (!active || listLoaded || state.booting || state.switchingServer) return
+  if (state.remotes.find((r) => r.id === active)?.status !== 'online') return
+  set({ switchingServer: true })
+  void connectServer()
+}
+
+/** 주 서버가 준 원격 목록을 반영한다. 보던 서버가 지워졌으면(다른 기기에서) 주 서버로 돌아간다. */
+function applyRemotes(selfName: string, remotes: RemoteServerView[]) {
+  set({ selfName, remotes })
+  const active = getActiveRemoteId()
+  if (active && !remotes.some((r) => r.id === active)) {
+    void actions.switchServer(null)
+    actions.showNotice({ title: t('nav.servers.removed') })
+  }
+}
+
 // ── 액션 ──
 export const actions = {
+  refreshRemotes(): Promise<boolean> {
+    remotesTask ??= api.getRemotes()
+      .then((r) => { applyRemotes(r.selfName, r.servers); return true }, () => false)
+      .finally(() => { remotesTask = null })
+    return remotesTask
+  },
+  /** 설정에서 추가·수정·점검한 결과를 바로 반영한다. */
+  upsertRemote(view: RemoteServerView) {
+    const known = state.remotes.some((r) => r.id === view.id)
+    set({ remotes: known ? state.remotes.map((r) => (r.id === view.id ? view : r)) : [...state.remotes, view] })
+    recoverServer()
+  },
+  forgetRemote(id: string) {
+    applyRemotes(state.selfName, state.remotes.filter((r) => r.id !== id))
+  },
+  /** 페이지를 벗어나지 않고 보는 서버를 바꾼다. 원격이 꺼져 있어도 바뀌고, 화면이 연결 안내를 보인다. */
+  switchServer(id: string | null): Promise<void> {
+    if (id === getActiveRemoteId()) return Promise.resolve()
+    resetForServer(id)
+    return connectServer()
+  },
+  openServerSettings: (loginId?: string) => set({ settingsOpen: true, serversFocus: { loginId } }),
+  clearServersFocus: () => set({ serversFocus: null }),
+
   // 언어 전환 — store+localStorage+<html lang> 갱신, 서버에도 통지(LLM 프롬프트·푸시 알림 언어 정렬). 서버 통지는 best-effort.
   setLocale(locale: Locale) {
     if (locale === state.locale) return
     applyLocale(locale)
     void api.setLocale(locale).catch(() => { /* 서버 통지 실패는 UI 언어에 무해 */ })
+    // 원격을 보는 중이면 위 요청은 원격으로 갔다. 정본인 주 서버에도 보낸다.
+    if (getActiveRemoteId()) void api.setLocale(locale, true).catch(() => { /* 위와 같다 */ })
   },
   setLimitWarning(on: boolean) {
     try {
@@ -1888,6 +2082,7 @@ export const actions = {
 
   // 새 버전이 있으면 로그인 뒤 버전별로 한 번만 알린다(본 버전은 이 브라우저에 적어 둔다). 숨은 탭이면 보일 때까지 미룬다.
   async checkUpdateNotice() {
+    if (getActiveRemoteId()) return // 주 서버 앱의 새 버전 알림이다
     const r = await runUpdateNotice({
       fetchStatus: () => api.systemUpdate(),
       getSeen: () => localStorage.getItem(UPDATE_SEEN_KEY),
@@ -1912,8 +2107,37 @@ export const actions = {
     }
   },
 
+  /** 기기에 한 번 하는 일을 하고 지금 보는 서버에 붙는다. */
   async init() {
     applyDocLang(state.locale) // 부팅 시 <html lang> 동기화(초기 localStorage 로케일).
+    const gen = connectGen // 부팅 중에 사람이 서버를 바꾸면 연결은 그쪽이 맡는다
+    // 화면 폭은 네트워크를 기다리기 전에 맞춘다. 원격이 느려도 어긋나지 않는다.
+    if (typeof window !== 'undefined') {
+      const mq = window.matchMedia('(max-width: 759px)')
+      const onMq = () => set({ isNarrow: mq.matches })
+      mq.addEventListener('change', onMq)
+      onMq()
+      const wq = window.matchMedia(WIDE_QUERY)
+      const onWq = () => {
+        const prevChrome = chromeId()
+        set({ isWide: wq.matches })
+        refreshSidePanes()
+        if (chromeId() !== prevChrome) applyChromeFacets(chromeId())
+      }
+      wq.addEventListener('change', onWq)
+      onWq()
+      // 입력수단(터치/마우스) — 넓이와 독립. 아이패드(넓음+터치)에서 hover 미노출·작은 히트영역 문제 해결용.
+      const pm = window.matchMedia('(pointer: coarse)')
+      const onPm = () => set({ coarsePointer: pm.matches })
+      pm.addEventListener('change', onPm)
+      onPm()
+      // 다른 서버의 상태와 확인할 일 수. 숨은 탭은 묻지 않는다.
+      const poll = () => {
+        if (!document.hidden && (state.remotes.length || state.activeRemoteId)) void actions.refreshRemotes().then(recoverServer)
+      }
+      window.setInterval(poll, REMOTES_POLL_MS)
+      document.addEventListener('visibilitychange', poll)
+    }
     // 언어의 정본은 서버다. 다른 기기에서 고른 언어를 따르고, 부팅은 서버 언어를 덮지 않는다.
     void api.getLocale().then(({ locale }) => { if (locale !== state.locale) applyLocale(locale) }).catch(() => { /* 옛 서버·일시 실패는 저장된 화면 언어로 계속 */ })
     let deepLink: DeepLinkTarget | null = null
@@ -1937,7 +2161,11 @@ export const actions = {
       bindSwMessages()
       if (!deepLink) deepLink = await consumePendingDeepLink()
     }
-    await actions.loadProviders()
+    // 알림으로 연 딥링크는 언제나 주 서버의 세션이다.
+    if (deepLink && getActiveRemoteId()) {
+      setActiveRemoteId(null)
+      set({ activeRemoteId: null })
+    }
     // 업데이트 뒤 새로 고친 직후라면 완료 토스트를 한 번 띄운다.
     try {
       const done = sessionStorage.getItem(UPDATE_DONE_KEY)
@@ -1950,88 +2178,10 @@ export const actions = {
     // 서버는 부팅 1분 뒤에 첫 확인을 하므로, 그 직후 한 번 더 본다(같은 버전은 한 번만 알린다).
     if (typeof window !== 'undefined') window.setTimeout(() => void actions.checkUpdateNotice(), 90_000)
     void actions.refreshPushState()
-    await actions.refreshSessions()
-    if (!presence && typeof window !== 'undefined') {
-      presence = openPresenceStream(
-        (snap) => {
-          if (applyContractReload(snap.contractVersion, AGENT_EVENT_CONTRACT_VERSION, reloadBusy())) set({ contractMismatch: true })
-          const before = state.rooms
-          set({
-            presenceLive: true,
-            rooms: mergeRoomPresenceSnapshot(state.rooms, snap.channels),
-            sessions: mergePresenceSnapshot(state.sessions, snap.sessions),
-          })
-          reactToHandoff(before, state.rooms)
-        },
-        (row) => {
-          // 실시간 갱신의 id는 실행 id다. 사이드바는 방 목록을, 입력창 위 백그라운드 띠는 세션 목록을 본다.
-          const before = state.rooms
-          const wasRunning = state.sessions.find((x) => x.id === row.id)?.attention === 'running'
-          set({ rooms: mergeRoomPresenceUpdate(state.rooms, row), sessions: mergePresenceUpdate(state.sessions, row) })
-          reactToHandoff(before, state.rooms)
-          if (wasRunning && row.attention !== 'running') refreshConflictsSoon()
-        },
-      )
-    }
-    moveOldQueueToDrafts()
-    // 저장된 칸을 복원한다. 목록에 없는 방은 버린다.
-    // 저장된 칸이 없으면 아래대로 첫 1대1, 그것도 없으면 빈 화면.
-    const alive = alivePaneIds()
-    const stored = loadPanes()
-    let ids = stored.ids.filter((id) => alive.has(id))
-    let focused: string | null = stored.focusedId && ids.includes(stored.focusedId) ? stored.focusedId : (ids[0] ?? null)
-    const deepRoom = deepLink
-      ? (state.rooms.find((r) => r.id === deepLink.sessionId) ?? state.rooms.find((r) => r.sourceSessionId === deepLink.sessionId))
-      : undefined
-    if (deepRoom && deepRoom.status !== 'corrupted') {
-      const decided = decideSelectSession(
-        deepRoom.id,
-        ids[0] ?? null,
-        ids.slice(1),
-        focused,
-        paneCapNow(),
-        false,
-        ids,
-      )
-      ids = paneIds(decided.activeId, decided.sideIds)
-      focused = decided.focusedId
-    }
-    if (!ids.length) {
-      const first = state.rooms.find((r) => r.status !== 'corrupted')
-      if (first) {
-        ids = [first.id]
-        focused = first.id
-      }
-    }
-    if (ids[0]) {
-      commitPanes({ activeId: ids[0], sideIds: ids.slice(1), focusedId: focused })
-      if (deepRoom && state.isNarrow) set({ mobileInChat: true })
-      if (deepRoom && deepLink?.seq != null) {
-        const targetExec = roomExecutionId(deepRoom) ?? deepRoom.id
-        set({ jumpToSeq: { id: targetExec, seq: deepLink.seq, nonce: Date.now() } })
-      }
-    }
-    set({ booting: false }) // 세션 선택 완료 → 부팅 마스크 해제(활성세션 있으면 Stream의 ChatSkeleton이 이어받고, 없으면 NoActive 표시)
-    if (typeof window !== 'undefined') {
-      const mq = window.matchMedia('(max-width: 759px)')
-      const onMq = () => set({ isNarrow: mq.matches })
-      mq.addEventListener('change', onMq)
-      onMq()
-      const wq = window.matchMedia(WIDE_QUERY)
-      const onWq = () => {
-        const prevChrome = chromeId()
-        set({ isWide: wq.matches })
-        refreshSidePanes()
-        if (chromeId() !== prevChrome) applyChromeFacets(chromeId())
-      }
-      wq.addEventListener('change', onWq)
-      onWq()
-      // 입력수단(터치/마우스) — 넓이와 독립. 아이패드(넓음+터치)에서 hover 미노출·작은 히트영역 문제 해결용.
-      const pm = window.matchMedia('(pointer: coarse)')
-      const onPm = () => set({ coarsePointer: pm.matches })
-      pm.addEventListener('change', onPm)
-      onPm()
-    }
+    // 기억한 원격 서버는 목록에 있는지 확인하고 붙는다. 목록을 못 받으면 주 서버로. 주 서버를 보면 기다리지 않는다.
+    if (!getActiveRemoteId()) void actions.refreshRemotes()
+    else if (!(await actions.refreshRemotes())) void actions.switchServer(null)
+    if (gen === connectGen) await connectServer(deepLink)
   },
 
   // 정리된 세션 목록. 실패해도 오류를 띄우지 않고 비워 둔다(보조 목록이라 사이드바 나머지를 막지 않는다).
@@ -2056,6 +2206,7 @@ export const actions = {
           return
         }
       }
+      listLoaded = true
       // 호환 sessions는 보관만. 방 목록은 rooms.
       set({
         rooms: body.rooms,
@@ -2779,6 +2930,7 @@ export const actions = {
 
   // 알림 클릭/딥링크로 특정 세션 열기 — 목록에 없으면 새로고침 후 활성화. 모바일 드로어는 닫음.
   async openSessionFromPush(id: string, seq?: number) {
+    if (getActiveRemoteId()) await actions.switchServer(null) // 알림은 주 서버의 것이다
     // 방 id 또는 sessionId. seq가 있으면 해당 카드 위치로 바로 이동한다.
     if (!findRoom(state.rooms, id) && !state.rooms.some((r) => r.sourceSessionId === id)) {
       await actions.refreshSessions()
@@ -3062,7 +3214,7 @@ export const actions = {
     set({ settingsOpen: true })
     void loadVapid()
   },
-  closeSettings: () => set({ settingsOpen: false }),
+  closeSettings: () => set({ settingsOpen: false, serversFocus: null }),
 
   // 폰 아래 탭 — 컴퓨터 화면은 이 값을 읽지 않는다.
   setMobileTopTab: (tab: MobileTopTab) => set({ mobileTopTab: tab, mobileInChat: false, mobileProjectSheet: null }),

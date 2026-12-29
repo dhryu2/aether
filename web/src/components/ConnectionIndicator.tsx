@@ -6,6 +6,7 @@ import { connDetail } from '../lib/connectionDiagnosis'
 import { useStoreSelector } from '../lib/store'
 import { C } from '../design/tokens'
 import { Dot } from './ui'
+import { RemoteEscape } from './RemoteEscape'
 
 // 재설계 A: 상단 제목 섬 아래 줄에 들어가므로 상자 없이 점과 글자만 둔다.
 const MAP: Record<ConnState, { key: string; color: string } | null> = {
@@ -25,9 +26,13 @@ export function ConnectionIndicator({ state, compact }: { state: ConnState; comp
   const short = diag ? t(`nav.conn.short.${diag.kind}`) : label
   const asImage = compact || !!diag
   return (
-    <span className="inline-flex items-center" style={{ flexShrink: 0, gap: 5 }} title={label} role={asImage ? 'img' : undefined} aria-label={asImage ? label : undefined}>
-      <Dot color={c.color} size={7} />
-      {!compact && <span style={{ fontSize: 12, color: C.label2 }}>{short}</span>}
-    </span>
+    <>
+      <span className="inline-flex items-center" style={{ flexShrink: 0, gap: 5 }} title={label} role={asImage ? 'img' : undefined} aria-label={asImage ? label : undefined}>
+        <Dot color={c.color} size={7} />
+        {!compact && <span style={{ fontSize: 12, color: C.label2 }}>{short}</span>}
+      </span>
+      {/* 좁은 자리(점만)에는 버튼을 두지 않는다. 재연결 덮개가 같은 버튼을 준다. */}
+      {!compact && diag?.kind.startsWith('remote_') && <RemoteEscape />}
+    </>
   )
 }

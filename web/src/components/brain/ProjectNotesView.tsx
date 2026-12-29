@@ -3,6 +3,7 @@
 //   체크리스트는 바뀔 때 바로, 메모 글은 입력이 600ms 멈추면 저장한다. 요청이 날아가는 중에 또 바뀌면 끝난 뒤 최신본을 한 번 더 보낸다.
 //   패널이 세션 id를 key로 다시 만들어지므로, 사라질 때 못 보낸 변경을 이전 세션 id로 보내고 새 세션 메모를 새로 읽는다.
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { getActiveRemoteId, withRemote } from '../../lib/remoteTarget'
 import { Circle, CheckCircle2, CornerDownLeft, NotebookPen, Trash2 } from 'lucide-react'
 import type { ProjectTodoItem } from '@shared/project'
 import { C, R } from '../../design/tokens'
@@ -59,6 +60,7 @@ function Notes({ target, rev, onSendToChat }: { target: ProjectTarget; rev: numb
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const seenRev = useRef(rev)
   const targetRef = useRef(target)
+  const [remote] = useState(getActiveRemoteId) // 이 화면이 읽고 쓰는 서버
   useEffect(() => { targetRef.current = target }, [target])
 
   useEffect(() => {
@@ -121,8 +123,12 @@ function Notes({ target, rev, onSendToChat }: { target: ProjectTarget; rev: numb
   // 사라질 때: 타이머를 치우고, 못 보낸 변경이 있으면 이 대상으로 마지막으로 보낸다.
   useEffect(() => () => {
     clearTimeout(timer.current)
-    if (dirty.current && !inflight.current) void projectTargetApi.saveNotes(targetRef.current, latest.current).catch(() => {})
-  }, [tKey])
+    // 서버를 바꾸며 사라지면 진행 중 저장의 뒷일은 버려지므로, 남은 변경은 원래 서버에 여기서 보낸다.
+    const switched = getActiveRemoteId() !== remote
+    if (dirty.current && (switched || !inflight.current)) {
+      withRemote(remote, () => void projectTargetApi.saveNotes(targetRef.current, latest.current).catch(() => {}))
+    }
+  }, [tKey, remote])
 
   const changeTodos = (next: ProjectTodoItem[]) => {
     if (next === latest.current.todos) return

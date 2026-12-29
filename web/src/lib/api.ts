@@ -31,9 +31,11 @@ import type { CompactedSession, DeletedSessionRow, SearchHit } from './brain'
 import type { FileConflictsResponse, FileTraceResponse, ProjectRecapResponse, ReviewRequestBody, ReviewRequestResponse, SessionDecisionsResponse, TurnFileDiffResponse, TurnReceiptResponse } from '@shared/brain'
 import type { ProjectCommandsResponse, ProjectCommandsSaveBody, ProjectChangesResponse, ProjectFileDiffResponse, ProjectGitActionResponse, ProjectListResponse, ProjectNotesResponse, ProjectNotesSaveBody, ProjectTreeResponse, ProjectBranchesResponse, ProjectCheckoutBody, ProjectPushBody, ProjectPushResponse, ProjectPrResponse, ProjectPrCreateBody, ProjectPrCreateResponse, ProjectCiLogResponse, WorktreeSetup, WorktreeSetupResponse } from '@shared/project'
 import type { WorkspaceFileResponse, WorkspaceFilesResponse, PermissionMode, PermissionModesResponse, AutoResumePlan, AutoResumeSettings, HandoffInfo, HandoffRequestBody, BackupItem, BackupListResponse, DbStats, DbVacuumResponse, AuthDevicesResponse, ChangePasswordResponse, EventsPageResponse, HiddenEventsResponse, HiddenRangeSummary, ServerInfoResponse, NetworkPolicyResponse, ServerLogLevel, RemoteAccessResponse, ServerLogResponse, UpdateStatusResponse, TerminalStopResponse, ServerTerminalStatusResponse, ServerTerminalStartResponse, ReauthResponse, ReauthStatusResponse, PushPrivacySetting, NotifyChannelName, NotifyChannelsView, NotifyChannelsInput, NotifyChannelTestResponse, PasskeyStatusResponse, PasskeyListResponse, PasskeyAuthOptionsResponse, PasskeyAuthVerifyRequest, PasskeyRegisterOptionsResponse, PasskeyRegisterVerifyRequest, PasskeyRegisterResponse, RewindPreviewResponse, CustomAcpAgent, CustomAcpAgentsResponse, CreateCustomAcpAgentRequest } from '@shared/http'
+import type { CreateRemoteServerRequest, RemoteServersResponse, RemoteServerView, UpdateRemoteServerRequest } from '@shared/http'
 import type { ErrorGroupDetailResponse, ErrorGroupListResponse, ErrorLogPeriod, ErrorLogSource } from '@shared/errors'
 import { authHeaders } from './clientAuth'
 import { requestReauth } from './reauth'
+import { getActiveRemoteId, isHubPath, resolveApiUrl, setActiveRemoteId } from './remoteTarget'
 import { markSessionFresh, refreshOrExpire } from './sessionRefresh'
 
 export const REQUEST_TIMEOUT_DEFAULT_MS = 30_000
@@ -83,7 +85,17 @@ export function reportApiResponseError(err: Error, res: Response) {
 
 const decodeFailures = new Set<string>()
 
-type ReqInit = Omit<RequestInit, 'signal'> & { timeoutMs?: number }
+// hub: 보고 있는 서버와 상관없이 주 서버로 보낸다(고정 경로가 아닌데 주 서버 것이어야 하는 요청).
+type ReqInit = Omit<RequestInit, 'signal'> & { timeoutMs?: number; hub?: boolean }
+
+/** 요청 대상(서버)은 여기서 한 번만 정한다. 갱신·재확인 뒤의 재시도도 같은 곳으로 간다. */
+function routed<T>(url: string, hub: boolean | undefined, run: (target: string) => Promise<T>): Promise<T> {
+  if (hub || isHubPath(url)) return run(url)
+  const remote = getActiveRemoteId()
+  // 서버를 바꾼 뒤 도착한 옛 서버의 응답은 영원히 끝내지 않는다. 옛 await 체인이 새 서버에 이어서 요청하는 일도 함께 막는다.
+  const unlessSwitched = <V>(done: () => V) => (getActiveRemoteId() === remote ? done() : new Promise<never>(() => {}))
+  return run(resolveApiUrl(url, remote)).then((v) => unlessSwitched(() => v), (e) => unlessSwitched(() => { throw e }))
+}
 
 // 로그인·갱신 요청 자체의 401은 "인증 만료"가 아니므로 갱신을 시도하지 않는다.
 const NO_REFRESH_PREFIXES = ['/api/auth/login', '/api/auth/refresh', '/api/auth/passkey/login/']
@@ -104,7 +116,11 @@ async function reqRefreshing<T>(url: string, init?: ReqInit): Promise<T> {
  * 재확인 창 전용 요청. 재확인 창이 떠 있는 동안 액세스가 만료되면 인증 관문이 코드 없는 401을 준다 — 그때만 갱신하고 한 번 다시 보낸다.
  * 코드가 있는 401(틀린 비밀번호·패스키 실패)은 "틀림"이므로 갱신도 재전송도 하지 않는다(시도 횟수가 두 배가 되지 않게). 재확인 창은 다시 띄우지 않는다.
  */
-async function reqReauth<T>(url: string, init?: ReqInit): Promise<T> {
+function reqReauth<T>(url: string, init?: ReqInit): Promise<T> {
+  return routed(url, init?.hub, (target) => reqReauthAt<T>(target, init))
+}
+
+async function reqReauthAt<T>(url: string, init?: ReqInit): Promise<T> {
   try {
     return await reqOnce<T>(url, init)
   } catch (e) {
@@ -115,7 +131,11 @@ async function reqReauth<T>(url: string, init?: ReqInit): Promise<T> {
 }
 
 /** 고위험 API가 재확인을 요구하면 창을 한 번 띄우고, 통과하면 원래 요청을 딱 한 번만 다시 보낸다. */
-async function req<T>(url: string, init?: ReqInit): Promise<T> {
+function req<T>(url: string, init?: ReqInit): Promise<T> {
+  return routed(url, init?.hub, (target) => reqGuarded<T>(target, init))
+}
+
+async function reqGuarded<T>(url: string, init?: ReqInit): Promise<T> {
   try {
     return await reqRefreshing<T>(url, init)
   } catch (e) {
@@ -133,8 +153,9 @@ async function reqOnce<T>(url: string, init?: ReqInit): Promise<T> {
   const to = setTimeout(() => ctrl.abort(), timeoutMs)
   let res: Response
   try {
-    const { timeoutMs: _timeoutMs, headers: initHeaders, ...rest } = init ?? {}
+    const { timeoutMs: _timeoutMs, hub: _hub, headers: initHeaders, ...rest } = init ?? {}
     void _timeoutMs
+    void _hub
     const headers: Record<string, string> = {
       ...authHeaders(),
       ...(rest.body ? { 'Content-Type': 'application/json' } : {}),
@@ -203,13 +224,23 @@ export const api = {
   setupPickFolder: () => req<{ path: string | null }>('/api/setup/pick-folder', { method: 'POST' }),
   setupComplete: (body: { terms: boolean; password: string; port: number; dataDir: string; projectRoot: string }) =>
     req<{ ok: true; port: number }>('/api/setup/complete', { method: 'POST', body: JSON.stringify(body) }),
-  logout: () => req<unknown>('/api/auth/logout', { method: 'POST' }),
+  // 로그아웃하면 다음 로그인은 주 서버에서 시작한다.
+  logout: () => req<unknown>('/api/auth/logout', { method: 'POST' }).then((r) => { setActiveRemoteId(null); return r }),
+  // 원격 서버 관리. 늘 주 서버가 답한다. 등록·수정은 원격에 로그인하느라 오래 걸릴 수 있다.
+  getRemotes: () => req<RemoteServersResponse>('/api/remotes'),
+  addRemote: (body: CreateRemoteServerRequest) =>
+    req<RemoteServerView>('/api/remotes', { method: 'POST', timeoutMs: 45_000, body: JSON.stringify(body) }),
+  updateRemote: (id: string, body: UpdateRemoteServerRequest) =>
+    req<RemoteServerView>(`/api/remotes/${encodeURIComponent(id)}`, { method: 'PATCH', timeoutMs: 45_000, body: JSON.stringify(body) }),
+  deleteRemote: (id: string) => req<{ ok: true }>(`/api/remotes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  checkRemote: (id: string) => req<RemoteServerView>(`/api/remotes/${encodeURIComponent(id)}/check`, { method: 'POST' }),
   login: (password: string) =>
     req<{ ok: true }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ password }),
     }).then((r) => { markSessionFresh(); return r }),
-  pushVapid: () => req<{ vapidPublic?: string }>('/api/push/vapid'),
+  // 브라우저의 푸시 구독은 하나뿐이라 늘 주 서버에 맺는다. 원격 키로 다시 구독하면 주 서버 알림이 끊긴다.
+  pushVapid: () => req<{ vapidPublic?: string }>('/api/push/vapid', { hub: true }),
   pushPrivacy: () => req<PushPrivacySetting>('/api/push/privacy'),
   setPushPrivacy: (hidePreview: boolean) =>
     req<PushPrivacySetting>('/api/push/privacy', { method: 'PUT', body: JSON.stringify({ hidePreview }) }),
@@ -261,8 +292,9 @@ export const api = {
   getHandoff: (id: string) => req<HandoffInfo>(`/api/sessions/${id}/handoff`),
   clearHandoff: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/handoff`, { method: 'DELETE' }),
 
-  getLocale: () => req<{ locale: 'ko' | 'en' }>('/api/locale'),
-  setLocale: (locale: 'ko' | 'en') => req<{ ok: true }>('/api/locale', { method: 'POST', body: JSON.stringify({ locale }) }),
+  // 화면 언어의 정본은 주 서버다. 원격을 봤다고 화면 언어가 바뀌면 안 된다.
+  getLocale: () => req<{ locale: 'ko' | 'en' }>('/api/locale', { hub: true }),
+  setLocale: (locale: 'ko' | 'en', hub?: boolean) => req<{ ok: true }>('/api/locale', { method: 'POST', body: JSON.stringify({ locale }), hub }),
 
   systemInfo: () => req<ServerInfoResponse>('/api/system/info'),
   networkPolicy: () => req<NetworkPolicyResponse>('/api/system/network-policy'),
@@ -314,9 +346,9 @@ export const api = {
   restartServer: () => req<{ ok: true }>('/api/system/restart', { method: 'POST' }),
 
   subscribePush: (subscription: unknown) =>
-    req<{ ok: true }>('/api/push/subscribe', { method: 'POST', body: JSON.stringify({ subscription }) }),
+    req<{ ok: true }>('/api/push/subscribe', { method: 'POST', hub: true, body: JSON.stringify({ subscription }) }),
   unsubscribePush: (endpoint: string) =>
-    req<{ ok: true }>('/api/push/unsubscribe', { method: 'POST', body: JSON.stringify({ endpoint }) }),
+    req<{ ok: true }>('/api/push/unsubscribe', { method: 'POST', hub: true, body: JSON.stringify({ endpoint }) }),
 
   // provider 모델·effort 카탈로그(D12) — 모델 이름·effort 목록을 프론트에 박아두지 않기 위한 출처.
   //   라이브 세션이 있으면 그 세션의 /models가 더 정확하므로 그쪽이 우선이고, 이건 세션 없을 때의 정본이다.
@@ -356,7 +388,7 @@ export const api = {
     }),
 
   // 서버가 저장한 첨부 이미지의 주소. 같은 출처 요청이라 쿠키가 실린다.
-  attachmentUrl: (sessionId: string, ref: string) => `/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(ref)}`,
+  attachmentUrl: (sessionId: string, ref: string) => resolveApiUrl(`/api/sessions/${encodeURIComponent(sessionId)}/attachments/${encodeURIComponent(ref)}`),
 
   sendMessage: (
     id: string,
@@ -428,7 +460,7 @@ export const api = {
   terminalStreamDeniedAt: async (basePath: string, clientId: string): Promise<boolean> => {
     const ctrl = new AbortController()
     try {
-      const res = await fetch(`${basePath}/stream?clientId=${encodeURIComponent(clientId)}`, { headers: authHeaders(), credentials: 'same-origin', signal: ctrl.signal })
+      const res = await fetch(resolveApiUrl(`${basePath}/stream?clientId=${encodeURIComponent(clientId)}`), { headers: authHeaders(), credentials: 'same-origin', signal: ctrl.signal })
       if (res.status !== 403) return false
       return ((await res.json()) as { code?: string }).code === 'not_participant'
     } catch {
@@ -438,7 +470,7 @@ export const api = {
     }
   },
 
-  terminalStreamUrlAt: (basePath: string, clientId: string) => `${basePath}/stream?clientId=${encodeURIComponent(clientId)}`,
+  terminalStreamUrlAt: (basePath: string, clientId: string) => resolveApiUrl(`${basePath}/stream?clientId=${encodeURIComponent(clientId)}`),
 
   // 입력 순번이 어긋나면(409) 서버가 기대하는 순번을 { gap }으로 돌려준다. 그 밖의 실패는 던진다.
   terminalInput: (id: string, clientId: string, seq: number, data: string, claim: boolean) =>

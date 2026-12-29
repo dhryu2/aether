@@ -3,6 +3,7 @@ import type { Dict } from './types'
 
 export const stream: Dict = {
   'stream.contractRefresh.required': { ko: '화면과 서버 버전이 맞지 않아요. 새로고침해 주세요.', en: 'Refresh required. This screen is incompatible with the server.' },
+  'stream.contractRefresh.remote': { ko: '원격 서버와 버전이 맞지 않아요. 두 서버의 Aether 버전을 맞춰 주세요.', en: 'This server runs a different version. Update both Aether servers to the same version.' },
 
   // 레이트리밋 타입 라벨
   'stream.rateLimit.fiveHour': { ko: '5시간 한도', en: '5-hour limit' },

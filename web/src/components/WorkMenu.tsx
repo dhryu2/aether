@@ -1,4 +1,4 @@
-import { createContext, useContext, useId, useRef, type MouseEvent } from 'react'
+import { createContext, useContext, useId, useRef, type MouseEvent , type ReactNode } from 'react'
 import { MoreVertical } from 'lucide-react'
 import { actions, useStore } from '../lib/store'
 import type { SessionListItem } from '../lib/types'
@@ -164,8 +164,11 @@ export function MenuItem({
   keepMenu,
   ...rest
 }: {
-  children: string
+  children: ReactNode
   onClick: (e: MouseEvent<HTMLButtonElement>) => void
+  /** 하나를 고르는 목록이면 menuitemradio로 바꾸고 aria-checked를 함께 준다. */
+  role?: 'menuitemradio'
+  'aria-checked'?: boolean
   danger?: boolean
   /** 눌러도 아무 일 없고 회색으로 보인다(포커스는 남겨 낭독기가 읽게 한다). */
   disabled?: boolean

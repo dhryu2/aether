@@ -6,6 +6,7 @@ import type { UpdateStatusResponse } from '@shared/http'
 import { C, Z, alpha } from '../design/tokens'
 import { api } from '../lib/api'
 import { authHeaders } from '../lib/clientAuth'
+import { getActiveRemoteId, resolveApiUrl } from '../lib/remoteTarget'
 import { refreshSessionOnce } from '../lib/sessionRefresh'
 import { errMsg } from '../lib/errors'
 import { useT } from '../lib/i18n'
@@ -18,14 +19,16 @@ import { Button } from './ui'
 /** 연결 끊김은 설치 중 정상이라 api.ts의 req(오류 기록·재시도)를 거치지 않고 직접 본다. */
 async function readProbe(): Promise<UpdateProbe> {
   let unauthorized = false
+  const remote = getActiveRemoteId()
   try {
-    const get = () => fetch('/api/system/update', { cache: 'no-store', credentials: 'same-origin', headers: authHeaders(), signal: AbortSignal.timeout(3000) })
+    const get = () => fetch(resolveApiUrl('/api/system/update', remote), { cache: 'no-store', credentials: 'same-origin', headers: authHeaders(), signal: AbortSignal.timeout(3000) })
     let res = await get()
     // 액세스 쿠키가 만료됐으면 갱신 뒤 한 번만 다시 본다. 갱신이 거절돼도 알림은 내지 않고(refreshSessionOnce) 아래 401 해석을 그대로 쓴다.
     if (res.status === 401 && (await refreshSessionOnce()) === 'ok') res = await get()
     if (res.ok) return { kind: 'status', status: (await res.json()) as UpdateStatusResponse }
     unauthorized = res.status === 401
   } catch { /* 아래에서 health로 확인 */ }
+  if (remote) return { kind: 'down' } // health는 주 서버 것이라 원격의 버전으로 읽으면 안 된다
   try {
     const res = await fetch('/api/health', { cache: 'no-store', signal: AbortSignal.timeout(3000) })
     if (res.ok) {

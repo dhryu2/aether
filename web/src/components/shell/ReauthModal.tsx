@@ -4,6 +4,7 @@ import { useId, useRef, useState, useSyncExternalStore, type FormEvent, type Ref
 import { KeyRound } from 'lucide-react'
 import { api } from '../../lib/api'
 import { useT } from '../../lib/i18n'
+import { useStoreSelector } from '../../lib/store'
 import { isReauthOpen, resolveReauth, subscribeReauth } from '../../lib/reauth'
 import { swallowEnter } from '../../lib/questionnaire'
 import { usePasskeyAvailable } from '../../lib/usePasskeyAvailable'
@@ -39,6 +40,7 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
   const [busy, setBusy] = useState<null | 'password' | 'passkey'>(null)
   const [error, setError] = useState('')
   const passkeyOk = usePasskeyAvailable()
+  const remoteName = useStoreSelector((s) => s.remotes.find((r) => r.id === s.activeRemoteId)?.name)
 
   async function submit(e?: FormEvent) {
     e?.preventDefault()
@@ -86,7 +88,7 @@ function ReauthBody({ inputRef }: { inputRef: RefObject<HTMLInputElement | null>
       <h2 id={titleId} style={{ margin: 0, fontSize: 17, fontWeight: 600, letterSpacing: '-0.01em', lineHeight: 1.35, color: C.label }}>
         {t('reauth.title')}
       </h2>
-      <p id={hintId} style={{ margin: '6px 0 0', fontSize: 14, lineHeight: 1.45, color: C.label2 }}>{t('reauth.body')}</p>
+      <p id={hintId} style={{ margin: '6px 0 0', fontSize: 14, lineHeight: 1.45, color: C.label2 }}>{remoteName && `${t('reauth.remote', { name: remoteName })} `}{t('reauth.body')}</p>
       <label style={{ display: 'block', marginTop: 14, fontSize: 13, color: C.label2 }}>
         {t('reauth.label')}
         <input

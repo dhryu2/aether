@@ -73,8 +73,9 @@ function SettingsWindow() {
   const narrow = s.isNarrow
   const errorToday = useErrorTodayCount()
   // 폰의 null은 묶음 목록 화면. 컴퓨터는 늘 어느 한 칸이 열려 있다.
-  const [phonePane, setPhonePane] = useState<Pane | null>(null)
-  const [deskPane, setDeskPane] = useState<Pane>(memory.pane)
+  // 「서버 관리」로 열면 서버 정보 칸에서 시작한다.
+  const [phonePane, setPhonePane] = useState<Pane | null>(s.serversFocus ? 'info' : null)
+  const [deskPane, setDeskPane] = useState<Pane>(s.serversFocus ? 'info' : memory.pane)
   const [enter, setEnter] = useState<'tab-in-r' | 'tab-in-l' | undefined>(undefined)
   const root = useRef<HTMLDivElement>(null)
   // 목록으로 돌아올 때 초점을 줄 줄. Safari는 눌린 단추에 초점을 주지 않아 activeElement를 믿을 수 없으므로 직접 기억한다.

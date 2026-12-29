@@ -26,6 +26,7 @@ import {
   type ChangeGroupId,
 } from '../../lib/projectChanges'
 import { handoffMenuState } from '../../lib/handoff'
+import { getActiveRemoteId } from '../../lib/remoteTarget'
 import { actions, useStoreSelector } from '../../lib/store'
 import { executionId } from '../../lib/workspaceRooms'
 import { Button, Collapse, IconButton, IconSwap, Spinner } from '../ui'
@@ -124,7 +125,7 @@ function Loaded({ pc, data, target, onSendToChat }: { pc: ProjectChanges; data: 
 
   const groups = changeGroups(data)
   const total = changedFileCount(data)
-  const commentScope = `changes:${targetKey(target)}`
+  const commentScope = `changes:${getActiveRemoteId() ?? ''}:${targetKey(target)}` // 두 서버에 같은 폴더 경로가 있어도 지적이 섞이지 않게
   const rowProps = { target, commentScope, rev: pc.rev, open, armed, pending, bulkBusy, onSendToChat }
 
   return (

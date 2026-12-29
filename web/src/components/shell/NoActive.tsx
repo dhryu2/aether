@@ -7,12 +7,14 @@ import { Button } from '../ui'
 import { C, R } from '../../design/tokens'
 import { ChamdingMascot } from '../ChamdingMascot'
 import { chamdingWidth } from '../chamdingWidth'
+import { RemoteEscape } from '../RemoteEscape'
 
 const EMPTY_H = 76
 
 export function NoActive() {
   const t = useT()
   const masked = useStoreSelector(showLoadMask)
+  const remote = useStoreSelector((s) => s.remotes.find((r) => r.id === s.activeRemoteId))
   return (
     <div className="flex h-full flex-col items-center justify-center" style={{ gap: 16, padding: 24 }}>
       {masked ? (
@@ -21,6 +23,12 @@ export function NoActive() {
         <ChamdingMascot state="empty" size={EMPTY_H} interactive playOnMount priority={2} />
       )}
       <div style={{ fontSize: 15, color: C.label2 }}>{t('nav.app.noActive.desc')}</div>
+      {remote && (
+        <div role="status" style={{ fontSize: 14, color: C.label2, textAlign: 'center', overflowWrap: 'anywhere' }}>
+          {t('nav.servers.viewingNamed', { name: remote.name })} · {t(`nav.servers.status.${remote.status}`)}
+        </div>
+      )}
+      {!masked && <RemoteEscape />}
       <Button
         tone="primary"
         onClick={() => actions.openModal()}

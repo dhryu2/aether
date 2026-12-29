@@ -5,7 +5,7 @@ import type { PasskeyItem, PasskeyStatusResponse } from '@shared/http'
 import { api } from '../../lib/api'
 import { fmtMonthDay, relTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
-import { actions } from '../../lib/store'
+import { actions, useStoreSelector } from '../../lib/store'
 import { createPasskey, isPasskeyCancel, passkeySupported } from '../../lib/webauthn'
 import { C } from '../../design/tokens'
 import { KeyRound } from 'lucide-react'
@@ -30,8 +30,10 @@ export function PasskeysSection() {
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const remote = useStoreSelector((s) => !!s.activeRemoteId)
 
   useEffect(() => {
+    if (remote) return
     let alive = true
     api.systemInfo()
       .then((r) => (r.authMode === 'password'
@@ -39,8 +41,17 @@ export function PasskeysSection() {
         : ({ phase: 'hidden' }) as View))
       .then((v) => alive && setView(v), () => alive && setView({ phase: 'failed' }))
     return () => { alive = false }
-  }, [attempt])
+  }, [attempt, remote])
 
+  // 패스키는 접속 주소에 묶여 있어 중계로는 등록할 수 없다.
+  if (remote) {
+    return (
+      <section style={{ marginTop: 24 }}>
+        <GroupTitle>{t('settings.passkeys.title')}</GroupTitle>
+        <GroupNote>{t('settings.passkeys.remote')}</GroupNote>
+      </section>
+    )
+  }
   if (view.phase === 'hidden') return null
   if (view.phase === 'loading') {
     return (

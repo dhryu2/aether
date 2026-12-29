@@ -349,6 +349,10 @@ export function TopBar() {
               </div>
               <div className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 12, color: C.label2, lineHeight: 1.35, whiteSpace: 'nowrap', overflow: 'hidden' }}>
                 <ConnectionIndicator state={s.conn} compact={narrow} />
+                {/* 폰 대화방에는 전환 버튼이 없어 어느 서버인지 이름으로 드러낸다. */}
+                {narrow && s.activeRemoteId && (
+                  <span className="truncate" style={{ maxWidth: 96, color: C.tint, fontWeight: 600 }}>{s.remotes.find((r) => r.id === s.activeRemoteId)?.name}</span>
+                )}
                 {/* 어느 서비스로 도는 세션인지(8h). 고를 서비스가 하나뿐이면 안 그린다 — 정보를 더하지 않는다. */}
                 {showProviderTag(s) && (
                   <span data-provider-id={a?.provider ?? ''} style={{ flexShrink: 0 }}>

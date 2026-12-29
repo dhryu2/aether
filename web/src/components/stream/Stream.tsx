@@ -9,6 +9,7 @@
 //   조각 만들기는 `lib/streamSegments.ts`의 순수 함수가 한다. 이 파일은 훅을 부르고 그리기만 한다.
 import { useMemo, useRef } from 'react'
 import { actions, composerTurn, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, shallowEqual, useStoreSelector, type ConvoItem } from '../../lib/store'
+import { getActiveRemoteId } from '../../lib/remoteTarget'
 import { sessionWorkTitle } from '../../lib/workTitle'
 import { useT } from '../../lib/i18n'
 import { useExitAnim } from '../../lib/hooks'
@@ -169,7 +170,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
       <div ref={ref} onScroll={onScroll} className="scroll-area stream-scroll flex-1 overflow-y-auto">
         {!showSkeleton && s.contractMismatch && (
           <div className="mx-auto flex flex-col" style={{ maxWidth: s.isNarrow ? 'none' : 760, width: '100%', minWidth: 0, padding: s.isNarrow ? '0 18px 14px' : '0 16px 14px' }}>
-            <NoticeBanner variant="warn" text={t('stream.contractRefresh.required')} />
+            <NoticeBanner variant="warn" text={t(getActiveRemoteId() ? 'stream.contractRefresh.remote' : 'stream.contractRefresh.required')} />
           </div>
         )}
         {showSkeleton ? (

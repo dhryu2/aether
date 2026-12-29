@@ -6,6 +6,7 @@ import { fmtDateTime, fmtShortDateTime } from '../../lib/format'
 import { useT } from '../../lib/i18n'
 import type { UsageWindow } from '../../lib/types'
 import { useStore } from '../../lib/store'
+import { subscribeActiveRemote } from '../../lib/remoteTarget'
 import { projectedLimitAt, rateLimitLabel, warningWindows } from '../../lib/usageLabels'
 import { ctxTone } from '../UsageChip'
 import { R } from '../../design/tokens'
@@ -14,6 +15,11 @@ import { R } from '../../design/tokens'
 // at = 읽은 시각(ms). 남은 한도 예측의 기준 시각으로 쓴다.
 const latest = new Map<string, { windows: UsageWindow[]; at: number }>()
 const listeners = new Set<() => void>()
+// 키가 서비스 이름이라 서버가 섞인다. 서버를 바꾸면 비운다.
+subscribeActiveRemote(() => {
+  latest.clear()
+  listeners.forEach((listener) => listener())
+})
 const subscribe = (listener: () => void) => {
   listeners.add(listener)
   return () => {

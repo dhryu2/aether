@@ -62,8 +62,8 @@ import { agentEventsOf, commandsAvailableOf, modelInfoOf, turnCompletedOf } from
 import { createSearchCoordinator } from './searchCoordinator'
 import { Archive, type LucideIcon } from 'lucide-react'
 import type { AetherEvent, ConnState, DocRef, HandoffRequestBody, ImageRef, QueuedMessage, QueuedMessageView, QueueState, UserImage, UserDoc, TextAttachment, ModelInfo, PermissionMode, PermissionPolicy, PlanRequest, ProviderList, QuestionRequest, PermissionRequest, SessionEffort, SessionListItem, SlashCommandInfo, TurnState, WorkspaceRoom } from './types'
-import { hitTerm, toBrainTab, type CompactedSession, type SearchHit, type BrainTab } from './brain'
-import { openBlockReason } from './searchPalette'
+import { hitTerm, toBrainTab, type CompactedSession, type SearchHit, type SearchRoleFilter, type SearchStatusFilter, type BrainTab } from './brain'
+import { addRecentQuery, dropRecentQuery, groupSearchHits, hitKey, loadRecentQueries, mergeSearchResults, openBlockReason, saveRecentQueries } from './searchPalette'
 import type { Locale } from './i18n/types'
 import type { HiddenRangeSummary, RemoteServerView } from '@shared/http'
 import { parseTranscriptView, nextTranscriptView, type TranscriptView } from './transcriptView'
@@ -381,11 +381,30 @@ export type State = {
   kSearch: {
     query: string
     sort: 'relevance' | 'recent' | 'oldest'
+    includeTools: boolean
+    role: SearchRoleFilter
+    projectCwd: string
+    statusFilter: SearchStatusFilter
     results: SearchHit[]
+    hasMore: boolean
+    loadingMore: boolean
+    nextOffset: number
     status: 'idle' | 'loading' | 'empty' | 'ok' | 'error'
     fromTs?: string
     toTs?: string
   }
+  /** 검색 결과에서 일반 세션으로 진입했을 때 상단에 띄우는 복귀 띠 상태. */
+  searchReturn: {
+    query: string
+    roomId: string
+    hitKey: string
+    hitIndex: number
+    totalHits: number
+  } | null
+  /** 검색 팝업을 다시 열 때 복원할 직전 선택 결과 키. */
+  searchFocusHitKey: string | null
+  /** 기기별 최근 검색어 기록(최대 8개). */
+  recentSearchQueries: string[]
   jumpToSeq: { id: string; seq: number; nonce: number; term?: string; fromSearch?: true } | null // 검색 결과 → 세션 점프(Stream이 best-effort 스크롤)
   findOpen: boolean // 세션 내 찾기 바(Cmd/Ctrl+F) 열림 여부
   /**
@@ -506,7 +525,24 @@ const freshState = (): State => ({
   searchOpen: false,
   brainOpenNonce: 0,
   kSearchNonce: 0,
-  kSearch: { query: '', sort: 'relevance', results: [], status: 'idle', fromTs: '', toTs: '' },
+  kSearch: {
+    query: '',
+    sort: 'relevance',
+    includeTools: false,
+    role: 'all',
+    projectCwd: '',
+    statusFilter: 'all',
+    results: [],
+    hasMore: false,
+    loadingMore: false,
+    nextOffset: 0,
+    status: 'idle',
+    fromTs: '',
+    toTs: '',
+  },
+  searchReturn: null,
+  searchFocusHitKey: null,
+  recentSearchQueries: loadRecentQueries(),
   jumpToSeq: null,
   findOpen: false,
   interruptArmedId: null,
@@ -610,6 +646,10 @@ const stopRequests = new Map<string, StopRequest>()
 type BrainSearchRequest = {
   query: string
   sort: 'relevance' | 'recent' | 'oldest'
+  includeTools: boolean
+  role: SearchRoleFilter
+  projectCwd: string
+  statusFilter: SearchStatusFilter
   fromTs?: string
   toTs?: string
 }
@@ -1837,43 +1877,86 @@ function dropLocalSessionState(id: string) {
   applyReconnectMaskDecision(next.activeId)
 }
 
+const SEARCH_PAGE_SIZE = 30
+
+function recordRecentSearchQuery(query: string) {
+  const next = addRecentQuery(state.recentSearchQueries, query)
+  if (next.length === state.recentSearchQueries.length && next.every((v, i) => v === state.recentSearchQueries[i])) return
+  saveRecentQueries(next)
+  set({ recentSearchQueries: next })
+}
+
+async function fetchSearchPage(request: BrainSearchRequest, offset: number): Promise<{ results: SearchHit[]; hasMore: boolean; nextOffset: number }> {
+  const fromTsN = request.fromTs ? Number(request.fromTs) : undefined
+  const toTsN = request.toTs ? Number(request.toTs) : undefined
+  const chatOnly = request.role === 'tool' ? false : !request.includeTools
+  const url = resolveApiUrl(searchRequestUrl({
+    q: request.query.trim(),
+    sort: request.sort,
+    chatOnly,
+    role: request.role,
+    projectCwd: request.projectCwd || undefined,
+    status: request.statusFilter,
+    fromTs: typeof fromTsN === 'number' && Number.isFinite(fromTsN) ? fromTsN : undefined,
+    toTs: typeof toTsN === 'number' && Number.isFinite(toTsN) ? toTsN : undefined,
+    limit: SEARCH_PAGE_SIZE,
+    offset,
+  }))
+  const send = () => fetch(url, { credentials: 'same-origin', headers: { ...authHeaders() } })
+  let res = await send()
+  if (res.status === 401 && (await refreshOrExpire()) === 'ok') res = await send() // 액세스 만료면 갱신 뒤 한 번만 다시
+  if (!res.ok) {
+    const error = new Error(`${res.status} ${res.statusText}`)
+    reportApiResponseError(error, res)
+    throw error
+  }
+  const body = (await res.json()) as { results?: SearchHit[]; hasMore?: boolean; nextOffset?: number }
+  const results = body.results ?? []
+  return {
+    results,
+    hasMore: !!body.hasMore,
+    nextOffset: typeof body.nextOffset === 'number' ? body.nextOffset : offset + results.length,
+  }
+}
+
 async function executeBrainSearch(request: BrainSearchRequest, token: number) {
   if (!brainSearch.isCurrent(token)) return
-  const filters = {
+  const base = {
+    query: request.query,
+    sort: request.sort,
+    includeTools: request.includeTools,
+    role: request.role,
+    projectCwd: request.projectCwd,
+    statusFilter: request.statusFilter,
     fromTs: request.fromTs || '',
     toTs: request.toTs || '',
   }
   set({
     kSearchNonce: token,
-    kSearch: { query: request.query, sort: request.sort, results: [], status: 'loading', ...filters },
+    kSearch: { ...base, results: [], hasMore: false, loadingMore: false, nextOffset: 0, status: 'loading' },
+    searchFocusHitKey: null,
   })
   try {
-    // Agent Brain(사람)의 검색은 채팅만 — 도구 호출·결과(actions)는 제외. AI 툴은 별도 경로라 풀검색 유지.
-    const fromTsN = request.fromTs ? Number(request.fromTs) : undefined
-    const toTsN = request.toTs ? Number(request.toTs) : undefined
-    const url = resolveApiUrl(searchRequestUrl({
-      q: request.query.trim(),
-      sort: request.sort,
-      chatOnly: true,
-      fromTs: typeof fromTsN === 'number' && Number.isFinite(fromTsN) ? fromTsN : undefined,
-      toTs: typeof toTsN === 'number' && Number.isFinite(toTsN) ? toTsN : undefined,
-    }))
-    const send = () => fetch(url, { credentials: 'same-origin', headers: { ...authHeaders() } })
-    let res = await send()
-    if (res.status === 401 && (await refreshOrExpire()) === 'ok') res = await send() // 액세스 만료면 갱신 뒤 한 번만 다시
-    if (!res.ok) {
-      const error = new Error(`${res.status} ${res.statusText}`)
-      reportApiResponseError(error, res)
-      throw error
-    }
-    const body = (await res.json()) as { results: SearchHit[] }
-    const results = body.results ?? []
+    const page = await fetchSearchPage(request, 0)
     if (!brainSearch.isCurrent(token)) return
-    set({ kSearch: { query: request.query, sort: request.sort, results, status: results.length ? 'ok' : 'empty', ...filters } })
+    if (page.results.length > 0) recordRecentSearchQuery(request.query)
+    set({
+      kSearch: {
+        ...base,
+        results: page.results,
+        hasMore: page.hasMore,
+        loadingMore: false,
+        nextOffset: page.nextOffset,
+        status: page.results.length ? 'ok' : 'empty',
+      },
+    })
   } catch (e) {
     if (!brainSearch.isCurrent(token)) return
     const failure = classifyTransportError(e)
-    set({ kSearch: { query: request.query, sort: request.sort, results: [], status: 'error', ...filters }, error: errMsg(failure) })
+    set({
+      kSearch: { ...base, results: [], hasMore: false, loadingMore: false, nextOffset: 0, status: 'error' },
+      error: errMsg(failure),
+    })
   }
 }
 
@@ -2377,6 +2460,7 @@ export const actions = {
   selectSession(id: string, opts?: { beside?: boolean }) {
     const room = findRoom(state.rooms, id)
     if (!room || room.status === 'corrupted') return
+    if (state.searchReturn && state.searchReturn.roomId !== id) set({ searchReturn: null })
     // 옆에 열기는 openBeside가 맡는다(꽉 찼을 때 바뀔 칸 알림·낭독). 칸이 하나뿐이면 아래로 떨어져 포커스 칸을 바꾼다.
     if (opts?.beside && paneCapNow() >= 2) {
       actions.openBeside(id)
@@ -3461,11 +3545,9 @@ export const actions = {
     }
   },
   closeBrain() {
-    brainSearch.cancel()
     set({
       brainOpen: false,
       mobileProjectSheet: null,
-      kSearch: { query: '', sort: 'relevance', results: [], status: 'idle', fromTs: '', toTs: '' },
     })
   },
   setBrainTab(tab: BrainTab) {
@@ -3473,33 +3555,126 @@ export const actions = {
     if (next === state.brainTab) return
     set({ brainTab: next })
   },
-  /** query를 주면 그 말로 바로 찾기 시작한다. */
-  openSearch(query = '') {
+  /** query를 주면 그 말로 바로 찾기 시작한다. 비어 있으면 직전 검색어·필터·결과를 그대로 복원한다. */
+  openSearch(query?: string) {
     set({ searchOpen: true, drawerOpen: false, findOpen: false })
-    if (query.trim()) actions.runSearch(query)
+    if (typeof query === 'string' && query.trim()) actions.runSearch(query)
   },
+  /** 검색 창만 닫는다. 직전 검색어·필터·결과는 유지해 다시 열거나 복귀할 때 이어 본다. */
   closeSearch() {
+    set({ searchOpen: false })
+  },
+  /** 검색 결과로 돌아가기(세션 상단 복귀 띠에서 호출). */
+  returnToSearch() {
+    set({ searchOpen: true, drawerOpen: false, findOpen: false })
+  },
+  dismissSearchReturn() {
+    set({ searchReturn: null })
+  },
+  /** 검색어와 결과만 비운다. */
+  clearSearchQuery() {
     brainSearch.cancel()
     set({
-      searchOpen: false,
-      kSearch: { query: '', sort: 'relevance', results: [], status: 'idle', fromTs: '', toTs: '' },
+      kSearch: {
+        ...state.kSearch,
+        query: '',
+        results: [],
+        hasMore: false,
+        loadingMore: false,
+        nextOffset: 0,
+        status: 'idle',
+      },
+      searchFocusHitKey: null,
     })
+  },
+  /** 검색 필터를 모두 기본값으로 되돌린다. 검색어가 있으면 새 조건으로 다시 찾는다. */
+  resetSearchFilters() {
+    const next = {
+      ...state.kSearch,
+      sort: 'relevance' as const,
+      includeTools: false,
+      role: 'all' as SearchRoleFilter,
+      projectCwd: '',
+      statusFilter: 'all' as SearchStatusFilter,
+      fromTs: '',
+      toTs: '',
+    }
+    set({ kSearch: next })
+    if (next.query.trim()) void actions.runSearch(next.query, next.sort)
+  },
+  removeRecentSearchQuery(query: string) {
+    const next = dropRecentQuery(state.recentSearchQueries, query)
+    saveRecentQueries(next)
+    set({ recentSearchQueries: next })
+  },
+  clearRecentSearchQueries() {
+    saveRecentQueries([])
+    set({ recentSearchQueries: [] })
+  },
+  setSearchFocusHit(key: string | null) {
+    set({ searchFocusHitKey: key })
   },
 
   runSearch(query: string, sort?: 'relevance' | 'recent' | 'oldest') {
-    const sortV = sort ?? state.kSearch.sort
+    const cur = state.kSearch
+    const sortV = sort ?? cur.sort
     const q = query.trim()
-    const filters = {
-      fromTs: state.kSearch.fromTs || '',
-      toTs: state.kSearch.toTs || '',
+    const base = {
+      query,
+      sort: sortV,
+      includeTools: cur.includeTools,
+      role: cur.role,
+      projectCwd: cur.projectCwd,
+      statusFilter: cur.statusFilter,
+      fromTs: cur.fromTs || '',
+      toTs: cur.toTs || '',
     }
     if (!q) {
       brainSearch.cancel()
-      set({ kSearch: { query, sort: sortV, results: [], status: 'idle', ...filters } })
+      set({
+        kSearch: { ...base, results: [], hasMore: false, loadingMore: false, nextOffset: 0, status: 'idle' },
+        searchFocusHitKey: null,
+      })
       return
     }
-    set({ kSearch: { query, sort: sortV, results: [], status: 'idle', ...filters } })
-    brainSearch.schedule({ query, sort: sortV, ...filters }, (request, token) => { void executeBrainSearch(request, token) })
+    set({
+      kSearch: { ...base, results: cur.results, hasMore: false, loadingMore: false, nextOffset: 0, status: cur.status === 'idle' ? 'idle' : cur.status },
+    })
+    brainSearch.schedule(base, (request, token) => { void executeBrainSearch(request, token) })
+  },
+  async loadMoreSearch() {
+    const cur = state.kSearch
+    if (!cur.query.trim() || !cur.hasMore || cur.loadingMore) return
+    const nonce = state.kSearchNonce
+    set({ kSearch: { ...cur, loadingMore: true } })
+    try {
+      const page = await fetchSearchPage({
+        query: cur.query,
+        sort: cur.sort,
+        includeTools: cur.includeTools,
+        role: cur.role,
+        projectCwd: cur.projectCwd,
+        statusFilter: cur.statusFilter,
+        fromTs: cur.fromTs,
+        toTs: cur.toTs,
+      }, cur.nextOffset)
+      if (state.kSearchNonce !== nonce) return
+      const merged = mergeSearchResults(state.kSearch.results, page.results)
+      set({
+        kSearch: {
+          ...state.kSearch,
+          results: merged,
+          hasMore: page.hasMore,
+          loadingMore: false,
+          nextOffset: page.nextOffset,
+          status: merged.length ? 'ok' : 'empty',
+        },
+      })
+    } catch (e) {
+      if (state.kSearchNonce !== nonce) return
+      const failure = classifyTransportError(e)
+      set({ kSearch: { ...state.kSearch, loadingMore: false }, error: errMsg(failure) })
+    }
   },
   setSearchSort(sort: 'relevance' | 'recent' | 'oldest') {
     void actions.runSearch(state.kSearch.query, sort)
@@ -3507,11 +3682,23 @@ export const actions = {
   setSearchFilters(patch: {
     fromTs?: string
     toTs?: string
+    includeTools?: boolean
+    role?: SearchRoleFilter
+    projectCwd?: string
+    statusFilter?: SearchStatusFilter
   }) {
+    const cur = state.kSearch
+    const nextRole = patch.role ?? cur.role
+    // 역할을 '도구'로 고르면 도구 포함도 자동으로 켠다.
+    const nextIncludeTools = nextRole === 'tool' ? true : (patch.includeTools ?? cur.includeTools)
     const next = {
-      ...state.kSearch,
-      fromTs: patch.fromTs ?? state.kSearch.fromTs ?? '',
-      toTs: patch.toTs ?? state.kSearch.toTs ?? '',
+      ...cur,
+      fromTs: patch.fromTs ?? cur.fromTs ?? '',
+      toTs: patch.toTs ?? cur.toTs ?? '',
+      includeTools: nextIncludeTools,
+      role: nextRole,
+      projectCwd: patch.projectCwd ?? cur.projectCwd,
+      statusFilter: patch.statusFilter ?? cur.statusFilter,
     }
     set({ kSearch: next })
     if (next.query.trim()) void actions.runSearch(next.query, next.sort)
@@ -3525,14 +3712,48 @@ export const actions = {
       actions.showNotice({ title: t(blocked === 'corrupted' ? 'brain.search.openCorrupted' : 'brain.search.openMissing') })
       return
     }
-    // 결과 클릭으로 팝업이 닫히는 것도 '닫힘' — 검색도 초기화(닫으면 빈값 규칙과 일관).
-    brainSearch.cancel()
+    let nextReturn = state.searchReturn
+    let nextFocus = state.searchFocusHitKey
+    if (hit && state.kSearch.query.trim()) {
+      const k = hitKey(hit)
+      const { flat } = groupSearchHits(state.kSearch.results)
+      const idx = flat.findIndex((x) => hitKey(x) === k)
+      nextFocus = k
+      recordRecentSearchQuery(state.kSearch.query)
+      nextReturn = {
+        query: state.kSearch.query.trim(),
+        roomId,
+        hitKey: k,
+        hitIndex: idx >= 0 ? idx : 0,
+        totalHits: flat.length || 1,
+      }
+    }
+    // 검색 상태는 유지하고 창만 닫는다 — 돌아가기 띠나 Cmd+K로 방금 결과를 이어 볼 수 있다.
     set({
       searchOpen: false,
-      kSearch: { query: '', sort: 'relevance', results: [], status: 'idle', fromTs: '', toTs: '' },
+      searchFocusHitKey: nextFocus,
     })
     actions.selectSession(roomId)
-    set({ jumpToSeq: { id: execOf(roomId) ?? roomId, seq, nonce: Date.now(), fromSearch: hit ? true : undefined, term: hit ? hitTerm(hit) : undefined } })
+    set({
+      searchReturn: nextReturn,
+      ...(seq > 0
+        ? { jumpToSeq: { id: execOf(roomId) ?? roomId, seq, nonce: Date.now(), fromSearch: hit ? true : undefined, term: hit ? hitTerm(hit) : undefined } }
+        : {}),
+    })
+  },
+  /** 세션 상단 복귀 띠에서 이전·다음 검색 결과로 바로 이동한다. 정리된 세션이면 검색 팝업을 열어 보여 준다. */
+  stepSearchReturn(delta: -1 | 1) {
+    const cur = state.searchReturn
+    const { flat } = groupSearchHits(state.kSearch.results)
+    if (!cur || flat.length === 0) return
+    const nextIdx = (cur.hitIndex + delta + flat.length) % flat.length
+    const target = flat[nextIdx]
+    if (!target) return
+    if (target.deleted) {
+      set({ searchFocusHitKey: hitKey(target), searchOpen: true, drawerOpen: false, findOpen: false })
+      return
+    }
+    actions.openSessionAt(target.sessionId, target.seq, target)
   },
 
   // 세션 내 찾기 바(Cmd/Ctrl+F) — 지금 클릭한 세션 대화 안에서 검색·점프.

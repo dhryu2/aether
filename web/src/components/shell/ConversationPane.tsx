@@ -1,6 +1,6 @@
 // 대화 칸 하나. 채널 화면(원탁·루틴·게시판)은 걷어냈다. 항상 대화 스트림 하나다.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { Archive, ChevronLeft, FileWarning, FolderGit2, Info, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
+import { Archive, ChevronDown, ChevronLeft, ChevronUp, FileWarning, FolderGit2, Info, Maximize2, Minimize2, TextSearch, X } from 'lucide-react'
 import { actions, providerName, showProviderTag, useStore } from '../../lib/store'
 import { visibleFileConflicts, visibleWorktreeConflicts } from '../../lib/fileConflicts'
 import { focusedSessionId, hiddenPaneIds, otherWaitingPanes, visibleCapacity, visibleSessionIds, type PanePlace } from '../../lib/splitPane'
@@ -68,6 +68,7 @@ export function ConversationPane({
   const copyConflicts = visibleWorktreeConflicts(exec, s.worktreeConflicts, s.dismissedFileConflicts)
   const firstCopy = copyConflicts[0]
   const copyOther = firstCopy?.sessions.find((x) => x.id !== exec)
+  const searchRet = s.searchReturn && s.searchReturn.roomId === sessionId ? s.searchReturn : null
   const openOther = (id: string) => {
     if (s.isNarrow) actions.selectSession(`dm:${id}`)
     else actions.openBeside(`dm:${id}`)
@@ -323,6 +324,18 @@ export function ConversationPane({
           )}
         </div>
       ))}
+      {searchRet && (
+        <SearchReturnBanner
+          query={searchRet.query}
+          index={searchRet.hitIndex}
+          total={searchRet.totalHits}
+          insetTop={!showHead && top}
+          onBack={actions.returnToSearch}
+          onPrev={() => actions.stepSearchReturn(-1)}
+          onNext={() => actions.stepSearchReturn(1)}
+          onClose={actions.dismissSearchReturn}
+        />
+      )}
       {firstConflict && conflictOther && (
         <ConflictBanner
           mark="file"
@@ -401,6 +414,122 @@ export function ConversationPane({
         <Composer key={`composer-${sessionId}`} sessionId={sessionId} />
       )}
     </section>
+  )
+}
+
+/** 검색 결과에서 일반 세션으로 진입했을 때 상단에 띄우는 복귀·결과 이동 띠. */
+function SearchReturnBanner({
+  query,
+  index,
+  total,
+  insetTop,
+  onBack,
+  onPrev,
+  onNext,
+  onClose,
+}: {
+  query: string
+  index: number
+  total: number
+  insetTop: boolean
+  onBack: () => void
+  onPrev: () => void
+  onNext: () => void
+  onClose: () => void
+}) {
+  const t = useT()
+  return (
+    <div
+      data-search-return-banner=""
+      className="flex items-center"
+      style={{
+        flexShrink: 0,
+        gap: 6,
+        marginTop: insetTop ? 'var(--bar-h, 0px)' : 0,
+        padding: '6px 12px',
+        background: C.tintSoft,
+        borderBottom: `1px solid ${C.sep}`,
+        fontSize: 12.5,
+        color: C.label,
+      }}
+    >
+      <button
+        type="button"
+        data-search-return-back=""
+        className="press hit-44"
+        onClick={onBack}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 3,
+          flexShrink: 0,
+          height: 26,
+          padding: '0 10px 0 6px',
+          border: 'none',
+          borderRadius: R.full,
+          background: C.cell,
+          color: C.tint,
+          fontSize: 12.5,
+          fontWeight: 600,
+          cursor: 'pointer',
+        }}
+      >
+        <ChevronLeft size={15} />
+        <span>{t('brain.search.returnBarBack')}</span>
+      </button>
+      <span className="truncate" style={{ flex: 1, minWidth: 0, color: C.label2 }}>
+        &ldquo;{query}&rdquo;
+      </span>
+      {total > 1 && (
+        <div className="flex items-center" style={{ gap: 2, flexShrink: 0 }}>
+          <span className="tabular-nums" style={{ fontSize: 12, color: C.label3, marginRight: 4 }}>
+            {index + 1} / {total}
+          </span>
+          <IconButton
+            type="button"
+            data-search-return-prev=""
+            label={t('brain.search.returnPrev')}
+            title={t('brain.search.returnPrev')}
+            onClick={onPrev}
+            size={26}
+            color={C.label2}
+            lift={false}
+            className="press icon-ghost hit-44"
+            style={{ '--hit-w': '32px' } as CSSProperties}
+          >
+            <ChevronUp size={15} />
+          </IconButton>
+          <IconButton
+            type="button"
+            data-search-return-next=""
+            label={t('brain.search.returnNext')}
+            title={t('brain.search.returnNext')}
+            onClick={onNext}
+            size={26}
+            color={C.label2}
+            lift={false}
+            className="press icon-ghost hit-44"
+            style={{ '--hit-w': '32px' } as CSSProperties}
+          >
+            <ChevronDown size={15} />
+          </IconButton>
+        </div>
+      )}
+      <IconButton
+        type="button"
+        data-search-return-close=""
+        label={t('common.close')}
+        title={t('common.close')}
+        onClick={onClose}
+        size={26}
+        color={C.label2}
+        lift={false}
+        className="press icon-ghost hit-44"
+        style={{ '--hit-w': '32px', flexShrink: 0 } as CSSProperties}
+      >
+        <X size={14} />
+      </IconButton>
+    </div>
   )
 }
 

@@ -733,29 +733,42 @@ export const api = {
   // ── Agent Brain(7e) ──
   /** 원본은 정리되고 검색 글자만 남은 세션 목록. 「보관됨」 안에서 읽기 전용으로 보인다. */
   compactedSessions: () => req<{ sessions: CompactedSession[] }>('/api/search/compacted-sessions'),
-  /** 지운 세션의 대화 글 한 쪽(검색 색인, 읽기 전용). after는 그 id 뒤, before는 그 id 앞의 줄이다. */
-  deletedSessionPage: (id: string, opts: { after?: number; before?: number } = {}) =>
-    req<{ rows: DeletedSessionRow[] }>(
-      `/api/search/session/${encodeURIComponent(id)}?${opts.before !== undefined ? `before=${opts.before}` : `after=${opts.after ?? 0}`}`,
-    ),
+  /** 세션의 대화 글 한 쪽(검색 색인, 읽기 전용). after는 그 id 뒤, before는 그 id 앞의 줄이다. */
+  deletedSessionPage: (id: string, opts: { after?: number; before?: number; limit?: number } = {}) => {
+    const p = new URLSearchParams()
+    if (opts.before !== undefined) p.set('before', String(opts.before))
+    else p.set('after', String(opts.after ?? 0))
+    if (opts.limit !== undefined) p.set('limit', String(opts.limit))
+    return req<{ rows: DeletedSessionRow[] }>(`/api/search/session/${encodeURIComponent(id)}?${p.toString()}`)
+  },
   search: (
     q: string,
     opts?: {
       sort?: 'relevance' | 'recent' | 'oldest'
       sessionId?: string
       chatOnly?: boolean
+      role?: 'all' | 'user' | 'assistant' | 'tool'
+      projectCwd?: string
+      status?: 'all' | 'active' | 'archived' | 'deleted'
       fromTs?: number
       toTs?: number
+      limit?: number
+      offset?: number
     },
   ) => {
     const sortMap = { relevance: '', recent: 'newest', oldest: 'oldest' } as const
     const p = new URLSearchParams({ q })
     if (opts?.sort && sortMap[opts.sort]) p.set('sort', sortMap[opts.sort])
     if (opts?.sessionId) p.set('sessionId', opts.sessionId)
-    if (opts?.chatOnly) p.set('chatOnly', '1')
+    if (opts?.role && opts.role !== 'all') p.set('role', opts.role)
+    if (opts?.chatOnly && opts?.role !== 'tool') p.set('chatOnly', '1')
+    if (opts?.projectCwd) p.set('projectCwd', opts.projectCwd)
+    if (opts?.status && opts.status !== 'all') p.set('status', opts.status)
     if (typeof opts?.fromTs === 'number' && Number.isFinite(opts.fromTs)) p.set('fromTs', String(opts.fromTs))
     if (typeof opts?.toTs === 'number' && Number.isFinite(opts.toTs)) p.set('toTs', String(opts.toTs))
-    return req<{ results: SearchHit[] }>(`/api/search?${p.toString()}`)
+    if (typeof opts?.limit === 'number' && Number.isFinite(opts.limit)) p.set('limit', String(opts.limit))
+    if (typeof opts?.offset === 'number' && Number.isFinite(opts.offset) && opts.offset > 0) p.set('offset', String(opts.offset))
+    return req<{ results: SearchHit[]; hasMore?: boolean; nextOffset?: number }>(`/api/search?${p.toString()}`)
   },
 }
 

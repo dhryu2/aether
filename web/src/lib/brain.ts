@@ -2,7 +2,7 @@
 
 import type { SearchHit } from '@shared/brain'
 
-export type { CompactedSession, DeletedSessionRow, SearchHit } from '@shared/brain'
+export type { CompactedSession, DeletedSessionRow, SearchHit, SearchResponse, SearchRoleFilter, SearchStatusFilter } from '@shared/brain'
 
 export type BrainTab = 'changes' | 'files' | 'run' | 'notes'
 
@@ -48,4 +48,35 @@ export function splitHighlight(s: string): { text: string; mark: boolean }[] {
 export function hitTerm(hit: SearchHit): string | undefined {
   const mark = splitHighlight(hit.snippet).find((seg) => seg.mark)?.text.trim()
   return mark || undefined
+}
+
+/** 결과 조각의 강조 낱말과 검색어의 낱말을 모두 모아 본문 다중 강조에 쓴다(중복 제거, 긴 것 우선). */
+export function hitTerms(hit: SearchHit, query = ''): string[] {
+  const raw: string[] = []
+  for (const seg of splitHighlight(hit.snippet)) {
+    const s = seg.mark ? seg.text.trim() : ''
+    if (s.length >= 2) raw.push(s)
+  }
+  const cleaned = Array.from(query, (ch) => {
+    const code = ch.charCodeAt(0)
+    return code < 0x20 || code === 0x7f ? ' ' : ch
+  }).join('')
+  const rest = cleaned.replace(/"([^"]*)"/g, (_all, inner: string) => {
+    const s = inner.trim()
+    if (s.length >= 2) raw.push(s)
+    return ' '
+  })
+  for (const token of rest.replace(/"/g, ' ').split(/\s+/)) {
+    const s = token.trim()
+    if ([...s].length >= 2 && /[\p{L}\p{N}]/u.test(s) && !/^(AND|OR|NOT)$/i.test(s)) raw.push(s)
+  }
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const t of raw) {
+    const k = t.toLowerCase()
+    if (seen.has(k)) continue
+    seen.add(k)
+    out.push(t)
+  }
+  return out.sort((a, b) => b.length - a.length)
 }

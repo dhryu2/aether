@@ -56,6 +56,7 @@ export type LetterSearchOpts = {
   query: string;
   sessionId?: string;
   limit?: number;
+  offset?: number;
   sort?: "newest" | "oldest";
   chatOnly?: boolean;
   role?: "user" | "assistant" | "tool";
@@ -68,6 +69,10 @@ export type LetterSearchOpts = {
   requireAll?: boolean;
   /** 그 세션과 같은 이어가기 묶음(lineage) 세션을 뺀다. */
   excludeSessionId?: string;
+  /** 있으면 이 목록에 든 세션만 찾는다. */
+  includeSessionIds?: readonly string[];
+  /** 있으면 이 목록에 든 세션은 뺀다. */
+  excludeSessionIds?: readonly string[];
 };
 
 export type LetterSessionRow = {
@@ -146,6 +151,7 @@ type Built = {
   sql: string;
   params: unknown[];
   needle: string;
+  terms: string[];
 };
 
 type ExtraClause = (add: (value: unknown) => string) => string;
@@ -195,6 +201,105 @@ export async function searchSessionLetters(opts: LetterSearchOpts): Promise<Lett
   const built = buildSearch(opts);
   if (!built) return [];
   return runBuilt(built);
+}
+
+/** 세션 제목(display_name)이 검색어와 일치하는 세션을 찾는다. 최신 글 1건을 대표 좌표로 붙인다. */
+export async function searchSessionTitles(opts: Omit<LetterSearchOpts, "role" | "chatOnly">): Promise<LetterSearchHit[]> {
+  assertOpen();
+  const choice = splitTerms(opts.query ?? "");
+  if (choice.phrases.length + choice.words.length === 0) return [];
+  if (opts.includeSessionIds && opts.includeSessionIds.length === 0) return [];
+  const needle = needleOf(opts.query ?? "");
+  const terms = [...choice.phrases, ...choice.words];
+  const params: SqlParam[] = [];
+  const where: string[] = ["s.display_name IS NOT NULL", "s.display_name <> ''"];
+  const sessionId = opts.sessionId?.trim();
+  if (sessionId) {
+    where.push("s.session_id = ?");
+    params.push(sessionId);
+  }
+  if (opts.projectCwd !== undefined) {
+    where.push("rtrim(s.cwd, '/\\') = ?");
+    params.push(normalizeProjectCwd(opts.projectCwd));
+  }
+  if (opts.includeSessionIds) {
+    where.push(`s.session_id IN (${opts.includeSessionIds.map(() => "?").join(", ")})`);
+    params.push(...opts.includeSessionIds);
+  }
+  if (opts.excludeSessionIds && opts.excludeSessionIds.length > 0) {
+    where.push(`s.session_id NOT IN (${opts.excludeSessionIds.map(() => "?").join(", ")})`);
+    params.push(...opts.excludeSessionIds);
+  }
+  const db = database();
+  const candidates = db
+    .prepare(
+      `SELECT s.session_id, s.display_name, s.cwd, s.model, s.created_at, s.lineage_id
+       FROM session_letter_session s
+       WHERE ${where.join(" AND ")}`,
+    )
+    .all(...params) as {
+      session_id: string;
+      display_name: string | null;
+      cwd: string | null;
+      model: string | null;
+      created_at: number | bigint | null;
+      lineage_id: string | null;
+    }[];
+  const foldedPhrases = choice.phrases.map(foldCase);
+  const foldedWords = choice.words.map(foldCase);
+  const foldedNeedle = foldCase(needle);
+  const latestStmt = db.prepare(
+    `SELECT seq, part, role, ts FROM session_letter
+     WHERE session_id = ? AND role IN ('user','assistant','tool')
+     ORDER BY seq DESC, part DESC LIMIT 1`,
+  );
+  const scored: { hit: LetterSearchHit; matches: number; exact: number }[] = [];
+  for (const row of candidates) {
+    const title = row.display_name ?? "";
+    const folded = foldCase(title);
+    if (foldedPhrases.some((p) => !folded.includes(p))) continue;
+    let matches = foldedPhrases.length;
+    if (foldedWords.length > 0) {
+      let wordHits = 0;
+      for (const w of foldedWords) if (folded.includes(w)) wordHits += 1;
+      if (opts.requireAll ? wordHits < foldedWords.length : wordHits === 0) continue;
+      matches += wordHits;
+    }
+    const latest = latestStmt.get(row.session_id) as { seq: number | bigint; part: number | bigint; role: string; ts: number | bigint } | undefined;
+    const ts = latest ? asInt(latest.ts) : asIntOrNull(row.created_at) ?? 0;
+    if (typeof opts.fromTs === "number" && Number.isFinite(opts.fromTs) && ts < Math.trunc(opts.fromTs)) continue;
+    if (typeof opts.toTs === "number" && Number.isFinite(opts.toTs) && ts > Math.trunc(opts.toTs)) continue;
+    const seq = latest ? asInt(latest.seq) : 0;
+    const part = latest ? asInt(latest.part) : 0;
+    const role = latest && (latest.role === "user" || latest.role === "assistant" || latest.role === "tool") ? latest.role : "user";
+    scored.push({
+      matches,
+      exact: foldedNeedle && folded.includes(foldedNeedle) ? 1 : 0,
+      hit: {
+        id: seq > 0 ? letterDocId(seq, part) : 0,
+        sessionId: row.session_id,
+        seq,
+        part,
+        role,
+        ts,
+        snippet: makeSnippet(title, needle, terms),
+        session: {
+          displayName: row.display_name,
+          cwd: row.cwd,
+          model: row.model,
+          createdAt: asIntOrNull(row.created_at),
+          lineageId: row.lineage_id,
+        },
+      },
+    });
+  }
+  scored.sort((a, b) => {
+    if (opts.sort === "newest") return b.hit.ts - a.hit.ts || b.exact - a.exact || b.matches - a.matches;
+    if (opts.sort === "oldest") return a.hit.ts - b.hit.ts || b.exact - a.exact || b.matches - a.matches;
+    return b.matches - a.matches || b.exact - a.exact || b.hit.ts - a.hit.ts;
+  });
+  const limit = clamp(opts.limit, 10, 50);
+  return scored.slice(0, limit).map((x) => x.hit);
 }
 
 /** path.resolve 뒤 끝 슬래시를 뗀다. SQL rtrim과 같은 문자열을 만든다. */
@@ -366,7 +471,7 @@ export async function getLetterSessionPage(
   assertSessionId(sessionId);
   const after = Number.isSafeInteger(afterId) && afterId > 0 ? afterId : 0;
   const backward = beforeId !== undefined && Number.isSafeInteger(beforeId) && beforeId > 0;
-  const size = clamp(limit, 40, 100);
+  const size = clamp(limit, 10, 100);
   const picked = cleanRole(role);
   const params: SqlParam[] = [sessionId, backward ? beforeId : after];
   const where = [`session_id = ?`, `${idExpr()} ${backward ? "<" : ">"} ?`, `role IN ('user','assistant','tool')`];
@@ -542,13 +647,15 @@ async function runBuilt(built: Built): Promise<LetterSearchHit[]> {
     console.error("[aether] 세션 글자 색인 조회 실패", code || "unknown");
     throw new Error("세션 글자 색인 조회에 실패했다", { cause: err });
   }
-  return rows.map((row) => mapHit(row, built.needle));
+  return rows.map((row) => mapHit(row, built.needle, built.terms));
 }
 
 function buildSearch(opts: LetterSearchOpts, extra: ExtraClause[] = []): Built | null {
   const choice = splitTerms(opts.query ?? "");
   if (choice.phrases.length + choice.words.length === 0) return null;
+  if (opts.includeSessionIds && opts.includeSessionIds.length === 0) return null;
   const needle = needleOf(opts.query ?? "");
+  const terms = [...choice.phrases, ...choice.words];
   const params: unknown[] = [];
   // 번호 매개변수(?N)라 SQL 안의 위치와 넣은 순서가 달라도 된다.
   const add = (value: unknown): string => {
@@ -588,6 +695,12 @@ function buildSearch(opts: LetterSearchOpts, extra: ExtraClause[] = []): Built |
       `l.session_id <> ${cur} AND COALESCE(s.lineage_id, s.session_id) IS NOT COALESCE((SELECT x.lineage_id FROM session_letter_session x WHERE x.session_id = ${cur}), ${cur})`,
     );
   }
+  if (opts.includeSessionIds && opts.includeSessionIds.length > 0) {
+    where.push(`l.session_id IN (${opts.includeSessionIds.map((id) => add(id)).join(", ")})`);
+  }
+  if (opts.excludeSessionIds && opts.excludeSessionIds.length > 0) {
+    where.push(`l.session_id NOT IN (${opts.excludeSessionIds.map((id) => add(id)).join(", ")})`);
+  }
   const exact = `(instr(l.content_fold, ${add(foldCase(needle))}) > 0)`;
   const matchedExpr = `(${matched.join(" + ")})`;
   const order =
@@ -598,6 +711,8 @@ function buildSearch(opts: LetterSearchOpts, extra: ExtraClause[] = []): Built |
         : `${matchedExpr} DESC, ${exact} DESC, ${scoreExpr} ASC, l.ts DESC, l.seq DESC, l.part DESC`;
   const fts = add(ftsQuery);
   const limit = add(clamp(opts.limit, 20, 200));
+  const offset = typeof opts.offset === "number" && Number.isFinite(opts.offset) && opts.offset > 0 ? Math.trunc(opts.offset) : 0;
+  const offsetClause = offset > 0 ? ` OFFSET ${add(offset)}` : "";
   // 점수 표를 먼저 한 번 만든다. 하위 질의로 붙이면 행마다 FTS를 다시 돌아 열 배쯤 느리다.
   const sql = `WITH f AS MATERIALIZED (
       SELECT rowid AS id, bm25(session_letter_fts) AS score FROM session_letter_fts WHERE session_letter_fts MATCH ${fts}
@@ -609,8 +724,8 @@ function buildSearch(opts: LetterSearchOpts, extra: ExtraClause[] = []): Built |
     LEFT JOIN f ON f.id = l.id
     WHERE ${where.join(" AND ")}
     ORDER BY ${order}
-    LIMIT ${limit}`;
-  return { sql, params, needle };
+    LIMIT ${limit}${offsetClause}`;
+  return { sql, params, needle, terms };
 }
 
 /** 제어 문자를 공백으로 바꾼 뒤 구절과 낱말로 자른다. 두 글자 미만과 기호만 있는 것은 버린다. 구절은 모두 필요하고 낱말은 하나면 된다. */
@@ -694,7 +809,7 @@ function plainOrNull(rawValue: string | null): string | null {
   return value || null;
 }
 
-function mapHit(row: SqlHit, needle: string): LetterSearchHit {
+function mapHit(row: SqlHit, needle: string, terms: readonly string[]): LetterSearchHit {
   const seq = asInt(row.seq);
   const part = asInt(row.part);
   return {
@@ -704,7 +819,7 @@ function mapHit(row: SqlHit, needle: string): LetterSearchHit {
     part,
     role: row.role,
     ts: asInt(row.ts),
-    snippet: makeSnippet(row.content, needle),
+    snippet: makeSnippet(row.content, needle, terms),
     session: {
       displayName: row.display_name,
       cwd: row.cwd,
@@ -721,25 +836,63 @@ function mapCtx(row: SqlCtx): LetterCtxRow {
   return { id: letterDocId(seq, part), seq, part, role: row.role, ts: asInt(row.ts), content: row.content };
 }
 
-function makeSnippet(content: string, needle: string): string {
-  const lower = content.toLowerCase();
-  const candidates = [needle.trim(), ...needle.trim().split(/\s+/)].filter((token) => token.length >= 2);
+function makeSnippet(content: string, needle: string, terms: readonly string[] = []): string {
+  const lower = foldCase(content);
+  const rawList = [needle.trim(), ...terms, ...needle.trim().split(/\s+/)].filter((token) => token.length >= 2);
+  const seen = new Set<string>();
+  const candidates: string[] = [];
+  for (const token of rawList) {
+    const key = foldCase(token);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    candidates.push(token);
+  }
   let at = -1;
   let len = 0;
   for (const token of candidates) {
-    const found = lower.indexOf(token.toLowerCase());
+    const found = lower.indexOf(foldCase(token));
     if (found >= 0) {
       at = found;
       len = token.length;
       break;
     }
   }
-  const start = at < 0 ? 0 : Math.max(0, at - 40);
-  const end = at < 0 ? Math.min(content.length, 120) : Math.min(content.length, at + len + 80);
-  let slice = content.slice(start, end);
-  if (at >= 0) {
-    const local = at - start;
-    slice = slice.slice(0, local) + HL_OPEN + slice.slice(local, local + len) + HL_CLOSE + slice.slice(local + len);
+  const start = at < 0 ? 0 : Math.max(0, at - 45);
+  const end = at < 0 ? Math.min(content.length, 150) : Math.min(content.length, at + len + 115);
+  const rawSlice = content.slice(start, end);
+  const sliceLower = foldCase(rawSlice);
+  const spans: [number, number][] = [];
+  // 긴 낱말부터 찾아 겹치는 구간은 하나로 합쳐 다중 강조한다.
+  const highlightList = [...candidates].sort((a, b) => b.length - a.length);
+  for (const token of highlightList) {
+    const key = foldCase(token);
+    if (!key) continue;
+    let pos = 0;
+    while (pos < sliceLower.length) {
+      const idx = sliceLower.indexOf(key, pos);
+      if (idx < 0) break;
+      spans.push([idx, idx + key.length]);
+      pos = idx + key.length;
+    }
+  }
+  let slice = rawSlice;
+  if (spans.length > 0) {
+    spans.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+    const merged: [number, number][] = [];
+    for (const [s, e] of spans) {
+      const prev = merged[merged.length - 1];
+      if (!prev || s > prev[1]) merged.push([s, e]);
+      else if (e > prev[1]) prev[1] = e;
+    }
+    let out = "";
+    let cursor = 0;
+    for (const [s, e] of merged) {
+      if (s > cursor) out += rawSlice.slice(cursor, s);
+      out += HL_OPEN + rawSlice.slice(s, e) + HL_CLOSE;
+      cursor = e;
+    }
+    if (cursor < rawSlice.length) out += rawSlice.slice(cursor);
+    slice = out;
   }
   if (start > 0) slice = `…${slice}`;
   if (end < content.length) slice = `${slice}…`;

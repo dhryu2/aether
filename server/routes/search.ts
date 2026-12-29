@@ -10,7 +10,7 @@ import { reportError } from "../observability/report";
  */
 import { Router, type Request, type Response } from "express";
 import { st } from "../i18n";
-import { getLetterSessionPage, listLetterSessions, searchSessionLetters, sessionLetterReady } from "../db/sessionLetter";
+import { getLetterSessionPage, listLetterSessions, searchSessionLetters, searchSessionTitles, sessionLetterReady, type LetterSearchHit } from "../db/sessionLetter";
 import { recordSearchAudit } from "../db/searchAudit";
 import { readSearchSummarize, writeSearchSummarize } from "../search/summarySetting";
 import { sessionManager } from "../sessions/SessionManager";
@@ -45,13 +45,31 @@ searchRouter.put("/summary-setting", (req: Request, res: Response) => {
   res.json({ enabled: writeSearchSummarize(enabled) });
 });
 
+function decorateHit(h: LetterSearchHit, matchedTitle?: boolean) {
+  const exists = sessionExists(h.sessionId);
+  return {
+    ...h,
+    ...(exists ? {} : { deleted: true }),
+    ...(exists && sessionManager.isArchived(h.sessionId) ? { archived: true } : {}),
+    ...(matchedTitle ? { matchedTitle: true } : {}),
+  };
+}
+
 searchRouter.get("/", async (req: Request, res: Response) => {
   const q = typeof req.query.q === "string" ? req.query.q : "";
-  if (!q.trim()) return res.json({ results: [] });
+  if (!q.trim()) return res.json({ results: [], hasMore: false, nextOffset: 0 });
   const sessionId = optStr(req.query.sessionId);
-  const limit = Math.min(Math.max(Number(req.query.limit) || 20, 1), 50);
+  const limit = Math.min(Math.max(Number(req.query.limit) || 30, 1), 50);
+  const rawOffset = optFinite(req.query.offset);
+  const offset = rawOffset !== undefined && rawOffset > 0 ? Math.trunc(rawOffset) : 0;
   const sort = req.query.sort === "newest" || req.query.sort === "oldest" ? req.query.sort : undefined;
-  const chatOnly = req.query.chatOnly === "1" || req.query.chatOnly === "true";
+  const roleRaw = optStr(req.query.role);
+  const role = roleRaw === "user" || roleRaw === "assistant" || roleRaw === "tool" ? roleRaw : undefined;
+  const chatOnly = role === "tool" ? false : req.query.chatOnly === "1" || req.query.chatOnly === "true";
+  const projectCwd = optStr(req.query.projectCwd);
+  const statusRaw = optStr(req.query.status);
+  const status = statusRaw === "active" || statusRaw === "archived" || statusRaw === "deleted" ? statusRaw : undefined;
+  const includeTitle = req.query.includeTitle !== "0" && req.query.includeTitle !== "false" && !sessionId && role !== "tool";
   const fromTs = optFinite(req.query.fromTs);
   const toTs = optFinite(req.query.toTs);
   const filters = {
@@ -59,12 +77,64 @@ searchRouter.get("/", async (req: Request, res: Response) => {
     ...(fromTs !== undefined ? { fromTs } : {}),
     ...(toTs !== undefined ? { toTs } : {}),
     ...(chatOnly ? { chatOnly: true } : {}),
+    ...(role ? { role } : {}),
+    ...(projectCwd ? { projectCwd } : {}),
+    ...(status ? { status } : {}),
     ...(sort ? { sort } : {}),
+    ...(offset > 0 ? { offset } : {}),
   };
   try {
     if (!sessionLetterReady()) throw new Error("세션 글자 색인을 열지 못했다");
-    const hits = (await searchSessionLetters({ query: q, sessionId, limit, sort, chatOnly, fromTs, toTs })).filter((h) => !sessionManager.isExternal(h.sessionId));
-    const results = hits.map((h) => (sessionExists(h.sessionId) ? h : { ...h, deleted: true }));
+    const knownSessions = sessionManager.list();
+    let includeSessionIds: string[] | undefined;
+    let excludeSessionIds: string[] | undefined;
+    if (status === "active") includeSessionIds = knownSessions.filter((s) => !s.archivedAt).map((s) => s.id);
+    else if (status === "archived") includeSessionIds = knownSessions.filter((s) => !!s.archivedAt).map((s) => s.id);
+    else if (status === "deleted") excludeSessionIds = knownSessions.map((s) => s.id);
+
+    const rawBodyHits = await searchSessionLetters({
+      query: q,
+      sessionId,
+      limit: limit + 1,
+      offset,
+      sort,
+      chatOnly,
+      role,
+      projectCwd,
+      fromTs,
+      toTs,
+      includeSessionIds,
+      excludeSessionIds,
+    });
+    const visibleBody = rawBodyHits.filter((h) => !sessionManager.isExternal(h.sessionId));
+    const hasMore = visibleBody.length > limit;
+    const pageBody = visibleBody.slice(0, limit);
+
+    let titleHits: LetterSearchHit[] = [];
+    const titleMatchedIds = new Set<string>();
+    if (includeTitle) {
+      titleHits = (
+        await searchSessionTitles({
+          query: q,
+          limit: 20,
+          sort,
+          projectCwd,
+          fromTs,
+          toTs,
+          includeSessionIds,
+          excludeSessionIds,
+        })
+      ).filter((h) => !sessionManager.isExternal(h.sessionId));
+      for (const h of titleHits) titleMatchedIds.add(h.sessionId);
+    }
+
+    const bodySessionIds = new Set(pageBody.map((h) => h.sessionId));
+    const titleOnly = offset === 0 ? titleHits.filter((h) => !bodySessionIds.has(h.sessionId)).slice(0, 10) : [];
+    const results = [
+      ...titleOnly.map((h) => decorateHit(h, true)),
+      ...pageBody.map((h) => decorateHit(h, titleMatchedIds.has(h.sessionId))),
+    ];
+    const nextOffset = offset + pageBody.length;
     try {
       await recordSearchAudit({
         actorId: "person",
@@ -75,7 +145,7 @@ searchRouter.get("/", async (req: Request, res: Response) => {
     } catch (err) {
       void reportError(err, { component: "routes", operation: "search.audit.append" }); console.error("[aether] 검색 감사 실패:", err);
     }
-    res.json({ results });
+    res.json({ results, hasMore, nextOffset });
   } catch (err) {
     void reportResponseError(res, err, { component: "routes", operation: "search.query.run" }); console.error("[aether] 검색 실패:", err);
     res.status(500).json({ error: st("routes.search.failed") });
@@ -102,13 +172,15 @@ searchRouter.get("/session/:id", async (req: Request, res: Response) => {
   if (!SESSION_ID_RE.test(id)) return res.status(400).json({ error: st("routes.search.failed") });
   const after = optFinite(req.query.after) ?? 0;
   const before = optFinite(req.query.before);
+  const rawLimit = optFinite(req.query.limit);
+  const limit = rawLimit !== undefined ? Math.min(Math.max(Math.trunc(rawLimit), 10), 100) : 100;
   if (req.query.before !== undefined && (req.query.after !== undefined || before === undefined || !Number.isSafeInteger(before) || before <= 0)) {
     return res.status(400).json({ error: st("routes.search.failed") });
   }
   if (sessionManager.isExternal(id)) return res.json({ rows: [] });
   try {
     if (!sessionLetterReady()) throw new Error("세션 글자 색인을 열지 못했다");
-    const rows = await getLetterSessionPage(id, after, 100, undefined, before);
+    const rows = await getLetterSessionPage(id, after, limit, undefined, before);
     res.json({ rows });
   } catch (err) {
     void reportResponseError(res, err, { component: "routes", operation: "search.deleted_session.read" }); console.error("[aether] 지운 세션 글 읽기 실패:", err instanceof Error ? err.message : "unknown");

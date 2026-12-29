@@ -32,9 +32,7 @@ function Body({ view }: { view: CompactedSession }) {
   return (
     <>
       <h2 id={titleId} className="brain-sr">{t('nav.sidebar.compactedReadOnly')}</h2>
-      <div className="scroll-area" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '16px 20px 20px' }}>
-        <DeletedSessionView key={view.id} hit={asHit(view)} onBack={actions.closeCompacted} backLabel={t('common.close')} />
-      </div>
+      <DeletedSessionView key={view.id} hit={asHit(view)} onClose={actions.closeCompacted} />
     </>
   )
 }
@@ -44,7 +42,7 @@ export function CompactedSessionModal() {
   if (!view) return null
   return (
     <ModalShell onClose={actions.closeCompacted} zIndex={Z.root.search}>
-      <ModalCard variant="palette" maxWidth={640} data-window="compacted">
+      <ModalCard variant="palette" maxWidth={720} data-window="compacted">
         <Body view={view} />
       </ModalCard>
     </ModalShell>

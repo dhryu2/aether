@@ -23,6 +23,7 @@ import {
   replaceSessionLetter,
   searchLettersWithContext,
   searchSessionLetters,
+  searchSessionTitles,
   sessionLetterBlocked,
   sessionLetterReady,
 } from "../db/sessionLetter";
@@ -461,6 +462,69 @@ try {
       check(b2.rows.length === 50 && b2.rows[0].seq === 1 && b2.rows[49].seq === 50, "이어서 앞쪽을 읽으면 남은 50줄이 나온다", b2.rows.length);
       check((await fetch(`${base}/session/${big}?before=5&after=1`)).status === 400, "before와 after를 함께 주면 거절한다");
       check((await fetch(`${base}/session/${big}?before=0`)).status === 400 && (await fetch(`${base}/session/${big}?before=abc`)).status === 400, "before가 양의 정수가 아니면 거절한다");
+      const bLim = await bp(`before=${150 * 100_000 + 1}&limit=25`);
+      check(bLim.rows.length === 25 && bLim.rows[0].seq === 126 && bLim.rows[24].seq === 150, "session 페이지 limit=25를 따른다", bLim.rows.length);
+
+      // 세션 제목 검색 + 다중 단어 강조 + 역할/프로젝트 필터 + 페이지네이션(offset/hasMore) 검증
+      const titled = "2f0e0d0c-0b0a-4908-8706-050403020101";
+      await replaceSessionLetter(
+        titled,
+        [
+          { seq: 1, part: 0, role: "user", ts: 5000, content: "본문에는 없는 다른 이야기" },
+          { seq: 2, part: 0, role: "tool", ts: 5001, content: "도구고유로그 build-ok-token" },
+          { seq: 3, part: 0, role: "assistant", ts: 5002, content: "첫단어고유 중간 내용 둘째단어고유 끝" },
+        ],
+        [3],
+        { displayName: "제목전용표식고유 세션", cwd: "/repo/alpha", model: "haiku", createdAt: 5000, lineageId: titled },
+      );
+      const titleDirect = await searchSessionTitles({ query: "제목전용표식고유" });
+      check(titleDirect.length === 1 && titleDirect[0].sessionId === titled, "searchSessionTitles가 세션 제목으로 찾는다", titleDirect);
+      const titleApi = (await (await fetch(`${base}?q=${encodeURIComponent("제목전용표식고유")}`)).json()) as {
+        results: { sessionId: string; matchedTitle?: boolean }[];
+        hasMore: boolean;
+      };
+      check(
+        titleApi.results.length === 1 && titleApi.results[0].sessionId === titled && titleApi.results[0].matchedTitle === true,
+        "HTTP 검색이 본문에 없는 단어도 세션 제목 일치로 돌려준다",
+        titleApi,
+      );
+      const toolChatOnly = (await (await fetch(`${base}?q=${encodeURIComponent("도구고유로그")}&chatOnly=1`)).json()) as { results: unknown[] };
+      check(toolChatOnly.results.length === 0, "chatOnly=1이면 도구 로그는 제외한다");
+      const toolRole = (await (await fetch(`${base}?q=${encodeURIComponent("도구고유로그")}&role=tool`)).json()) as {
+        results: { role: string; sessionId: string }[];
+      };
+      check(toolRole.results.length === 1 && toolRole.results[0].role === "tool", "role=tool이면 도구 결과를 찾는다", toolRole.results);
+      const byProj = (await (await fetch(`${base}?q=${encodeURIComponent("첫단어고유")}&projectCwd=${encodeURIComponent("/repo/alpha")}`)).json()) as {
+        results: { sessionId: string }[];
+      };
+      const wrongProj = (await (await fetch(`${base}?q=${encodeURIComponent("첫단어고유")}&projectCwd=${encodeURIComponent("/repo/beta")}`)).json()) as {
+        results: { sessionId: string }[];
+      };
+      check(byProj.results.length === 1 && wrongProj.results.length === 0, "projectCwd 필터가 해당 프로젝트 세션만 돌려준다");
+      const multiHl = (await (await fetch(`${base}?q=${encodeURIComponent("첫단어고유 둘째단어고유")}`)).json()) as {
+        results: { snippet: string }[];
+      };
+      const sn = multiHl.results[0]?.snippet ?? "";
+      check(
+        sn.includes("\u0001첫단어고유\u0002") && sn.includes("\u0001둘째단어고유\u0002"),
+        "다중 단어 검색 시 스니펫에 일치한 모든 단어를 강조한다",
+        sn,
+      );
+      const p1 = (await (await fetch(`${base}?q=${encodeURIComponent("지어낸")}&limit=5&offset=0&includeTitle=0`)).json()) as {
+        results: { seq: number }[];
+        hasMore: boolean;
+        nextOffset: number;
+      };
+      const p2 = (await (await fetch(`${base}?q=${encodeURIComponent("지어낸")}&limit=5&offset=${p1.nextOffset}&includeTitle=0`)).json()) as {
+        results: { seq: number }[];
+        hasMore: boolean;
+        nextOffset: number;
+      };
+      check(
+        p1.results.length === 5 && p1.hasMore === true && p2.results.length === 5 && p1.results[0].seq !== p2.results[0].seq,
+        "limit·offset 페이지네이션과 hasMore가 동작한다",
+        { p1: p1.results.length, hasMore: p1.hasMore, p2: p2.results.length },
+      );
     } finally {
       server.close();
     }

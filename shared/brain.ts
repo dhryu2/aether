@@ -6,6 +6,9 @@
  */
 import type { MutationPreview } from "./http";
 
+export type SearchStatusFilter = "all" | "active" | "archived" | "deleted";
+export type SearchRoleFilter = "all" | "user" | "assistant" | "tool";
+
 export type SearchHit = {
   id: number;
   sessionId: string;
@@ -17,6 +20,16 @@ export type SearchHit = {
   session: { displayName: string | null; cwd: string | null; model: string | null; createdAt: number | null };
   /** 원본을 정리한 보관 세션(폴더 없음)이다. 검색 색인에만 대화가 남아 있어 열 수 없고 읽기 전용 글로만 본다. */
   deleted?: boolean;
+  /** 보관 중인 세션이다. */
+  archived?: boolean;
+  /** 세션 제목이 검색어와 일치한 결과다. */
+  matchedTitle?: boolean;
+};
+
+export type SearchResponse = {
+  results: SearchHit[];
+  hasMore: boolean;
+  nextOffset: number;
 };
 
 /** 원본이 정리되고 검색 글자만 남은 세션 한 개. 「보관됨」 안에서 읽기 전용으로 보인다. */

@@ -1342,7 +1342,7 @@ input[type='search']::-webkit-search-cancel-button { filter: grayscale(1); opaci
 }
 .modal-scrim:has(.window-palette) {
   align-items: flex-start;
-  padding-top: min(14vh, 120px);
+  padding-top: min(8vh, 72px);
 }
 .modal-scrim:has(.window-palette-full) { padding: 0; }
 .modal-scrim:has(.window-phone) {

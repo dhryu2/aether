@@ -25,6 +25,7 @@ import type {
   ProviderServices,
   RuntimeCommand,
   RuntimeCommandInvocation,
+  RuntimeCommandOperation,
   RuntimeCommandResult,
   RuntimeCapabilities,
   RuntimeHandshake,
@@ -266,6 +267,11 @@ export class MockRuntime implements AgentRuntime {
   emitRaw(msg: MockRaw) {
     if (msg.t === "bg") this.bgIds = msg.tasks ?? [];
     this.emit(msg);
+  }
+
+  /** 테스트가 /compact 같은 명령 작업 시작·종료를 직접 흘린다. */
+  emitCommandOperation(operation: RuntimeCommandOperation) {
+    this.opts.onCommandOperation?.(operation);
   }
 
   private emit(msg: MockRaw) {

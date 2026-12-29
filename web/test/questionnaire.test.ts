@@ -361,6 +361,13 @@ async function main() {
     const perm = own({ kind: 'permission_request', req: { id: 'p1', toolName: 'Bash', input: {}, toolUseID: 't', createdAt: 1 } })
     eq('입력창: 권한 카드 기다림은 그대로', composerTurn(stateOf([u, perm]), 's'), 'requires_action')
     eq('입력창: 모델이 도는 중은 그대로', composerTurn(stateOf([u, m]), 's'), 'running')
+    const opStart = own({ kind: 'command_operation', operationId: 'op-compact', state: 'started', detail: '압축 중', blocksInput: true })
+    const opDone = own({ kind: 'command_operation', operationId: 'op-compact', state: 'completed', detail: '압축 완료', blocksInput: true })
+    const opNonBlock = own({ kind: 'command_operation', operationId: 'op-bg', state: 'started', detail: '조회 중', blocksInput: false })
+    eq('열린 질문지 + 입력 차단 명령 작업(/compact) → operation', deriveTurn([u, m, q, end, opStart], false), 'operation')
+    eq('입력창: 열린 질문지 + 입력 차단 명령 작업(/compact) → operation(대기열로 보낸다)', composerTurn(stateOf([u, m, q, end, opStart]), 's'), 'operation')
+    eq('명령 작업이 끝나면 열린 질문지 상태로 돌아온다', [deriveTurn([u, m, q, end, opStart, opDone], false), composerTurn(stateOf([u, m, q, end, opStart, opDone]), 's')], ['requires_action', 'idle'])
+    eq('입력을 막지 않는 명령 작업은 열린 질문지 판정을 덮지 않는다', deriveTurn([u, m, q, end, opNonBlock], false), 'requires_action')
   }
 
   console.log('\n──────── 새로고침 복원(사건만으로) ────────')

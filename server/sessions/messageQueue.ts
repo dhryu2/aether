@@ -15,9 +15,18 @@ import type { DocRef, ImageRef, QueuedMessage, QueuedMessageView, QueueState, Te
 export const MAX_QUEUED = 20;
 const QID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
-export type QueueInput = { text: string; images?: ImageRef[]; documents?: DocRef[]; texts?: TextAttachment[]; brief?: true };
+export type QueueInput = {
+  text: string;
+  images?: ImageRef[];
+  documents?: DocRef[];
+  texts?: TextAttachment[];
+  brief?: true;
+  /** 넣는 시점에 이미 열려 있던 질문지 id. 명령 작업이 끝나면 이 메시지가 그 질문지를 닫고 자동 전송된다. */
+  supersedesQuestionnaireId?: string;
+};
+export type StoredQueuedMessage = QueuedMessage & { supersedesQuestionnaireId?: string };
 
-type Entry = { rev: number; held: boolean; items: QueuedMessage[]; sending?: string };
+type Entry = { rev: number; held: boolean; items: StoredQueuedMessage[]; sending?: string };
 
 export class QueueError extends Error {
   constructor(readonly code: "full" | "missing" | "sending") {
@@ -33,10 +42,10 @@ const fileOf = (id: string) => path.join(config.dataDir, id, "queue.json");
 function load(id: string): Entry {
   const found = entries.get(id);
   if (found) return found;
-  let items: QueuedMessage[] = [];
+  let items: StoredQueuedMessage[] = [];
   try {
     const raw = JSON.parse(fs.readFileSync(fileOf(id), "utf8")) as { items?: unknown };
-    if (Array.isArray(raw.items)) items = raw.items.filter((it): it is QueuedMessage => typeof it?.qid === "string" && typeof it?.text === "string");
+    if (Array.isArray(raw.items)) items = raw.items.filter((it): it is StoredQueuedMessage => typeof it?.qid === "string" && typeof it?.text === "string");
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") void reportError(e, { component: "session", operation: "session.queue.load", session_id: id });
   }
@@ -47,7 +56,7 @@ function load(id: string): Entry {
 }
 
 /** 폴더를 만들지 않는다. 지워진 세션이면 ENOENT로 던져 폴더를 되살리지 않는다. */
-function save(id: string, items: QueuedMessage[]): void {
+function save(id: string, items: StoredQueuedMessage[]): void {
   const file = fileOf(id);
   if (!items.length) {
     fs.rmSync(file, { force: true });
@@ -69,9 +78,9 @@ function save(id: string, items: QueuedMessage[]): void {
   }
 }
 
-/** 화면에 보내는 모양. 글자 파일은 커서 원문을 빼고 이름만 싣는다. */
-function view(it: QueuedMessage): QueuedMessageView {
-  const { texts, clientMessageId: _id, ...rest } = it;
+/** 화면에 보내는 모양. 글자 파일은 커서 원문을 빼고 이름만 싣고, 서버 전용 필드는 가린다. */
+function view(it: StoredQueuedMessage): QueuedMessageView {
+  const { texts, clientMessageId: _id, supersedesQuestionnaireId: _sq, ...rest } = it;
   return texts?.length ? { ...rest, textNames: texts.map((x) => x.name) } : rest;
 }
 
@@ -88,7 +97,7 @@ function publish(id: string, entry: Entry): void {
 }
 
 /** 저장이 끝난 뒤에만 메모리를 바꾼다. 저장에 실패하면 목록은 그대로이고 예외가 나간다. */
-function commit(id: string, entry: Entry, items: QueuedMessage[]): void {
+function commit(id: string, entry: Entry, items: StoredQueuedMessage[]): void {
   save(id, items);
   entry.items = items;
   if (!items.length) entry.held = false;
@@ -100,36 +109,42 @@ export function queueState(id: string): QueueState {
   return { rev: e.rev, held: e.held, items: e.items.map(view) };
 }
 
-export const queuedItems = (id: string): readonly QueuedMessage[] => load(id).items;
-export const queueHead = (id: string): QueuedMessage | undefined => load(id).items[0];
+export const queuedItems = (id: string): readonly StoredQueuedMessage[] => load(id).items;
+export const queueHead = (id: string): StoredQueuedMessage | undefined => load(id).items[0];
 export const isQueueHeld = (id: string): boolean => load(id).held;
 
 /** 줄 끝에 넣는다. 같은 clientMessageId가 이미 있으면 그 항목을 그대로 돌려준다(재시도 안전). */
-export function enqueueMessage(id: string, input: QueueInput, clientMessageId?: string): QueuedMessage {
+export function enqueueMessage(id: string, input: QueueInput, clientMessageId?: string): StoredQueuedMessage {
   const entry = load(id);
   const same = clientMessageId ? entry.items.find((it) => it.clientMessageId === clientMessageId) : undefined;
   if (same) return same;
   if (entry.items.length >= MAX_QUEUED) throw new QueueError("full");
   // 화면이 만든 식별자를 그대로 쓰면 서버 목록이 와도 같은 말풍선으로 남는다.
   const qid = clientMessageId && QID_RE.test(clientMessageId) && !entry.items.some((it) => it.qid === clientMessageId) ? clientMessageId : randomUUID();
-  const item: QueuedMessage = { ...input, qid, clientMessageId: clientMessageId || qid, createdAt: Date.now() };
+  const item: StoredQueuedMessage = { ...input, qid, clientMessageId: clientMessageId || qid, createdAt: Date.now() };
   commit(id, entry, [...entry.items, item]);
   return item;
 }
 
-function editable(entry: Entry, qid: string): QueuedMessage {
+function editable(entry: Entry, qid: string): StoredQueuedMessage {
   const item = entry.items.find((it) => it.qid === qid);
   if (!item) throw new QueueError("missing");
   if (entry.sending === qid) throw new QueueError("sending");
   return item;
 }
 
-export const queuedItem = (id: string, qid: string): QueuedMessage => editable(load(id), qid);
+export const queuedItem = (id: string, qid: string): StoredQueuedMessage => editable(load(id), qid);
 
-export function updateQueued(id: string, qid: string, input: QueueInput): QueuedMessage {
+export function updateQueued(id: string, qid: string, input: QueueInput): StoredQueuedMessage {
   const entry = load(id);
   const cur = editable(entry, qid);
-  const next: QueuedMessage = { ...input, qid, clientMessageId: cur.clientMessageId, createdAt: cur.createdAt };
+  const next: StoredQueuedMessage = {
+    ...input,
+    ...(cur.supersedesQuestionnaireId && !input.supersedesQuestionnaireId ? { supersedesQuestionnaireId: cur.supersedesQuestionnaireId } : {}),
+    qid,
+    clientMessageId: cur.clientMessageId,
+    createdAt: cur.createdAt,
+  };
   commit(id, entry, entry.items.map((it) => (it.qid === qid ? next : it)));
   return next;
 }
@@ -138,7 +153,8 @@ export function removeQueued(id: string, qid: string): QueuedMessage {
   const entry = load(id);
   const item = editable(entry, qid);
   commit(id, entry, entry.items.filter((it) => it.qid !== qid));
-  return item;
+  const { supersedesQuestionnaireId: _sq, ...publicItem } = item;
+  return publicItem;
 }
 
 export function setQueueHeld(id: string, held: boolean): void {

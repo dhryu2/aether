@@ -864,9 +864,15 @@ export class LiveSession {
     }
   }
 
+  /** 사람의 답을 기다리는 열린 질문지의 id. 없거나 넘기기 취소로 닫았으면 null. */
+  async awaitedQuestionnaireId(): Promise<string | null> {
+    if (this.questionnaireDismissed) return null;
+    return (await this.openQuestionnaire())?.id ?? null;
+  }
+
   /** 사람의 답을 기다리는 질문지가 있는가. 넘기기 취소로 닫은 것은 세지 않는다. */
   async awaitsQuestionnaire(): Promise<boolean> {
-    return !this.questionnaireDismissed && (await this.openQuestionnaire()) !== null;
+    return (await this.awaitedQuestionnaireId()) !== null;
   }
 
   /** 버퍼·디스크에서 같은 clientMessageId의 user_msg를 찾는다. */

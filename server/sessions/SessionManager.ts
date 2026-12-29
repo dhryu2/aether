@@ -1809,7 +1809,10 @@ class SessionManager {
   }
 
   private async pushQueued(live: LiveSession, explicit: boolean): Promise<"sent" | "empty" | "busy"> {
-    if (!explicit && (await live.awaitsQuestionnaire())) return "busy";
+    if (!explicit) {
+      const openQ = await live.awaitedQuestionnaireId();
+      if (openQ && queueHead(live.id)?.supersedesQuestionnaireId !== openQ) return "busy";
+    }
     // 여기부터 push가 입력 문을 잡을 때까지는 동기다. 기다리는 사이 다른 입력이 들어왔으면 물러선다.
     if (this.sessions.get(live.id) !== live || this.queueBlocked(live) || (!explicit && isQueueHeld(live.id))) return "busy";
     const result = await sendQueueHead(live.id, async (item) => {

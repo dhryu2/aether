@@ -625,7 +625,7 @@ sessionsRouter.get("/:id/queue", (req: Request, res: Response) => {
   if (id) res.json(queueState(id));
 });
 
-sessionsRouter.post("/:id/queue", (req: Request, res: Response) => {
+sessionsRouter.post("/:id/queue", async (req: Request, res: Response) => {
   const id = queueSession(req, res);
   if (!id) return;
   const { clientMessageId: rawId } = req.body ?? {};
@@ -634,7 +634,11 @@ sessionsRouter.post("/:id/queue", (req: Request, res: Response) => {
   try {
     const input = parseQueueInput(id, req.body ?? {});
     if ("error" in input) return res.status(400).json({ error: input.error });
-    const item = enqueueMessage(id, input, clientMessageId || undefined);
+    // 이미 열려 있는 질문지 위에서 명령 작업 중 등에 넣은 말은 그 질문지를 보고 보낸 후속 입력이다.
+    const live = sessionManager.get(id);
+    const openQ = live && !live.isTurnOpen ? await live.awaitedQuestionnaireId() : null;
+    const queuedInput = openQ && !live?.isTurnOpen ? { ...input, supersedesQuestionnaireId: openQ } : input;
+    const item = enqueueMessage(id, queuedInput, clientMessageId || undefined);
     res.status(201).json({ qid: item.qid, queue: queueState(id) });
     sessionManager.drainQueue(id); // 화면이 넣는 사이 턴이 이미 끝났으면 바로 보낸다
   } catch (err) {

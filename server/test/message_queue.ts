@@ -278,6 +278,54 @@ console.log("\n=== 열린 질문지 ===");
   }
 }
 
+console.log("\n=== 열린 질문지 위에서 /compact 중 넣은 대기 메시지 ===");
+{
+  const { live, id, rt } = mk();
+  const TINY_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aRX0AAAAASUVORK5CYII=";
+  const qBox = (qid: string) => "확인\n```aether-questions\n" + JSON.stringify({ questions: [{ id: qid, text: "확인?", kind: "check" }] }) + "\n```";
+  try {
+    mock.mockState.manualReply = true;
+    await live.push("체크리스트 내 줘");
+    rt.emitRaw({ t: "say", text: qBox("c1") });
+    rt.emitRaw({ t: "done" });
+    await waitUntil(() => !live.isTurnOpen);
+    check(!!(await live.openQuestionnaire()), "질문지가 열려 있다");
+
+    // 입력을 막는 명령 작업(/compact) 시작
+    rt.emitCommandOperation({ operationId: "compact-1", state: "started", detail: "압축 중", blocksInput: true });
+    const before = mock.mockState.pushCalls;
+    const first = await add(id, "압축 중 이미지 요청", { images: [{ media_type: "image/png", data: TINY_PNG }] });
+    const second = await add(id, "둘째 요청");
+    const third = await add(id, "취소할 요청");
+    eq("명령 작업 중에도 대기열에 들어간다(서버 전용 필드는 노출 안 함)", [first.status, "supersedesQuestionnaireId" in (first.body.queue?.items[0] ?? {})], [201, false]);
+    const patched = await call("PATCH", `${id}/queue/${first.body.qid}`, { text: "압축 중 이미지 요청 수정" });
+    eq("수정해도 성공", patched.status, 200);
+    const removed = await call("DELETE", `${id}/queue/${third.body.qid}`);
+    eq("취소 응답에도 서버 전용 필드는 없다", [removed.status, "supersedesQuestionnaireId" in (removed.body.item ?? {})], [200, false]);
+    await sleep(50);
+    eq("명령 작업 중에는 아직 나가지 않는다", [mock.mockState.pushCalls - before, texts(id)], [0, ["압축 중 이미지 요청 수정", "둘째 요청"]]);
+
+    // 명령 작업 완료 → 열려 있던 질문지를 닫고 이미지 포함 메시지가 자동 전송된다
+    rt.emitCommandOperation({ operationId: "compact-1", state: "completed", detail: "압축 완료", blocksInput: true });
+    check(await waitUntil(() => said(id).at(-1) === "압축 중 이미지 요청 수정"), "명령 작업이 끝나면 바로 자동 전송된다", said(id));
+    const lastUser = store.readRecentEvents(id).filter((e) => e.kind === "user_msg").at(-1) as unknown as { text: string; images?: { ref: string }[] };
+    eq("이미지도 함께 전송됐고 이전 질문지는 닫혔다", [lastUser?.images?.length, await live.openQuestionnaire(), texts(id)], [1, null, ["둘째 요청"]]);
+
+    // 이 턴이 새 질문지를 만들면, 이전 질문지 때 넣은 둘째 메시지는 새 질문지를 닫지 않는다
+    rt.emitRaw({ t: "say", text: qBox("c2") });
+    rt.emitRaw({ t: "done" });
+    await waitUntil(() => !live.isTurnOpen);
+    await sleep(50);
+    eq("새 질문지는 이전 대기 메시지로 닫지 않는다", [!!(await live.openQuestionnaire()), texts(id)], [true, ["둘째 요청"]]);
+    // 사람이 직접 지금 보내기를 누르면 나간다
+    const flushed = await call("POST", `${id}/queue/flush`);
+    eq("지금 보내기는 열린 질문지에서도 동작한다", [flushed.status, said(id).at(-1), texts(id)], [200, "둘째 요청", []]);
+  } finally {
+    mock.mockState.manualReply = false;
+    sessionManager.delete(id);
+  }
+}
+
 console.log("\n=== 여러 화면에 실시간으로 알린다 ===");
 {
   const { id, rt } = await mkRunning();

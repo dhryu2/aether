@@ -771,10 +771,10 @@ export function deriveTurn(items: ConvoItem[] | undefined, pendingSend: boolean)
     if (e.kind === 'question_request' && !resolvedQ.has(e.req.id)) return 'requires_action'
     if (e.kind === 'plan_request' && !resolvedPlan.has(e.req.id)) return 'requires_action'
   }
+  // operation은 모델 턴이 아니다. 열린 질문지가 있어도 명령 작업이 입력을 점유하는 동안은 operation이 우선이다.
+  if (blockingOperations.size) return 'operation'
   // 브리프 질문지는 턴이 끝난 뒤에 열려서 사람의 답을 기다린다. 턴 끝 사건이 오기 전의 짧은 틈과, 막 답을 보낸 직후는 제외한다.
   if (!pendingSend && !convoEndsInOpenTurn(items) && pendingQuestionnaire(items)) return 'requires_action'
-  // operation은 모델 턴이 아니다. 입력만 잠그고, 모델용 구슬·Stop·전송 큐에는 섞지 않는다.
-  if (blockingOperations.size) return 'operation'
   // pendingSend 우선(앱 열린 채 전송 직후 즉시 running). 소실 시(리로드) 대화 꼬리로 폴백 복원.
   return pendingSend || convoEndsInOpenTurn(items) ? 'running' : 'idle'
 }

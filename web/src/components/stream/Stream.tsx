@@ -8,7 +8,7 @@
 //   위 1·2의 위치 계산은 전부 `stream/useStreamScroll.ts`에 있고(누가 언제 scrollTop을 쓰는가는 그 파일 상단 주석),
 //   조각 만들기는 `lib/streamSegments.ts`의 순수 함수가 한다. 이 파일은 훅을 부르고 그리기만 한다.
 import { useMemo, useRef } from 'react'
-import { actions, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, shallowEqual, useStoreSelector, type ConvoItem } from '../../lib/store'
+import { actions, composerTurn, oldestPendingCardSeq, providerName, queuedFor, sessionTurn, shallowEqual, useStoreSelector, type ConvoItem } from '../../lib/store'
 import { sessionWorkTitle } from '../../lib/workTitle'
 import { useT } from '../../lib/i18n'
 import { useExitAnim } from '../../lib/hooks'
@@ -53,6 +53,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
       queued: queued.length ? queued : NO_QUEUED,
       queueHeld: st.queued[id]?.held === true,
       turn: sessionTurn(st, id),
+      sendTurn: composerTurn(st, id),
       stopping: !!st.interrupting[id],
       flushing: !!st.flushingQueued[id],
       loading: !!st.loadingConvo[id], // 초기 백로그 replay 중(caught_up 게이트)
@@ -214,7 +215,7 @@ export function Stream({ sessionId, cardsOnly = false }: { sessionId: string; ca
                 held={s.queueHeld}
                 flushing={s.flushing}
                 sendingNow={s.flushing && idx === 0}
-                canSendNow={turn === 'running' || turn === 'idle'}
+                canSendNow={s.sendTurn === 'running' || s.sendTurn === 'idle'}
                 onCancel={() => (id ? actions.dequeue(id, q.qid) : undefined)}
                 onEdit={() => (id ? actions.editQueued(id, q.qid) : undefined)}
                 onSendNow={() => (id ? actions.sendQueuedNow(id) : undefined)}

@@ -547,6 +547,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           {/* 펼쳤을 때의 「Aether」 글자를 대신한다. */}
           <img src={chamdingUrl} width={28} height={28} alt="Aether" style={{ display: 'block', objectFit: 'contain', flexShrink: 0 }} />
           <ConnectionIndicator state={s.conn} compact />
+          <ServerSwitchButton variant="icon" size={36} iconSize={18} />
           <IconButton
             type="button"
             ref={toggleRef}
@@ -614,7 +615,6 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
             >
               <FolderGit2 size={20} aria-hidden style={{ color: s.brainOpen ? C.tint : C.label2 }} />
             </button>
-            <ServerSwitchButton size={36} iconSize={18} />
             <IconButton
               type="button"
               label={t('nav.topbar.settings')}
@@ -716,6 +716,7 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           </IconButton>
         )}
       </div>}
+      {!fullScreen && <ServerSwitchButton variant="bar" />}
 
       {!fullScreen && filterBox}
 
@@ -915,11 +916,9 @@ export function Sidebar({ fullScreen = false }: { fullScreen?: boolean } = {}) {
           }}
         >
           <FolderGit2 size={20} aria-hidden style={{ flexShrink: 0, marginLeft: 6, color: !narrow && s.brainOpen ? C.tint : C.label2 }} />
-          {/* 원격을 볼 때는 서버 이름이 자리를 차지해 글자가 잘린다. */}
-          {!s.activeRemoteId && <span className="truncate">{t('nav.topbar.brain')}</span>}
+          <span className="truncate">{t('nav.topbar.brain')}</span>
         </button>
         <span style={{ flex: 1 }} />
-        <ServerSwitchButton size={36} iconSize={19} showName />
         <IconButton
           type="button"
           label={t('nav.topbar.help')}

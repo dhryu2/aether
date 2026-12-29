@@ -1,7 +1,7 @@
 // 설정 창. 칸(pane) 열 개를 앱·서버 두 묶음으로 나눈다.
 // 컴퓨터는 왼쪽 목록 + 오른쪽 본문(창 크기 고정). 폰은 묶음 목록에서 칸으로 들어가는 iOS 설정 앱 방식이다.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ChevronRight } from 'lucide-react'
+import { ArrowLeftRight, ChevronRight } from 'lucide-react'
 import { actions, useStore } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { C, R, Z } from '../design/tokens'
@@ -59,6 +59,23 @@ function PaneBody({ pane }: { pane: Pane }) {
     case 'backup': return <BackupView />
     case 'trouble': return <TroubleSection hideTitle />
   }
+}
+
+/** 원격 서버를 보는 동안 설정이 어느 서버 것인지 알리고 돌아갈 길을 준다. 폰은 본문 좌우 여백까지 채운다. */
+function RemoteBanner() {
+  const s = useStore()
+  const t = useT()
+  if (!s.activeRemoteId) return null
+  const name = s.remotes.find((r) => r.id === s.activeRemoteId)?.name ?? ''
+  return (
+    <div role="status" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: s.isNarrow ? '8px 16px' : '8px 20px', margin: s.isNarrow ? '0 -16px 16px' : undefined, background: C.tintSoft, borderBottom: `1px solid ${C.sepSoft}`, flexShrink: 0 }}>
+      <ArrowLeftRight size={14} aria-hidden style={{ color: C.tint, flexShrink: 0 }} />
+      <span style={{ flex: 1, minWidth: 160, fontSize: 13, fontWeight: 500, color: C.label }}>{t('settings.servers.remoteBanner', { name })}</span>
+      <button type="button" className="press hit-44" onClick={() => void actions.switchServer(null)} style={{ border: 'none', background: 'transparent', padding: '4px 6px', borderRadius: R.sm, font: 'inherit', fontSize: 13, fontWeight: 600, color: C.tint, cursor: 'pointer', flexShrink: 0 }}>
+        {t('nav.servers.back', { name: s.selfName || t('nav.servers.self') })}
+      </button>
+    </div>
+  )
 }
 
 export function SettingsModal() {
@@ -128,6 +145,7 @@ function SettingsWindow() {
           onBack={onPhoneBack ? back : undefined}
           backLabel={onPhoneBack ? t('settings.back') : undefined}
         />
+        {narrow && <RemoteBanner />}
         {narrow ? (
           <div ref={root} className={enter} style={{ minWidth: 0, minHeight: 420 }}>
             {phonePane ? (
@@ -159,17 +177,20 @@ function SettingsWindow() {
             )}
           </div>
         ) : (
-          <div ref={root} style={{ display: 'flex', flex: 1, minWidth: 0, minHeight: 0 }}>
-            <PaneList pane={deskPane} onPick={pickDesk} todayText={todayText} />
-            <div
-              key={deskPane}
-              role="tabpanel"
-              id={`${TAB_ID}-panel-${deskPane}`}
-              aria-labelledby={`${TAB_ID}-tab-${deskPane}`}
-              className="pane-fade scroll-area"
-              style={{ flex: 1, minWidth: 0, overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', padding: '16px 20px 24px', display: 'flex', flexDirection: 'column', gap: 24 }}
-            >
-              <PaneBody pane={deskPane} />
+          <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0, minHeight: 0 }}>
+            <RemoteBanner />
+            <div ref={root} style={{ display: 'flex', flex: 1, minWidth: 0, minHeight: 0 }}>
+              <PaneList pane={deskPane} onPick={pickDesk} todayText={todayText} />
+              <div
+                key={deskPane}
+                role="tabpanel"
+                id={`${TAB_ID}-panel-${deskPane}`}
+                aria-labelledby={`${TAB_ID}-tab-${deskPane}`}
+                className="pane-fade scroll-area"
+                style={{ flex: 1, minWidth: 0, overflowY: 'auto', overflowX: 'hidden', boxSizing: 'border-box', padding: '16px 20px 24px', display: 'flex', flexDirection: 'column', gap: 24 }}
+              >
+                <PaneBody pane={deskPane} />
+              </div>
             </div>
           </div>
         )}

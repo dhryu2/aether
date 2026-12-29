@@ -1,5 +1,5 @@
 // 보는 Aether 서버를 바꾸는 버튼. 등록한 원격 서버가 있거나 원격을 보는 중일 때만 그린다.
-import { ArrowLeftRight, Check } from 'lucide-react'
+import { ArrowLeftRight, Check, ChevronsUpDown } from 'lucide-react'
 import type { RemoteServerStatus } from '@shared/http'
 import { actions, useStore, useStoreSelector } from '../lib/store'
 import { useT } from '../lib/i18n'
@@ -8,9 +8,21 @@ import { Dot, IconButton } from './ui'
 import { MenuItem } from './WorkMenu'
 
 const STATUS_COLOR: Record<RemoteServerStatus, string> = { online: C.ok, offline: C.label3, auth_required: C.attn, unknown: C.label3 }
-const NAME_W = 96 // 폰 머리의 제목이 밀리지 않는 폭
+const MENU_W = 232
 
-export function ServerSwitchButton({ size, iconSize, showName }: { size: number; iconSize: number; showName?: boolean }) {
+/** 서버 전환 메뉴를 연다. left·right는 버튼 아래에 그쪽 끝을 맞추고, rail은 접힌 목록 기둥의 오른쪽에 연다. */
+export function openServerSwitchMenu(anchor: HTMLElement, align: 'left' | 'right' | 'rail', byKeyboard: boolean) {
+  const rect = anchor.getBoundingClientRect()
+  actions.openContextMenu({
+    x: align === 'left' ? rect.left : align === 'right' ? rect.right - MENU_W : rect.right + 8,
+    y: align === 'rail' ? rect.top : rect.bottom + 6,
+    anchor,
+    byKeyboard,
+    items: <ServerMenuItems />,
+  })
+}
+
+export function ServerSwitchButton({ variant, size = 36, iconSize = 18 }: { variant: 'bar' | 'pill' | 'icon'; size?: number; iconSize?: number }) {
   const t = useT()
   const remotes = useStoreSelector((s) => s.remotes)
   const activeId = useStoreSelector((s) => s.activeRemoteId)
@@ -21,55 +33,61 @@ export function ServerSwitchButton({ size, iconSize, showName }: { size: number;
   // 원격을 볼 때 주 서버의 대기 수는 알 수 없어 다른 원격 것만 센다.
   const waiting = remotes.reduce((n, r) => (r.id === activeId ? n : n + r.waitingCount), 0)
   const label = t('nav.servers.switchLabel', { name }) + (waiting ? t('nav.servers.attention', { n: waiting }) : '')
-  const open = (e: { currentTarget: HTMLElement; detail: number }) => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    actions.openContextMenu({
-      x: rect.right - 232,
-      y: rect.bottom + 6,
-      anchor: e.currentTarget,
-      byKeyboard: e.detail === 0,
-      items: <ServerMenuItems />,
-    })
-  }
+  const open = (align: 'left' | 'right' | 'rail') => (e: { currentTarget: HTMLElement; detail: number }) =>
+    openServerSwitchMenu(e.currentTarget, align, e.detail === 0)
+  const bar = variant === 'bar'
   const badge = waiting > 0 && (
-    <span className="count-badge" aria-hidden style={{ position: 'absolute', top: -2, right: -2 }}>{waiting > 99 ? '99+' : waiting}</span>
+    <span className="count-badge" aria-hidden style={bar ? { flexShrink: 0 } : { position: 'absolute', top: -2, right: -2 }}>{waiting > 99 ? '99+' : waiting}</span>
   )
-  if (activeId && showName) {
+  if (variant === 'icon') {
     return (
-      <button
-        type="button"
-        data-server-switch
-        aria-label={label}
-        title={name}
-        aria-haspopup="menu"
-        className="press hit-44 relative inline-flex items-center"
-        onClick={open}
-        style={{ gap: 6, height: 32, flexShrink: 0, padding: '0 10px', border: 'none', borderRadius: R.full, background: C.tintSoft, color: C.tint, fontSize: 13, fontWeight: 600, cursor: 'pointer' }}
-      >
-        <ArrowLeftRight size={15} aria-hidden style={{ flexShrink: 0 }} />
-        <span className="truncate" style={{ maxWidth: NAME_W }}>{name}</span>
+      <span className="relative inline-flex" style={{ flexShrink: 0, pointerEvents: 'auto', borderRadius: R.full, background: activeId ? C.tintSoft : undefined }}>
+        <IconButton
+          type="button"
+          data-server-switch
+          label={label}
+          title={activeId ? name : t('nav.servers.switch')}
+          aria-haspopup="menu"
+          className="hit-44 press icon-ghost"
+          size={size}
+          color={activeId ? C.tint : C.label2}
+          lift={false}
+          onClick={open('rail')}
+        >
+          <ArrowLeftRight size={iconSize} />
+        </IconButton>
         {badge}
-      </button>
+      </span>
     )
   }
+  const dot = <Dot color={activeId ? STATUS_COLOR[active?.status ?? 'unknown'] : C.ok} size={bar ? 7 : 6} />
+  const chevron = <ChevronsUpDown size={bar ? 15 : 13} aria-hidden style={{ flexShrink: 0, color: activeId ? C.tint : C.label2 }} />
   return (
-    <span className="relative inline-flex" style={{ flexShrink: 0, pointerEvents: 'auto', borderRadius: R.full, background: activeId ? C.tintSoft : undefined }}>
-      <IconButton
-        type="button"
-        data-server-switch
-        label={label}
-        title={activeId ? name : t('nav.servers.switch')}
-        aria-haspopup="menu"
-        className="hit-44 press icon-ghost"
-        size={size}
-        color={activeId ? C.tint : C.label2}
-        lift={false}
-        onClick={open}
-      >
-        <ArrowLeftRight size={iconSize} />
-      </IconButton>
-      {badge}
-    </span>
+    <button
+      type="button"
+      data-server-switch
+      aria-label={label}
+      title={name}
+      aria-haspopup="menu"
+      className="press hit-44 relative inline-flex items-center"
+      onClick={open(bar ? 'left' : 'right')}
+      style={{
+        ...(bar ? { width: '100%', height: 36, gap: 8, borderRadius: R.sm } : { height: 32, gap: 5, borderRadius: R.full }),
+        flexShrink: 0,
+        padding: '0 10px',
+        border: 'none',
+        background: activeId ? C.tintSoft : C.fill,
+        color: activeId ? C.tint : C.label,
+        cursor: 'pointer',
+      }}
+    >
+      {dot}
+      {bar
+        ? <span className="truncate" style={{ flex: 1, minWidth: 0, textAlign: 'left', fontSize: 13.5, fontWeight: 600 }}>{name}</span>
+        : <span className="truncate" style={{ maxWidth: 84, fontSize: 13, fontWeight: 600 }}>{name}</span>}
+      {bar && activeId && <span style={{ flexShrink: 0, fontSize: 11.5, fontWeight: 500, color: C.tint }}>{t('nav.servers.remoteTag')}</span>}
+      {bar ? <>{badge}{chevron}</> : <>{chevron}{badge}</>}
+    </button>
   )
 }
 

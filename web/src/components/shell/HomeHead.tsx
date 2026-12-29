@@ -45,7 +45,7 @@ export function HomeHead() {
           )
         })}
       </div>
-      <ServerSwitchButton size={44} iconSize={21} showName />
+      <ServerSwitchButton variant="pill" />
       <IconButton
         type="button"
         label={t('nav.session.new')}

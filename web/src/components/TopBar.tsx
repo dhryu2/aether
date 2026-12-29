@@ -5,7 +5,7 @@
 //   그때 제목은 칸 머리, 칩·사용량은 입력창 아랫줄, 찾기·내려받기는 칸 메뉴, 종·연결은 Sidebar로 간다.
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bell, Columns2, Menu, ShieldCheck, TextSearch } from 'lucide-react'
+import { Bell, ChevronsUpDown, Columns2, Menu, ShieldCheck, TextSearch } from 'lucide-react'
 import { actions, chromeRoomId, chromeSessionId, convoLoading, isSplit, providerName, showProviderTag, useStore } from '../lib/store'
 import { sessionWorkTitle } from '../lib/workTitle'
 import { inboxLabel, inboxRows, inlinePermissionOk, liveSelection, plainPreview, resolveInOrder } from '../lib/activityInbox'
@@ -17,6 +17,7 @@ import { useT } from '../lib/i18n'
 import { useDismiss } from '../lib/hooks'
 import { WaitAge } from './WaitAge'
 import { ConnectionIndicator } from './ConnectionIndicator'
+import { openServerSwitchMenu } from './ServerSwitchButton'
 import { UsageChip } from './UsageChip'
 import { TodoChip } from './TodoChip'
 import { AutoResumeChip } from './AutoResumeChip'
@@ -291,6 +292,7 @@ export function TopBar() {
   const active = chromeId ? s.sessions.find((x) => x.id === chromeId) : undefined
   const a = active
   const narrow = s.isNarrow
+  const remoteName = s.remotes.find((r) => r.id === s.activeRemoteId)?.name ?? ''
   const hiddenPanes = s.isWide ? hiddenPaneIds(s.activeId, s.sideIds, visibleCapacity(s.isWide, s.paneW, s.paneH)) : []
   const hasTitle = !!(activeRoom || a)
   const title = activeRoom?.title || sessionWorkTitle(active ?? { displayName: '' }, t('nav.session.untitled'))
@@ -349,9 +351,21 @@ export function TopBar() {
               </div>
               <div className="flex min-w-0 items-center" style={{ gap: 8, fontSize: 12, color: C.label2, lineHeight: 1.35, whiteSpace: 'nowrap', overflow: 'hidden' }}>
                 <ConnectionIndicator state={s.conn} compact={narrow} />
-                {/* 폰 대화방에는 전환 버튼이 없어 어느 서버인지 이름으로 드러낸다. */}
-                {narrow && s.activeRemoteId && (
-                  <span className="truncate" style={{ maxWidth: 96, color: C.tint, fontWeight: 600 }}>{s.remotes.find((r) => r.id === s.activeRemoteId)?.name}</span>
+                {/* 원격을 볼 때는 어느 서버인지 이름으로 드러내고, 여기서 바로 바꾼다. */}
+                {s.activeRemoteId && (
+                  <button
+                    type="button"
+                    className="press"
+                    aria-label={t('nav.servers.switchLabel', { name: remoteName })}
+                    aria-haspopup="menu"
+                    title={remoteName}
+                    onClick={(e) => openServerSwitchMenu(e.currentTarget, 'left', e.detail === 0)}
+                    // 윗줄이 넘침을 자르므로 초점 테두리는 안쪽에 그린다.
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 3, maxWidth: 120, padding: '1px 6px', margin: '-1px 0', border: 'none', borderRadius: R.full, background: C.tintSoft, color: C.tint, fontSize: 11.5, fontWeight: 600, cursor: 'pointer', flexShrink: 0, outlineOffset: -2 }}
+                  >
+                    <span className="truncate">{remoteName}</span>
+                    <ChevronsUpDown size={11} aria-hidden style={{ flexShrink: 0 }} />
+                  </button>
                 )}
                 {/* 어느 서비스로 도는 세션인지(8h). 고를 서비스가 하나뿐이면 안 그린다 — 정보를 더하지 않는다. */}
                 {showProviderTag(s) && (

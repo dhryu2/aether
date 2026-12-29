@@ -207,6 +207,7 @@ export const nav: Dict = {
   'nav.servers.switchLabel': { ko: '서버 전환, 지금 {name}', en: 'Switch server, now {name}' },
   'nav.servers.attention': { ko: ', 다른 서버에 확인할 일 {n}건', en: ', {n} waiting on other servers' },
   'nav.servers.self': { ko: '주 서버', en: 'Main server' },
+  'nav.servers.remoteTag': { ko: '원격', en: 'Remote' },
   'nav.servers.viewing': { ko: '지금 보는 중', en: 'Viewing now' },
   'nav.servers.viewingNamed': { ko: '지금 보는 서버: {name}', en: 'You are viewing {name}' },
   'nav.servers.waiting': { ko: '확인 {n}', en: '{n} waiting' },

@@ -1,16 +1,18 @@
 // 설정 > 서버 정보의 「다른 Aether 서버」 묶음. 목록과 로그인은 주 서버가 들고 있어, 어느 서버를 보고 있든 주 서버 기준으로 관리한다.
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type MouseEvent, type RefObject } from 'react'
+import { MoreHorizontal, Plus, RefreshCw } from 'lucide-react'
 import type { RemoteServerView } from '@shared/http'
 import { api } from '../../lib/api'
 import { errMsg } from '../../lib/errors'
 import { useT } from '../../lib/i18n'
 import { actions, useStore } from '../../lib/store'
 import { C, R } from '../../design/tokens'
-import { Button, Dot } from '../ui'
-import { Group, GroupNote, GroupTitle, Sep } from './parts'
+import { Button, Dot, IconButton } from '../ui'
+import { MenuItem } from '../WorkMenu'
+import { Group, GroupNote, GroupTitle, Sep, TextRow } from './parts'
 import { useNarrow } from './settingsLayout'
 
-type Form = { id?: string; name: string; url: string; password: string }
+type Form = { id?: string; relogin?: boolean; name: string; url: string; password: string }
 const EMPTY: Form = { name: '', url: '', password: '' }
 const URL_CODES = ['invalid_url', 'duplicate', 'limit', 'self_server', 'not_aether', 'unreachable', 'access_denied', 'not_found']
 const PASSWORD_CODES = ['password_required', 'login_failed', 'login_locked']
@@ -38,13 +40,17 @@ function writeLegacy(list: { name: string; url: string }[]) {
 export function OtherServersSection() {
   const t = useT()
   const narrow = useNarrow()
-  const { remotes, activeRemoteId, selfName, serversFocus } = useStore()
+  const { remotes, activeRemoteId, serversFocus } = useStore()
   const [form, setForm] = useState<Form>(EMPTY)
+  const [formOpen, setFormOpen] = useState(false)
   const [error, setError] = useState<{ field: 'url' | 'password' | 'form'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState<string | null>(null)
   const [legacy, setLegacy] = useState(readLegacy)
   const root = useRef<HTMLDivElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const addRef = useRef<HTMLDivElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
   const urlRef = useRef<HTMLInputElement>(null)
   const passwordRef = useRef<HTMLInputElement>(null)
   const nameId = useId()
@@ -52,19 +58,36 @@ export function OtherServersSection() {
   const passwordId = useId()
   const helpId = useId()
   const errorId = useId()
+  const titleId = useId()
   const height = narrow ? 44 : 32
-  const self = selfName || t('nav.servers.self')
+  // 등록한 서버가 없으면 폼이 곧 할 일이라 늘 펼친다.
+  const showForm = formOpen || remotes.length === 0
+  const editing = remotes.find((r) => r.id === form.id)
   const saved = legacy.filter((b) => !remotes.some((r) => trimUrl(r.url) === trimUrl(b.url)) && trimUrl(b.url) !== trimUrl(window.location.origin))
 
   useEffect(() => { void actions.refreshRemotes() }, [])
 
-  const edit = (r: RemoteServerView) => {
-    setForm({ id: r.id, name: r.name, url: r.url, password: '' })
-    setError(null)
+  const reveal = (input: RefObject<HTMLInputElement | null>) => {
+    setFormOpen(true)
+    requestAnimationFrame(() => {
+      const behavior = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth'
+      formRef.current?.scrollIntoView({ block: 'nearest', behavior })
+      input.current?.focus({ preventScroll: true })
+    })
   }
-  const relogin = (r: RemoteServerView) => {
-    edit(r)
-    requestAnimationFrame(() => passwordRef.current?.focus())
+  const open = (next: Form, input: RefObject<HTMLInputElement | null>) => {
+    setForm(next)
+    setError(null)
+    reveal(input)
+  }
+  const edit = (r: RemoteServerView) => open({ id: r.id, name: r.name, url: r.url, password: '' }, nameRef)
+  const relogin = (r: RemoteServerView) => open({ id: r.id, relogin: true, name: r.name, url: r.url, password: '' }, passwordRef)
+  const closeForm = () => {
+    setForm(EMPTY) // 비밀번호는 바로 지운다
+    setError(null)
+    setFormOpen(false)
+    // 폼이 접히면 초점이 사라지므로 추가 줄로 옮긴다.
+    requestAnimationFrame(() => addRef.current?.querySelector('button')?.focus())
   }
 
   // 「서버 관리」·「다시 로그인」으로 열렸으면 이 묶음으로 옮긴다.
@@ -101,7 +124,7 @@ export function OtherServersSection() {
     const body = { name: form.name.trim() || undefined, url: form.url.trim(), password: form.password || undefined }
     try {
       actions.upsertRemote(form.id ? await api.updateRemote(form.id, body) : await api.addRemote(body))
-      setForm(EMPTY) // 비밀번호는 바로 지운다
+      closeForm()
       const rest = legacy.filter((b) => trimUrl(b.url) !== trimUrl(body.url))
       if (rest.length !== legacy.length) { writeLegacy(rest); setLegacy(rest) }
     } catch (err) {
@@ -138,6 +161,25 @@ export function OtherServersSection() {
     },
   })
 
+  const openMore = (e: MouseEvent<HTMLButtonElement>, r: RemoteServerView) => {
+    const rect = e.currentTarget.getBoundingClientRect()
+    actions.openContextMenu({
+      x: rect.right - 188,
+      y: rect.bottom + 6,
+      anchor: e.currentTarget,
+      byKeyboard: e.detail === 0,
+      items: (
+        <>
+          <MenuItem onClick={() => edit(r)}>{t('settings.servers.edit')}</MenuItem>
+          <MenuItem danger onClick={() => {
+            if (form.id === r.id) { setForm(EMPTY); setError(null); setFormOpen(false) }
+            remove(r)
+          }}>{t('settings.servers.remove')}</MenuItem>
+        </>
+      ),
+    })
+  }
+
   const statusText = (r: RemoteServerView) =>
     [t(`nav.servers.status.${r.status}`), r.status === 'online' && r.version ? t('settings.servers.version', { version: r.version }) : '', r.waitingCount ? t('nav.servers.waiting', { n: r.waitingCount }) : ''].filter(Boolean).join(' · ')
   const fieldStyle = { width: '100%', minWidth: 0, height: narrow ? 44 : 36, boxSizing: 'border-box', padding: '0 12px', border: `1px solid ${C.sep}`, borderRadius: R.field, background: C.cell2, fontSize: narrow ? 16 : 15, fontFamily: 'inherit', color: C.label } as const
@@ -149,36 +191,32 @@ export function OtherServersSection() {
     <div ref={root} style={{ marginTop: 24 }}>
       <GroupTitle>{t('settings.servers.title')}</GroupTitle>
       <Group>
-        {activeRemoteId && (
-          <>
-            <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '8px 16px' }}>
-              <span style={{ flex: '1 0 180px', minWidth: 0, fontSize: 15, color: C.label, overflowWrap: 'anywhere' }}>{t('nav.servers.viewingNamed', { name: remotes.find((r) => r.id === activeRemoteId)?.name ?? '' })}</span>
-              <Button type="button" tone="gray" height={height} onClick={() => void actions.switchServer(null)}>{t('nav.servers.back', { name: self })}</Button>
-            </div>
-            <Sep />
-          </>
-        )}
         {remotes.length === 0 && <p style={{ margin: 0, padding: '12px 16px', fontSize: 13, color: C.label2 }}>{t('settings.servers.empty')}</p>}
         {remotes.map((r, i) => (
           <div key={r.id}>
             {i > 0 && <Sep />}
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '8px 16px' }}>
-              <span style={{ flex: '1 0 100%', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span style={{ flex: '1 1 140px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
                 <span style={{ fontSize: 15, color: C.label, overflowWrap: 'anywhere' }}>{r.name}</span>
-                <span style={{ fontSize: 13, color: C.label2, overflowWrap: 'anywhere' }}>{r.url}</span>
+                <span className="font-mono" style={{ fontSize: 12.5, color: C.label2, overflowWrap: 'anywhere' }}>{r.url}</span>
                 <span className="inline-flex items-center" style={{ gap: 6, fontSize: 13, color: C.label2 }}>
                   <Dot color={STATUS_COLOR[r.status]} size={7} />
                   {statusText(r)}
                 </span>
               </span>
-              {r.status === 'auth_required'
-                ? <Button type="button" tone="primary" height={height} aria-label={named(r.name, 'settings.servers.relogin')} onClick={() => relogin(r)}>{t('settings.servers.relogin')}</Button>
-                : r.id === activeRemoteId
-                  ? <span style={{ fontSize: 13, color: C.label2 }}>{t('nav.servers.viewing')}</span>
-                  : <Button type="button" tone="tintSoft" height={height} aria-label={named(r.name, 'settings.servers.switch')} onClick={() => void actions.switchServer(r.id)}>{t('settings.servers.switch')}</Button>}
-              <Button type="button" tone="gray" height={height} busy={checking === r.id} aria-label={named(r.name, 'settings.servers.check')} onClick={() => void check(r.id)}>{t('settings.servers.check')}</Button>
-              <Button type="button" tone="gray" height={height} aria-label={named(r.name, 'settings.servers.edit')} onClick={() => edit(r)}>{t('settings.servers.edit')}</Button>
-              <Button type="button" tone="gray" height={height} aria-label={named(r.name, 'settings.servers.remove')} onClick={() => { if (form.id === r.id) setForm(EMPTY); remove(r) }}>{t('settings.servers.remove')}</Button>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, marginLeft: 'auto' }}>
+                {r.status === 'auth_required'
+                  ? <Button type="button" tone="primary" height={height} aria-label={named(r.name, 'settings.servers.relogin')} onClick={() => relogin(r)}>{t('settings.servers.relogin')}</Button>
+                  : r.id === activeRemoteId
+                    ? <span style={{ fontSize: 13, fontWeight: 600, color: C.tint, padding: '0 6px' }}>{t('nav.servers.viewing')}</span>
+                    : <Button type="button" tone="tintSoft" height={height} aria-label={named(r.name, 'settings.servers.switch')} onClick={() => void actions.switchServer(r.id)}>{t('settings.servers.switch')}</Button>}
+                <IconButton type="button" label={named(r.name, 'settings.servers.check')} title={t('settings.servers.check')} size={narrow ? 40 : 32} color={C.label2} className="press icon-ghost hit-44" lift={false} busy={checking === r.id} onClick={() => void check(r.id)}>
+                  <RefreshCw size={15} aria-hidden />
+                </IconButton>
+                <IconButton type="button" label={named(r.name, 'settings.servers.more')} title={named(r.name, 'settings.servers.more')} aria-haspopup="menu" size={narrow ? 40 : 32} color={C.label2} className="press icon-ghost hit-44" lift={false} onClick={(e) => openMore(e, r)}>
+                  <MoreHorizontal size={16} aria-hidden />
+                </IconButton>
+              </span>
             </div>
           </div>
         ))}
@@ -188,54 +226,70 @@ export function OtherServersSection() {
             <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8, padding: '8px 16px' }}>
               <span style={{ flex: '1 0 100%', fontSize: 13, color: C.label2 }}>{t('settings.servers.saved')}</span>
               {saved.map((b) => (
-                <Button key={b.url} type="button" tone="gray" height={height} onClick={() => { setForm({ name: b.name, url: b.url, password: '' }); setError(null); urlRef.current?.focus() }}>{b.name || b.url}</Button>
+                <Button key={b.url} type="button" tone="gray" height={height} onClick={() => open({ name: b.name, url: b.url, password: '' }, urlRef)}>{b.name || b.url}</Button>
               ))}
               <Button type="button" tone="gray" height={height} onClick={() => { writeLegacy([]); setLegacy([]) }}>{t('settings.servers.clearSaved')}</Button>
             </div>
           </>
         )}
         <Sep />
-        <form onSubmit={(e) => void submit(e)} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 16px 12px' }}>
-          <label htmlFor={nameId} style={labelStyle}>{t('settings.servers.name')}</label>
-          <input id={nameId} className="group-field" autoComplete="off" maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={fieldStyle} />
-          <label htmlFor={urlId} style={labelStyle}>{t('settings.servers.url')}</label>
-          <input
-            ref={urlRef}
-            id={urlId}
-            type="url"
-            required
-            className="group-field"
-            autoComplete="off"
-            autoCapitalize="off"
-            spellCheck={false}
-            placeholder="https://desk.example.test:8787"
-            aria-invalid={error?.field === 'url' ? true : undefined}
-            aria-describedby={error?.field === 'url' ? errorId : undefined}
-            value={form.url}
-            onChange={(e) => { setForm({ ...form, url: e.target.value }); setError(null) }}
-            style={fieldStyle}
-          />
-          {error?.field === 'url' && errorLine}
-          <label htmlFor={passwordId} style={labelStyle}>{t('settings.servers.password')}</label>
-          <input
-            ref={passwordRef}
-            id={passwordId}
-            type="password"
-            className="group-field"
-            autoComplete="current-password"
-            aria-invalid={error?.field === 'password' ? true : undefined}
-            aria-describedby={error?.field === 'password' ? `${helpId} ${errorId}` : helpId}
-            value={form.password}
-            onChange={(e) => { setForm({ ...form, password: e.target.value }); setError(null) }}
-            style={fieldStyle}
-          />
-          <div id={helpId} style={{ fontSize: 13, color: C.label2 }}>{t('settings.servers.passwordHelp')}</div>
-          {error && error.field !== 'url' && errorLine}
-          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
-            <Button type="submit" tone="gray" height={narrow ? 44 : 36} busy={busy} disabled={!form.url.trim()}>{t(form.id ? 'settings.servers.save' : 'settings.servers.add')}</Button>
-            {form.id && <Button type="button" tone="gray" height={narrow ? 44 : 36} onClick={() => { setForm(EMPTY); setError(null) }}>{t('common.cancel')}</Button>}
+        {showForm ? (
+          <form ref={formRef} onSubmit={(e) => void submit(e)} noValidate aria-labelledby={editing ? titleId : undefined} style={{ display: 'flex', flexDirection: 'column', gap: 4, padding: '8px 16px 12px' }}>
+            {editing && (
+              <div id={titleId} style={{ fontSize: 15, fontWeight: 600, color: C.label, overflowWrap: 'anywhere' }}>
+                {t(form.relogin ? 'settings.servers.reloginTitle' : 'settings.servers.editTitle', { name: editing.name })}
+              </div>
+            )}
+            <label htmlFor={nameId} style={labelStyle}>{t('settings.servers.name')}</label>
+            <input ref={nameRef} id={nameId} className="group-field" autoComplete="off" maxLength={60} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} style={fieldStyle} />
+            <label htmlFor={urlId} style={labelStyle}>{t('settings.servers.url')}</label>
+            <input
+              ref={urlRef}
+              id={urlId}
+              type="url"
+              required
+              className="group-field"
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              placeholder="https://desk.example.test:8787"
+              aria-invalid={error?.field === 'url' ? true : undefined}
+              aria-describedby={error?.field === 'url' ? errorId : undefined}
+              value={form.url}
+              onChange={(e) => { setForm({ ...form, url: e.target.value }); setError(null) }}
+              style={fieldStyle}
+            />
+            {error?.field === 'url' && errorLine}
+            <label htmlFor={passwordId} style={labelStyle}>{t('settings.servers.password')}</label>
+            <input
+              ref={passwordRef}
+              id={passwordId}
+              type="password"
+              className="group-field"
+              autoComplete="current-password"
+              aria-invalid={error?.field === 'password' ? true : undefined}
+              aria-describedby={error?.field === 'password' ? `${helpId} ${errorId}` : helpId}
+              value={form.password}
+              onChange={(e) => { setForm({ ...form, password: e.target.value }); setError(null) }}
+              style={fieldStyle}
+            />
+            <div id={helpId} style={{ fontSize: 13, color: C.label2 }}>{t('settings.servers.passwordHelp')}</div>
+            {error && error.field !== 'url' && errorLine}
+            <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+              <Button type="submit" tone="gray" height={narrow ? 44 : 36} busy={busy} disabled={!form.url.trim()}>{t(form.id ? 'settings.servers.save' : 'settings.servers.add')}</Button>
+              {(form.id || remotes.length > 0) && <Button type="button" tone="gray" height={narrow ? 44 : 36} onClick={closeForm}>{t('common.cancel')}</Button>}
+            </div>
+          </form>
+        ) : (
+          <div ref={addRef}>
+            <TextRow color={C.tint} onClick={() => open(EMPTY, urlRef)}>
+              <span className="inline-flex items-center" style={{ gap: 8 }}>
+                <Plus size={16} aria-hidden />
+                {t('settings.servers.addServer')}
+              </span>
+            </TextRow>
           </div>
-        </form>
+        )}
       </Group>
       <GroupNote>{t('settings.servers.note')}</GroupNote>
     </div>

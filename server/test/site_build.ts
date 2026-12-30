@@ -46,7 +46,9 @@ check(fm.arch === "arm64" && fm.name === MAC && fm.size === macBytes.length && f
 check(Object.keys(fm).sort().join() === "arch,name,os,sha256,size", "files 항목 키");
 check(vj.notes.startsWith("- 첫째"), "notes는 notes 파일 내용");
 check(sha(fs.readFileSync(path.join(out, MAC))) === fm.sha256, "복사된 설치 파일이 원본과 같다");
-check(fs.existsSync(path.join(out, "icon.png")) && fs.existsSync(path.join(out, "chamding.png")) && fs.existsSync(path.join(out, "og-image.png")), "마스코트와 공유 미리보기 이미지 복사");
+check(fs.existsSync(path.join(out, "icon.png")) && fs.existsSync(path.join(out, "favicon.ico")) && fs.existsSync(path.join(out, "apple-touch-icon.png")) && fs.existsSync(path.join(out, "chamding.png")) && fs.existsSync(path.join(out, "og-image.png")), "아이콘·파비콘·마스코트와 공유 미리보기 이미지 복사");
+const robotsTxt = fs.readFileSync(path.join(out, "robots.txt"), "utf8");
+check(robotsTxt.includes("Allow: /$") && robotsTxt.includes("Disallow: /*.dmg$") && robotsTxt.includes("Disallow: /*.exe$") && robotsTxt.includes("Disallow: /*.json$") && robotsTxt.includes("Disallow: /"), "robots.txt가 허용 목록과 구체 차단 규칙을 담아 복사된다");
 const SHOTS = ["hero", "review", "split", "terminal", "phone"].flatMap((s) => ["ko", "en"].map((l) => `${s}-${l}-light.png`));
 check(SHOTS.every((s) => fs.existsSync(path.join(out, s))), "화면 그림 10장 복사");
 const html = fs.readFileSync(path.join(out, "index.html"), "utf8");
@@ -59,7 +61,7 @@ check(html.includes(`href="${WIN}"`) && html.includes(`href="${MAC}"`), "스크�
 check(!/src="https?:|<link[^>]+href="https?:|@import|url\(\s*["']?https?:/.test(html), "외부 자원 참조 없음");
 check(/<title>Aether — /.test(html) && !/document\.title=[^;]*version/.test(html), "탭 제목에 버전을 넣지 않는다");
 check(html.includes('href="https://github.com/dhryu2/aether"') && html.includes('href="#features"'), "GitHub 링크와 페이지 안 링크");
-check(fs.readdirSync(out).sort().join() === [WIN, MAC, ...SHOTS, "PretendardVariable.woff2", "Pretendard-LICENSE.txt", "chamding.png", "geist-mono-latin-400-normal.woff2", "geist-mono-latin-500-normal.woff2", "GeistMono-LICENSE.txt", "icon.png", "index.html", "og-image.png", "terms", "version.json"].sort().join(), "출력은 정해진 24개 항목뿐", fs.readdirSync(out));
+check(fs.readdirSync(out).sort().join() === [WIN, MAC, ...SHOTS, "PretendardVariable.woff2", "Pretendard-LICENSE.txt", "apple-touch-icon.png", "chamding.png", "favicon.ico", "geist-mono-latin-400-normal.woff2", "geist-mono-latin-500-normal.woff2", "GeistMono-LICENSE.txt", "icon.png", "index.html", "og-image.png", "robots.txt", "terms", "version.json"].sort().join(), "출력은 정해진 27개 항목뿐", fs.readdirSync(out));
 
 // 선택적 영문 변경 사항 파일(<버전>.en.md)이 있으면 HTML에 안전하게 주입된다
 fs.writeFileSync(path.join(notes, "1.2.3.en.md"), "- English </script> note\n");

@@ -21,6 +21,9 @@ const notesDir = path.resolve(arg("notes-dir") ?? path.join(REPO, "deploy/site/n
 const pkgFile = path.resolve(arg("pkg") ?? path.join(REPO, "server/package.json"));
 const template = path.resolve(arg("template") ?? path.join(REPO, "deploy/site/index.html"));
 const icon = path.resolve(arg("icon") ?? path.join(REPO, "web/public/icon-512.png"));
+const favicon = path.join(REPO, "manager/src-tauri/icons/icon.ico");
+const appleTouchIcon = path.join(REPO, "web/public/apple-touch-icon.png");
+const robots = path.join(REPO, "deploy/site/robots.txt");
 const font = path.join(REPO, "web/node_modules/pretendard/dist/web/variable/woff2/PretendardVariable.woff2");
 const mono = path.join(REPO, "web/node_modules/@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2");
 const monoMedium = path.join(REPO, "web/node_modules/@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2");
@@ -48,7 +51,7 @@ if (!fs.existsSync(notesFile)) fail(`이번 버전 내용 파일이 없습니다
 for (const t of targets) {
   if (!fs.statSync(path.join(installers, t.name), { throwIfNoEntry: false })?.isFile()) fail(`설치 파일이 없습니다: ${path.join(installers, t.name)}`);
 }
-for (const f of [template, icon, font, mono, monoMedium, path.join(termsDir, `${TERMS_VERSION}.html`), ...shots.map((s) => path.join(heroDir, s)), ...siteAssets.map((a) => path.join(heroDir, a))]) if (!fs.existsSync(f)) fail(`재료 파일이 없습니다: ${f}`);
+for (const f of [template, icon, favicon, appleTouchIcon, robots, font, mono, monoMedium, path.join(termsDir, `${TERMS_VERSION}.html`), ...shots.map((s) => path.join(heroDir, s)), ...siteAssets.map((a) => path.join(heroDir, a))]) if (!fs.existsSync(f)) fail(`재료 파일이 없습니다: ${f}`);
 
 function sha256(file) {
   const h = crypto.createHash("sha256");
@@ -79,6 +82,9 @@ fs.mkdirSync(out, { recursive: true });
 for (const t of targets) fs.copyFileSync(path.join(installers, t.name), path.join(out, t.name));
 fs.cpSync(termsDir, path.join(out, "terms"), { recursive: true });
 fs.copyFileSync(icon, path.join(out, "icon.png"));
+fs.copyFileSync(favicon, path.join(out, "favicon.ico"));
+fs.copyFileSync(appleTouchIcon, path.join(out, "apple-touch-icon.png"));
+fs.copyFileSync(robots, path.join(out, "robots.txt"));
 for (const s of shots) fs.copyFileSync(path.join(heroDir, s), path.join(out, s));
 for (const a of siteAssets) fs.copyFileSync(path.join(heroDir, a), path.join(out, a));
 fs.copyFileSync(font, path.join(out, path.basename(font))); // shortcut: 2MB 전체 글꼴을 그대로 쓴다, 페이지 첫 표시가 느리다는 보고가 있으면 쓰는 글자만 추리기

@@ -1,0 +1,26 @@
+# 검색 노출과 페이지 렌더링에 필요한 경로만 허용하고 나머지는 차단한다.
+# Cloudflare Managed robots.txt가 상단에 "Allow: /"를 삽입할 수 있으므로,
+# 차단 대상은 길이 1보다 긴 구체 패턴으로 함께 명시해 최장 일치 규칙으로 우선 차단한다.
+User-agent: SemrushBot
+User-agent: AhrefsBot
+User-agent: DataForSeoBot
+User-agent: MJ12bot
+User-agent: DotBot
+User-agent: BLEXBot
+Disallow: /
+
+User-agent: *
+Allow: /$
+Allow: /index.html$
+Allow: /terms/
+Allow: /favicon.ico$
+Allow: /*.png$
+Allow: /*.woff2$
+Disallow: /*.dmg$
+Disallow: /*.exe$
+Disallow: /*.json$
+Disallow: /*.sig$
+Disallow: /*.txt$
+Disallow: /.*
+Disallow: /?*
+Disallow: /

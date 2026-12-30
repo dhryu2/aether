@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
-import { Check, FolderOpen, ListChecks, Paperclip, Plus } from 'lucide-react'
+import { Check, Clock, FolderOpen, ListChecks, Paperclip, Plus } from 'lucide-react'
 import { C, R } from '../../design/tokens'
 import { useDismiss } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
@@ -10,7 +10,7 @@ import { PopoverSurface } from '../ui'
 //   한때 첨부·코드 상자·마이크·즐겨찾기가 글 칸과 한 줄에 나란히 있어서, 폰에서는 글 칸이 손가락 두 개 폭으로 줄었다.
 //   자주 누르지 않는 동작을 이 버튼 뒤로 모았다. 붙여넣기·끌어 놓기 첨부와 ``` 뒤 Shift+Enter 코드 상자는 메뉴 없이 된다.
 //   숨은 <input type=file>은 메뉴 밖에 둔다. 메뉴가 닫힌 뒤에도 파일 고르기 창의 결과를 받아야 해서다.
-export function ComposerPlusMenu({ attachDisabled, size, onFiles, onBrowse, briefMode, onToggleBrief }: {
+export function ComposerPlusMenu({ attachDisabled, size, onFiles, onBrowse, briefMode, onToggleBrief, scheduleDisabled = false, onSchedule }: {
   attachDisabled: boolean
   /** 버튼 한 변(px). */
   size: number
@@ -20,6 +20,10 @@ export function ComposerPlusMenu({ attachDisabled, size, onFiles, onBrowse, brie
   /** 다음 한 번을 브리프로 보내는 모드가 켜져 있는가. */
   briefMode: boolean
   onToggleBrief: () => void
+  /** 예약 전송 비활성화 여부(로딩 중 등). */
+  scheduleDisabled?: boolean
+  /** 예약 전송 입력 막대 열기. */
+  onSchedule?: () => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -88,6 +92,18 @@ export function ComposerPlusMenu({ attachDisabled, size, onFiles, onBrowse, brie
                 onToggleBrief()
               }}
             />
+            {onSchedule && (
+              <PlusItem
+                icon={<Clock size={17} />}
+                label={t('composer.schedule.title')}
+                hint={t('composer.schedule.hint')}
+                disabled={scheduleDisabled}
+                onClick={() => {
+                  setOpen(false)
+                  onSchedule()
+                }}
+              />
+            )}
           </div>
         </PopoverSurface>
       )}

@@ -282,6 +282,8 @@ export const api = {
   getIdleSleep: () => req<{ minutes: number; choices: number[] }>('/api/idle-sleep'),
   putIdleSleep: (minutes: number) =>
     req<{ minutes: number; choices: number[] }>('/api/idle-sleep', { method: 'PUT', body: JSON.stringify({ minutes }) }),
+  scheduleAutoResume: (id: string, body: { at: number; text: string }) =>
+    req<{ autoResume: AutoResumePlan }>(`/api/sessions/${id}/auto-resume`, { method: 'POST', body: JSON.stringify(body) }),
   editAutoResume: (id: string, patch: { at?: number; text?: string }) =>
     req<{ autoResume: AutoResumePlan }>(`/api/sessions/${id}/auto-resume`, { method: 'PUT', body: JSON.stringify(patch) }),
   cancelAutoResume: (id: string) => req<{ ok: true }>(`/api/sessions/${id}/auto-resume`, { method: 'DELETE' }),

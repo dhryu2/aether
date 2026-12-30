@@ -148,6 +148,20 @@ function normalizeSdk(msg: unknown): AgentEventContent[] {
     const fromSubagent = typeof m.parent_tool_use_id === "string" && m.parent_tool_use_id.length > 0;
     const model = realModel(m.message?.model);
     if (model && !fromSubagent) items.push({ type: "model_info", model });
+    // 이미 한도 도달 상태에서 SDK가 rate_limit_event를 생략한 경우 런타임이 덧붙인 보완 정보를 한도 알림으로 올린다.
+    //   색인 대상 블록(text·tool_call) 뒤에 붙여 part 순번이 밀리지 않게 유지한다.
+    const rl = m.aetherRateLimit as { status?: unknown; rateLimitType?: unknown; resetsAt?: unknown; utilization?: unknown } | undefined;
+    if (!fromSubagent && rl?.status === "rejected") {
+      items.push({
+        type: "provider_notice",
+        kind: "rate_limit",
+        detail: "rejected",
+        severity: "blocked",
+        utilization: typeof rl.utilization === "number" ? rl.utilization : undefined,
+        resetsAt: typeof rl.resetsAt === "number" ? rl.resetsAt : undefined,
+        limitType: typeof rl.rateLimitType === "string" ? rl.rateLimitType : undefined,
+      });
+    }
     return items;
   }
 

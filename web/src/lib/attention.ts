@@ -47,6 +47,8 @@ export function parseAutoResume(v: unknown): AutoResumePlan | undefined {
   const out: AutoResumePlan = { action: planAction, attempts: r.attempts }
   if (typeof r.at === 'number') out.at = r.at
   if (r.gaveUp === true) out.gaveUp = true
+  if (typeof r.restartCutAt === 'number') out.restartCutAt = r.restartCutAt
+  if (r.manual === true) out.manual = true
   return out.at === undefined && !out.gaveUp ? undefined : out
 }
 

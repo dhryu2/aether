@@ -28,6 +28,7 @@ import { reportError } from "../observability/report";
  *   GET    /api/sessions/:id/questions    보류 중 질문 목록
  *   POST   /api/sessions/:id/name         표시 이름 변경(rename) {name}
  *   POST   /api/sessions/:id/archive      보관·해제 {archived} — 일하는 중·대기 중이면 보관 409, 보관된 세션은 message·wake·commands 409
+ *   POST   /api/sessions/:id/auto-resume  메시지 예약 생성 {at, text} — 없는 세션 404, 보관되면 409
  *   PUT    /api/sessions/:id/auto-resume  자동 재개 예약의 시각·문장 바꾸기 {at?, text?} — 예약 없으면 404, 보관되면 409
  *   DELETE /api/sessions/:id/auto-resume  자동 재개 예약 취소
  *   POST   /api/sessions/:id/handoff      새 세션으로 넘기기 시작 {focus?, provider?, cwd?, copyOnly?, immediate?} — 202 {state}, 일하는 중·이미 진행 중·보관·받을 곳 없음 409
@@ -1161,19 +1162,39 @@ sessionsRouter.delete("/:id", async (req: Request, res: Response) => {
   }
 });
 
-// 자동 재개 예약 편집. at은 지금-1초 ~ 31일 뒤, text는 1~2000자.
+// 자동 재개·수동 메시지 예약 생성 및 편집. at은 지금-1초 ~ 31일 뒤, text는 1~2000자.
 const AUTO_RESUME_MAX_AHEAD_MS = 31 * 24 * 3600_000;
-sessionsRouter.put("/:id/auto-resume", (req: Request, res: Response) => {
+function isValidAutoResumeAt(at: unknown, now: number): at is number {
+  return typeof at === "number" && Number.isFinite(at) && at >= now - 1000 && at <= now + AUTO_RESUME_MAX_AHEAD_MS;
+}
+function isValidAutoResumeText(text: unknown): text is string {
+  return typeof text === "string" && text.trim().length > 0 && text.length <= AUTO_RESUME_TEXT_MAX;
+}
+
+sessionsRouter.post("/:id/auto-resume", (req: Request, res: Response) => {
   const { at, text } = (req.body ?? {}) as { at?: unknown; text?: unknown };
-  const now = Date.now();
-  if (at !== undefined && (typeof at !== "number" || !Number.isFinite(at) || at < now - 1000 || at > now + AUTO_RESUME_MAX_AHEAD_MS)) {
+  if (!isValidAutoResumeAt(at, Date.now())) {
     return res.status(400).json({ error: st("routes.autoResume.atInvalid") });
   }
-  if (text !== undefined && (typeof text !== "string" || !text.trim() || text.length > AUTO_RESUME_TEXT_MAX)) {
+  if (!isValidAutoResumeText(text)) {
+    return res.status(400).json({ error: st("routes.autoResume.textInvalid") });
+  }
+  const r = sessionManager.scheduleAutoResume(String(req.params.id), { at, text });
+  if (r === "notFound") return res.status(404).json({ error: st("routes.common.sessionNotFound") });
+  if (r === "archived") return res.status(409).json({ error: st("routes.sessions.archivedReadOnly") });
+  res.status(201).json({ autoResume: r });
+});
+
+sessionsRouter.put("/:id/auto-resume", (req: Request, res: Response) => {
+  const { at, text } = (req.body ?? {}) as { at?: unknown; text?: unknown };
+  if (at !== undefined && !isValidAutoResumeAt(at, Date.now())) {
+    return res.status(400).json({ error: st("routes.autoResume.atInvalid") });
+  }
+  if (text !== undefined && !isValidAutoResumeText(text)) {
     return res.status(400).json({ error: st("routes.autoResume.textInvalid") });
   }
   if (at === undefined && text === undefined) return res.status(400).json({ error: st("routes.autoResume.nothing") });
-  const r = sessionManager.editAutoResume(String(req.params.id), { at: at as number | undefined, text: text as string | undefined });
+  const r = sessionManager.editAutoResume(String(req.params.id), { at, text });
   if (r === "notFound") return res.status(404).json({ error: st("routes.autoResume.notFound") });
   if (r === "archived") return res.status(409).json({ error: st("routes.sessions.archivedReadOnly") });
   res.json({ autoResume: r });

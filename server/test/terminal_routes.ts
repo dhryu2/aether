@@ -163,7 +163,7 @@ try {
     const id = await sleepingSession();
     check((await enterReq(id)).status === 200, "진입");
     track(id);
-    const posts = ["message", "wake", "rewind", "interrupt", "background-tasks/t1/stop", "model", "effort", "permissions", "commands", "permission", "question", "plan", "workspace/apply", "workspace/discard", "archive", "handoff"];
+    const posts = ["message", "wake", "rewind", "interrupt", "background-tasks/t1/stop", "model", "effort", "permissions", "commands", "permission", "question", "plan", "workspace/apply", "workspace/discard", "archive", "handoff", "auto-resume"];
     const bad: string[] = [];
     for (const p of posts) {
       const r = await call("POST", `/${id}/${p}`, {});
@@ -171,7 +171,7 @@ try {
     }
     const put = await call("PUT", `/${id}/auto-resume`, { text: "x" });
     if (put.status !== 409 || put.json?.code !== "terminal_active") bad.push(`PUT auto-resume:${put.status}`);
-    check(bad.length === 0, "가드 경로 17개가 모두 409 terminal_active", bad);
+    check(bad.length === 0, "가드 경로 18개가 모두 409 terminal_active", bad);
     check((await call("POST", `/${id}/name`, { name: "새 이름" })).status === 200, "이름 바꾸기는 통과");
     check((await call("DELETE", `/${id}/auto-resume`)).status === 200, "자동 재개 취소는 통과");
     const ev = await call("GET", `/${id}/events?before=999999`);

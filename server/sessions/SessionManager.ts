@@ -1696,7 +1696,7 @@ class SessionManager {
   async fireAutoResume(id: string): Promise<void> {
     const plan = this.getAutoResume(id);
     if (!plan || plan.at === undefined || this.isArchived(id)) return;
-    if (!readAutoResumeSettings().enabled && plan.action.type !== "handoff") {
+    if (!readAutoResumeSettings().enabled && plan.action.type !== "handoff" && !plan.manual) {
       this.cancelAutoResume(id);
       return;
     }
@@ -1731,6 +1731,17 @@ class SessionManager {
     }
   }
 
+  /** 사람이 직접 시각과 문장을 정해 예약을 만든다. 이미 예약이 있으면 새 예약으로 덮어쓴다. */
+  scheduleAutoResume(id: string, input: { at: number; text: string }): "notFound" | "archived" | AutoResumePlan {
+    if (!this.sessions.has(id) && !this.disk.has(id)) return "notFound";
+    if (this.isArchived(id)) return "archived";
+    const text = input.text.trim().slice(0, AUTO_RESUME_TEXT_MAX);
+    const next: AutoResumePlan = { action: { type: "send", text }, at: input.at, attempts: 0, manual: true };
+    if (this.handoffMeta(id)?.handoffJob?.state === "waiting_limit") this.writeHandoff(id, { handoffJob: undefined });
+    this.writeAutoResume(id, next);
+    return next;
+  }
+
   /** 사람이 시각이나 문장을 바꾼다. 시각을 주면 횟수를 0으로 되돌리고 포기 표시를 푼다. */
   editAutoResume(id: string, patch: { at?: number; text?: string }): "notFound" | "archived" | AutoResumePlan {
     if (this.isArchived(id)) return "archived";
@@ -1738,7 +1749,7 @@ class SessionManager {
     if (!plan) return "notFound";
     // 인계서 쓰기 예약은 문장이 없다. 시각만 바꿀 수 있다.
     const text = patch.text !== undefined && plan.action.type === "send" ? patch.text.trim().slice(0, AUTO_RESUME_TEXT_MAX) : plan.action.type === "send" ? plan.action.text : "";
-    const next: AutoResumePlan = { action: plan.action.type === "handoff" ? plan.action : { type: "send", text }, at: plan.at, attempts: plan.attempts, ...(plan.gaveUp ? { gaveUp: true as const } : {}), ...(plan.restartCutAt ? { restartCutAt: plan.restartCutAt } : {}) };
+    const next: AutoResumePlan = { action: plan.action.type === "handoff" ? plan.action : { type: "send", text }, at: plan.at, attempts: plan.attempts, ...(plan.gaveUp ? { gaveUp: true as const } : {}), ...(plan.restartCutAt ? { restartCutAt: plan.restartCutAt } : {}), ...(plan.manual ? { manual: true as const } : {}) };
     if (patch.at !== undefined) {
       next.at = patch.at;
       next.attempts = 0;

@@ -67,3 +67,31 @@ export function usageFromClaude(u: ClaudeUsageRaw): ProviderUsage {
     windows,
   };
 }
+
+export type BlockedClaudeRateLimit = {
+  status: "rejected";
+  resetsAt?: number;
+  rateLimitType?: string;
+  utilization?: number;
+};
+
+/**
+ * 한도 도달(사용률 100% 이상) 창 중 초기화 시각이 미래인 가장 늦은 창을 골라 rate_limit_event 정보로 바꾼다.
+ * 이미 rejected 상태라 SDK가 rate_limit_event를 다시 보내지 않을 때 보완하는 용도다.
+ */
+export function blockedClaudeRateLimitFromUsage(usage: ProviderUsage, nowMs = Date.now()): BlockedClaudeRateLimit | null {
+  let best: { key: string; resetMs: number } | undefined;
+  for (const w of usage.windows) {
+    if (typeof w.utilization !== "number" || w.utilization < 100 || !w.resetsAt) continue;
+    const resetMs = Date.parse(w.resetsAt);
+    if (!Number.isFinite(resetMs) || resetMs <= nowMs) continue;
+    if (!best || resetMs > best.resetMs) best = { key: w.key, resetMs };
+  }
+  if (!best) return null;
+  return {
+    status: "rejected",
+    rateLimitType: best.key,
+    resetsAt: Math.floor(best.resetMs / 1000),
+    utilization: 1,
+  };
+}

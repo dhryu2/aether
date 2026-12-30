@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowUp, ListChecks } from 'lucide-react'
+import { ArrowUp, Clock, ListChecks } from 'lucide-react'
 import { C, R } from '../../design/tokens'
 import { useDismiss } from '../../lib/hooks'
 import { useT } from '../../lib/i18n'
@@ -17,6 +17,7 @@ export function SendButton({
   sent,
   onClick,
   onSendBrief,
+  onSchedule,
 }: {
   enabled: boolean
   size: number
@@ -24,6 +25,7 @@ export function SendButton({
   sent: number
   onClick: () => void
   onSendBrief?: () => void
+  onSchedule?: () => void
 }) {
   const t = useT()
   const [open, setOpen] = useState(false)
@@ -35,8 +37,9 @@ export function SendButton({
   const timer = useRef<number | null>(null)
   const longFired = useRef(false)
   const focusFirst = useRef(false)
-  const hasMenu = !!onSendBrief && enabled
-  useDismiss(boxRef, () => setOpen(false), open && !!onSendBrief)
+  const hasOptions = !!onSendBrief || !!onSchedule
+  const hasMenu = hasOptions && enabled
+  useDismiss(boxRef, () => setOpen(false), open && hasOptions)
 
   const clearTimer = () => {
     if (timer.current != null) {
@@ -96,8 +99,8 @@ export function SendButton({
       tone="primary"
       disabled={!enabled}
       title={hasMenu ? t('composer.send.more') : undefined}
-      aria-haspopup={onSendBrief ? 'menu' : undefined}
-      aria-expanded={onSendBrief ? open : undefined}
+      aria-haspopup={hasOptions ? 'menu' : undefined}
+      aria-expanded={hasOptions ? open : undefined}
       onClick={() => {
         if (longFired.current) {
           longFired.current = false
@@ -120,7 +123,7 @@ export function SendButton({
       onPointerCancel={clearTimer}
       onPointerLeave={clearTimer}
       onContextMenu={(event) => {
-        if (!onSendBrief) return
+        if (!hasOptions) return
         event.preventDefault()
         if (!enabled) return
         // 안드로이드는 길게 누르면 이 이벤트도 온다. 이어지는 click이 그냥 보내기로 새지 않게 막는다.
@@ -156,7 +159,7 @@ export function SendButton({
     </Button>
   )
 
-  if (!onSendBrief) return button
+  if (!hasOptions) return button
 
   return (
     <div ref={boxRef} style={{ position: 'relative', width: size, height: size, flexShrink: 0 }}>
@@ -171,13 +174,24 @@ export function SendButton({
         >
           <div ref={menuRef} role="none" onKeyDown={onMenuKey}>
             <SendMenuItem data-send-plain icon={<ArrowUp size={17} strokeWidth={2.2} />} title={t('composer.send.plain')} onPick={() => pick(onClick)} />
-            <SendMenuItem
-              data-send-brief
-              icon={<ListChecks size={17} strokeWidth={2} />}
-              title={t('composer.send.brief')}
-              sub={t('composer.send.briefSub')}
-              onPick={() => pick(onSendBrief)}
-            />
+            {onSendBrief && (
+              <SendMenuItem
+                data-send-brief
+                icon={<ListChecks size={17} strokeWidth={2} />}
+                title={t('composer.send.brief')}
+                sub={t('composer.send.briefSub')}
+                onPick={() => pick(onSendBrief)}
+              />
+            )}
+            {onSchedule && (
+              <SendMenuItem
+                data-send-schedule
+                icon={<Clock size={17} strokeWidth={2} />}
+                title={t('composer.schedule.title')}
+                sub={t('composer.schedule.sendSub')}
+                onPick={() => pick(onSchedule)}
+              />
+            )}
           </div>
         </PopoverSurface>
       )}
@@ -194,6 +208,7 @@ function SendMenuItem({ icon, title, sub, onPick, ...data }: {
   onPick: () => void
   'data-send-plain'?: boolean
   'data-send-brief'?: boolean
+  'data-send-schedule'?: boolean
 }) {
   return (
     <button

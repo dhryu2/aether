@@ -14,7 +14,7 @@ import { reportError } from "../../observability/report";
  *   - AskUserQuestion을 "거부 + 답변 메시지"로 되돌리는 우회는 Claude 고유 수법이라 여기 있다.
  */
 import { randomUUID } from "node:crypto";
-import type { PermissionMode as SdkPermissionMode, PermissionResult, Query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { PermissionMode as SdkPermissionMode, PermissionResult, Query, SDKMessage, SDKRateLimitInfo, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { claudeScope } from "../isolation";
 import { loadClaudeSdk } from "../../providers/claude/sdk";
 import { config } from "../../config";
@@ -49,7 +49,7 @@ import type {
   RuntimeHandshake,
   RuntimeStartOptions,
 } from "../../providers/types";
-import { usageFromClaude } from "../../providers/claude/usage";
+import { blockedClaudeRateLimitFromUsage, usageFromClaude } from "../../providers/claude/usage";
 
 /**
  * 강도 값 → 사람이 읽는 설명 (8i).
@@ -220,6 +220,9 @@ export class ClaudeRuntime implements AgentRuntime {
   private readonly autoStart: Promise<void>;
   /** 새 세션의 첫 턴 전이고 사용자가 모드를 정하지 않았다. 이 동안은 모델이 바뀔 때마다 자동 여부를 다시 정한다. */
   private autoDefault: boolean;
+  /** 마지막으로 본 rejected 한도 정보. 이미 막힌 상태에서 재전송해 rate_limit_event가 생략될 때 보완에 쓴다. */
+  private lastRejectedRateLimit: SDKRateLimitInfo | undefined;
+  private rejectedRateLimitInTurn = false;
 
   constructor(opts: RuntimeStartOptions) {
     this.opts = opts;
@@ -464,6 +467,29 @@ export class ClaudeRuntime implements AgentRuntime {
     };
   }
 
+  /** SDK가 rate_limit_event를 생략한 채 assistant.error="rate_limit"만 보낸 경우 한도 정보를 보완한다. */
+  private async supplementRateLimitInfo(): Promise<SDKRateLimitInfo> {
+    if (this.lastRejectedRateLimit && typeof this.lastRejectedRateLimit.resetsAt === "number" && this.lastRejectedRateLimit.resetsAt > Date.now() / 1000) {
+      return { ...this.lastRejectedRateLimit, status: "rejected" };
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const usage = await Promise.race([
+        this.usage(),
+        new Promise<null>((resolve) => {
+          timer = setTimeout(() => resolve(null), 5000);
+        }),
+      ]);
+      const found = usage ? blockedClaudeRateLimitFromUsage(usage) : null;
+      if (found) return found as SDKRateLimitInfo;
+    } catch {
+      /* 조회에 실패하면 시각 없는 막힘 알림만 남긴다 */
+    } finally {
+      clearTimeout(timer);
+    }
+    return { status: "rejected" };
+  }
+
   /** provider 원본 이벤트 스트림. resume 키(session_id)는 가장 이른 메시지에서 캡처해 세션에 알린다. */
   async *events(): AsyncIterable<RawProviderEventBody> {
     const turnFailure = createClaudeTurnFailureTracker();
@@ -473,6 +499,10 @@ export class ClaudeRuntime implements AgentRuntime {
         // 모든 SDK 메시지가 session_id 보유 → init 등 가장 이른 시점에 resume 키 캡처(긴 첫 턴 중 죽어도 복원).
         const sid = (msg as { session_id?: string }).session_id;
         if (sid) this.opts.onResumeKey(sid);
+        if (msg.type === "rate_limit_event" && msg.rate_limit_info?.status === "rejected") {
+          this.rejectedRateLimitInTurn = true;
+          this.lastRejectedRateLimit = msg.rate_limit_info;
+        }
         const failure = turnFailure(msg);
         if (failure) {
           void reportError(failure, { component: "session", operation: "session.turn", session_id: this.opts.sessionId, model: this.opts.model, provider: "claude" });
@@ -480,10 +510,22 @@ export class ClaudeRuntime implements AgentRuntime {
         if (endsClaudeTurn(msg)) this.idle = true;
         const outcome = this.commandOperation && !endsClaudeTurn(msg) ? compactOutcome(msg) : null;
         if (outcome) this.pendingCompactOutcome = outcome;
-        const raw: { kind: "sdk"; msg: SDKMessage } = { kind: "sdk", msg };
+        // 이미 한도 도달 상태에서는 SDK가 rate_limit_event를 생략하고 assistant(error:"rate_limit")만 보낸다.
+        //   공통 계층이 한도 막힘과 초기화 시각을 인식할 수 있게 보완 한도 정보를 이 사건에 덧붙여 1:1로 전달한다.
+        let outMsg: SDKMessage = msg;
+        if (msg.type === "assistant" && msg.error === "rate_limit" && msg.parent_tool_use_id == null && !this.rejectedRateLimitInTurn) {
+          this.rejectedRateLimitInTurn = true;
+          const rate_limit_info = await this.supplementRateLimitInfo();
+          this.lastRejectedRateLimit = rate_limit_info;
+          outMsg = Object.assign({}, msg, { aetherRateLimit: rate_limit_info });
+        }
+        const raw: { kind: "sdk"; msg: SDKMessage } = { kind: "sdk", msg: outMsg };
         yield raw;
         // yield 뒤에 닫는다. 먼저 닫으면 `result`를 처리하기 전에 다음 입력이 나가 그 턴이 닫혀 버린다.
-        if (endsClaudeTurn(msg)) this.finishCommandOperation(this.pendingCompactOutcome ?? "failed");
+        if (endsClaudeTurn(msg)) {
+          this.rejectedRateLimitInTurn = false;
+          this.finishCommandOperation(this.pendingCompactOutcome ?? "failed");
+        }
       }
     } catch (e) {
       throw e instanceof Error ? classifyServiceError(e) : e;
@@ -496,6 +538,7 @@ export class ClaudeRuntime implements AgentRuntime {
   push(input: NormalizedUserInput): void {
     this.idle = false;
     this.autoDefault = false;
+    this.rejectedRateLimitInTurn = false;
     this.input.push(input.text, input.images, input.documents);
   }
 

@@ -187,7 +187,7 @@ terminalRouter.post(
   [
     "/:id/message", "/:id/wake", "/:id/rewind", "/:id/interrupt", "/:id/background-tasks/:taskId/stop",
     "/:id/model", "/:id/effort", "/:id/permissions", "/:id/commands", "/:id/permission", "/:id/question",
-    "/:id/plan", "/:id/workspace/apply", "/:id/workspace/discard", "/:id/archive", "/:id/handoff",
+    "/:id/plan", "/:id/workspace/apply", "/:id/workspace/discard", "/:id/archive", "/:id/handoff", "/:id/auto-resume",
   ],
   terminalGuard,
 );

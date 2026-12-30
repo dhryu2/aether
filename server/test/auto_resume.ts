@@ -539,6 +539,118 @@ console.log("\n=== HTTP ===");
   }
 }
 
+console.log("\n=== 수동 예약 생성(POST) 및 전역 설정 꺼짐 ===");
+{
+  const post = (url: string, body: unknown) => fetch(`${base}${url}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const put = (url: string, body: unknown) => fetch(`${base}${url}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const live = sessionManager.create({ cwd, provider: mock.MOCK_PROVIDER });
+  try {
+    const url = `/api/sessions/${live.id}/auto-resume`;
+    const future = Date.now() + 3600_000;
+    eq("없는 세션은 404", (await post("/api/sessions/no-such-session/auto-resume", { at: future, text: "진행해" })).status, 404);
+    eq("시각 없으면 400", (await post(url, { text: "진행해" })).status, 400);
+    eq("지난 시각은 400", (await post(url, { at: Date.now() - 60_000, text: "진행해" })).status, 400);
+    eq("31일 초과는 400", (await post(url, { at: Date.now() + 32 * 24 * 3600_000, text: "진행해" })).status, 400);
+    eq("빈 문장은 400", (await post(url, { at: future, text: "   " })).status, 400);
+    eq("2000자 초과는 400", (await post(url, { at: future, text: "가".repeat(2001) })).status, 400);
+
+    const createdRes = await post(url, { at: future, text: "  8시 이후 이어서 작업해줘  " });
+    eq("수동 예약 생성 201", createdRes.status, 201);
+    const created = (await createdRes.json()) as { autoResume: { at?: number; attempts: number; manual?: boolean; action: { type: string; text?: string } } };
+    eq("수동 예약 내용과 manual 표시", [created.autoResume.at, created.autoResume.attempts, created.autoResume.manual, created.autoResume.action], [future, 0, true, { type: "send", text: "8시 이후 이어서 작업해줘" }]);
+    eq("presence에도 실린다", sessionManager.presenceSnapshot().find((p) => p.id === live.id)?.autoResume?.manual, true);
+
+    const editedAt = future + 600_000;
+    eq("수동 예약 편집 후에도 manual 유지", ((await (await put(url, { at: editedAt, text: "수정된 문장" })).json()) as { autoResume: { manual?: boolean; at?: number } }), { autoResume: { action: { type: "send", text: "수정된 문장" }, at: editedAt, attempts: 0, manual: true } });
+
+    // 전역 자동 재개 설정이 꺼져 있어도 수동 예약은 예정 시각에 전송한다.
+    ar.writeAutoResumeSettings({ enabled: false });
+    await sessionManager.fireAutoResume(live.id);
+    check(await waitUntil(() => userMsgs(live.id).some((m) => m.sentBy === "aether" && m.text === "수정된 문장")), "전역 설정이 꺼져 있어도 수동 예약은 전송된다");
+    check(await waitUntil(() => planOf(live.id) === undefined && !live.isTurnOpen), "전송 후 정상 완료되면 예약이 지워진다");
+
+    // 보관된 세션에는 수동 예약 불가(409)
+    check(sessionManager.setArchived(live.id, true) !== "busy", "보관");
+    eq("보관된 세션에 POST는 409", (await post(url, { at: future, text: "진행해" })).status, 409);
+  } finally {
+    ar.writeAutoResumeSettings({ enabled: true });
+    sessionManager.delete(live.id);
+  }
+}
+
+console.log("\n=== Claude rate_limit 보완 ===");
+{
+  const { blockedClaudeRateLimitFromUsage } = await import("../providers/claude/usage");
+  const { ClaudeRuntime } = await import("../sessions/runtimes/claude");
+  const { normalizeClaude } = await import("../sessions/normalize/claude");
+
+  const nowMs = 1_800_000_000_000;
+  const fiveHourReset = new Date(nowMs + 3600_000).toISOString();
+  const sevenDayReset = new Date(nowMs + 7200_000).toISOString();
+  const pastReset = new Date(nowMs - 60_000).toISOString();
+  eq(
+    "100% 미래 창 중 가장 늦은 초기화 시각을 고른다",
+    blockedClaudeRateLimitFromUsage({
+      windowsAvailable: true,
+      windows: [
+        { key: "five_hour", utilization: 100, resetsAt: fiveHourReset },
+        { key: "seven_day", utilization: 100, resetsAt: sevenDayReset },
+        { key: "seven_day_sonnet", utilization: 40, resetsAt: new Date(nowMs + 99_000_000).toISOString() },
+      ],
+    }, nowMs),
+    { status: "rejected", rateLimitType: "seven_day", resetsAt: Math.floor((nowMs + 7200_000) / 1000), utilization: 1 },
+  );
+  eq(
+    "이미 지난 초기화 시각이나 100% 미만 창은 무시한다",
+    blockedClaudeRateLimitFromUsage({
+      windowsAvailable: true,
+      windows: [
+        { key: "five_hour", utilization: 100, resetsAt: pastReset },
+        { key: "seven_day", utilization: 95, resetsAt: sevenDayReset },
+      ],
+    }, nowMs),
+    null,
+  );
+
+  // 1) 첫 턴에 rate_limit_event를 보고, 다음 턴에 rate_limit_event 없이 assistant(error:'rate_limit')만 올 때 초기화 시각을 이어 받는다.
+  const futureSec = Math.floor(Date.now() / 1000) + 3600;
+  const runtime = Object.create(ClaudeRuntime.prototype) as any;
+  runtime.opts = { sessionId: "cl-rl-1", onResumeKey: () => {} };
+  runtime.qh = (async function* () {
+    yield { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: futureSec, utilization: 1 }, uuid: "u1", session_id: "s1" };
+    yield { type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { content: [{ type: "text", text: "You've hit your 5-hour limit" }] } };
+    yield { type: "result", subtype: "success", is_error: true, result: "You've hit your 5-hour limit" };
+    // 두 번째 턴: 이미 rejected 상태라 SDK가 rate_limit_event를 생략하고 assistant(error:'rate_limit')만 보냄
+    yield { type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { content: [{ type: "text", text: "You've hit your 5-hour limit" }] } };
+    yield { type: "result", subtype: "success", is_error: true, result: "You've hit your 5-hour limit" };
+  })();
+  const emitted: any[] = [];
+  for await (const raw of runtime.events()) emitted.push(raw);
+  eq("사건 개수는 그대로 5건이다", emitted.length, 5);
+  const firstAssistantEvents = normalizeClaude({ seq: 2, ts: 2, ...emitted[1] });
+  check(!firstAssistantEvents.some((a) => a.type === "provider_notice" && a.kind === "rate_limit"), "같은 턴에 이미 rate_limit_event가 있으면 중복 알림을 붙이지 않는다");
+  const secondAssistantEvents = normalizeClaude({ seq: 4, ts: 4, ...emitted[3] });
+  const notice = secondAssistantEvents.find((a) => a.type === "provider_notice" && a.kind === "rate_limit") as { severity?: string; resetsAt?: number; limitType?: string } | undefined;
+  eq("두 번째 턴은 보완된 한도 막힘과 초기화 시각을 낸다", [notice?.severity, notice?.resetsAt, notice?.limitType], ["blocked", futureSec, "five_hour"]);
+
+  // 2) 이전 캐시가 없을 때는 usage() 조회로 초기화 시각을 보완한다.
+  const runtime2 = Object.create(ClaudeRuntime.prototype) as any;
+  runtime2.opts = { sessionId: "cl-rl-2", onResumeKey: () => {} };
+  const usageResetSec = Math.floor(Date.now() / 1000) + 5400;
+  runtime2.usage = async () => ({
+    windowsAvailable: true,
+    windows: [{ key: "five_hour", utilization: 100, resetsAt: new Date(usageResetSec * 1000).toISOString() }],
+  });
+  runtime2.qh = (async function* () {
+    yield { type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { content: [{ type: "text", text: "You've hit your 5-hour limit" }] } };
+    yield { type: "result", subtype: "success", is_error: true, result: "You've hit your 5-hour limit" };
+  })();
+  const emitted2: any[] = [];
+  for await (const raw of runtime2.events()) emitted2.push(raw);
+  const notice2 = normalizeClaude({ seq: 1, ts: 1, ...emitted2[0] }).find((a) => a.type === "provider_notice" && a.kind === "rate_limit") as { severity?: string; resetsAt?: number; limitType?: string } | undefined;
+  eq("캐시 없이도 usage()로 초기화 시각을 보완한다", [notice2?.severity, notice2?.resetsAt, notice2?.limitType], ["blocked", usageResetSec, "five_hour"]);
+}
+
 server.close();
 unregister();
 console.log(`\n${fail === 0 ? "✅" : "❌"} auto_resume: ${pass} passed, ${fail} failed`);

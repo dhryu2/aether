@@ -56,7 +56,7 @@ import { InterruptButton } from './InterruptButton'
 import { SendButton } from './SendButton'
 import { api } from '../../lib/api'
 import { BackgroundAnnouncer, BackgroundTasksStrip } from './BackgroundTasksStrip'
-import { AutoResumeBar } from './AutoResumeBar'
+import { AutoResumeBar, ScheduleMessageBar } from './AutoResumeBar'
 import { HandoffNote } from './HandoffNote'
 import type { BackgroundTask, HandoffSource, UserImage, UserDoc, TextAttachment } from '../../lib/types'
 import { findRoom, executionId as roomExecutionId } from '../../lib/workspaceRooms'
@@ -127,6 +127,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     return () => { reloadGuard.attachments-- }
   }, [hasAttach])
   const [briefMode, setBriefMode] = useState(false) // 다음 한 번만 브리프로 보낸다(드래프트엔 미포함=휘발)
+  const [scheduling, setScheduling] = useState(false) // 수동 예약 전송 막대 열림 여부
   const [slashSel, setSlashSel] = useState(0)
   const [sent, setSent] = useState(0) // 보낸 횟수 — 바뀔 때마다 전송 버튼이 한 번 눌린다(SendButton)
   const [slashClosed, setSlashClosed] = useState(false) // Esc로 닫음(다음 입력 시 재오픈)
@@ -298,6 +299,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     setBlocks(decodeDraft(drafts.get(sessionId)))
     setAttach([]) // 첨부는 세션 전환 시 비움(휘발)
     setBriefMode(false)
+    setScheduling(false)
     attachGen.current++
     setPending([])
     cancelledPending.current.clear()
@@ -433,6 +435,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
     commit([textBlock('')])
     setAttach([])
     setBriefMode(false)
+    setScheduling(false)
     closeMention()
   }
   // 슬래시 메뉴에서 명령 선택 → "/model " 채우고 포커스(인자 입력 대기). 메뉴는 공백 때문에 자동 닫힘.
@@ -825,7 +828,19 @@ export function Composer({ sessionId }: { sessionId: string }) {
         {pendingPerm && !loading && <PermissionQuickBar perm={pendingPerm} isNarrow={s.isNarrow} seq={s.convos[execId]?.find((e) => e.kind === 'permission_request' && e.req.id === pendingPerm.id)?.seq} sessionId={sessionId} />}
         {openQn && !loading && <QuestionnaireQuickBar id={openQn.id} isNarrow={s.isNarrow} />}
         {handoffFrom && !loading && <HandoffNote fromId={handoffFrom} source={handoffSource} />}
-        {room?.autoResume && <AutoResumeBar plan={room.autoResume} sessionId={sessionId} execId={execId} />}
+        {scheduling && !loading && (
+          <ScheduleMessageBar
+            execId={execId}
+            provider={limitProvider}
+            initialText={messageText.trim()}
+            onSaved={(savedText) => {
+              setScheduling(false)
+              if (messageText.trim() && savedText === messageText.trim() && attach.length === 0 && pending.length === 0) reset()
+            }}
+            onClose={() => setScheduling(false)}
+          />
+        )}
+        {!scheduling && room?.autoResume && <AutoResumeBar plan={room.autoResume} sessionId={sessionId} execId={execId} />}
         <BackgroundAnnouncer count={bgTasks.length} />
         <BackgroundTasksStrip
           tasks={bgTasks}
@@ -928,6 +943,8 @@ export function Composer({ sessionId }: { sessionId: string }) {
                 onBrowse={() => actions.openFileViewer(execId)}
                 briefMode={briefMode}
                 onToggleBrief={() => { setBriefMode((v) => !v); focusLastText() }}
+                scheduleDisabled={loading}
+                onSchedule={() => setScheduling(true)}
               />
               {/* 칸 수와 관계없이 같은 자리에 모델·강도·권한 칩을 둔다. 500px 미만과 폰은 요약 칩(권한 글자 상시 노출)으로 묶는다. */}
               {active && (s.isNarrow || chipsTight) && (
@@ -957,7 +974,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
                 <div className="send-slot" data-stop={stoppable || undefined} data-send={!stoppable || hasContent || undefined} style={{ '--btn': `${btn}px` } as CSSProperties}>
                   {stoppable && <span className="send-slot-stop"><InterruptButton sessionId={sessionId} size={btn} /></span>}
                   <span className="send-slot-send" inert={stoppable && !hasContent}>
-                    <SendButton enabled={canSend} size={btn} sent={sent} onClick={submit} onSendBrief={submitBrief} />
+                    <SendButton enabled={canSend} size={btn} sent={sent} onClick={submit} onSendBrief={submitBrief} onSchedule={() => setScheduling(true)} />
                   </span>
                 </div>
               </div>

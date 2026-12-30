@@ -27,3 +27,25 @@ export function timeInputValue(at: number): string {
   const d = new Date(at)
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
+
+/**
+ * 예약 전송을 처음 열 때 채울 시각("HH:MM").
+ * 100%에 도달한 한도 창의 초기화 시각이 미래에 있으면 그 시각에 1분을 더한 값을 쓰고,
+ * 아니면 지금부터 30분 뒤를 5분 단위로 올린 값을 돌려준다.
+ */
+export function defaultScheduleTime(
+  windows: readonly { utilization?: number | null; resetsAt?: string | null }[] | undefined,
+  now = Date.now(),
+): string {
+  let latestReset = 0
+  if (windows) {
+    for (const w of windows) {
+      if (typeof w.utilization !== 'number' || w.utilization < 100 || !w.resetsAt) continue
+      const ms = Date.parse(w.resetsAt)
+      if (Number.isFinite(ms) && ms > now && ms > latestReset) latestReset = ms
+    }
+  }
+  if (latestReset > 0) return timeInputValue(latestReset + 60_000)
+  const step = 300_000
+  return timeInputValue(Math.ceil((now + 30 * 60_000) / step) * step)
+}

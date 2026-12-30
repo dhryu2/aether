@@ -408,7 +408,7 @@ async function summarizeHits(query: string, block: string, hits: SessionContextH
   // 무수확 감지: NONE 센티널(프롬프트 지시) + 모델이 산문으로 "없음"이라 답하는 변형. distill의 assistant+result 이어붙임 탓에
   // 같은 줄이 2번 나올 수 있어(짧으면 collapseDoubled가 못 접음) 줄 단위로 전부 무수확이면 null → 호출부가 원문 블록 폴백.
   const lines = out.split("\n").map((s) => s.trim()).filter(Boolean);
-  if (!lines.length || lines.every((l) => /^NONE$/i.test(l) || /쓸\s?만한 (게|것이) 없/.test(l))) return null;
+  if (!lines.length || lines.every((l) => /^NONE$/i.test(l) || /쓸\s?만한 (게|것이) 없/.test(l) || /^(?:no useful|nothing useful|none found|no relevant)/i.test(l))) return null;
   const refs = hits.map((h, i) => `#${i + 1} session=${h.sessionId} around_id=${h.anchor.id}`).join(" · ");
   return pick({
     ko: `"${query}" 과거 검색 요약:\n${out}\n\n(참고용 요약 — 사실 확인은 아래 원문 링크를 직접 열 것)\n원문 더 보기(SCROLL): ${refs}`,

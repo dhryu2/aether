@@ -21,6 +21,12 @@ check(inboxLabel('waiting', 'interrupted_request') === '중단된 요청', 'inte
 check(inboxLabel('done', 'done') === '완료', 'done 라벨')
 check(inboxLabel('failed', 'failed') === '실패', 'failed 라벨')
 check(inboxLabel('running', undefined) === '', 'running 빈 라벨')
+const en = [['waiting', 'plan'], ['waiting', 'permission'], ['waiting', 'question'], ['waiting', 'rate_limit'], ['waiting', 'interrupted_request'], ['waiting', undefined], ['done', undefined], ['failed', undefined]] as const
+check(
+  en.map(([a, k]) => inboxLabel(a, k, 'en')).join('|') === 'Approve plan|Permission|Question|Usage limit reached|Interrupted request|Waiting|Done|Failed',
+  '영어 라벨',
+)
+check(inboxLabel('running', undefined, 'en') === '', '영어 running 빈 라벨')
 
 const rooms: WorkspaceRoom[] = [
   {

@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 
 fn ko() -> bool {
     static KO: OnceLock<bool> = OnceLock::new();
-    *KO.get_or_init(|| sys_locale::get_locale().is_some_and(|l| l.starts_with("ko")))
+    *KO.get_or_init(|| sys_locale::get_locale().is_some_and(|l| l.to_ascii_lowercase().starts_with("ko")))
 }
 
 pub fn tr(k: &'static str, e: &'static str) -> &'static str {
@@ -48,7 +48,8 @@ pub fn confirm(a: Action, sessions: Option<u64>) -> (String, String, String, Str
     };
     let body = match sessions {
         Some(n) if ko() => format!("실행 중인 세션 {n}개가 끊깁니다. 진행 중인 작업은 저장되지 않을 수 있습니다."),
-        Some(n) => format!("{n} running session(s) will be disconnected. Work in progress may not be saved."),
+        Some(1) => "1 running session will be disconnected. Work in progress may not be saved.".into(),
+        Some(n) => format!("{n} running sessions will be disconnected. Work in progress may not be saved."),
         None => tr("실행 중인 세션이 모두 끊길 수 있습니다.", "All running sessions may be disconnected.").into(),
     };
     (title.into(), body, ok.into(), tr("취소", "Cancel").into())
@@ -58,7 +59,8 @@ pub fn confirm(a: Action, sessions: Option<u64>) -> (String, String, String, Str
 pub fn confirm_update(sessions: Option<u64>) -> (&'static str, String, &'static str, &'static str, &'static str) {
     let body = match sessions {
         Some(n) if ko() => format!("작업 중인 세션이 {n}개 있습니다. 지금 적용하면 끊기고, 진행 중인 작업은 저장되지 않을 수 있습니다."),
-        Some(n) => format!("{n} session(s) are working. Applying now disconnects them, and work in progress may not be saved."),
+        Some(1) => "1 session is working. Applying now disconnects it, and work in progress may not be saved.".into(),
+        Some(n) => format!("{n} sessions are working. Applying now disconnects them, and work in progress may not be saved."),
         None => tr("지금 적용하면 실행 중인 세션이 모두 끊길 수 있습니다.", "Applying now may disconnect all running sessions.").into(),
     };
     (tr("업데이트를 적용할까요?", "Apply the update?"), body, tr("작업 끝나면 적용", "Apply When Done"), tr("지금 적용", "Apply Now"), tr("취소", "Cancel"))

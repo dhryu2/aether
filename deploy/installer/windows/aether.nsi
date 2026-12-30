@@ -33,8 +33,8 @@ BrandingText "Aether ${VERSION}"
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "Korean"
 !insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "Korean"
 
 LangString MSG_BAD_DIR ${LANG_KOREAN} "설치 폴더가 올바르지 않습니다. 드라이브 최상위나 빈 경로에는 설치할 수 없습니다."
 LangString MSG_BAD_DIR ${LANG_ENGLISH} "Invalid install folder. Aether cannot be installed to an empty path or a drive root."

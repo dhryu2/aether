@@ -27,11 +27,11 @@ export const notice: Dict = {
   },
   "notice.terminal.importFailed": {
     ko: "터미널에서 나눈 대화를 기록으로 가져오지 못했어요. 대화는 그대로 이어서 할 수 있어요",
-    en: "Could not import the terminal conversation into the record. You can still continue the conversation",
+    en: "Could not import the terminal conversation into the conversation history. You can still continue the conversation",
   },
   "notice.terminal.quickExit": {
     ko: "터미널이 바로 종료됐어요. 대화를 이어 갈 수 없었을 수 있어요",
-    en: "The terminal exited right away. The conversation may not have been able to continue",
+    en: "The terminal exited right away. The conversation may have failed to resume",
   },
   "notice.terminal.startFailed": {
     ko: "터미널을 시작하지 못했어요",
@@ -60,7 +60,7 @@ export const notice: Dict = {
   "notice.session.resumedAfterEnd": { ko: "이전 대화를 이어서 진행해요. 중단된 응답은 복구되지 않아요", en: "Continuing the previous conversation (an interrupted prior response won't be auto-recovered)." },
   "notice.session.notFound": { ko: "세션을 찾을 수 없어요", en: "Session not found" },
   "notice.session.corruptedCannotOpen": { ko: "세션이 손상되어 열 수 없어요", en: "Session corrupted (cannot open)" },
-  "notice.session.corruptedCwdMissing": { ko: "세션이 손상됐어요. 작업 폴더가 없거나 허용되지 않은 위치예요", en: "Session corrupted (cwd outside whitelist or missing)" },
+  "notice.session.corruptedCwdMissing": { ko: "세션이 손상됐어요. 작업 폴더가 없거나 허용되지 않은 위치예요", en: "Session corrupted (working folder is missing or not allowed)" },
   "notice.session.isolatedWorkspaceMissing": {
     ko: "작업 복사본이 없어 이어갈 수 없어요. 원본 폴더에 조용히 붙이지 않아요.",
     en: "The work copy is gone, so this session cannot resume. It will not silently attach to the original folder.",
@@ -79,7 +79,7 @@ export const notice: Dict = {
   },
   "notice.workspace.gitMissing": {
     ko: "이 컴퓨터에 git이 없어 복사본을 만들 수 없어요. git을 설치하거나 복사본 사용을 끄세요.",
-    en: "git is not installed on this computer, so a copy cannot be made. Install git or turn the toggle off.",
+    en: "Git is not installed on this computer, so a copy cannot be made. Install Git or turn the toggle off.",
   },
   "notice.workspace.gitCheckFailed": {
     ko: "git으로 폴더 상태를 확인하지 못해 진행하지 않았어요.",
@@ -93,7 +93,7 @@ export const notice: Dict = {
   "notice.workspace.setupTimeout": { ko: "복사본 준비 명령이 {seconds}초 안에 끝나지 않아 멈췄어요: {command}", en: "The work copy setup command did not finish in {seconds}s and was stopped: {command}" },
   "notice.workspace.sourceDirty": {
     ko: "원본 폴더에 다른 변경이 있어 적용할 수 없어요.",
-    en: "The original folder has other changes, so apply was refused.",
+    en: "The original folder has other changes, so the changes were not applied.",
   },
   "notice.workspace.applyFailed": { ko: "원본 폴더에 적용하지 못했어요.", en: "Failed to apply changes to the original folder." },
   "notice.workspace.applyConflict": {
@@ -102,7 +102,7 @@ export const notice: Dict = {
   },
   "notice.workspace.discardDirty": {
     ko: "복사본에 반영하지 않은 변경이 있어 버리지 않아요.",
-    en: "The copy has unapplied changes, so discard was refused.",
+    en: "The copy has unapplied changes, so it was not discarded.",
   },
   "notice.workspace.discardFailed": {
     ko: "복사본을 버리지 못했어요.",
@@ -170,7 +170,7 @@ export const notice: Dict = {
   },
   "notice.codex.notReady": { ko: "{provider} 세션이 아직 준비되지 않았어요.", en: "The {provider} session is not ready yet." },
   "notice.codex.noUsageYet": { ko: "아직 사용량 정보를 받지 못했어요(첫 응답 이후에 확인돼요).", en: "No usage information yet (available after the first turn)." },
-  "notice.codex.unsupportedQuery": { ko: "이 AI 서비스에서는 지원하지 않는 기능이에요: {what}", en: "Codex sessions do not support this query: {what}" },
+  "notice.codex.unsupportedQuery": { ko: "이 AI 서비스에서는 지원하지 않는 기능이에요: {what}", en: "This AI service does not support this feature: {what}" },
   // 배경 작업은 격리된 설정 폴더에 인증 파일만 복제해 띄운다(D6) — 그 파일이 없으면 시작조차 못 한다.
   "notice.codex.distillNoAuth": {
     ko: "Codex 로그인 정보가 없어 백그라운드 작업을 시작할 수 없어요. 터미널에서 Codex를 실행해 다시 로그인해 주세요.",
@@ -241,7 +241,7 @@ export const notice: Dict = {
   },
   "notice.grok.notReady": { ko: "Grok 세션이 아직 준비되지 않았어요.", en: "The Grok session is not ready yet." },
   "notice.grok.noUsageYet": { ko: "아직 사용량 정보를 받지 못했어요(첫 응답 이후에 확인돼요).", en: "No usage information yet (available after the first turn)." },
-  "notice.grok.unsupportedQuery": { ko: "이 AI 서비스에서는 지원하지 않는 기능이에요: {what}", en: "Grok sessions do not support this query: {what}" },
+  "notice.grok.unsupportedQuery": { ko: "이 AI 서비스에서는 지원하지 않는 기능이에요: {what}", en: "This AI service does not support this feature: {what}" },
   "notice.grok.noSessionId": { ko: "Grok가 세션 식별자를 돌려주지 않았어요.", en: "Grok did not return a session id." },
   "notice.grok.turnFailed": {
     ko: "이 메시지를 Grok에 전달하지 못했어요(대화에 반영되지 않았어요): {error}",
@@ -374,7 +374,7 @@ export const notice: Dict = {
   "notice.path.notFound": { ko: "경로를 찾을 수 없어요", en: "Path not found" },
   "notice.path.accessDenied": { ko: "접근할 수 없어요", en: "Access denied" },
   "notice.path.notDirectory": { ko: "폴더가 아니에요", en: "Not a directory" },
-  "notice.path.outsideCwd": { ko: "작업 폴더 밖이에요", en: "Outside cwd boundary" },
+  "notice.path.outsideCwd": { ko: "작업 폴더 밖이에요", en: "Outside the working folder" },
   "notice.path.invalid": { ko: "잘못된 경로", en: "Invalid path" },
   "notice.path.absoluteOnly": { ko: "전체 경로를 적어 주세요", en: "Enter a full path" },
 };

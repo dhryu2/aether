@@ -78,7 +78,7 @@ export const setup: Dict = {
     en: 'Aether is free and comes with no warranty. You are solely responsible for any problem or damage arising from its use.',
   },
   'setup.terms.open': { ko: '전체 사용 조건 읽기', en: 'Read the full terms' },
-  'setup.terms.noLink': { ko: '이 빌드에는 사용 조건 주소가 없습니다.', en: 'This build has no terms address.' },
+  'setup.terms.noLink': { ko: '이 빌드에는 사용 조건 주소가 없습니다.', en: 'This build has no terms URL.' },
   'setup.terms.agree': {
     ko: '사용 조건을 읽었고, 사용 책임이 저에게 있다는 데 동의합니다.',
     en: 'I have read the terms and agree that I am responsible for my use of Aether.',
@@ -92,7 +92,7 @@ export const setup: Dict = {
   'setup.error.mismatch': { ko: '두 비밀번호가 같지 않습니다.', en: 'The two passwords do not match.' },
   'setup.error.projectRootEmpty': { ko: '작업 폴더를 입력해 주세요.', en: 'Enter a work folder.' },
   'setup.error.projectRoot_invalid': { ko: '작업 폴더는 전체 경로여야 하며 Aether 프로그램 폴더 안에는 둘 수 없습니다.', en: 'Enter the full path of the work folder. It cannot be inside the Aether program folder.' },
-  'setup.error.picker_failed': { ko: '폴더 선택 창을 열지 못했습니다. 경로를 직접 입력해 주세요.', en: 'Could not open the folder window. Type the path instead.' },
+  'setup.error.picker_failed': { ko: '폴더 선택 창을 열지 못했습니다. 경로를 직접 입력해 주세요.', en: 'Could not open the folder picker. Enter the path instead.' },
   'setup.error.project_root_missing': {
     ko: '이 폴더는 쓸 수 없습니다. 없는 폴더이거나 파일이거나, 보안을 위해 막아 둔 폴더(.ssh, AppData 등)입니다. 다른 폴더를 골라 주세요.',
     en: 'This folder cannot be used. It does not exist, it is a file, or it is a folder blocked for security (such as .ssh or AppData). Choose another folder.',

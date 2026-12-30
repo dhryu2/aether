@@ -56,6 +56,12 @@ const en = parse([{ id: "c1", text: "Does it ring?", kind: "check" }]);
 eq("영어 선택지", en[0].options, [{ label: "OK" }, { label: "Problem" }]);
 setLocale("ko");
 eq("언어를 바꿔도 저장된 선택지로 검사한다", validateQuestionnaireAnswers(en, { c1: { chosen: ["Problem"] } }).ok, true);
+setLocale("en");
+const enParseFail = parseQuestionnaire("{");
+eq("영어 파싱 실패 사유", enParseFail.ok ? null : enParseFail.error, "Could not read the questionnaire JSON");
+const enAnswerFail = validateQuestionnaireAnswers(en, {});
+eq("영어 답 실패 사유", enAnswerFail.ok ? null : enAnswerFail.error, "A question is missing an answer");
+setLocale("ko");
 
 const mixed = parse([
   { id: "s", text: "하나", kind: "single", options: [{ label: "A" }, { label: "B" }], recommended: "A" },

@@ -39,6 +39,9 @@ check('formatDuration s', formatDuration(2340) === '2.3s')
   const long = buildErrorFixPrompt(result({ output: 'A'.repeat(5000) + 'END' }))
   check('출력은 꼬리 3,000자만', long.includes('END') && (long.match(/A/g) ?? []).length <= 3000)
   check('시간 초과 문구', buildErrorFixPrompt(result({ exitCode: null, timedOut: true })).includes('시간 초과'))
+  const en = buildErrorFixPrompt(result({ exitCode: 2, output: '', truncated: true }), 'en')
+  check('영어 프롬프트', en.includes('failed with exit code 2') && en.includes('Command:') && en.includes('Output (tail):') && en.includes('(no output)') && !/[가-힣]/.test(en), en)
+  check('영어 시간 초과 문구', buildErrorFixPrompt(result({ exitCode: null, timedOut: true }), 'en').includes('timed out'))
 }
 
 {

@@ -9,7 +9,7 @@ import { projectTargetApi, targetKey, type ProjectTarget } from '../../lib/proje
 import { useT } from '../../lib/i18n'
 import { addSavedCommand, applyRunEvent, buildErrorFixPrompt, formatDuration, isCommandSaved, MAX_COMMAND_CHARS, MAX_NAME_CHARS, removeSavedCommand, stripAnsi, type RunView } from '../../lib/projectCommands'
 import { openCommandStream } from '../../lib/sse'
-import { actions } from '../../lib/store'
+import { actions, getState } from '../../lib/store'
 import { writeClipboard } from '../../lib/hooks'
 import { errMsg } from '../../lib/errors'
 import { Button, IconButton, Spinner } from '../ui'
@@ -145,7 +145,7 @@ function Runner({ target, onSendToChat }: { target: ProjectTarget; onSendToChat:
   }
 
   const askAi = (r: ProjectCommandRunResult) => {
-    onSendToChat(buildErrorFixPrompt(r), t('project.run.sent'))
+    onSendToChat(buildErrorFixPrompt(r, getState().locale), t('project.run.sent'))
   }
 
   if (loaded === 'loading') {

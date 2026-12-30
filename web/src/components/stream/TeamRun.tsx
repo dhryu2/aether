@@ -8,6 +8,7 @@ import { Check, ChevronDown, Loader2, Pause, X } from 'lucide-react'
 import type { ToolEntry } from './ToolRun'
 import { teamTaskView, type TeamTaskStatus, type TeamTaskView } from '../../lib/teamTask'
 import { useT } from '../../lib/i18n'
+import { getState } from '../../lib/store'
 import { onCopyMenu } from '../contextMenuFor'
 import { C } from '../../design/tokens'
 import { Collapse } from '../ui'
@@ -89,7 +90,7 @@ function TaskCard({ task, t }: { task: TeamTaskView; t: (k: string) => string })
 export function TeamRun({ tasks, waiting }: { tasks: ToolEntry[]; waiting?: boolean }) {
   const t = useT()
   if (!tasks.length) return null
-  const views = tasks.map((entry) => teamTaskView(entry, !!waiting && !entry.result))
+  const views = tasks.map((entry) => teamTaskView(entry, !!waiting && !entry.result, getState().locale))
   return (
     <div className="flex flex-col self-stretch" style={{ gap: 8 }} data-team-run="">
       {views.map((task) => (

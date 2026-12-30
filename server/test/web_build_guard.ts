@@ -9,6 +9,7 @@ import path from "node:path";
 import express from "express";
 import { config } from "../config";
 import { createStaticAddon, judgeBuild, readBuildInfo } from "../routes/static";
+import { setLocale } from "../i18n";
 import { computeWebSourceHash } from "../observability/webBuildHash";
 
 let pass = 0;
@@ -77,6 +78,10 @@ check(config.webAutoBuild === false, "시험 실행에서는 config.webAutoBuild
   check(called === 0, "자동 빌드 꺼짐이면 빌드 함수를 부르지 않는다");
   check(r.status === 503 && r.body.includes("화면과 서버 버전이 맞지 않습니다") && r.body.includes("화면이 서버보다 오래됐습니다") && r.body.includes('href="/"') && !r.body.includes("<script"), "계약 다르면 503 안내(스크립트 없음)", String(r.status));
   check(r.cache === "no-cache", "503 안내는 no-cache");
+  setLocale("en");
+  const en = await get(f.dist, {}, "/");
+  check(en.body.includes('<html lang="en">') && en.body.includes("The screen is older than the server.") && !/[가-힣]/.test(en.body), "영어 설정이면 503 안내가 전부 영어");
+  setLocale("ko");
   const r2 = await get(f.dist, {}, "/some/deep/link");
   check(r2.status === 503, "SPA 경로도 503");
   const r3 = await get(f.dist, {}, "/build-info.json");
@@ -154,7 +159,13 @@ check(config.webAutoBuild === false, "시험 실행에서는 config.webAutoBuild
   const s2 = await status();
   bump(CONTRACT - 1, 10000);
   const s3 = await status();
+  const body = async () => (await fetch(`http://127.0.0.1:${port}/`)).text();
+  const ko = await body();
+  setLocale("en");
+  const en = await body();
+  setLocale("ko");
   srv.close();
+  check(ko.includes('lang="ko"') && en.includes('lang="en"') && !/[가-힣]/.test(en), "같은 서버에서 언어를 바꾸면 안내도 바뀐다");
   check(s1 === 200 && s2 === 200 && s3 === 503, "화면이 서버보다 높으면 통과(경고만), 낮으면 503", `${s1}/${s2}/${s3}`);
   check(readBuildInfo(f.dist)?.contractVersion === CONTRACT - 1, "readBuildInfo가 읽는다");
 }

@@ -4,7 +4,7 @@ import type { Dict } from './types'
 export const composer: Dict = {
   // 첨부 안내
   'composer.attachNote.rejected': { ko: '첨부하지 못한 파일이 있어요', en: "Some files couldn't be attached" },
-  'composer.attachNote.reason.type': { ko: '지원하지 않는 형식이에요. 이미지, PDF, 텍스트 파일만 첨부할 수 있어요', en: 'Unsupported type. Only images, PDFs and text files' },
+  'composer.attachNote.reason.type': { ko: '지원하지 않는 형식이에요. 이미지, PDF, 텍스트 파일만 첨부할 수 있어요', en: 'Unsupported type. Only images, PDFs, and text files are supported.' },
   'composer.attachNote.reason.size': { ko: '파일이 너무 커요', en: 'File is too large' },
   'composer.attachNote.reason.read': { ko: '파일을 열지 못했어요', en: "Couldn't open the file" },
   'composer.attachNote.more': { ko: '외 {n}개', en: 'and {n} more' },
@@ -12,9 +12,9 @@ export const composer: Dict = {
 
   // 뒤 작업 띠(BackgroundTasksStrip.tsx)
   'composer.autoResume.next': { ko: '다음 시도 {time}', en: 'Next try {time}' },
-  'composer.autoResume.gaveUp': { ko: '자동 재개를 3번 시도했지만 실패했어요. 확인이 필요해요', en: 'Auto-resume was blocked 3 times, needs your check' },
+  'composer.autoResume.gaveUp': { ko: '자동 재개를 3번 시도했지만 실패했어요. 확인이 필요해요', en: 'Auto-resume failed after 3 attempts. Please check.' },
   'composer.autoResume.sendNow': { ko: '지금 보내기', en: 'Send now' },
-  'composer.autoResume.edit': { ko: '시간과 메시지 변경', en: 'Change time · text' },
+  'composer.autoResume.edit': { ko: '시간과 메시지 변경', en: 'Change time & message' },
   'composer.autoResume.restartCut': { ko: '서버 재시작으로 작업이 끊겼어요', en: 'The server restarted and this task was cut off' },
   'composer.autoResume.continue': { ko: '이어서 진행', en: 'Continue' },
   'composer.autoResume.cancel': { ko: '취소', en: 'Cancel' },
@@ -26,7 +26,7 @@ export const composer: Dict = {
   'composer.autoResume.handoffAction': { ko: '인계서 쓰기', en: 'Write handoff' },
   'composer.autoResume.editTime': { ko: '시간 변경', en: 'Change time' },
   'composer.autoResume.failed': { ko: '저장하지 못했어요', en: 'Could not save' },
-  'composer.background.summary': { ko: '백그라운드 작업 {n}개 진행 중', en: '{n} tasks running in background' },
+  'composer.background.summary': { ko: '백그라운드 작업 {n}개 진행 중', en: '{n} task(s) running in the background' },
   'composer.background.running': { ko: '진행 중', en: 'Running' },
   'composer.background.kind.agent': { ko: '서브에이전트', en: 'Sub-agent' },
   'composer.background.kind.command': { ko: '명령', en: 'Command' },
@@ -68,7 +68,7 @@ export const composer: Dict = {
   'composer.plus.title': { ko: '파일 첨부', en: 'Attach a file' },
   'composer.attachButton.aria': { ko: '파일 첨부', en: 'Attach file' },
   'composer.plus.attachHint': { ko: '이미지, PDF, 텍스트 파일', en: 'Images, PDF, text files' },
-  'composer.plus.browseLabel': { ko: '파일 보기', en: 'View Files' },
+  'composer.plus.browseLabel': { ko: '파일 보기', en: 'View files' },
   'composer.plus.browseHint': { ko: '작업 폴더의 파일을 읽기 전용으로 열어요', en: 'Open files in the working folder, read-only' },
 
   // 전송 버튼
@@ -93,12 +93,12 @@ export const composer: Dict = {
   'composer.placeholder.operation': { ko: '명령 실행 중이에요. 보낸 메시지는 끝난 뒤 자동으로 전송돼요', en: 'A command is running. Sending queues it and it goes out when the command finishes' },
   'composer.placeholder.idle': {
     ko: '메시지를 입력하세요 (Enter 전송 · Shift+Enter 줄바꿈 · ``` 코드 블록 · / 명령)',
-    en: 'Type a message…  (Enter to send · Shift+Enter for newline · code box · / for commands)',
+    en: 'Type a message… (Enter to send · Shift+Enter for newline · ``` for code block · / for commands)',
   },
   'composer.mic.aria': { ko: '음성 입력', en: 'Dictate' },
   'composer.mic.title': {
     ko: '음성으로 입력해요. Chrome은 음성을 Google 서버로 보낼 수 있어요. Aether 서버로는 보내지 않아요.',
-    en: 'Dictate into the box. Chrome may send audio to Google. It is not sent to this server.',
+    en: 'Use voice input. Chrome may send audio to Google. It is not sent to the Aether server.',
   },
   'composer.mic.stop': { ko: '음성 입력 중지', en: 'Stop dictation' },
   'composer.mic.error.denied': { ko: '마이크 사용이 허용되지 않았어요. 브라우저 설정에서 허용해 주세요.', en: 'Microphone access is blocked. Allow it in your browser settings.' },

@@ -34,7 +34,7 @@ const dist = path.join(webDir, "dist");
 
 const r1 = runViteBuild(webDir);
 const info1 = readBuildInfo(dist);
-check(r1.ok && !!info1 && fs.existsSync(path.join(dist, "index.html")), "성공 빌드는 dist와 build-info.json을 만든다", r1.error ?? "");
+check(r1.ok && !!info1 && fs.existsSync(path.join(dist, "index.html")), "성공 빌드는 dist와 build-info.json을 만든다", JSON.stringify(r1.error));
 check(!fs.readdirSync(webDir).some((n) => n.startsWith(".dist-")), "임시 빌드 폴더가 남지 않는다");
 
 // 문법 오류 빌드: 기존 dist·build-info가 그대로여야 한다
@@ -42,7 +42,7 @@ const raw1 = fs.readFileSync(path.join(dist, "build-info.json"), "utf8");
 const html1 = fs.readFileSync(path.join(dist, "index.html"), "utf8");
 fs.writeFileSync(main, "const = = ;;{{{");
 const r2 = runViteBuild(webDir);
-check(!r2.ok, "문법 오류 빌드는 실패로 보고한다", r2.error ?? "");
+check(!r2.ok, "문법 오류 빌드는 실패로 보고한다", JSON.stringify(r2.error));
 check(fs.readFileSync(path.join(dist, "build-info.json"), "utf8") === raw1, "실패한 빌드 뒤에도 build-info.json이 그대로다");
 check(fs.readFileSync(path.join(dist, "index.html"), "utf8") === html1, "실패한 빌드 뒤에도 기존 화면이 그대로다");
 check(!fs.readdirSync(webDir).some((n) => n.startsWith(".dist-")), "실패 뒤에도 임시 폴더가 남지 않는다");

@@ -26,7 +26,7 @@ export const settings: Dict = {
   'settings.view.title': { ko: '대화 보기', en: 'Transcript view' },
   'settings.view.note': {
     ko: 'AI의 중간 진행 메시지를 얼마나 표시할지 정해요. 이 기기에만 저장돼요.',
-    en: 'Choose how much in-progress talk to keep. It is saved on this device only.',
+    en: "Choose how much of the AI's intermediate progress to show. Saved on this device only.",
   },
 
   'settings.idleSleep.title': { ko: '유휴 세션 자동 절전', en: 'Sleep idle sessions' },
@@ -47,7 +47,7 @@ export const settings: Dict = {
   },
   'settings.appInstall.noteManual': {
     ko: 'Chrome·Edge 주소창의 앱 설치 아이콘이나 브라우저 메뉴에서 독립 창으로 설치할 수 있어요. 이미 설치했다면 그 앱으로 열어 쓰세요.',
-    en: 'You can install Aether from the install icon in the Chrome or Edge address bar, or from your browser menu. If you already installed it, open it from there.',
+    en: 'You can install Aether from the install icon in the Chrome or Edge address bar, or from your browser menu. If you already installed it, open the installed app instead.',
   },
 
   'settings.push.title': { ko: '푸시 알림', en: 'Push notifications' },
@@ -77,7 +77,7 @@ export const settings: Dict = {
   'settings.channels.title': { ko: '외부 알림', en: 'External notifications' },
   'settings.channels.note': {
     ko: '푸시 알림과 별도로 웹훅이나 ntfy로도 보내요. 기본으로는 세션 이름, 알림 종류, 시각만 나가요.',
-    en: 'Also send notifications to a webhook or ntfy. By default only the session name, the kind and the time are sent.',
+    en: 'Also send notifications to a webhook or ntfy. By default, only the session name, notification type, and time are sent.',
   },
   'settings.channels.webhook': { ko: '웹훅', en: 'Webhook' },
   'settings.channels.ntfy': { ko: 'ntfy', en: 'ntfy' },
@@ -112,7 +112,7 @@ export const settings: Dict = {
   'settings.restart.title': { ko: '서버 재시작', en: 'Restart server' },
   'settings.trouble.note': {
     ko: '새로고침은 캐시를 비우고 최신 화면을 받아요. 서버 재시작은 한 번 더 확인해요.',
-    en: 'Reloading clears the cache and gets the latest screen. Restarting the server asks once more.',
+    en: 'Reloading clears the cache and loads the latest version. Restarting the server asks for confirmation first.',
   },
 
   'settings.restart.confirmTitle': { ko: '서버를 재시작할까요?', en: 'Restart the server?' },
@@ -175,7 +175,7 @@ export const settings: Dict = {
   'update.fail.disk': { ko: '설치 파일을 저장하지 못했어요. 디스크 공간을 확인해 주세요.', en: 'Could not save the installer. Check your disk space.' },
   'update.fail.backup': { ko: '설치 전 데이터 백업에 실패해 설치하지 않았어요. 아무것도 바뀌지 않았어요.', en: 'The backup before installing failed, so nothing was installed. Nothing has changed.' },
   'update.fail.handoff': { ko: '설치를 시작하지 못했어요. 아무것도 바뀌지 않았어요.', en: 'Could not start the installation. Nothing has changed.' },
-  'update.fail.rolledBack': { ko: '이전 버전으로 되돌렸어요. 대화와 설정은 그대로예요.', en: 'Went back to the previous version. Your conversations and settings are unchanged.' },
+  'update.fail.rolledBack': { ko: '이전 버전으로 되돌렸어요. 대화와 설정은 그대로예요.', en: 'Reverted to the previous version. Your conversations and settings are unchanged.' },
   'update.fail.unfinished': { ko: '설치를 마치지 못해 이전 버전으로 다시 시작했어요.', en: 'The installation did not finish, so Aether restarted on the previous version.' },
   'update.fail.retry': { ko: '다시 시도', en: 'Try again' },
   'update.fail.manual': { ko: '직접 받기', en: 'Download manually' },
@@ -206,7 +206,7 @@ export const settings: Dict = {
   'settings.remote.manual': { ko: '직접 실행할 명령', en: 'Command to run yourself' },
   'settings.remote.note.off': {
     ko: '켜면 같은 Tailscale 망의 기기에서 HTTPS 주소로 열 수 있어요. 로그인 비밀번호는 그대로 필요해요. 이 컴퓨터 이름과 망 이름은 공개 인증서 기록에 남아요.',
-    en: 'Devices on your Tailscale network can open Aether at an HTTPS address, and your password is still required. This computer\'s name and your network name appear in public certificate logs.',
+    en: "When turned on, devices on your Tailscale network can open Aether at an HTTPS address, and your password is still required. This computer's name and your network name will appear in public certificate logs.",
   },
   'settings.remote.note.on': {
     ko: '폰에서 Tailscale을 켠 뒤 이 주소를 여세요. 이 컴퓨터가 잠들면 열리지 않으니 전원 설정에서 자동 잠자기를 꺼 두세요.',
@@ -241,7 +241,7 @@ export const settings: Dict = {
   'settings.serverTerminal.retry': { ko: '다시 열기', en: 'Reopen' },
   'settings.serverTerminal.hint': {
     ko: '창을 닫아도 셸은 유지되며, 연결된 기기가 없으면 15분 뒤 자동으로 종료돼요.',
-    en: 'Closing this window keeps the shell running; it ends automatically 15 minutes after no device is connected.',
+    en: 'Closing this window keeps the shell running; it ends automatically 15 minutes after the last device disconnects.',
   },
   'settings.serverTerminal.loginHint': { ko: '{provider} 로그인 명령', en: '{provider} sign-in command' },
   'settings.serverTerminal.copyCommand': { ko: '복사', en: 'Copy' },
@@ -254,7 +254,7 @@ export const settings: Dict = {
   'settings.titleSummary.title': { ko: '세션 제목 자동 요약', en: 'Summarize session titles' },
   'settings.titleSummary.note': {
     ko: '새 세션의 첫 메시지를 경량 모델로 요약해 제목을 만들어요. 끄면 첫 메시지 앞부분을 그대로 제목으로 써요.',
-    en: 'Uses a small model to title a new session from its first message. Off keeps a title taken from that message.',
+    en: 'Uses a small model to title a new session from its first message. When off, the beginning of the first message is used as the title.',
   },
   'settings.backgroundModel.provider': { ko: '백그라운드 요약 AI 서비스', en: 'Background summary AI' },
   'settings.backgroundModel.sameAsSession': { ko: '현재 세션과 같음', en: 'Same as session' },
@@ -273,7 +273,7 @@ export const settings: Dict = {
     ko: '검색 원문 조각과 첫 메시지가 선택한 서비스로 전달돼요. 해당 서비스가 응답하지 않으면 다른 서비스로 전환하지 않고 요약만 건너뛰어요.',
     en: 'Search excerpts and first messages are sent to the chosen service. If it does not respond, Aether skips the summary instead of switching to another service.',
   },
-  'settings.cred.groupTitle': { ko: '{name} 사용 방식', en: '{name} sign-in method' },
+  'settings.cred.groupTitle': { ko: '{name} 사용 방식', en: '{name} authentication' },
   'settings.cred.saved': { ko: '저장된 키', en: 'Saved key' },
   'settings.cred.subscription': { ko: '구독', en: 'Subscription' },
   'settings.cred.apiKey': { ko: 'API 키', en: 'API key' },
@@ -307,11 +307,11 @@ export const settings: Dict = {
   'settings.acp.args': { ko: '인자(선택)', en: 'Arguments (optional)' },
   'settings.acp.argsHint': { ko: '한 줄에 하나씩 적어요. 그대로 저장되고 이 화면에 보이므로 비밀번호나 API 키는 적지 마세요.', en: 'One per line. They are stored as plain text and shown on this screen, so do not enter passwords or API keys.' },
   'settings.acp.terminalArgs': { ko: '터미널 인자(선택)', en: 'Terminal arguments (optional)' },
-  'settings.acp.terminalArgsHint': { ko: '터미널로 대화를 이어 열 때 쓸 인자를 한 줄에 하나씩 적어요. {token}은 세션 식별자로 바뀌어요. 비우면 터미널로 열 수 없어요.', en: 'Arguments for continuing a conversation in the terminal, one per line. {token} becomes the session ID. Leave empty to turn off the terminal.' },
+  'settings.acp.terminalArgsHint': { ko: '터미널로 대화를 이어 열 때 쓸 인자를 한 줄에 하나씩 적어요. {token}은 세션 식별자로 바뀌어요. 비우면 터미널로 열 수 없어요.', en: 'Arguments for continuing a conversation in the terminal, one per line. {token} becomes the session ID. Leave empty to disable opening in the terminal.' },
   'settings.acp.delete': { ko: '삭제', en: 'Delete' },
   'settings.acp.deleteLabel': { ko: '{name} 삭제', en: 'Delete {name}' },
   'settings.acp.deleteTitle': { ko: '이 에이전트를 삭제할까요?', en: 'Delete this agent?' },
-  'settings.acp.deleteMessage': { ko: '새 세션에서 {name}을(를) 고를 수 없게 돼요. 지난 대화는 읽을 수 있지만 이어 갈 수는 없어요.', en: 'You can no longer choose {name} for new sessions. You can still read past conversations but not continue them.' },
+  'settings.acp.deleteMessage': { ko: '새 세션에서 {name}을(를) 고를 수 없게 돼요. 지난 대화는 읽을 수 있지만 이어 갈 수는 없어요.', en: 'You will no longer be able to choose {name} for new sessions. You will still be able to read past conversations, but not continue them.' },
   'settings.llm.failed': { ko: '상태를 확인하지 못했어요.', en: 'Could not check the status.' },
 
   'settings.logs.title': { ko: '서버 로그', en: 'Server log' },
@@ -349,7 +349,7 @@ export const settings: Dict = {
   'settings.trust.failed': { ko: '연결 현황을 불러오지 못했어요.', en: 'Could not load the connection status.' },
   'settings.trust.note': {
     ko: '대화 내용은 세션을 만들 때 고른 AI 서비스로 전달돼요. push나 PR처럼 직접 누른 작업은 그때 해당 서비스에 연결해요.',
-    en: 'Conversations go to the AI service you pick for each session. Actions you start yourself, such as push or PR, connect to that service when you run them.',
+    en: 'Conversations go to the AI service you pick for each session. Actions you trigger yourself, such as pushing or opening a PR, connect to the corresponding service when you run them.',
   },
 
   'settings.servers.title': { ko: '다른 Aether 서버', en: 'Other Aether servers' },
@@ -375,17 +375,17 @@ export const settings: Dict = {
   'settings.servers.removeBody': { ko: '이 서버를 목록에서 삭제할까요? 원격 서버의 데이터는 지워지지 않아요.', en: 'Remove this server from the list? Nothing on the remote server is deleted.' },
   'settings.servers.saved': { ko: '전에 저장한 주소', en: 'Previously saved addresses' },
   'settings.servers.clearSaved': { ko: '지우기', en: 'Clear' },
-  'settings.servers.note': { ko: '로그인 정보는 이 주 서버가 보관하고 요청을 대신 전달해요.', en: 'The main server keeps the sign-in and forwards your requests.' },
+  'settings.servers.note': { ko: '로그인 정보는 이 주 서버가 보관하고 요청을 대신 전달해요.', en: 'The main server stores your sign-in session and forwards your requests.' },
   'settings.servers.error.invalid_url': { ko: 'http:// 또는 https://로 시작하는 주소를 넣어 주세요. 계정 정보는 넣을 수 없어요.', en: 'Enter an address that starts with http:// or https://, without a user name or password.' },
   'settings.servers.error.duplicate': { ko: '이미 추가한 주소예요. 목록에서 확인해 주세요.', en: 'That address is already in the list.' },
   'settings.servers.error.limit': { ko: '20개까지 추가할 수 있어요. 안 쓰는 서버를 삭제해 주세요.', en: 'You can add up to 20. Remove one you no longer use.' },
-  'settings.servers.error.self_server': { ko: '지금 쓰는 서버 자신이에요. 다른 서버 주소를 넣어 주세요.', en: 'That is this server. Enter the address of another one.' },
+  'settings.servers.error.self_server': { ko: '지금 쓰는 서버 자신이에요. 다른 서버 주소를 넣어 주세요.', en: 'This is the current server. Enter a different server address.' },
   'settings.servers.error.not_aether': { ko: '그 주소에서 Aether 서버를 찾지 못했어요. 주소와 포트를 확인해 주세요.', en: 'No Aether server answered there. Check the address and port.' },
   'settings.servers.error.unreachable': { ko: '연결하지 못했어요. 서버가 켜져 있는지와 주소를 확인해 주세요.', en: 'Could not connect. Check that the server is running and the address is right.' },
   'settings.servers.error.access_denied': { ko: '그 서버가 이 서버의 접속을 거절했어요. 그 서버의 접속 허용 설정을 확인해 주세요.', en: 'That server refused the connection. Check its access settings.' },
   'settings.servers.error.password_required': { ko: '비밀번호로 잠긴 서버예요. 비밀번호를 넣어 주세요.', en: 'That server is password-protected. Enter its password.' },
   'settings.servers.error.login_failed': { ko: '비밀번호가 맞지 않아요. 다시 넣어 주세요.', en: 'Wrong password. Try again.' },
-  'settings.servers.error.login_locked': { ko: '로그인 시도가 너무 많아 잠겼어요. {n}초 뒤에 다시 해 주세요.', en: 'Too many sign-in attempts. Try again in {n} seconds.' },
+  'settings.servers.error.login_locked': { ko: '로그인 시도가 너무 많아 잠겼어요. {n}초 뒤에 다시 해 주세요.', en: 'Too many sign-in attempts. Try again in {n} second(s).' },
   'settings.servers.error.not_found': { ko: '이미 삭제된 서버예요. 다시 추가해 주세요.', en: 'That server was already removed. Add it again.' },
 
   'settings.backup.title': { ko: '백업', en: 'Backup' },
@@ -479,7 +479,7 @@ export const settings: Dict = {
   'settings.passkeys.failed': { ko: '패스키 목록을 불러오지 못했어요.', en: 'Could not load passkeys.' },
   'settings.passkeys.retry': { ko: '다시 시도', en: 'Try again' },
   'settings.logout.confirm.title': { ko: '이 기기에서 로그아웃할까요?', en: 'Sign out on this device?' },
-  'settings.logout.confirm.body': { ko: '이 기기의 푸시 알림도 꺼져요. 다시 쓰려면 비밀번호로 로그인하세요.', en: 'Push notifications on this device also turn off. Sign in with your password to use it again.' },
+  'settings.logout.confirm.body': { ko: '이 기기의 푸시 알림도 꺼져요. 다시 쓰려면 비밀번호로 로그인하세요.', en: 'Push notifications on this device will also turn off. Sign in with your password to use Aether again.' },
   'settings.password.forgot': {
     ko: '비밀번호를 잊었다면 Aether를 설치한 컴퓨터에서 아래 명령으로 새 비밀번호를 설정하세요.\n맥: 터미널에서 /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\n윈도우: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
     en: 'If you forget your password, on the computer where Aether is installed, use the steps below to set a new password.\nMac: in Terminal, run /Applications/Aether.app/Contents/Resources/core/node/bin/node /Applications/Aether.app/Contents/Resources/core/server/index.mjs --reset-password\nWindows: %LOCALAPPDATA%\\Programs\\Aether\\bin\\reset-password.cmd',
@@ -503,7 +503,7 @@ export const settings: Dict = {
   'settings.errorLog.source.server': { ko: '서버', en: 'Server' },
   'settings.errorLog.source.web': { ko: '브라우저', en: 'Browser' },
   'settings.errorLog.count': { ko: '{n}회', en: '{n}×' },
-  'settings.errorLog.rowLabel': { ko: '{message}, {count}회, 마지막 {time}', en: '{message}, {count} times, last {time}' },
+  'settings.errorLog.rowLabel': { ko: '{message}, {count}회, 마지막 {time}', en: '{message}, {count} time(s), last {time}' },
   'settings.errorLog.note': {
     ko: '대화 내용이나 경로가 섞일 수 있으니 공유할 때 주의하세요.',
     en: 'Conversation text or paths may be included, so be careful when sharing.',
@@ -522,7 +522,7 @@ export const settings: Dict = {
   'settings.errorLog.detail.last': { ko: '마지막 발생', en: 'Last' },
   'settings.errorLog.detail.where': { ko: '위치', en: 'Where' },
   'settings.errorLog.detail.sessions': { ko: '영향받은 세션', en: 'Affected sessions' },
-  'settings.errorLog.detail.sessionGone': { ko: '목록에 없는 세션 {id}', en: 'Session not in list {id}' },
+  'settings.errorLog.detail.sessionGone': { ko: '목록에 없는 세션 {id}', en: 'Unlisted session ({id})' },
   'settings.errorLog.detail.stackShow': { ko: '스택 보기', en: 'Show stack' },
   'settings.errorLog.detail.stackHide': { ko: '스택 접기', en: 'Hide stack' },
   'settings.errorLog.detail.copy': { ko: '복사', en: 'Copy' },

@@ -19,8 +19,8 @@ type AnswersOk = { ok: true; answers: Record<string, QuestionnaireAnswerValue> }
 type Fail = { ok: false; error: string };
 type Option = { label: string; description?: string };
 
-function fail(error: string): Fail {
-  return { ok: false, error };
+function fail(ko: string, en: string): Fail {
+  return { ok: false, error: pick({ ko, en }) };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -50,20 +50,20 @@ export function findQuestionnaireBlock(text: string): string | null {
 }
 
 function parseOptions(raw: unknown): { ok: true; options: Option[] } | Fail {
-  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 6) return fail("선택지가 2~6개가 아니다");
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 6) return fail("선택지가 2~6개가 아니다", "Options must be 2 to 6");
   const options: Option[] = [];
   const seen = new Set<string>();
   for (const item of raw) {
-    if (!isRecord(item)) return fail("선택지 모양이 아니다");
+    if (!isRecord(item)) return fail("선택지 모양이 아니다", "Invalid option format");
     const label = item.label;
-    if (typeof label !== "string" || label.length < 1) return fail("선택지 label이 비어 있다");
-    if (label.length > LABEL_MAX) return fail("선택지 label이 200자를 넘는다");
-    if (seen.has(label)) return fail("선택지 label이 겹친다");
+    if (typeof label !== "string" || label.length < 1) return fail("선택지 label이 비어 있다", "An option label is empty");
+    if (label.length > LABEL_MAX) return fail("선택지 label이 200자를 넘는다", "An option label is longer than 200 characters");
+    if (seen.has(label)) return fail("선택지 label이 겹친다", "Option labels are duplicated");
     seen.add(label);
     const option: Option = { label };
     if (Object.prototype.hasOwnProperty.call(item, "description") && item.description !== undefined) {
-      if (typeof item.description !== "string") return fail("선택지 설명이 글이 아니다");
-      if (item.description.length > DESC_MAX) return fail("선택지 설명이 200자를 넘는다");
+      if (typeof item.description !== "string") return fail("선택지 설명이 글이 아니다", "An option description is not text");
+      if (item.description.length > DESC_MAX) return fail("선택지 설명이 200자를 넘는다", "An option description is longer than 200 characters");
       if (item.description.length > 0) option.description = item.description;
     }
     options.push(option);
@@ -94,12 +94,12 @@ function fitRecommended(
 }
 
 function parseQuestion(item: unknown, seen: Set<string>): { ok: true; question: QuestionnaireQuestion } | Fail {
-  if (!isRecord(item)) return fail("질문 모양이 아니다");
-  if (typeof item.id !== "string" || !ID_RE.test(item.id)) return fail("id 형식이 아니다");
-  if (seen.has(item.id)) return fail("id가 겹친다");
-  if (typeof item.text !== "string" || item.text.length < 1) return fail("질문이 비어 있다");
-  if (item.text.length > TEXT_MAX) return fail("질문이 300자를 넘는다");
-  if (!isKind(item.kind)) return fail("모르는 kind다");
+  if (!isRecord(item)) return fail("질문 모양이 아니다", "Invalid question format");
+  if (typeof item.id !== "string" || !ID_RE.test(item.id)) return fail("id 형식이 아니다", "Invalid id format");
+  if (seen.has(item.id)) return fail("id가 겹친다", "Question ids are duplicated");
+  if (typeof item.text !== "string" || item.text.length < 1) return fail("질문이 비어 있다", "A question is empty");
+  if (item.text.length > TEXT_MAX) return fail("질문이 300자를 넘는다", "A question is longer than 300 characters");
+  if (!isKind(item.kind)) return fail("모르는 kind다", "Unknown kind");
   const question: QuestionnaireQuestion = { id: item.id, text: item.text, kind: item.kind };
   if (item.kind === "text") {
     const recommended = fitRecommended("text", undefined, item.recommended);
@@ -127,11 +127,11 @@ export function parseQuestionnaire(raw: string): QuestionsOk | Fail {
     data = JSON.parse(raw);
   } catch {
     // 모델이 쓴 질문지의 형식을 검사하는 정상 거절이다.
-    return fail("질문지 JSON을 읽지 못했다");
+    return fail("질문지 JSON을 읽지 못했다", "Could not read the questionnaire JSON");
   }
-  if (!isRecord(data) || !Array.isArray(data.questions)) return fail("questions 배열이 없다");
-  if (data.questions.length < 1) return fail("질문이 없다");
-  if (data.questions.length > 10) return fail("질문이 10개를 넘는다");
+  if (!isRecord(data) || !Array.isArray(data.questions)) return fail("questions 배열이 없다", "The questions array is missing");
+  if (data.questions.length < 1) return fail("질문이 없다", "There are no questions");
+  if (data.questions.length > 10) return fail("질문이 10개를 넘는다", "There are more than 10 questions");
   const seen = new Set<string>();
   const questions: QuestionnaireQuestion[] = [];
   for (const item of data.questions) {
@@ -145,19 +145,19 @@ export function parseQuestionnaire(raw: string): QuestionsOk | Fail {
 
 function readNote(raw: Record<string, unknown>): { ok: true; text?: string } | Fail {
   if (!Object.prototype.hasOwnProperty.call(raw, "note") || raw.note === undefined) return { ok: true };
-  if (typeof raw.note !== "string") return fail("답 모양이 아니다");
+  if (typeof raw.note !== "string") return fail("답 모양이 아니다", "Invalid answer format");
   const text = raw.note.trim();
-  if (text.length > ANSWER_MAX) return fail("답이 1000자를 넘는다");
+  if (text.length > ANSWER_MAX) return fail("답이 1000자를 넘는다", "An answer is longer than 1000 characters");
   if (text.length < 1) return { ok: true };
   return { ok: true, text };
 }
 
 function readCustom(raw: Record<string, unknown>): { ok: true; text?: string } | Fail {
   if (!Object.prototype.hasOwnProperty.call(raw, "custom") || raw.custom === undefined) return { ok: true };
-  if (typeof raw.custom !== "string") return fail("답 모양이 아니다");
+  if (typeof raw.custom !== "string") return fail("답 모양이 아니다", "Invalid answer format");
   const text = raw.custom.trim();
-  if (text.length < 1) return fail("답이 비어 있다");
-  if (text.length > ANSWER_MAX) return fail("답이 1000자를 넘는다");
+  if (text.length < 1) return fail("답이 비어 있다", "An answer is empty");
+  if (text.length > ANSWER_MAX) return fail("답이 1000자를 넘는다", "An answer is longer than 1000 characters");
   return { ok: true, text };
 }
 
@@ -165,13 +165,13 @@ function readChosen(raw: Record<string, unknown>): { ok: true; present: boolean;
   if (!Object.prototype.hasOwnProperty.call(raw, "chosen") || raw.chosen === undefined) {
     return { ok: true, present: false, labels: [] };
   }
-  if (!Array.isArray(raw.chosen)) return fail("답 모양이 아니다");
+  if (!Array.isArray(raw.chosen)) return fail("답 모양이 아니다", "Invalid answer format");
   const labels: string[] = [];
   for (const item of raw.chosen) {
-    if (typeof item !== "string") return fail("답 모양이 아니다");
+    if (typeof item !== "string") return fail("답 모양이 아니다", "Invalid answer format");
     const label = item.trim();
-    if (label.length < 1) return fail("답이 비어 있다");
-    if (label.length > ANSWER_MAX) return fail("답이 1000자를 넘는다");
+    if (label.length < 1) return fail("답이 비어 있다", "An answer is empty");
+    if (label.length > ANSWER_MAX) return fail("답이 1000자를 넘는다", "An answer is longer than 1000 characters");
     labels.push(label);
   }
   return { ok: true, present: true, labels };
@@ -183,22 +183,22 @@ function matchLabel(question: QuestionnaireQuestion, label: string): string | nu
 }
 
 function normalizeAnswer(question: QuestionnaireQuestion, raw: unknown): { ok: true; value: QuestionnaireAnswerValue } | Fail {
-  if (!isRecord(raw)) return fail("답 모양이 아니다");
+  if (!isRecord(raw)) return fail("답 모양이 아니다", "Invalid answer format");
   if (raw.skipped === true) {
     const others = Object.keys(raw).filter((key) => key !== "skipped");
-    if (others.length > 0) return fail("답 안 함은 다른 필드와 같이 쓸 수 없다");
+    if (others.length > 0) return fail("답 안 함은 다른 필드와 같이 쓸 수 없다", "A skipped answer cannot include other fields");
     return { ok: true, value: { skipped: true } };
   }
-  if (Object.prototype.hasOwnProperty.call(raw, "skipped")) return fail("답 모양이 아니다");
+  if (Object.prototype.hasOwnProperty.call(raw, "skipped")) return fail("답 모양이 아니다", "Invalid answer format");
 
   const note = readNote(raw);
   if (!note.ok) return note;
 
   if (question.kind === "text") {
-    if (Object.prototype.hasOwnProperty.call(raw, "chosen")) return fail("직접 쓰기에는 선택지를 쓸 수 없다");
+    if (Object.prototype.hasOwnProperty.call(raw, "chosen")) return fail("직접 쓰기에는 선택지를 쓸 수 없다", "A text question cannot have selected options");
     const custom = readCustom(raw);
     if (!custom.ok) return custom;
-    if (custom.text === undefined) return fail("답이 비어 있다");
+    if (custom.text === undefined) return fail("답이 비어 있다", "An answer is empty");
     const value: QuestionnaireAnswerValue = { custom: custom.text };
     if (note.text) value.note = note.text;
     return { ok: true, value };
@@ -208,10 +208,10 @@ function normalizeAnswer(question: QuestionnaireQuestion, raw: unknown): { ok: t
   if (!chosen.ok) return chosen;
 
   if (question.kind === "check") {
-    if (raw.custom !== undefined) return fail("확인 항목에는 직접 입력을 쓸 수 없다");
-    if (chosen.labels.length !== 1) return fail("확인 항목은 정상과 이상 중 하나를 고른다");
+    if (raw.custom !== undefined) return fail("확인 항목에는 직접 입력을 쓸 수 없다", "A check item cannot have typed input");
+    if (chosen.labels.length !== 1) return fail("확인 항목은 정상과 이상 중 하나를 고른다", "Choose either OK or Problem for a check item");
     const label = matchLabel(question, chosen.labels[0]);
-    if (!label) return fail("선택지에 없는 답이다");
+    if (!label) return fail("선택지에 없는 답이다", "The answer is not one of the options");
     const value: QuestionnaireAnswerValue = { chosen: [label] };
     if (note.text) value.note = note.text;
     return { ok: true, value };
@@ -222,13 +222,13 @@ function normalizeAnswer(question: QuestionnaireQuestion, raw: unknown): { ok: t
   const wrote = custom.text !== undefined;
 
   if (question.kind === "single") {
-    if (picked && wrote) return fail("선택과 직접 입력을 같이 쓸 수 없다");
-    if (!picked && !wrote) return fail("하나 고르기에는 선택이나 직접 입력이 필요하다");
-    if (picked && chosen.labels.length !== 1) return fail("하나 고르기는 선택지를 하나만 고른다");
+    if (picked && wrote) return fail("선택과 직접 입력을 같이 쓸 수 없다", "A selection and typed input cannot be used together");
+    if (!picked && !wrote) return fail("하나 고르기에는 선택이나 직접 입력이 필요하다", "A single-choice question needs a selection or typed input");
+    if (picked && chosen.labels.length !== 1) return fail("하나 고르기는 선택지를 하나만 고른다", "A single-choice question takes only one option");
     const value: QuestionnaireAnswerValue = {};
     if (picked) {
       const label = matchLabel(question, chosen.labels[0]);
-      if (!label) return fail("선택지에 없는 답이다");
+      if (!label) return fail("선택지에 없는 답이다", "The answer is not one of the options");
       value.chosen = [label];
     } else if (custom.text !== undefined) {
       value.custom = custom.text;
@@ -240,11 +240,11 @@ function normalizeAnswer(question: QuestionnaireQuestion, raw: unknown): { ok: t
   const labels: string[] = [];
   for (const label of chosen.labels) {
     const matched = matchLabel(question, label);
-    if (!matched) return fail("선택지에 없는 답이다");
+    if (!matched) return fail("선택지에 없는 답이다", "The answer is not one of the options");
     labels.push(matched);
   }
-  if (new Set(labels).size !== labels.length) return fail("고른 선택지가 겹친다");
-  if (labels.length === 0 && !wrote) return fail("여러 고르기는 선택이나 직접 입력이 필요하다");
+  if (new Set(labels).size !== labels.length) return fail("고른 선택지가 겹친다", "Selected options are duplicated");
+  if (labels.length === 0 && !wrote) return fail("여러 고르기는 선택이나 직접 입력이 필요하다", "A multiple-choice question needs a selection or typed input");
   const value: QuestionnaireAnswerValue = {};
   if (chosen.present) value.chosen = labels;
   if (custom.text !== undefined) value.custom = custom.text;
@@ -254,13 +254,13 @@ function normalizeAnswer(question: QuestionnaireQuestion, raw: unknown): { ok: t
 
 /** 질문 id가 빠지거나 모르면 실패다. 글은 앞뒤 공백을 떼고, 빈 덧붙임은 뺀다. */
 export function validateQuestionnaireAnswers(questions: QuestionnaireQuestion[], answers: unknown): AnswersOk | Fail {
-  if (!isRecord(answers)) return fail("답 모양이 아니다");
+  if (!isRecord(answers)) return fail("답 모양이 아니다", "Invalid answer format");
   const known = new Set(questions.map((question) => question.id));
   for (const question of questions) {
-    if (!Object.prototype.hasOwnProperty.call(answers, question.id)) return fail("빠진 질문이 있다");
+    if (!Object.prototype.hasOwnProperty.call(answers, question.id)) return fail("빠진 질문이 있다", "A question is missing an answer");
   }
   for (const key of Object.keys(answers)) {
-    if (!known.has(key)) return fail("모르는 질문 id가 있다");
+    if (!known.has(key)) return fail("모르는 질문 id가 있다", "There is an unknown question id");
   }
   const out: Record<string, QuestionnaireAnswerValue> = {};
   for (const question of questions) {

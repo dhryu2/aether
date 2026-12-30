@@ -46,5 +46,11 @@ function check(name: string, cond: boolean, detail?: unknown) {
   check('미리보기는 한 줄이다', !s.includes('\n') && s.startsWith('Rejected:'), s)
 }
 
+{
+  const entry = { name: '', input: {}, key: 'k' }
+  check('제목이 없으면 작업', teamTaskView(entry, false).title === '작업')
+  check('영어 화면에서는 Task', teamTaskView(entry, false, 'en').title === 'Task')
+}
+
 console.log(`\n${fail === 0 ? '✅' : '❌'} teamTask: ${pass} PASS / ${fail} FAIL`)
 process.exit(fail === 0 ? 0 : 1)

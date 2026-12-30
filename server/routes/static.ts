@@ -11,6 +11,7 @@ import path from "node:path";
 import express, { type Express } from "express";
 import type helmet from "helmet";
 import { config } from "../config";
+import { getLocale, pick, type Locale } from "../i18n";
 import { modelEnv } from "../providers/modelEnv";
 import { AGENT_EVENT_CONTRACT_VERSION } from "../../shared/agentEvent";
 import { computeWebSourceHash, hasWebSource, type WebBuildInfo } from "../observability/webBuildHash";
@@ -52,9 +53,13 @@ export function judgeBuild(info: WebBuildInfo | null, serverContract: number, cu
  * 같은 볼륨의 임시 폴더(web/.dist-build-<pid>)에 만든 뒤 성공했을 때만 dist와 맞바꿔, 쓰는 도중이나 실패 때 dist가 비지 않게 한다.
  * 실패 원문은 서버 로그에만 남기고, 돌려주는 error는 안내에 쓸 한 줄이다.
  */
-export function runViteBuild(webDir: string): { ok: boolean; error?: string } {
+/** 안내 화면에 들어가는 이유. 문자열은 언어와 무관한 원문(vite 출력 줄 등)이다. */
+type Reason = string | Record<Locale, string>;
+type BuildResult = { ok: boolean; error?: Reason };
+
+export function runViteBuild(webDir: string): BuildResult {
   const bin = path.join(webDir, "node_modules", "vite", "bin", "vite.js");
-  if (!fs.existsSync(bin)) return { ok: false, error: "vite 실행 파일이 없습니다" };
+  if (!fs.existsSync(bin)) return { ok: false, error: { ko: "vite 실행 파일이 없습니다", en: "The vite executable is missing." } };
   const tmp = path.join(webDir, `.dist-build-${process.pid}`);
   const dist = path.join(webDir, "dist");
   const old = path.join(webDir, `.dist-old-${process.pid}`);
@@ -65,7 +70,7 @@ export function runViteBuild(webDir: string): { ok: boolean; error?: string } {
       const out = `${r.error?.message ?? ""}\n${r.stderr || ""}\n${r.stdout || ""}`.trim();
       console.error(`[aether] vite build 출력:\n${out}`);
       const line = out.split("\n").find((l) => /error/i.test(l) && !/^error during build/i.test(l.trim()))?.trim().slice(0, 200);
-      return { ok: false, error: line || "화면 빌드 중 오류가 났습니다(서버 로그 참고)" };
+      return { ok: false, error: line || { ko: "화면 빌드 중 오류가 났습니다(서버 로그 참고)", en: "The screen build failed (see the server log)." } };
     }
     fs.rmSync(old, { recursive: true, force: true });
     if (fs.existsSync(dist)) fs.renameSync(dist, old);
@@ -79,18 +84,18 @@ export function runViteBuild(webDir: string): { ok: boolean; error?: string } {
     return { ok: true };
   } catch (e) {
     console.error("[aether] 화면 빌드 교체 실패:", e);
-    return { ok: false, error: "빌드 결과를 교체하지 못했습니다(서버 로그 참고)" };
+    return { ok: false, error: { ko: "빌드 결과를 교체하지 못했습니다(서버 로그 참고)", en: "Could not replace the build output (see the server log)." } };
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
 }
 
 const noticeHtml = (reason: string) =>
-  `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-  `<title>화면이 서버보다 오래됐습니다</title></head>` +
+  `<!doctype html><html lang="${getLocale()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+  `<title>${pick({ ko: "화면이 서버보다 오래됐습니다", en: "The screen is older than the server" })}</title></head>` +
   `<body style="font-family:system-ui,sans-serif;max-width:32rem;margin:15vh auto;padding:0 1.5rem;line-height:1.6">` +
-  `<h1 style="font-size:1.25rem">화면과 서버 버전이 맞지 않습니다</h1><p>${reason.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</p>` +
-  `<p><a href="/" style="display:inline-block;min-height:44px;line-height:44px;padding:0 1.25rem;border:1px solid currentColor;border-radius:8px;text-decoration:none">다시 불러오기</a></p></body></html>`;
+  `<h1 style="font-size:1.25rem">${pick({ ko: "화면과 서버 버전이 맞지 않습니다", en: "The screen and server versions do not match" })}</h1><p>${reason.replace(/[&<>]/g, (c) => `&#${c.charCodeAt(0)};`)}</p>` +
+  `<p><a href="/" style="display:inline-block;min-height:44px;line-height:44px;padding:0 1.25rem;border:1px solid currentColor;border-radius:8px;text-decoration:none">${pick({ ko: "다시 불러오기", en: "Reload" })}</a></p></body></html>`;
 
 export function createStaticAddon(opts?: {
   enabled?: boolean;
@@ -98,7 +103,7 @@ export function createStaticAddon(opts?: {
   /** 켜질 때 화면을 자동 빌드할지. 기본은 config.webAutoBuild(운영일 때만 true). */
   autoBuild?: boolean;
   /** 빌드 실행 함수. 시험이 실제 vite 대신 주입한다. */
-  runBuild?: (webDir: string) => { ok: boolean; error?: string };
+  runBuild?: (webDir: string) => BuildResult;
   contractVersion?: number;
   /** 지금 제공할 화면 폴더(없으면 null). 기본은 enabled일 때의 distDir. */
   rootDir?: () => string | null;
@@ -113,7 +118,7 @@ export function createStaticAddon(opts?: {
     return hasWebSource(path.dirname(webDir)) && path.basename(d) === "dist" && path.basename(webDir) === "web";
   };
   let bootDir: string | null = null; // 부팅 때 확인한 화면 폴더
-  let bootReason: string | null = null; // 부팅 때 빌드가 실패했거나 못 한 이유
+  let bootReason: Reason | null = null; // 부팅 때 빌드가 실패했거나 못 한 이유
   const autoBuild = opts?.autoBuild ?? config.webAutoBuild;
 
   // 서버 잠금을 잡은 뒤 listen 전에 한 번: 화면이 서버와 맞는지 보고, 안 맞으면(운영일 때만) 다시 빌드한다.
@@ -136,12 +141,17 @@ export function createStaticAddon(opts?: {
         const after = judgeBuild(readBuildInfo(dist), serverContract, sourceHash());
         if (r.ok && after === "ok") console.log("[aether] 화면 빌드 완료");
         else {
-          bootReason = r.ok ? `빌드 후에도 ${after} 불일치` : (r.error ?? "빌드 실패");
-          console.error(`[aether] 화면 빌드 실패: ${bootReason}`);
+          bootReason = r.ok
+            ? { ko: `빌드 후에도 ${after} 불일치`, en: `Still mismatched after the build (${after}).` }
+            : (r.error ?? { ko: "빌드 실패", en: "The build failed." });
+          console.error(`[aether] 화면 빌드 실패: ${typeof bootReason === "string" ? bootReason : bootReason.ko}`);
         }
       } else if (verdict !== "missing") {
-        bootReason = autoBuild ? "화면 소스가 없어 다시 빌드할 수 없습니다" : "자동 빌드가 꺼져 있어 다시 빌드하지 않았습니다";
-        console.warn(`[aether] 화면 빌드가 서버와 맞지 않음(${verdict}) — ${bootReason}`);
+        const why = autoBuild
+          ? { ko: "화면 소스가 없어 다시 빌드할 수 없습니다", en: "It cannot be rebuilt because the screen source is missing." }
+          : { ko: "자동 빌드가 꺼져 있어 다시 빌드하지 않았습니다", en: "It was not rebuilt because automatic building is off." };
+        bootReason = why;
+        console.warn(`[aether] 화면 빌드가 서버와 맞지 않음(${verdict}) — ${why.ko}`);
       }
     } catch (e) {
       console.warn("[aether] 화면 빌드 확인을 건너뜁니다:", e);
@@ -149,8 +159,9 @@ export function createStaticAddon(opts?: {
   }
 
   // 요청 때 판정: build-info 수정 시각이 같으면 다시 읽지 않는다. build-info가 없으면 막지 않는다.
+  // 안내 글은 캐시하지 않는다. 언어를 바꾸면 다음 요청부터 바로 반영돼야 한다.
   let cachedKey = "";
-  let cachedBlock: string | null = null;
+  let cachedOld: number | null = null; // 서버보다 낮은 화면 계약 버전
   function blockReason(dist: string): string | null {
     let mtime: number;
     try { mtime = fs.statSync(path.join(dist, "build-info.json")).mtimeMs; } catch { return null; }
@@ -158,15 +169,23 @@ export function createStaticAddon(opts?: {
     if (key !== cachedKey) {
       cachedKey = key;
       const info = readBuildInfo(dist);
-      cachedBlock = null;
+      cachedOld = null;
       if (info && info.contractVersion < serverContract) {
-        cachedBlock = `화면이 서버보다 오래됐습니다. ${(dist === bootDir ? bootReason : null) ?? "자동으로 다시 만들지 못했습니다."} (화면 ${info.contractVersion}, 서버 ${serverContract})`;
+        cachedOld = info.contractVersion;
       } else if (info && info.contractVersion > serverContract) {
         // 화면만 새로 만들고 서버를 아직 다시 켜지 않은 상태 — 막지 않고 그대로 내보낸다(새 화면이 스스로 지킨다).
         console.warn(`[aether] 화면 계약(${info.contractVersion})이 서버(${serverContract})보다 높습니다 — 서버를 다시 켜야 합니다`);
       }
     }
-    return cachedBlock;
+    if (cachedOld === null) return null;
+    const boot = dist === bootDir ? bootReason : null;
+    const why = boot === null
+      ? pick({ ko: "자동으로 다시 만들지 못했습니다.", en: "It could not be rebuilt automatically." })
+      : typeof boot === "string" ? boot : pick(boot);
+    return pick({
+      ko: `화면이 서버보다 오래됐습니다. ${why} (화면 ${cachedOld}, 서버 ${serverContract})`,
+      en: `The screen is older than the server. ${why} (screen ${cachedOld}, server ${serverContract})`,
+    });
   }
 
   function helmetOptions(): Parameters<typeof helmet>[0] {

@@ -148,7 +148,7 @@ export function MobileWaitingView() {
               <div className="flex items-center justify-between" style={{ padding: '8px 12px', borderRadius: R.field, background: C.cell, border: `0.5px solid ${C.sep}` }}>
                 <span style={{ fontSize: 13, color: C.label2 }}>{t('nav.inbox.selected', { n: picked.length })}</span>
                 <Button tone="primary" height={38} paddingX={14} fontSize={13} busy={busy} disabled={Object.keys(resolving).length > 0} onClick={allowPicked}>
-                  {t('nav.inbox.allowPicked', { n: picked.length })}
+                  {t('nav.inbox.allowSelected', { n: picked.length })}
                 </Button>
               </div>
             )}
@@ -160,7 +160,7 @@ export function MobileWaitingView() {
               const preview = rowPerms?.length
                 ? rowPerms.map((p) => [titleFor(p).title, p.mutation?.path].filter(Boolean).join(' ')).join(', ')
                 : plainPreview(row.attentionPreview ?? '')
-              const label = inboxLabel(row.attention, row.attentionKind)
+              const label = inboxLabel(row.attention, row.attentionKind, s.locale)
               const look = lookOf(row)
               return (
                 <article

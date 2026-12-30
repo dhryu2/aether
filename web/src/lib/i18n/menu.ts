@@ -3,7 +3,7 @@ import type { Dict } from './types'
 
 export const menu: Dict = {
   'menu.open': { ko: '열기', en: 'Open' },
-  'menu.openHere': { ko: '이 위치 열기', en: 'Open this spot' },
+  'menu.openHere': { ko: '이 위치 열기', en: 'Open this location' },
   'menu.copy': { ko: '복사', en: 'Copy' },
   'menu.copied': { ko: '복사했어요', en: 'Copied' },
   'menu.copyPath': { ko: '경로 복사', en: 'Copy path' },
@@ -20,6 +20,6 @@ export const menu: Dict = {
   'menu.copyHandoff': { ko: '인계 내용 복사', en: 'Copy handoff text' },
   'menu.copyPreview': { ko: '미리보기 복사', en: 'Copy preview' },
   'menu.copyError': { ko: '오류 복사', en: 'Copy error' },
-  'menu.rename.title': { ko: '세션 이름 바꾸기', en: 'Rename work' },
-  'menu.rename.label': { ko: '세션 이름', en: 'Work name' },
+  'menu.rename.title': { ko: '세션 이름 바꾸기', en: 'Rename session' },
+  'menu.rename.label': { ko: '세션 이름', en: 'Session name' },
 }

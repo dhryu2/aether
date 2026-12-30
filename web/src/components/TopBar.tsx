@@ -176,9 +176,9 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
                 </span>
                 {row.attention === 'waiting' && row.attentionSince != null && <WaitAge since={row.attentionSince} />}
               </span>
-              {inboxLabel(row.attention, row.attentionKind) ? (
+              {inboxLabel(row.attention, row.attentionKind, s.locale) ? (
                 <span className="truncate" style={{ display: 'block', fontSize: 12.5, fontWeight: 500, color: row.attention === 'waiting' ? C.attn : row.attention === 'failed' ? C.del : row.attention === 'done' ? C.ok : C.label2, lineHeight: 1.4 }}>
-                  {inboxLabel(row.attention, row.attentionKind)}
+                  {inboxLabel(row.attention, row.attentionKind, s.locale)}
                   {row.attention !== 'waiting' && row.lastActivityAt != null && (
                     <span style={{ fontWeight: 400, color: C.label3 }}> · {relTime(row.lastActivityAt)}</span>
                   )}

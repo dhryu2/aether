@@ -4,7 +4,7 @@ import type { Dict } from './types'
 
 export const session: Dict = {
   // NewSessionModal
-  'session.newSession.title': { ko: '새 세션', en: 'New work' },
+  'session.newSession.title': { ko: '새 세션', en: 'New session' },
   'session.newSession.nameLabel': { ko: '이름', en: 'Name' },
   'session.newSession.namePlaceholder': { ko: '비워 두면 첫 메시지로 정해져요', en: 'Leave empty and the first message names it' },
   'session.newSession.folderLabel': { ko: '작업 폴더', en: 'Work folder' },
@@ -14,7 +14,7 @@ export const session: Dict = {
     en: 'You cannot change the service after you start. Conversations, memory, and skills stay in the same place for every service.',
   },
   'session.newSession.providerUnavailable.not_installed': { ko: '설치 안 됨', en: 'Not installed' },
-  'session.newSession.providerUnavailable.logged_out': { ko: '로그인 필요', en: 'Log in first' },
+  'session.newSession.providerUnavailable.logged_out': { ko: '로그인 필요', en: 'Sign-in required' },
   'session.newSession.providerUnavailable.unreachable': { ko: '서버 응답 없음', en: 'Server not responding' },
   'session.newSession.providerUnavailable.no_models': { ko: '모델 없음', en: 'No models' },
   'session.newSession.providerUnavailable.check_failed': { ko: '확인 실패', en: 'Check failed' },
@@ -35,7 +35,7 @@ export const session: Dict = {
   },
   'session.newSession.noProvider': {
     ko: '지금 쓸 수 있는 AI 서비스가 없어요. AI 프로그램을 설치하고 터미널에서 로그인하면 세션을 시작할 수 있어요.',
-    en: 'No service is available right now. Install an AI program and sign in from your terminal to start work.',
+    en: 'No service is available right now. Install an AI program and sign in from your terminal to start a session.',
   },
   'session.newSession.modelLabel': { ko: '모델', en: 'Model' },
   'session.newSession.modelDefault': { ko: '기본 모델', en: 'Default model' },
@@ -43,7 +43,7 @@ export const session: Dict = {
     ko: '이 서비스로 세션을 한 번 시작하면 선택 가능한 모델이 여기에 표시돼요.',
     en: 'Models you can choose appear here after you start a session with this service once.',
   },
-  'session.newSession.start': { ko: '세션 시작', en: 'Start work' },
+  'session.newSession.start': { ko: '세션 시작', en: 'Start session' },
   'session.newSession.safety': { ko: '안전', en: 'Safety' },
 
   // FolderPicker
@@ -51,14 +51,14 @@ export const session: Dict = {
   'session.folderPicker.home': { ko: '홈', en: 'Home' },
   'session.folderPicker.wide': {
     ko: '이 위치 전체가 작업 폴더가 돼요. 범위가 넓으니 필요한 하위 폴더를 선택하는 것을 권장해요.',
-    en: 'The whole place becomes the work folder. That is a wide scope, so choosing a subfolder is safer.',
+    en: 'This entire location will become the work folder. That is a wide scope, so choosing a subfolder is recommended.',
   },
   'session.folderPicker.tree': { ko: '작업 폴더', en: 'Work folder' },
   'session.folderPicker.error': { ko: '폴더를 불러오지 못했어요.', en: 'Could not load this folder.' },
   'session.folderPicker.retry': { ko: '다시 시도', en: 'Try again' },
   'session.folderPicker.other': { ko: '다른 폴더 선택', en: 'Choose another folder' },
   'session.folderPicker.browseTitle': { ko: '폴더 선택', en: 'Choose folder' },
-  'session.folderPicker.back': { ko: '새 세션으로 돌아가기', en: 'Back to new work' },
+  'session.folderPicker.back': { ko: '새 세션으로 돌아가기', en: 'Back to new session' },
   'session.folderPicker.choose': { ko: '이 폴더 선택', en: 'Choose this folder' },
   'session.folderPicker.empty': { ko: '하위 폴더가 없어요. 이 폴더를 그대로 선택할 수 있어요.', en: 'No folders inside. You can choose this folder as it is.' },
   'session.folderPicker.path': { ko: '현재 위치', en: 'Current location' },
@@ -90,17 +90,17 @@ export const session: Dict = {
     en: 'There are too many folders, so only the first 5,000 are shown. You can type a path to go further.',
   },
   'session.folderPicker.placesFailed': { ko: '위치 목록을 불러오지 못했어요.', en: 'Could not load the places list.' },
-  'session.folderPicker.count': { ko: '{name}, 폴더 {n}개', en: '{name}, {n} folders' },
+  'session.folderPicker.count': { ko: '{name}, 폴더 {n}개', en: '{name}, {n} folder(s)' },
 
   // SessionStatus
-  'session.status.title': { ko: '현재 세션 사용량', en: 'Usage for this work' },
+  'session.status.title': { ko: '현재 세션 사용량', en: 'Usage for this session' },
   'session.status.loading': { ko: '사용량 불러오는 중', en: 'Loading usage' },
   'session.status.accountTitle': { ko: 'AI 서비스 한도', en: 'AI service limits' },
   'session.status.accountFailed': { ko: '지금 확인하지 못했어요. 새로고침해 보세요.', en: 'Could not check right now. Try refreshing.' },
   'session.status.noServices': { ko: '한도를 알려 주는 AI 서비스가 없어요.', en: 'No AI service reports limits.' },
   'session.status.liveOnly': {
     ko: '이 세션은 절전 상태예요. 세션별 상세 정보는 깨어나면 표시돼요.',
-    en: 'This work is asleep. Its details show when it wakes.',
+    en: 'This session is asleep. Session details appear once it wakes up.',
   },
   'session.status.notSupported': {
     ko: '이 AI 서비스는 사용량을 알려주지 않아요.',
@@ -110,9 +110,9 @@ export const session: Dict = {
   'session.status.noRateLimit': { ko: '구독 한도 정보가 없어요.', en: 'No subscription limit to show.' },
   'session.status.context': { ko: '컨텍스트', en: 'Context window' },
   'session.status.contextTokens': { ko: '{used} / {size} 토큰', en: '{used} / {size} tokens' },
-  'session.status.sessionCost': { ko: '세션 누적 비용 {amount}.', en: 'Session cost so far {amount}.' },
-  'session.status.storageStats': { ko: '저장소 {bytes}, 세션 {count}개.', en: 'Storage {bytes}, {count} sessions.' },
-  'session.status.limitBy': { ko: '{time}쯤 소진', en: 'out ~{time}' },
+  'session.status.sessionCost': { ko: '세션 누적 비용 {amount}.', en: 'Session cost so far: {amount}.' },
+  'session.status.storageStats': { ko: '저장소 {bytes}, 세션 {count}개.', en: 'Storage: {bytes}, {count} session(s).' },
+  'session.status.limitBy': { ko: '{time}쯤 소진', en: 'runs out ~{time}' },
   'session.status.resetAt': { ko: '{date}에 초기화돼요', en: 'Refills {date}' },
 
   // EffortPicker
@@ -170,7 +170,7 @@ export const session: Dict = {
   },
   'session.send.timeout': {
     ko: '전송이 중간에 끊겼어요. 입력은 그대로 돌려뒀으니 다시 보내 주세요.',
-    en: 'The send was interrupted. Your message is back in the input — try again.',
+    en: 'Sending was interrupted. Your message is back in the input — try again.',
   },
 
   // ShortcutsHelp
@@ -183,7 +183,7 @@ export const session: Dict = {
   'session.help.brief.where': { ko: '입력창 + 메뉴 · 전송 버튼 길게 누르기 · /brief', en: '+ menu in the input box · press and hold Send · /brief' },
   'session.help.review.title': { ko: '다른 AI에게 검토 맡기기', en: 'Ask another AI to review' },
   'session.help.review.when': { ko: '지금까지 한 작업을 다른 눈으로 확인받고 싶을 때 써요.', en: 'Use it when you want a second pair of eyes on the work so far.' },
-  'session.help.review.where': { ko: '세션 ⋯ 메뉴 → 검토 요청 · 프로젝트 패널 → 변경', en: 'Session ⋯ menu → Ask for a Review · Project panel → Changes' },
+  'session.help.review.where': { ko: '세션 ⋯ 메뉴 → 검토 요청 · 프로젝트 패널 → 변경', en: 'Session ⋯ menu → Ask for a review · Project panel → Changes' },
   'session.help.handoff.title': { ko: '새 세션으로 넘기기', en: 'Hand off to a new session' },
   'session.help.handoff.when': { ko: '대화가 길어져 새 세션에서 이어 가고 싶을 때 써요.', en: 'Use it when a conversation gets long and you want to continue fresh.' },
   'session.help.handoff.where': { ko: '세션 ⋯ 메뉴 → 새 세션으로 넘기기', en: 'Session ⋯ menu → Hand off to a new session' },
@@ -195,16 +195,16 @@ export const session: Dict = {
   'session.help.terminal.where': { ko: '상단의 「대화 · 터미널」 전환 버튼', en: 'The Chat · Terminal switch at the top' },
   'session.help.split.title': { ko: '여러 작업 나란히 보기', en: 'View sessions side by side' },
   'session.help.split.when': { ko: '두 작업의 진행을 함께 지켜보고 싶을 때 써요.', en: 'Use it to watch two pieces of work at once.' },
-  'session.help.split.where': { ko: '세션 목록에서 ⌘/Ctrl+클릭 · ⋯ 메뉴 → 옆에 열기', en: '⌘/Ctrl+click in the session list · ⋯ menu → Open beside' },
+  'session.help.split.where': { ko: '세션 목록에서 ⌘/Ctrl+클릭 · ⋯ 메뉴 → 옆에 열기', en: '⌘/Ctrl+click in the session list · ⋯ menu → Open to the side' },
   'session.shortcuts.search': { ko: '지난 대화 검색 열기, 닫기', en: 'Open or close past-conversation search' },
-  'session.shortcuts.find': { ko: '세션 안에서 찾기', en: 'Find in this work' },
+  'session.shortcuts.find': { ko: '세션 안에서 찾기', en: 'Find in this session' },
   'session.shortcuts.brain': { ko: '프로젝트 패널 열기, 닫기', en: 'Open or close the Project panel' },
   'session.shortcuts.settings': { ko: '설정 열기', en: 'Open settings' },
   'session.shortcuts.send': { ko: '메시지 전송 (Shift+Enter 줄바꿈)', en: 'Send message (Shift+Enter for newline)' },
   'session.shortcuts.history': { ko: '빈 입력창에서 이전 메시지 불러오기', en: 'Recall a previous message from an empty box' },
   'session.shortcuts.sendNow': { ko: '대기 메시지를 지금 보내기', en: 'Send queued messages now' },
   'session.shortcuts.jumpUser': { ko: '내 메시지 사이로 이동', en: 'Jump between your messages' },
-  'session.shortcuts.codeBox': { ko: '코드 블록 넣기', en: 'Insert a code box' },
+  'session.shortcuts.codeBox': { ko: '코드 블록 넣기', en: 'Insert a code block' },
   'session.rewind.title': { ko: '이 메시지부터 되돌릴까요?', en: 'Rewind from this message?' },
   'session.rewind.confirm': { ko: '되돌리기', en: 'Rewind' },
   'session.rewind.busy': { ko: '작업 중에는 되돌릴 수 없어요.', en: 'You cannot rewind while a turn is still running.' },
@@ -218,15 +218,15 @@ export const session: Dict = {
     ko: '이 메시지와 뒤의 대화를 숨기고, 입력창의 글을 이 글로 바꿔요.',
     en: 'Hides this message and everything after it, and replaces what you were typing with its text.',
   },
-  'session.rewind.skippedCount': { ko: ' (못 되돌리는 파일 {n}개)', en: ' ({n} files cannot be restored)' },
+  'session.rewind.skippedCount': { ko: ' (못 되돌리는 파일 {n}개)', en: ' ({n} file(s) cannot be restored)' },
   'session.rewind.unbackedCount': {
     ko: ' 자동 승인 등으로 기록되지 않은 파일 변경 {n}개는 되돌릴 수 없어요.',
-    en: ' {n} file changes that were not recorded (for example, auto-approved) cannot be restored.',
+    en: ' {n} unrecorded file change(s) (for example, auto-approved) cannot be restored.',
   },
-  'session.rewind.removes': { ko: '새로 생긴 파일 {n}개는 지워요: {files}', en: '{n} files created since then will be deleted: {files}' },
+  'session.rewind.removes': { ko: '새로 생긴 파일 {n}개는 지워요: {files}', en: '{n} file(s) created since then will be deleted: {files}' },
   'session.rewind.snapshot': {
     ko: '이 메시지 직전 상태로 되돌려요. 자동으로 승인된 수정과 명령이 바꾼 파일도 들어 있어요. `.gitignore` 대상 파일, 커밋, 데이터베이스, 외부에 보낸 요청은 되돌리지 않아요.',
-    en: 'Restores the state just before this message, including auto-approved edits and files changed by commands. Files matched by `.gitignore`, commits, databases, and requests sent outside are not undone.',
+    en: 'Restores the state just before this message, including auto-approved edits and files changed by commands. Files matched by `.gitignore`, commits, databases, and external requests are not undone.',
   },
   'session.rewind.branchChanged': {
     ko: '이 메시지를 보낼 때는 {from} 브랜치였고 지금은 {to} 브랜치예요. 파일까지 되돌리면 {to} 브랜치에 그때 파일을 써요.',
@@ -248,11 +248,11 @@ export const session: Dict = {
 
   // DeleteConfirmModal
   // deleteTitle·discardTitle은 대상을 못 찾았을 때 스토어가 오류 문장으로 쓴다. 질문으로 바꾸지 않는다.
-  'session.delete.deleteTitle': { ko: '세션 삭제', en: 'Delete work' },
+  'session.delete.deleteTitle': { ko: '세션 삭제', en: 'Delete session' },
   'session.delete.discardTitle': { ko: '복사본 버리기', en: 'Discard copy' },
-  'session.delete.askDelete': { ko: "'{name}' 세션을 삭제할까요?", en: "Delete the work '{name}'?" },
-  'session.delete.askReset': { ko: "'{name}' 세션을 초기화할까요?", en: "Reset the work '{name}'?" },
-  'session.delete.askDiscard': { ko: "'{name}' 세션의 복사본을 버릴까요?", en: "Discard the copy of the work '{name}'?" },
+  'session.delete.askDelete': { ko: "'{name}' 세션을 삭제할까요?", en: "Delete session '{name}'?" },
+  'session.delete.askReset': { ko: "'{name}' 세션을 초기화할까요?", en: "Reset session '{name}'?" },
+  'session.delete.askDiscard': { ko: "'{name}' 세션의 복사본을 버릴까요?", en: "Discard the copy of session '{name}'?" },
   'session.delete.deleteMsg': {
     ko: '대화와 검색 기록까지 모두 지워요. 되돌릴 수 없어요.',
     en: 'The chat and its search history are erased. This cannot be undone.',
@@ -263,9 +263,9 @@ export const session: Dict = {
   },
   'session.delete.discardMsg': {
     ko: '대화는 남고, 복사본의 파일은 사라져요.',
-    en: 'The chat stays, and the files in the copy go away.',
+    en: 'The chat stays, and the files in the copy will be deleted.',
   },
-  'session.delete.purgeConfirm': { ko: '완전 삭제', en: 'Delete everything' },
+  'session.delete.purgeConfirm': { ko: '완전 삭제', en: 'Delete permanently' },
   'session.delete.resetKeptArchived': { ko: '기존 세션은 「보관됨」으로 옮겼어요.', en: 'The previous session was moved to Archived.' },
   'session.delete.discardConfirm': { ko: '버리기', en: 'Discard' },
   'session.delete.copyDirty': {
@@ -287,11 +287,11 @@ export const session: Dict = {
   'session.question.singleHint': { ko: '하나를 선택하세요', en: 'Choose one' },
   'session.question.submit': { ko: '답변 보내기', en: 'Send answer' },
   'session.question.answered': { ko: '✓ 답변함', en: '✓ Answered' },
-  'session.question.skipped': { ko: '건너뜀', en: 'Moved on' },
+  'session.question.skipped': { ko: '건너뜀', en: 'Skipped' },
   'session.decision.save': { ko: '프로젝트 메모에 결정 기록', en: 'Save decision to project notes' },
   'session.decision.saved': { ko: '프로젝트 메모에 기록했어요', en: 'Saved to project notes' },
   'session.decision.failed': { ko: '메모에 기록하지 못했어요. 다시 눌러 주세요', en: 'Could not save to the notes. Please try again' },
-  'session.question.choiceEcho': { ko: '선택한 답: {answer}', en: 'Chose: {answer}' },
+  'session.question.choiceEcho': { ko: '선택한 답: {answer}', en: 'Selected: {answer}' },
 
   // QuestionnaireCard — 브리프 질문지(추천이 채워진 검토지)
   'session.questionnaire.title': { ko: '질문 {n}개', en: '{n} to confirm' },
@@ -317,7 +317,7 @@ export const session: Dict = {
   'session.questionnaire.problemCount': { ko: '이상 {n}개', en: '{n} with problems' },
   'session.questionnaire.allOk': { ko: '모두 정상', en: 'All OK' },
   'session.questionnaire.pending': { ko: '질문지 만드는 중…', en: 'Preparing the questions…' },
-  'session.questionnaire.sendFailed': { ko: '보내지 못했어요. 다시 보내 주세요.', en: 'Could not send. Please send again.' },
+  'session.questionnaire.sendFailed': { ko: '보내지 못했어요. 다시 보내 주세요.', en: 'Could not send. Please try again.' },
 
   // 보기 모드
   'session.view.normal': { ko: '기본', en: 'Normal' },
@@ -341,7 +341,7 @@ export const session: Dict = {
   'session.shortcuts.panes': { ko: '1~4번 패널로 이동', en: 'Focus pane 1 to 4' },
   'session.shortcuts.zoom': { ko: '현재 패널 확대 · 원래대로', en: 'Zoom the focused pane or restore' },
   'session.shortcuts.movePane': { ko: '현재 패널을 좌우로 이동', en: 'Move the focused pane left or right' },
-  'session.shortcuts.openBeside': { ko: '목록에서 선택한 세션을 옆에 열기', en: 'Open the selected session beside' },
+  'session.shortcuts.openBeside': { ko: '목록에서 선택한 세션을 옆에 열기', en: 'Open the selected session side by side' },
   'session.shortcuts.sidebar': { ko: '세션 목록 접기, 펼치기', en: 'Collapse or expand the session list' },
 
   // PermissionCard
@@ -353,7 +353,7 @@ export const session: Dict = {
   'session.permission.runTitle': { ko: '{tool} 실행 승인', en: 'Approve running {tool}' },
   'session.permission.deny': { ko: '거부', en: 'Deny' },
   'session.permission.allArgs': { ko: '전체 인자 보기', en: 'View all arguments' },
-  'session.permission.expandValue': { ko: '전체 보기', en: 'Show full' },
+  'session.permission.expandValue': { ko: '전체 보기', en: 'Show more' },
   'session.permission.collapseValue': { ko: '접기', en: 'Show less' },
   'session.permission.blockedPath': { ko: '대상 경로: {path}', en: 'Target path: {path}' },
   'session.permission.allow': { ko: '승인', en: 'Allow' },
@@ -392,21 +392,21 @@ export const session: Dict = {
     ko: '준비 명령을 실행하고 있어요. 최대 2분쯤 걸릴 수 있어요.',
     en: 'Running the setup command. This can take up to about 2 minutes.',
   },
-  'session.newSession.fanout.title': { ko: '여러 AI로 동시에 시작', en: 'Start the same work on several services' },
+  'session.newSession.fanout.title': { ko: '여러 AI로 동시에 시작', en: 'Start sessions on multiple AI services' },
   'session.newSession.fanout.promptLabel': { ko: '첫 메시지', en: 'First message' },
   'session.newSession.fanout.promptPlaceholder': {
     ko: '모든 세션에 같은 메시지를 보내요',
-    en: 'Every item starts with the same text',
+    en: 'Sends the same message to every session',
   },
   'session.newSession.fanout.needProvider': { ko: 'AI 서비스를 하나 이상 선택해 주세요.', en: 'Pick at least one service.' },
-  'session.newSession.fanout.allFailed': { ko: '세션을 만들지 못했어요.', en: 'Could not create any work items.' },
+  'session.newSession.fanout.allFailed': { ko: '세션을 만들지 못했어요.', en: 'Could not create any sessions.' },
   'session.newSession.fanout.sendFailed': { ko: '메시지를 보내지 못했어요.', en: 'Could not send the message.' },
   'session.newSession.fanout.partial': {
     ko: '세션 {n}개는 만들지 못했어요. {detail}',
-    en: '{n} item(s) failed. {detail}',
+    en: 'Could not create {n} session(s). {detail}',
   },
-  'session.newSession.fanout.partialNoDetail': { ko: '세션 {n}개는 만들지 못했어요.', en: '{n} item(s) failed.' },
-  'session.newSession.fanout.start': { ko: '세션 {count}개 시작', en: 'Start {count} items' },
+  'session.newSession.fanout.partialNoDetail': { ko: '세션 {n}개는 만들지 못했어요.', en: 'Could not create {n} session(s).' },
+  'session.newSession.fanout.start': { ko: '세션 {count}개 시작', en: 'Start {count} session(s)' },
   'session.plan.title': { ko: '계획 검토', en: 'Plan review' },
   'session.plan.hint': { ko: '승인한 뒤에만 구현이 시작돼요', en: 'Implementation starts only after you approve' },
   'session.plan.empty': { ko: '아직 계획이 없어요.', en: 'No plan text yet.' },
@@ -415,7 +415,7 @@ export const session: Dict = {
   'session.plan.revisePlaceholder': { ko: '바꾸고 싶은 점을 적어 주세요', en: 'Write what you want changed' },
   'session.plan.reviseSend': { ko: '수정 요청 보내기', en: 'Send revision' },
   'session.plan.cancel': { ko: '취소', en: 'Cancel' },
-  'session.plan.approvedStatus': { ko: '✓ 승인됨 · 구현을 시작해요', en: '✓ Approved · Implementation starts' },
+  'session.plan.approvedStatus': { ko: '✓ 승인됨 · 구현을 시작해요', en: '✓ Approved · Starting implementation' },
   'session.plan.revisedStatus': { ko: '↩ 수정 요청을 보냈어요', en: '↩ Revision requested' },
   'session.plan.cancelledStatus': { ko: '✕ 계획을 취소했어요', en: '✕ Plan cancelled' },
 
@@ -432,12 +432,12 @@ export const session: Dict = {
   'fileViewer.retry': { ko: '다시 시도', en: 'Try Again' },
   'fileViewer.back': { ko: '파일 목록으로', en: 'Back to files' },
   'fileViewer.trace': { ko: '이 파일을 수정한 세션', en: 'Sessions that edited this file' },
-  'fileViewer.traceScanning': { ko: '기록을 검색하는 중이에요', en: 'Scanning the record' },
+  'fileViewer.traceScanning': { ko: '기록을 검색하는 중이에요', en: 'Scanning history…' },
   'fileViewer.traceEmpty': { ko: '이 파일을 수정한 기록이 없어요. 오래전에 명령으로 수정한 내역은 찾지 못할 수 있어요', en: 'No recorded edits. Older edits made by shell commands may not be found' },
   'fileViewer.traceDecision': { ko: '결정', en: 'Decision' },
   'fileViewer.traceApproval': { ko: '승인', en: 'Approved' },
   'fileViewer.traceSecret': { ko: '비밀 파일', en: 'Secret file' },
-  'fileViewer.tracePartial': { ko: '기록이 많아 일부만 보여요', en: 'Showing part of the record' },
+  'fileViewer.tracePartial': { ko: '기록이 많아 일부만 보여요', en: 'Showing partial history' },
   'fileViewer.backToFile': { ko: '파일로 돌아가기', en: 'Back to the file' },
   // 터미널 뷰 — 대화 | 터미널 스위치, 터미널 창, 전환 진행 화면. provider·명령 이름은 넣지 않는다.
   'session.terminal.switch.group': { ko: '보기 전환', en: 'View' },
@@ -445,7 +445,7 @@ export const session: Dict = {
   'session.terminal.switch.terminal': { ko: '터미널', en: 'Terminal' },
   'session.terminal.region': { ko: '터미널', en: 'Terminal' },
   'session.terminal.leaveHint': { ko: 'F6을 누르면 터미널 밖으로 나가요.', en: 'Press F6 to move focus out of the terminal.' },
-  'session.terminal.progress.title': { ko: '대화 기록 동기화 중', en: 'Bringing over history' },
+  'session.terminal.progress.title': { ko: '대화 기록 동기화 중', en: 'Syncing conversation history' },
   'session.terminal.progress.starting': { ko: '터미널을 여는 중이에요. 몇 초 걸려요.', en: 'Opening the terminal. This takes a few seconds.' },
   'session.terminal.progress.stopping': { ko: '대화 화면으로 돌아가는 중이에요. 몇 초 걸려요.', en: 'Returning to the chat view. This takes a few seconds.' },
   'session.terminal.approvalNote': { ko: '터미널에서는 승인 방식이 대화 화면과 다를 수 있어요.', en: 'Approvals in the terminal may work differently from the chat view.' },
@@ -464,7 +464,7 @@ export const session: Dict = {
     en: "Work in progress will be interrupted, and any model or permission changes made in the terminal revert to this session's settings.\n\nQuitting the terminal program yourself also returns to the chat view.",
   },
   'session.terminal.exit.confirm': { ko: '돌아가기', en: 'Return' },
-  'session.terminal.action.cancelAutoResume': { ko: '예약 취소', en: 'Cancel schedule' },
+  'session.terminal.action.cancelAutoResume': { ko: '예약 취소', en: 'Cancel auto-resume' },
   'session.terminal.keys.group': { ko: '특수 키', en: 'Special keys' },
   'session.terminal.keys.esc': { ko: 'Esc', en: 'Esc' },
   'session.terminal.keys.tab': { ko: 'Tab', en: 'Tab' },

@@ -3,7 +3,7 @@ import type { Dict } from './types'
 
 export const stream: Dict = {
   'stream.contractRefresh.required': { ko: '화면과 서버 버전이 맞지 않아요. 새로고침해 주세요.', en: 'Refresh required. This screen is incompatible with the server.' },
-  'stream.contractRefresh.remote': { ko: '원격 서버와 버전이 맞지 않아요. 두 서버의 Aether 버전을 맞춰 주세요.', en: 'This server runs a different version. Update both Aether servers to the same version.' },
+  'stream.contractRefresh.remote': { ko: '원격 서버와 버전이 맞지 않아요. 두 서버의 Aether 버전을 맞춰 주세요.', en: 'The remote server runs a different version. Update both Aether servers to the same version.' },
 
   // 레이트리밋 타입 라벨
   'stream.rateLimit.fiveHour': { ko: '5시간 한도', en: '5-hour limit' },
@@ -32,7 +32,7 @@ export const stream: Dict = {
   'stream.notice.permissionChanged': { ko: '권한 모드를 {mode}(으)로 바꿨어요', en: 'Permission mode set to {mode}' },
   'stream.notice.permissionDeferred': {
     ko: '권한 모드를 {mode}(으)로 바꿨어요. 다음 응답부터 적용돼요. 진행 중인 응답은 이전 권한으로 끝까지 실행돼요. 바로 막으려면 중단하세요',
-    en: 'Permission mode set to {mode}. Applies from the next response. The response in progress keeps its previous permissions, so stop it to block it now',
+    en: 'Permission mode set to {mode}. Applies from the next response. The response in progress keeps its previous permissions; stop it to block actions immediately.',
   },
   'stream.notice.stopped': { ko: '응답을 중단했어요', en: 'Stopped. The in-progress turn was halted' },
   // provider 이름은 세션의 provider에서 온다(8d-3 ④). 서버가 보낸 detail이 있으면 그쪽이 우선이라 이건 폴백 문구다.
@@ -52,7 +52,7 @@ export const stream: Dict = {
   'stream.notice.compacted': { ko: '대화 기록을 압축했어요.', en: 'Compacted the conversation history.' },
   'stream.notice.modelFallback': {
     ko: '{original} 안전장치가 응답을 차단해 {fallback}(으)로 자동 전환됐어요{cat}. 일반 코딩이나 보안 작업도 잘못 차단될 수 있어요. 되돌리려면 모델 메뉴에서 다시 선택하세요.',
-    en: '{original} safety guardrails blocked the response, so it auto-switched to {fallback}{cat}. The guardrails are still broad and may misfire on normal coding/security work. Reselect in the model chip to revert.',
+    en: '{original} safety guardrails blocked the response, so it auto-switched to {fallback}{cat}. Normal coding or security work may also be blocked by mistake. Reselect it in the model menu to revert.',
   },
   'stream.notice.modelFallbackCategory': { ko: ' (분류: {cat})', en: ' (category: {cat})' },
 
@@ -142,16 +142,16 @@ export const stream: Dict = {
   'stream.todo.leftover': { ko: '남은 항목 {n}개', en: '{n} unchecked items' },
 
   // running 오브
-  'stream.runningOrb.text': { ko: '생각하는 중…', en: 'running · thinking…' },
-  'stream.runningOrb.workingText': { ko: '작업 중…', en: 'running · working…' },
-  'stream.runningOrb.waitingText': { ko: '응답 대기 중…', en: 'waiting for your answer…' },
+  'stream.runningOrb.text': { ko: '생각하는 중…', en: 'Thinking…' },
+  'stream.runningOrb.workingText': { ko: '작업 중…', en: 'Working…' },
+  'stream.runningOrb.waitingText': { ko: '응답 대기 중…', en: 'Waiting for your response…' },
   'stream.runningOrb.stoppingText': { ko: '응답 중단 중…', en: 'Stopping response…' },
-  'stream.runningOrb.goAnswer': { ko: '응답하러 가기', en: 'Go to answer' },
+  'stream.runningOrb.goAnswer': { ko: '응답하러 가기', en: 'Answer now' },
 
   // 스켈레톤 · 이전 대화 로딩
   'stream.skeleton.loading': { ko: '대화 불러오는 중', en: 'Loading conversation' },
   'stream.loadingMask': { ko: '대화를 불러오는 중…', en: 'Loading conversation…' },
-  'stream.olderLoading': { ko: '이전 대화 불러오는 중', en: 'Older messages' },
+  'stream.olderLoading': { ko: '이전 대화 불러오는 중', en: 'Loading older messages…' },
   'stream.olderFailed': { ko: '이전 대화를 불러오지 못했어요.', en: 'Could not load older messages.' },
   'stream.olderRetry': { ko: '다시 시도', en: 'Try again' },
 
@@ -202,7 +202,7 @@ export const stream: Dict = {
   'stream.receipt.files': { ko: '바뀐 파일', en: 'Changed files' },
   'stream.receipt.viaCommand': { ko: '명령으로 변경', en: 'Changed by a command' },
   'stream.receipt.secret': { ko: '비밀 파일', en: 'Secret file' },
-  'stream.receipt.noSnapshot': { ko: '이 턴은 폴더 상태를 저장해 두지 않아서, 명령으로 바뀐 파일은 빠졌을 수 있어요', en: 'The folder was not saved for this turn, so files changed by commands may be missing' },
+  'stream.receipt.noSnapshot': { ko: '이 턴은 폴더 상태를 저장해 두지 않아서, 명령으로 바뀐 파일은 빠졌을 수 있어요', en: 'Folder state was not recorded for this turn, so files changed by commands may be missing from this list' },
   'stream.receipt.shared': { ko: '같은 폴더에서 다른 세션도 함께 일해서, 명령으로 바뀐 파일은 넣지 않았어요', en: 'Another session worked in the same folder, so files changed by commands are left out' },
   'stream.receipt.partial': { ko: '바뀐 파일이 많아 일부만 보여요', en: 'Too many changed files, showing part of them' },
   'stream.receipt.fromGit': { ko: '이 턴의 기록이 없어 지금 커밋 안 된 변경을 보여 줘요. 다른 턴의 변경이 섞여 있을 수 있어요', en: 'No record for this turn, so this shows the current uncommitted changes. Changes from other turns may be mixed in' },

@@ -35,8 +35,8 @@ function roleKeyOf(input: Record<string, unknown>): TeamTaskView['roleKey'] {
   return 'generic'
 }
 
-function titleOf(name: string, input: Record<string, unknown>): string {
-  return str(input.description) || str(input.title) || str(input.name) || name || '작업'
+function titleOf(name: string, input: Record<string, unknown>, fallback: string): string {
+  return str(input.description) || str(input.title) || str(input.name) || name || fallback
 }
 
 function textFrom(v: unknown, depth = 0): string {
@@ -81,6 +81,7 @@ function filesFrom(input: Record<string, unknown>, result?: ToolResultView): str
 export function teamTaskView(
   entry: { name: string; input: Record<string, unknown>; result?: ToolResultView; key: string },
   waiting: boolean,
+  locale: 'ko' | 'en' = 'ko',
 ): TeamTaskView {
   const resultText = textFrom(entry.result?.content) || (typeof entry.result?.content === 'string' ? entry.result.content.trim() : '')
   const prompt = str(entry.input.prompt) || str(entry.input.task)
@@ -91,7 +92,7 @@ export function teamTaskView(
   else if (waiting) status = 'waiting'
   return {
     key: entry.key,
-    title: titleOf(entry.name, entry.input),
+    title: titleOf(entry.name, entry.input, locale === 'en' ? 'Task' : '작업'),
     roleKey: roleKeyOf(entry.input),
     status,
     summary,

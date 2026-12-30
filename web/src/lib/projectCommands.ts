@@ -66,21 +66,26 @@ export function applyRunEvent(view: RunView, e: ProjectCommandStreamEvent): RunV
 }
 
 /** 실패한 명령의 결과를 AI에게 원인 분석과 수정을 맡기는 글로 만든다. 출력은 색 제어 문자를 빼고 뒤쪽 3,000자만 쓴다. */
-export function buildErrorFixPrompt(result: ProjectCommandRunResult): string {
-  const how = result.timedOut ? '시간 초과로 중단됐어요' : `종료 코드 ${result.exitCode ?? '없음'}로 실패했어요`
+export function buildErrorFixPrompt(result: ProjectCommandRunResult, locale: 'ko' | 'en' = 'ko'): string {
+  const en = locale === 'en'
+  const how = result.timedOut
+    ? en ? 'timed out' : '시간 초과로 중단됐어요'
+    : en ? `failed with exit code ${result.exitCode ?? 'none'}` : `종료 코드 ${result.exitCode ?? '없음'}로 실패했어요`
   const clean = stripAnsi(result.output).trim()
   const tail = clean.length > ERROR_TAIL_CHARS ? `…\n${clean.slice(-ERROR_TAIL_CHARS)}` : clean
   return [
-    '프로젝트에서 아래 명령을 실행했는데 ' + how + '. 원인을 분석하고 고쳐 주세요.',
+    en
+      ? `I ran the command below in this project and it ${how}. Please analyze the cause and fix it.`
+      : `프로젝트에서 아래 명령을 실행했는데 ${how}. 원인을 분석하고 고쳐 주세요.`,
     '',
-    '명령:',
+    en ? 'Command:' : '명령:',
     '```',
     result.command,
     '```',
     '',
-    '출력' + (clean.length > ERROR_TAIL_CHARS || result.truncated ? ' (뒷부분)' : '') + ':',
+    (en ? 'Output' : '출력') + (clean.length > ERROR_TAIL_CHARS || result.truncated ? (en ? ' (tail)' : ' (뒷부분)') : '') + ':',
     '```',
-    tail || '(출력 없음)',
+    tail || (en ? '(no output)' : '(출력 없음)'),
     '```',
   ].join('\n')
 }

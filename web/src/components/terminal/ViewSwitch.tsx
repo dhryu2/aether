@@ -148,7 +148,6 @@ export function ViewSwitch({ sessionId, phase, placement }: { sessionId: string;
             label: label('terminal'),
             disabled: busy || !!block,
             onDisabledClick: busy ? undefined : explainBlock,
-            onDisabledHint: busy ? undefined : explainBlock,
           },
         ]}
       />

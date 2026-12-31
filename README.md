@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dhryu2/aether/actions/workflows/ci.yml"><img src="https://github.com/dhryu2/aether/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-18181b" alt="Apache 2.0 license"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-bd3e18" alt="macOS Apple Silicon">
   <img src="https://img.shields.io/badge/Windows-64--bit-bd3e18" alt="Windows 64-bit">
@@ -182,7 +183,9 @@ If the address uses a different port, forward that port instead. Settings are ke
 
 ## Access and security
 
-- **By default:** Aether is reachable only from the computer it is installed on, and sign-in is off.
+- **By default:** Aether binds only to `127.0.0.1` (this computer). Packaged installers set up password authentication during first run; running from source starts with `AETHER_AUTH_MODE=off` and refuses to bind outside loopback unless authentication is enabled.
+- **Built-in guardrails:** All `/api` routes enforce `Host` and cross-origin checks, server secrets are stripped before spawning AI child processes, and sensitive files (`.env`, `.ssh`, private keys) are excluded from folder picking and redacted in saved transcripts. In `password` mode, high-impact actions (terminals, project commands, custom ACP agents, Git push/PR, backups, remote access) require a fresh 5-minute password/passkey re-confirmation.
+- **Optional locks:** Set `AETHER_REMOTE_TERMINAL=0` or `AETHER_REMOTE_SHELL_COMMANDS=0` to block remote terminals and shell commands, and `AETHER_ALLOWED_ROOTS` to restrict workspace folders. See [`SECURITY.md`](SECURITY.md) for the full threat model, defense layers, and vulnerability reporting.
 - **If you forget your password:** On the installed computer, reset it from a terminal (macOS) or run `bin\reset-password.cmd` inside the install folder (Windows), then enter the new password twice. You do not need to stop the server first. Changing the password signs out every device, so sign in again with the new one.
 
   ```bash

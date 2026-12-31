@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/dhryu2/aether/actions/workflows/ci.yml"><img src="https://github.com/dhryu2/aether/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-18181b" alt="Apache 2.0 라이선스"></a>
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-bd3e18" alt="macOS Apple Silicon">
   <img src="https://img.shields.io/badge/Windows-64--bit-bd3e18" alt="Windows 64비트">
@@ -182,7 +183,9 @@ cat ~/.config/aether/setup-url.txt       # 서버에서
 
 ## 접속 범위와 보안
 
-- **기본값:** 설치한 컴퓨터에서만 접속되고, 로그인 절차는 꺼져 있습니다.
+- **기본값:** 기본적으로 `127.0.0.1`(이 컴퓨터)에만 열립니다. 배포 설치본은 첫 실행에서 비밀번호 인증을 설정하며, 소스 직접 실행은 `AETHER_AUTH_MODE=off`로 시작하되 인증 없이 루프백 밖 주소로 바인딩하면 부팅을 거부합니다.
+- **내장 방어선:** 모든 `/api` 경로에 `Host`와 교차 출처 검사를 적용하고, AI 자식 프로세스를 띄울 때 서버 시크릿을 환경 변수에서 제거하며, `.env`·`.ssh`·개인키 같은 민감 경로는 폴더 선택 차단과 대화 기록 가림을 적용합니다. `password` 모드에서는 터미널, 프로젝트 명령 실행, 외부 ACP 등록, Git 푸시·PR, 백업 복원, 원격 접속 설정 같은 고위험 작업에 5분 단기 비밀번호·패스키 재확인을 요구합니다.
+- **추가 잠금 옵션:** 원격 터미널이나 셸 명령을 막으려면 `AETHER_REMOTE_TERMINAL=0`, `AETHER_REMOTE_SHELL_COMMANDS=0`을 설정하고, 작업 폴더 범위를 제한하려면 `AETHER_ALLOWED_ROOTS`를 지정하세요. 전체 위협 모델, 방어 계층, 취약점 제보 절차는 [`SECURITY.md`](SECURITY.md)에 정리되어 있습니다.
 - **비밀번호를 잊었을 때:** 설치한 컴퓨터에서 아래 명령을 실행하거나(macOS) 설치 폴더 안의 `bin\reset-password.cmd`를 실행해(Windows) 새 비밀번호를 두 번 입력하세요. 서버를 먼저 멈출 필요는 없습니다. 비밀번호를 바꾸면 모든 기기의 로그인이 풀리니 새 비밀번호로 다시 로그인하세요.
 
   ```bash

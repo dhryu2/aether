@@ -242,7 +242,7 @@ await test('유효한 토큰은 보호하고 만료한 토큰만 회수한다', 
 
 // 영구 실패는 대기·보존 유실과 분리하고 이전 상태 파일도 이어 읽는다.
 await test('손상 행만 있는 파일은 DB를 부르지 않고 전달 불가로 확정한다', async () => {
-  const directory = await fs.mkdtemp('/private/tmp/aether-error-rejected-');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aether-error-rejected-'));
   let now = Date.now(), calls = 0;
   const sink = { async write() { calls++; throw new Error('접속 불가'); }, async prune() {} };
   const journal = new ErrorJournal({directory, sink, now: () => now});
@@ -263,7 +263,7 @@ await test('손상 행만 있는 파일은 DB를 부르지 않고 전달 불가�
 });
 
 await test('기존 상태의 실패 위치를 보존하고 전달 불가 기본값을 0으로 읽는다', async () => {
-  const directory = await fs.mkdtemp('/private/tmp/aether-error-old-state-');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aether-error-old-state-'));
   const file = `events-2026-10-16-0-${randomUUID()}.jsonl`;
   const event = makeErrorEvent('이전 실패 행', details, 'test');
   const data = JSON.stringify(event) + '\n';
@@ -284,7 +284,7 @@ await test('기존 상태의 실패 위치를 보존하고 전달 불가 기본�
 });
 
 await test('손상 행과 접속 실패가 섞여도 정상 행은 재시도하고 손상 행은 한 번만 센다', async () => {
-  const directory = await fs.mkdtemp('/private/tmp/aether-error-mixed-outage-');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aether-error-mixed-outage-'));
   const sink = new Sink(), journal = new ErrorJournal({directory, sink});
   const event = makeErrorEvent('복구 후 전달할 행', details, 'test');
   try {

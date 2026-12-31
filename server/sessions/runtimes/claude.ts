@@ -49,7 +49,7 @@ import type {
   RuntimeHandshake,
   RuntimeStartOptions,
 } from "../../providers/types";
-import { blockedClaudeRateLimitFromUsage, usageFromClaude } from "../../providers/claude/usage";
+import { blockedClaudeRateLimitFromUsage, claudeRejectedRateLimit, isClaudeTopLevelRateLimitAssistant, usageFromClaude } from "../../providers/claude/usage";
 
 /**
  * 강도 값 → 사람이 읽는 설명 (8i).
@@ -499,9 +499,10 @@ export class ClaudeRuntime implements AgentRuntime {
         // 모든 SDK 메시지가 session_id 보유 → init 등 가장 이른 시점에 resume 키 캡처(긴 첫 턴 중 죽어도 복원).
         const sid = (msg as { session_id?: string }).session_id;
         if (sid) this.opts.onResumeKey(sid);
-        if (msg.type === "rate_limit_event" && msg.rate_limit_info?.status === "rejected") {
+        const rejectedLimit = claudeRejectedRateLimit(msg);
+        if (rejectedLimit) {
           this.rejectedRateLimitInTurn = true;
-          this.lastRejectedRateLimit = msg.rate_limit_info;
+          this.lastRejectedRateLimit = rejectedLimit;
         }
         const failure = turnFailure(msg);
         if (failure) {
@@ -513,7 +514,7 @@ export class ClaudeRuntime implements AgentRuntime {
         // 이미 한도 도달 상태에서는 SDK가 rate_limit_event를 생략하고 assistant(error:"rate_limit")만 보낸다.
         //   공통 계층이 한도 막힘과 초기화 시각을 인식할 수 있게 보완 한도 정보를 이 사건에 덧붙여 1:1로 전달한다.
         let outMsg: SDKMessage = msg;
-        if (msg.type === "assistant" && msg.error === "rate_limit" && msg.parent_tool_use_id == null && !this.rejectedRateLimitInTurn) {
+        if (isClaudeTopLevelRateLimitAssistant(msg) && !this.rejectedRateLimitInTurn) {
           this.rejectedRateLimitInTurn = true;
           const rate_limit_info = await this.supplementRateLimitInfo();
           this.lastRejectedRateLimit = rate_limit_info;

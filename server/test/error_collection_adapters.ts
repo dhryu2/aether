@@ -140,7 +140,7 @@ const unregister = __registerProviderForTest(mock.mockEntry);
 try {
   await test('H1 사용자 실행기 규칙 목록·읽기의 권한 거부는 제외하고 예상 밖 예외는 warning이다', async () => {
     const { countAllowRules } = await import('../providers/codex/permissionPolicy');
-    const home = fs.mkdtempSync('/private/tmp/aether-user-rules-');
+    const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aether-user-rules-')));
     const dir = path.join(home, 'rules'), file = path.join(dir, 'user.rules');
     fs.mkdirSync(dir); fs.writeFileSync(file, 'prefix_rule(pattern=["git"], decision="allow")');
     const list = fs.readdirSync, read = fs.readFileSync;
@@ -162,7 +162,7 @@ try {
     const workspace = await import('../sessions/isolatedWorkspace');
     const { applyRestore, checkpointsForApproval } = await import('../sessions/rewind');
     const { resolveFileUnderCwd } = await import('../sessions/safePath');
-    const root = fs.mkdtempSync('/private/tmp/aether-path-owner-');
+    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'aether-path-owner-')));
     // 가짜 git: 보호 확인용 config 호출에는 표식만, 나머지는 빈 성공으로 답한다.
     const bin = path.join(root, 'bin'); fs.mkdirSync(bin);
     fs.writeFileSync(path.join(bin, 'git'), '#!/bin/sh\n[ "$1" = config ] && printf \'command\\0aether.guard\\0\'\nexit 0\n', { mode: 0o755 });

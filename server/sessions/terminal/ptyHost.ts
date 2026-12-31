@@ -53,7 +53,13 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** ps 한 줄: pid pgid lstart(영문 5칸) command. LC_ALL=C라 날짜가 영문으로 온다. */
 const PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/;
 
-/** 맥은 `-E`로 환경 변수까지 command 칸에 붙는다. 단 /bin/sh·sleep 같은 시스템 프로그램의 환경은 안 보인다. */
+/** NUL로 구분된 `/proc/<pid>/environ` 본문에서 터미널 표지 환경변수가 정확히 일치하는지 확인한다. */
+export function environHasToken(raw: string, token: string): boolean {
+  if (!token || !raw) return false;
+  return raw.split("\0").includes(`${TOKEN_ENV}=${token}`);
+}
+
+/** 맥은 `-E`로 환경 변수까지 command 칸에 붙는다. 리눅스는 `/proc/<pid>/environ`에서 표지를 읽는다. */
 function defaultProcessTable(platform: NodeJS.Platform): ProcessTable {
   return {
     list: () =>
@@ -69,8 +75,24 @@ function defaultProcessTable(platform: NodeJS.Platform): ProcessTable {
             for (const line of String(stdout).split("\n")) {
               const m = PS_LINE.exec(line);
               if (!m) continue;
+              const pid = Number(m[1]);
               const cmd = m[4];
-              out.push({ pid: Number(m[1]), pgid: Number(m[2]), startedAt: Date.parse(m[3]), hasToken: (t) => t.length > 0 && cmd.includes(`${TOKEN_ENV}=${t}`) });
+              let linuxEnv: string | undefined;
+              const hasToken =
+                platform === "linux"
+                  ? (t: string) => {
+                      if (!t) return false;
+                      if (linuxEnv === undefined) {
+                        try {
+                          linuxEnv = fs.readFileSync(`/proc/${pid}/environ`, "utf8");
+                        } catch {
+                          linuxEnv = "";
+                        }
+                      }
+                      return environHasToken(linuxEnv, t);
+                    }
+                  : (t: string) => t.length > 0 && cmd.includes(`${TOKEN_ENV}=${t}`);
+              out.push({ pid, pgid: Number(m[2]), startedAt: Date.parse(m[3]), hasToken });
             }
             resolve(out);
           },

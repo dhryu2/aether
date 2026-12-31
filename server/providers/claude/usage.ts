@@ -1,4 +1,5 @@
 /** Claude SDK의 실험적 usage 응답 → 중립 사용량. 세션과 세션 밖 조회가 함께 쓴다. */
+import type { SDKMessage, SDKRateLimitInfo } from "@anthropic-ai/claude-agent-sdk";
 import type { ProviderUsage, UsageWindow } from "../types";
 
 // Claude가 구독 화면에 쓰는 실제 한도 창만 표시한다. SDK의 실험적 usage 응답에는
@@ -94,4 +95,14 @@ export function blockedClaudeRateLimitFromUsage(usage: ProviderUsage, nowMs = Da
     resetsAt: Math.floor(best.resetMs / 1000),
     utilization: 1,
   };
+}
+
+/** SDK가 직접 보낸 rejected rate_limit_event에서 한도 정보를 꺼낸다. 아니면 null. */
+export function claudeRejectedRateLimit(msg: SDKMessage): SDKRateLimitInfo | null {
+  return msg.type === "rate_limit_event" && msg.rate_limit_info?.status === "rejected" ? msg.rate_limit_info : null;
+}
+
+/** 주 어시스턴트가 한도 오류(`error: "rate_limit"`)로 끝난 메시지인지 판별한다. */
+export function isClaudeTopLevelRateLimitAssistant(msg: SDKMessage): boolean {
+  return msg.type === "assistant" && msg.error === "rate_limit" && msg.parent_tool_use_id == null;
 }

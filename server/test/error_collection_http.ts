@@ -175,7 +175,7 @@ try {
   const { sessionManager } = await import('../sessions/SessionManager');
   await (await import('./support/tempDb')).useTempDiary("error_collection_http"); // 임시 SQLite 일기
   const mock = await import('./support/mockProvider');
-  const directory = await fs.mkdtemp('/private/tmp/aether-error-causes-');
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aether-error-causes-'));
   const journal = new ErrorJournal({directory}); setErrorJournal(journal);
   const app = express(); app.use(express.json()); app.use(errorRequestContext);
   for (const text of [false, true]) {

@@ -31,9 +31,9 @@ function isExecutableFile(file: string): boolean {
 /** OS 기본 대화형 셸. macOS·Linux는 로그인 셸로 PATH와 프로필을 읽고, Windows는 PowerShell을 우선한다. */
 export function resolveOsShell(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): ShellSpec {
   if (platform === "win32") {
-    const pwsh = findOnPath("pwsh");
+    const pwsh = findOnPath("pwsh", env);
     if (pwsh) return { file: pwsh, args: ["-NoLogo"] };
-    const ps = findOnPath("powershell");
+    const ps = findOnPath("powershell", env);
     if (ps) return { file: ps, args: ["-NoLogo"] };
     return { file: env.COMSPEC?.trim() || "cmd.exe", args: [] };
   }

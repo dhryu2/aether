@@ -8,7 +8,7 @@ import path from "node:path";
 
 process.env.AETHER_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), "aether-terminal-pty-"));
 
-const { createPtyHost, sweepOrphans } = await import("../sessions/terminal/ptyHost");
+const { createPtyHost, environHasToken, sweepOrphans } = await import("../sessions/terminal/ptyHost");
 const { TerminalRun, TERMINAL_LIMITS } = await import("../sessions/terminal/terminalRun");
 type PtyHost = ReturnType<typeof createPtyHost>;
 type PtyHostEvent = Parameters<Parameters<PtyHost["onEvent"]>[0]>[0];
@@ -224,6 +224,14 @@ try {
   check(n === 0 && killed.length === 0, "고아 정리: 기록이 시스템 부팅보다 이르면 아무것도 안 끈다", killed);
   n = await sweepOrphans({ pid: 700, token: "tok", startedAt: 100_000 }, serverStartedAt, table([mk(700, 700, 100_500), mk(777, 700, 100_500, "tok"), mk(780, 780, 100_500, "tok"), mk(1, 1, 0, "tok")]), { bootedAt: 0, selfPid: 777 });
   check(n === 1 && killed.join() === "780", "고아 정리: 서버 자신과 그 그룹, pid 1은 언제나 뺀다", killed);
+  check(
+    environHasToken("PATH=/usr/bin\0AETHER_TERMINAL_TOKEN=abc-123\0HOME=/root\0", "abc-123") &&
+      !environHasToken("AETHER_TERMINAL_TOKEN=abc-1234\0", "abc-123") &&
+      !environHasToken("OTHER_AETHER_TERMINAL_TOKEN=abc-123\0", "abc-123") &&
+      !environHasToken("", "abc-123") &&
+      !environHasToken("AETHER_TERMINAL_TOKEN=\0", ""),
+    "리눅스 environ 파싱: 정확한 표지 항목만 일치하고 접두·빈 값은 거른다",
+  );
 }
 
 // 불러오기 실패

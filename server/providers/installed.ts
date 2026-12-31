@@ -17,10 +17,12 @@ function executable(file: string): boolean {
 }
 
 /** PATH의 폴더를 차례로 훑어 실행 파일의 절대경로를 찾는다. 없으면 null. 외부 프로그램(which)을 부르지 않는다. */
-export function findOnPath(name: string): string | null {
+export function findOnPath(name: string, env: NodeJS.ProcessEnv = process.env): string | null {
   // PATHEXT가 있으면(Windows) 확장자가 붙은 실행 파일(.cmd 등)을 먼저 본다. 확장자 없는 이름은 셸 스크립트일 수 있다.
-  const exts = [...(process.env.PATHEXT ?? "").split(";").filter(Boolean), ""];
-  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+  const pathext = env.PATHEXT ?? env.Pathext ?? "";
+  const pathVal = env.PATH ?? env.Path ?? "";
+  const exts = [...pathext.split(";").filter(Boolean), ""];
+  for (const dir of pathVal.split(path.delimiter)) {
     if (!dir) continue;
     for (const ext of exts) {
       const file = path.join(dir, name + ext);

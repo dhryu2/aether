@@ -37,7 +37,7 @@ try {
   const bad = { ...event, id: randomUUID(), session_seq: 1.5 }, good = { ...event, id: randomUUID(), message: '다음 정상 행' };
   const result = await sink.write([bad, good]); assert(!result.has(bad.id)); assert(result.has(good.id)); assert(result.rejected?.has(bad.id));
   {
-    const directory = await fs.mkdtemp('/private/tmp/aether-error-db-rejected-');
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aether-error-db-rejected-'));
     let now = Date.now(), calls = 0, closed = false;
     const journal = new ErrorJournal({directory, now: () => now, sink:{
       async write(events) { calls++; return sink.write(events); }, async prune() {},
@@ -105,7 +105,7 @@ try {
     await letter.openSessionLetter();
     const prepare = DatabaseSync.prototype.prepare;
     const original = Object.assign(new Error('시험 DB 조회 위치'),{code:'XX001',detail:'자동 수집하지 않을 DB 부가 정보'});
-    const directory = await fs.mkdtemp('/private/tmp/aether-letter-cause-');
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'aether-letter-cause-'));
     const journal = new ErrorJournal({directory}); setErrorJournal(journal);
     try {
       for(const explain of [false,true]) {

@@ -630,20 +630,21 @@ try {
     try {
       return execFileSync("grok", args.split(" "), { encoding: "utf8", timeout: 15_000 });
     } catch (error) {
-      const err = error as { stdout?: string; stderr?: string };
+      const err = error as { code?: string; status?: number | null; stdout?: string; stderr?: string };
+      // 실행 파일이 없거나 프로세스를 띄우지 못한 경우(ENOENT 등)는 미설치 환경으로 보고 건너뛴다.
+      if (err.code === "ENOENT" || err.status == null) throw error;
       return `${err.stdout ?? ""}\n${err.stderr ?? ""}`;
     }
   });
-  officialGrokFlags = new Set(
+  const parsedFlags = new Set(
     helps
       .join("\n")
       .split(/\r?\n/)
       .flatMap((line) => [...line.matchAll(/(?:^|\s)(--[a-z][a-z0-9-]+)/g)].map((m) => m[1])),
   );
-  officialGrokFlags.add("-m");
-  officialGrokFlags.add("-p");
-  officialGrokFlags.add("-c");
-  officialGrokFlags.add("-h");
+  if (parsedFlags.size === 0) throw new Error("grok 도움말에서 플래그를 읽지 못했다");
+  for (const short of ["-m", "-p", "-c", "-h"]) parsedFlags.add(short);
+  officialGrokFlags = parsedFlags;
   check(officialGrokFlags.size > 0, `grok 도움말에서 공식 플래그 ${officialGrokFlags.size}개를 읽었다`);
 } catch (error) {
   const reason = error instanceof Error ? error.message : String(error);

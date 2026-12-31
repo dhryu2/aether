@@ -13,7 +13,7 @@ import type { TurnState, WorkspaceRoom } from '../lib/types'
 import type { CompactedSession } from '../lib/brain'
 import { MOD, relTime, waitAgeText } from '../lib/format'
 import { besideVictimIndex, focusedSessionId, paneNumberOf, visibleCapacity, visibleSessionIds } from '../lib/splitPane'
-import { cardPreviewLine } from '../lib/attention'
+import { cardPreviewLine, isBusyAttention, isHoldWaiting } from '../lib/attention'
 import { autoResumeTimeText } from '../lib/autoResume'
 import { useNow } from '../lib/hooks'
 import { compactedAsListItem, compactedRows, compactedTitle, folderName, groupRoomsByProject, normalizeFolder, splitArchived } from '../lib/sessionGroups'
@@ -197,7 +197,9 @@ function RoomRow({ room, archived }: { room: WorkspaceRoom; archived?: boolean }
   const phrase = statusPhrase(room, live, turn)
   const tone = rowTone(room, live, turn)
   const Icon = toneIcon(tone, room.attentionKind)
-  const archiveBlocked = tone === 'attn' || tone === 'run' || tone === 'bg'
+  const archiveBlocked =
+    isBusyAttention(room) ||
+    (live && (turn === 'running' || turn === 'operation' || (turn === 'requires_action' && !isHoldWaiting(room))))
   const attention = room.attention ?? 'idle'
   // 기다림·실패는 무엇을 기다리는지(권한·질문 문구)가 더 쓸모 있다. 일함·끝남은 짧은 상태말.
   //   나머지는 마지막 말(미리보기)을 보여 주고, 그것도 없으면 상태말.
@@ -343,7 +345,7 @@ function RailChip({ room }: { room: WorkspaceRoom }) {
       title={label}
       aria-label={label}
       onClick={(e) => actions.selectSession(room.id, { beside: e.metaKey || e.ctrlKey })}
-      onContextMenu={sessionContextMenu(room, waiting || room.attention === 'running' || room.attention === 'background')}
+      onContextMenu={sessionContextMenu(room, isBusyAttention(room))}
       className="press hit-44 relative inline-flex items-center justify-center"
       style={{ width: 36, height: 36, flexShrink: 0, border: 'none', borderRadius: R.full, background: waiting ? alpha.attn(0.16) : C.fill, color: waiting ? C.attn : C.label2, fontSize: 15, fontWeight: 600, cursor: 'pointer' }}
     >

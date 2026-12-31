@@ -25,6 +25,7 @@ import {
   type BadgeTone,
   type ChangeGroupId,
 } from '../../lib/projectChanges'
+import { isBusyAttention } from '../../lib/attention'
 import { handoffMenuState } from '../../lib/handoff'
 import { getActiveRemoteId } from '../../lib/remoteTarget'
 import { actions, useStoreSelector } from '../../lib/store'
@@ -263,7 +264,7 @@ function ReviewButton({ execId }: { execId: string | null }) {
   const t = useT()
   const room = useStoreSelector((s) => s.rooms.find((r) => executionId(r) === execId))
   if (!execId || !room || handoffMenuState(room).kind === 'hidden') return null
-  const busy = room.attention === 'running' || room.attention === 'waiting' || room.attention === 'background'
+  const busy = isBusyAttention(room)
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
       <Button tone="gray" height={44} fullWidth disabled={busy} aria-describedby={busy ? 'project-review-busy' : undefined} onClick={() => actions.openReview(execId)}>

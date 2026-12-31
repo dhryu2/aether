@@ -2,6 +2,7 @@
 //   항목 상태는 lib/handoff.ts가 정한다. 막힌 이유는 보관 항목처럼 항목 바로 밑에 글로 보인다.
 import { useId } from 'react'
 import { actions, useStore } from '../lib/store'
+import { isBusyAttention } from '../lib/attention'
 import { handoffMenuState } from '../lib/handoff'
 import { executionId, findRoom, roomIdForExecution } from '../lib/workspaceRooms'
 import { useT } from '../lib/i18n'
@@ -69,7 +70,7 @@ export function ReviewMenuItem({ id, close }: { id: string; close: () => void })
   const room = findRoom(s.rooms, id) ?? s.rooms.find((r) => executionId(r) === id)
   const execId = executionId(room)
   if (!room || !execId || handoffMenuState(room).kind === 'hidden') return null
-  const busy = room.attention === 'running' || room.attention === 'waiting' || room.attention === 'background'
+  const busy = isBusyAttention(room)
   return (
     <>
       <MenuItem

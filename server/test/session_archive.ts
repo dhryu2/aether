@@ -149,6 +149,37 @@ console.log("\n=== 잠든(디스크) 세션 ===");
   sessionManager.delete("d1");
 }
 
+console.log("\n=== 서버 재시작으로 끊긴 세션과 한도 막힘 세션은 보관 가능 ===");
+{
+  const rcId = "00000000-0000-4000-8000-0000000000c1";
+  fs.mkdirSync(path.join(DATA, rcId), { recursive: true });
+  fs.writeFileSync(path.join(DATA, rcId, "meta.json"), JSON.stringify({ id: rcId, cwd: ROOT, provider: mock.MOCK_PROVIDER, resumeKey: "k", createdAt: 1000 }));
+  store.appendEvent(rcId, { seq: 1, ts: 1000, kind: "user_msg", text: "일해" } as never);
+  sessionManager.restoreFromDisk();
+  check(item(rcId)?.attention === "waiting" && item(rcId)?.attentionKind === "interrupted_request", "준비: 서버 끊김은 waiting/interrupted_request", item(rcId));
+  const arRes = await archive(rcId, true);
+  check(arRes.status === 200 && typeof arRes.body.archivedAt === "number", "서버 끊김 세션 보관 200", arRes);
+  check(item(rcId)?.autoResume === undefined && store.loadMeta(rcId)?.autoResume === undefined, "보관 시 끊김 예약도 함께 정리");
+  sessionManager.delete(rcId);
+
+  const rlId = "00000000-0000-4000-8000-0000000000c2";
+  fs.mkdirSync(path.join(DATA, rlId), { recursive: true });
+  fs.writeFileSync(path.join(DATA, rlId, "meta.json"), JSON.stringify({
+    id: rlId,
+    cwd: ROOT,
+    provider: mock.MOCK_PROVIDER,
+    resumeKey: "k",
+    createdAt: 1000,
+    attentionHold: { kind: "rate_limit", preview: "한도 막힘", since: 1000 },
+  }));
+  store.appendEvent(rlId, { seq: 1, ts: 1000, kind: "user_msg", text: "일해" } as never);
+  store.appendEvent(rlId, { seq: 2, ts: 2000, kind: "status", status: "completed" } as never);
+  sessionManager.restoreFromDisk();
+  check(item(rlId)?.attention === "waiting" && item(rlId)?.attentionKind === "rate_limit", "준비: 한도 막힘은 waiting/rate_limit", item(rlId));
+  check((await archive(rlId, true)).status === 200, "한도 막힘 세션 보관 200");
+  sessionManager.delete(rlId);
+}
+
 console.log("\n=== 보관된 세션을 매니저가 다시 만들어도 보관 상태가 유지된다 ===");
 {
   fs.mkdirSync(path.join(DATA, "d2"), { recursive: true });

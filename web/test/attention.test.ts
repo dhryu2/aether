@@ -7,6 +7,8 @@ import {
   cardUsesAttentionDot,
   handRooms,
   handSessions,
+  isBusyAttention,
+  isHoldWaiting,
   isLongWait,
   waitAge,
   mergePresenceSnapshot,
@@ -148,6 +150,19 @@ check('attentionSince를 읽는다', parsePresenceSession({ id: 'a', attention: 
   check('하루 넘으면 어제부터', waitAge(now - 25 * 3600_000, now).unit === 'yesterday')
   check('10분 미만은 강조 안 함', !isLongWait(now - 9 * 60_000, now))
   check('10분부터 강조', isLongWait(now - 10 * 60_000, now))
+}
+
+// ── 작업 중 판정: 서버 끊김·한도 막힘은 표시용 대기라 작업 중이 아니다 ──
+{
+  check('running은 작업 중', isBusyAttention({ attention: 'running' }) === true)
+  check('background는 작업 중', isBusyAttention({ attention: 'background' }) === true)
+  check('권한 대기는 작업 중', isBusyAttention({ attention: 'waiting', attentionKind: 'permission' }) === true)
+  check('질문 대기는 작업 중', isBusyAttention({ attention: 'waiting', attentionKind: 'question' }) === true)
+  check('계획 대기는 작업 중', isBusyAttention({ attention: 'waiting', attentionKind: 'plan' }) === true)
+  check('종류 없는 대기는 작업 중(보수적)', isBusyAttention({ attention: 'waiting' }) === true)
+  check('서버 끊김은 표시용 대기이며 작업 중이 아니다', isHoldWaiting({ attention: 'waiting', attentionKind: 'interrupted_request' }) === true && isBusyAttention({ attention: 'waiting', attentionKind: 'interrupted_request' }) === false)
+  check('한도 막힘은 표시용 대기이며 작업 중이 아니다', isHoldWaiting({ attention: 'waiting', attentionKind: 'rate_limit' }) === true && isBusyAttention({ attention: 'waiting', attentionKind: 'rate_limit' }) === false)
+  check('idle·done·failed는 작업 중이 아니다', !isBusyAttention({ attention: 'idle' }) && !isBusyAttention({ attention: 'done' }) && !isBusyAttention({ attention: 'failed' }))
 }
 
 console.log(`\n${fail === 0 ? '✅' : '❌'} attention: ${pass} PASS / ${fail} FAIL`)

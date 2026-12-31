@@ -222,6 +222,17 @@ export function needsHand(s: { attention?: SessionAttention }): boolean {
   return s.attention === 'waiting' || s.attention === 'done' || s.attention === 'failed'
 }
 
+/** 한도 막힘·서버 재시작 끊김처럼 표시만 남아 있는 대기 상태인가. 프로세스가 실제로 일하거나 응답을 기다리는 중이 아니다. */
+export function isHoldWaiting(s: { attention?: SessionAttention; attentionKind?: WorkspaceRoom['attentionKind'] }): boolean {
+  return s.attention === 'waiting' && (s.attentionKind === 'rate_limit' || s.attentionKind === 'interrupted_request')
+}
+
+/** 실제 작업 중이거나 승인·질문·계획 응답을 기다리거나 뒤 작업 중인가. 보관·초기화·넘기기·검토 요청을 막는 기준이다. */
+export function isBusyAttention(s: { attention?: SessionAttention; attentionKind?: WorkspaceRoom['attentionKind'] }): boolean {
+  if (s.attention === 'running' || s.attention === 'background') return true
+  return s.attention === 'waiting' && !isHoldWaiting(s)
+}
+
 const HAND_RANK: Record<'waiting' | 'failed' | 'done', number> = { waiting: 0, failed: 1, done: 2 }
 
 /** 대기끼리는 오래 기다린 순(since가 이른 쪽이 먼저). 한쪽이라도 시작 시각이 없으면 0(그대로 다음 기준으로). */

@@ -659,7 +659,7 @@ reviewRouter.post("/:id/request", async (req: Request, res: Response) => {
     const item = sessionManager.list().find((s) => s.id === id);
     if (!item) return rejectRequest(res, 404, { error: st("routes.common.sessionNotFound") });
     if (sessionManager.isArchived(id)) return rejectRequest(res, 409, { error: st("routes.sessions.archivedReadOnly") });
-    if (["running", "waiting", "background"].includes(item.attention ?? "idle")) return rejectRequest(res, 409, { error: st("routes.reviewRequest.busy") });
+    if (sessionManager.isBusy(id)) return rejectRequest(res, 409, { error: st("routes.reviewRequest.busy") });
     const entry = listProviders().find((e) => e.id === provider);
     if (!entry) return rejectRequest(res, 409, { error: st("routes.reviewRequest.providerUnknown") });
     const availability = await providerAvailability(entry);

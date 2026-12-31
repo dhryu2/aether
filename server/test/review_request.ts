@@ -184,6 +184,36 @@ console.log("\n=== 정상 흐름 ===");
   sessionManager.delete(nid);
 }
 
+console.log("\n=== 서버 재시작 끊김·한도 막힘 세션도 검토 요청 허용 ===");
+{
+  const sCut = seed({
+    cwd: repo,
+    provider: "claude",
+    name: "끊긴 작업",
+    events: [userMsg("고쳐 줘"), claudeCall("c1", "Edit", { file_path: aFile }), claudeRes("c1")],
+  });
+  const sLimit = seed({
+    cwd: repo,
+    provider: "claude",
+    name: "한도 작업",
+    events: [userMsg("고쳐 줘"), claudeCall("c1", "Edit", { file_path: aFile }), claudeRes("c1"), done],
+  });
+  const metaPath = path.join(DATA, sLimit, "meta.json");
+  const prevMeta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as Record<string, unknown>;
+  fs.writeFileSync(metaPath, JSON.stringify({ ...prevMeta, attentionHold: { kind: "rate_limit", preview: "한도 막힘", since: now } }));
+  sessionManager.restoreFromDisk();
+  eq("준비: 끊긴 세션 주의 상태", [item(sCut)?.attention, item(sCut)?.attentionKind], ["waiting", "interrupted_request"]);
+  eq("준비: 한도 세션 주의 상태", [item(sLimit)?.attention, item(sLimit)?.attentionKind], ["waiting", "rate_limit"]);
+  const rCut = await request(sCut, { provider: mock.MOCK_PROVIDER });
+  eq("서버 끊김 세션 검토 요청 201", rCut.status, 201);
+  if (rCut.json.id) sessionManager.delete(rCut.json.id);
+  const rLimit = await request(sLimit, { provider: mock.MOCK_PROVIDER });
+  eq("한도 막힘 세션 검토 요청 201", rLimit.status, 201);
+  if (rLimit.json.id) sessionManager.delete(rLimit.json.id);
+  sessionManager.delete(sCut);
+  sessionManager.delete(sLimit);
+}
+
 console.log("\n=== 격리 복사본 ===");
 {
   const src = path.join(ROOT, "iso-src");

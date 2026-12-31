@@ -1,4 +1,5 @@
 // 새 세션으로 넘기기 — 화면이 쓰는 순수 판정. React도 저장소도 모른다.
+import { isBusyAttention } from './attention'
 import type { WorkspaceRoom } from './types'
 
 /** 서버가 받는 다음에 할 일 글의 상한. */
@@ -13,9 +14,7 @@ export type HandoffMenuState =
 export function handoffMenuState(room: Pick<WorkspaceRoom, 'archivedAt' | 'status' | 'attention' | 'attentionKind' | 'handoffState'>): HandoffMenuState {
   if (room.archivedAt || room.status === 'corrupted') return { kind: 'hidden' }
   if (room.handoffState === 'writing' || room.handoffState === 'asking' || room.handoffState === 'waiting_limit') return { kind: 'blocked', reason: 'inProgress' }
-  // 한도에 막힌 세션은 쉬고 있다. 기록으로 다른 AI에 바로 넘길 수 있다.
-  if (room.attention === 'waiting' && room.attentionKind === 'rate_limit') return { kind: 'ready' }
-  if (room.attention === 'running' || room.attention === 'waiting' || room.attention === 'background') return { kind: 'blocked', reason: 'busy' }
+  if (isBusyAttention(room)) return { kind: 'blocked', reason: 'busy' }
   return { kind: 'ready' }
 }
 

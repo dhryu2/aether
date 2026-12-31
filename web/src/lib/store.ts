@@ -12,7 +12,7 @@ import { getActiveRemoteId, resolveApiUrl, setActiveRemoteId } from './remoteTar
 import { resolveReauth } from './reauth'
 import type { ConnDiagnosis } from './connectionDiagnosis'
 import { openPresenceStream, openStream, type CaughtUpInfo, type StreamHandle } from './sse'
-import { mergePresenceSnapshot, mergePresenceUpdate, mergeRoomPresenceSnapshot, mergeRoomPresenceUpdate } from './attention'
+import { isBusyAttention, mergePresenceSnapshot, mergePresenceUpdate, mergeRoomPresenceSnapshot, mergeRoomPresenceUpdate } from './attention'
 import { handoffTransition, type HandoffTransition } from './handoff'
 import { drafts } from './drafts'
 import { blocksFromMessage, encodeDraft } from './composerBlocks'
@@ -1384,9 +1384,9 @@ async function stopTurn(id: string) {
   stopRequests.set(id, request)
   clearTimeout(request.timer)
   request.timer = setTimeout(() => {
-    const attention = state.sessions.find((x) => x.id === id)?.attention
+    const session = state.sessions.find((x) => x.id === id)
     // 서버가 아직 일하는 중이면 다시 누를 수 있게만 한다. 기록과 전송 예약은 뒤늦은 종료 사건이 쓴다.
-    if (attention === 'running' || attention === 'waiting') {
+    if (session && isBusyAttention(session) && session.attention !== 'background') {
       setExecFlag('interrupting', id, false)
       endSendNow(id)
     } else closeStoppedTurn(id)

@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom'
 import { Bell, ChevronsUpDown, Columns2, Menu, ShieldCheck, TextSearch } from 'lucide-react'
 import { actions, chromeRoomId, chromeSessionId, convoLoading, isSplit, providerName, showProviderTag, useStore } from '../lib/store'
 import { sessionWorkTitle } from '../lib/workTitle'
+import { isBusyAttention } from '../lib/attention'
 import { inboxLabel, inboxRows, inlinePermissionOk, liveSelection, plainPreview, resolveInOrder } from '../lib/activityInbox'
 import { executionId, findRoom } from '../lib/workspaceRooms'
 import { api } from '../lib/api'
@@ -150,7 +151,7 @@ export function HandChip({ inSidebar }: { inSidebar?: boolean }) {
         <div
           key={row.id}
           className="press-host flex w-full flex-col"
-          onContextMenu={sessionContextMenu(row, row.attention === 'waiting' || row.attention === 'running' || row.attention === 'background')}
+          onContextMenu={sessionContextMenu(row, isBusyAttention(row))}
           style={{
             gap: 8,
             padding: '10px 12px',

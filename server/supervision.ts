@@ -27,7 +27,17 @@ export function watchParent(): void {
   process.stdout.on("error", () => {}); // 부모가 죽은 뒤 쓰기의 EPIPE가 치명 오류로 번지지 않게
 }
 
+/** 듣기 시작 알림 직후 일반 서버에서 실행할 후속 작업(설치본 바로가기 갱신 등). */
+let listeningHook: ((port: number) => void) | undefined;
+
+/** 일반 서버의 듣기 시작 알림에 후속 작업을 등록한다. */
+export function onListeningAnnounced(fn: (port: number) => void): void {
+  listeningHook = fn;
+}
+
 /** 듣기 시작을 부모에게 알린다. 감시가 켜져 있을 때만 쓴다. */
 export function announceListening(port: number, setup = false): void {
-  if (watching) process.stdout.write(`aether-listening ${port}${setup ? " setup" : ""}\n`);
+  if (!watching) return;
+  process.stdout.write(`aether-listening ${port}${setup ? " setup" : ""}\n`);
+  if (!setup) listeningHook?.(port);
 }

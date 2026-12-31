@@ -26,9 +26,7 @@ import { currentPasswordHash } from "./auth/passwordHash";
 import { createStaticAddon } from "./routes/static";
 import { screenRegistry } from "./routes/screens";
 import { createAdminRouter } from "./routes/admin";
-import { adminToken, announceListening, isParentSupervised } from "./supervision";
-import { appPaths } from "./setup/paths";
-import { writeShortcut } from "./setup/desktop";
+import { adminToken, announceListening } from "./supervision";
 import { authRouter } from "./routes/auth";
 import { fsRouter } from "./routes/fs";
 import { filesRouter } from "./routes/files";
@@ -323,7 +321,6 @@ const onListen = () => {
   updateInstaller.markHealthy();
   announceListening(config.port);
   remoteMonitor.start();
-  if (isParentSupervised) writeShortcut(appPaths().configDir, config.port);
   console.log(`[aether] 백엔드 기동 → http://${config.host}:${config.port} (HTTPS 종단=tailscale serve)`);
   if (restored) console.log(`[aether] 세션 ${restored}개 복원 — message 시 resume`);
   console.log(`[aether] 작업 폴더 범위 제한 없음, 기본 폴더 ${config.projectRoot}`);

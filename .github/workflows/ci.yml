@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server-and-web:
+    name: Server & Web (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            web/package-lock.json
+
+      - name: Configure git identity for tests
+        run: |
+          git config --global user.name "Aether CI"
+          git config --global user.email "ci@example.com"
+
+      - name: Install web dependencies
+        run: npm --prefix web ci --include=dev
+
+      - name: Build web
+        run: npm --prefix web run build
+
+      - name: Install server dependencies
+        run: npm --prefix server ci --include=dev
+
+      - name: Typecheck server
+        run: npm --prefix server run typecheck
+
+      - name: Run deterministic test suite
+        run: npm --prefix server test
+
+  manager:
+    name: Manager App (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: manager/src-tauri
+
+      - name: Run Rust unit tests
+        working-directory: manager/src-tauri
+        run: cargo test

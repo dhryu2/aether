@@ -13,7 +13,7 @@ import { config } from "../config";
 import { TERMS_VERSION } from "../../shared/terms";
 import type { AppPaths } from "../setup/paths";
 import { createSetupApp } from "../setup/app";
-import { pickFolder, writeShortcut } from "../setup/desktop";
+import { pickFolder, SETUP_URL_FILE, writeShortcut } from "../setup/desktop";
 import { startSetupServer } from "../setup/main";
 import { defaultSaveDeps, type SaveDeps } from "../setup/save";
 
@@ -263,7 +263,9 @@ check(cfg.authMode === "password" && cfg.host === "127.0.0.1" && cfg.port === sa
 const ta = cfg.termsAccepted;
 check(ta?.version === TERMS_VERSION && typeof ta.at === "string" && Math.abs(Date.parse(ta.at) - Date.now()) < 60_000, "config.json에 동의 판과 서버가 정한 시각이 남는다", ta);
 if (process.platform !== "win32") check((fs.statSync(p3.envFile).mode & 0o777) === 0o600 && (fs.statSync(p3.configFile).mode & 0o777) === 0o600, ".env와 config.json은 0600");
-check(fs.existsSync(path.join(p3.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url")) && fs.readFileSync(path.join(p3.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url"), "utf8").includes(`127.0.0.1:${savePort}`), "바로가기가 저장한 포트를 가리킨다");
+if (process.platform !== "linux") {
+  check(fs.existsSync(path.join(p3.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url")) && fs.readFileSync(path.join(p3.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url"), "utf8").includes(`127.0.0.1:${savePort}`), "바로가기가 저장한 포트를 가리킨다");
+}
 s.server.close();
 
 // 응답 전에 연결이 끊겨도 저장은 끝나고 종료 콜백이 한 번 불린다
@@ -349,12 +351,18 @@ const addr = m.address() as net.AddressInfo;
 check(addr.address === "127.0.0.1", "AETHER_HOST=0.0.0.0이어도 127.0.0.1에만 묶인다", addr.address);
 check(addr.port !== holdPort && addr.port > holdPort && addr.port <= holdPort + 20, "시작 포트가 차 있으면 다음 포트를 쓴다", addr.port);
 check((await request(addr.port, "GET", "/api/health")).status === 200, "고른 포트에서 응답한다");
-check(fs.readFileSync(path.join(p4.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url"), "utf8").includes(`127.0.0.1:${addr.port}`), "시작할 때 바로가기를 쓴다");
-const shortcutFile = path.join(p4.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url");
-check(fs.readFileSync(shortcutFile, "utf8").includes(`127.0.0.1:${addr.port}/?setup=${TOKEN}`), "시작할 때 쓰는 바로가기에는 일회용 값이 붙는다");
-if (process.platform !== "win32") check((fs.statSync(shortcutFile).mode & 0o777) === 0o600, "일회용 값이 든 바로가기는 0600");
+if (process.platform !== "linux") {
+  const shortcutFile = path.join(p4.configDir, process.platform === "darwin" ? "Aether.webloc" : "Aether.url");
+  check(fs.readFileSync(shortcutFile, "utf8").includes(`127.0.0.1:${addr.port}`), "시작할 때 바로가기를 쓴다");
+  check(fs.readFileSync(shortcutFile, "utf8").includes(`127.0.0.1:${addr.port}/?setup=${TOKEN}`), "시작할 때 쓰는 바로가기에는 일회용 값이 붙는다");
+  if (process.platform !== "win32") check((fs.statSync(shortcutFile).mode & 0o777) === 0o600, "일회용 값이 든 바로가기는 0600");
+} else {
+  const urlFile = path.join(p4.configDir, SETUP_URL_FILE);
+  check(fs.readFileSync(urlFile, "utf8").includes(`127.0.0.1:${addr.port}/?setup=${TOKEN}`), "리눅스에서는 첫 설정 주소 파일에 일회용 값이 붙는다");
+  check((fs.statSync(urlFile).mode & 0o777) === 0o600, "일회용 값이 든 주소 파일은 0600");
+}
 m.close();
-if (process.platform !== "win32") {
+if (process.platform !== "win32" && process.platform !== "linux") {
   const sc = fs.mkdtempSync(path.join(os.tmpdir(), "aether-shortcut-"));
   const old = path.join(sc, process.platform === "darwin" ? "Aether.webloc" : "Aether.url");
   fs.writeFileSync(old, "old", { mode: 0o644 });

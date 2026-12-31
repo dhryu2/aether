@@ -6,7 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { format } from "node:util";
 import pkg from "./package.json" with { type: "json" };
-import { watchParent } from "./supervision";
+import { isParentSupervised, onListeningAnnounced, watchParent } from "./supervision";
 import { appPaths, bundledUpdateUrl, isFirstRun, scrubInheritedEnv } from "./setup/paths";
 
 const p = appPaths();
@@ -85,6 +85,10 @@ try {
     // 자동 실행 없이 수동으로 띄웠다면 재시작 없이 그냥 끝난다 — 저장 때 start.log에 그렇게 안내한다.
   } else {
     watchParent();
+    if (isParentSupervised) {
+      const { writeShortcut } = await import("./setup/desktop");
+      onListeningAnnounced((port) => writeShortcut(p.configDir, port));
+    }
     prepareInstalledEnv();
     // 새 버전 확인 주소: .env나 config.json에 없으면 빌드 때 묶음에 넣은 값을 쓴다. 없으면 기능이 꺼진다.
     const updateUrl = bundledUpdateUrl((pkg as { aetherUpdateUrl?: unknown }).aetherUpdateUrl, p.configFile);

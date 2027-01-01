@@ -17,7 +17,7 @@ import type { RawProviderEventBody, SessionEffort } from "../../types";
 import { MCP_SERVER_NAME, openKnowledgeBridge, type KnowledgeBridge } from "../knowledgeBridge";
 import type {
   AgentRuntime, ContextUsage, NormalizedUserInput, PermissionPolicy, ProviderServices, ProviderUsage, RuntimeCapabilities,
-  RuntimeCommand, RuntimeCommandInvocation, RuntimeCommandResult, RuntimeHandshake, RuntimeModel, RuntimeStartOptions,
+  RuntimeCommand, RuntimeCommandInvocation, RuntimeCommandOperation, RuntimeCommandResult, RuntimeHandshake, RuntimeModel, RuntimeStartOptions,
 } from "../types";
 import { AcpTurn } from "./assemble";
 import { ACP_KIND, acpCommand, acpToolKind, acpTouchesSecret, blockText, isSettledTool, neutralInput, redactInput } from "./codec";
@@ -62,7 +62,7 @@ function menuCommands(raw: unknown): RuntimeCommand[] {
       name,
       description: { text: typeof c.description === "string" && c.description.trim() ? c.description.trim() : name },
       argumentHint: typeof hint === "string" ? { text: hint } : {},
-      startsTurn: true,
+      startsTurn: name.toLowerCase() !== "compact",
     });
   }
   return [...out.values()];
@@ -83,11 +83,14 @@ export class AcpRuntime implements AgentRuntime {
   private commands: RuntimeCommand[] = [];
   private commandsSeen = "";
   private lastUsage: ContextUsage | null = null;
+  private usageInvalidated = false;
+  private commandOperation: RuntimeCommandOperation | null = null;
+  private compacting = false;
   private costUsd: number | undefined;
   /** 새 대화의 첫 입력에만 붙일 안내문. */
   private intro: string | undefined;
 
-  private readonly queue: NormalizedUserInput[] = [];
+  private readonly queue: (NormalizedUserInput & { compact?: boolean })[] = [];
   private running = false;
   private promptSent = false;
   private turn: AcpTurn | null = null;
@@ -182,36 +185,55 @@ export class AcpRuntime implements AgentRuntime {
     this.running = true;
     this.turnAbort = new AbortController();
     this.stopped = false;
+    let compactOutcome: "completed" | "failed" | null = null;
     try {
       await this.handshake();
       while (!this.disposed && this.queue.length) {
-        await this.runTurn(this.queue.shift()!);
+        const job = this.queue.shift()!;
+        const outcome = await this.runTurn(job);
+        if (outcome) {
+          compactOutcome = outcome;
+          break;
+        }
         this.turnAbort = new AbortController();
         this.stopped = false;
       }
     } catch (e) {
       // 준비 실패는 같은 프로세스에서 되풀이해도 같다. 흐름을 오류로 끝내고 다음 입력은 새 런타임이 받는다.
       void reportError(e, { component: "session", operation: "session.turn.start", session_id: this.opts.sessionId, provider: this.provider });
+      this.finishCommandOperation("failed");
       this.endStream(new Error(messageOf(e)));
       void this.dispose();
     } finally {
       this.running = false;
+      this.compacting = false;
     }
+    if (compactOutcome) {
+      if (compactOutcome === "completed") {
+        this.lastUsage = null;
+        this.usageInvalidated = true;
+        this.opts.onContextUsage?.({ totalTokens: 0, maxTokens: 0 });
+      }
+      this.finishCommandOperation(compactOutcome);
+    }
+    if (!this.disposed && this.queue.length) void this.pump();
   }
 
-  private async runTurn(input: NormalizedUserInput): Promise<void> {
+  private async runTurn(input: NormalizedUserInput & { compact?: boolean }): Promise<"completed" | "failed" | null> {
+    const isCompact = input.compact === true;
     const files: MaterializedAttachment[] = [];
-    const turn = (this.turn = new AcpTurn((update) => this.emit("session/update", { update })));
+    const turn = isCompact ? null : (this.turn = new AcpTurn((update) => this.emit("session/update", { update })));
+    if (isCompact) this.compacting = true;
     let stopReason = "end_turn";
     let error: string | undefined;
-    this.emit("session/prompt_started", {});
+    if (!isCompact) this.emit("session/prompt_started", {});
     try {
-      const prompt = await this.promptOf(input, files);
+      const prompt = isCompact ? [{ type: "text", text: input.text }] : await this.promptOf(input, files);
       if (this.stopped) stopReason = "cancelled";
       else {
         this.promptSent = true;
         const result = rec(await this.stdio.request("session/prompt", { sessionId: this.sessionId, prompt }, 0));
-        this.intro = undefined;
+        if (!isCompact) this.intro = undefined;
         if (typeof result?.stopReason === "string") stopReason = result.stopReason;
       }
     } catch (e) {
@@ -221,11 +243,14 @@ export class AcpRuntime implements AgentRuntime {
       else [stopReason, error] = ["failed", messageOf(e)];
     }
     this.promptSent = false;
+    this.compacting = false;
     this.turnAbort.abort(); // 남은 카드를 닫는다
-    turn.end();
+    turn?.end();
     this.turn = null;
     for (const f of files) f.release();
+    if (isCompact) return stopReason === "end_turn" ? "completed" : "failed";
     this.emit("session/prompt_result", { stopReason, ...(error ? { error } : {}) });
+    return null;
   }
 
   /** 입력 → ACP 블록. 이미지를 받지 않는 에이전트와 문서는 임시 파일 링크로 보낸다(모든 에이전트가 받는 기본 모양). */
@@ -268,18 +293,21 @@ export class AcpRuntime implements AgentRuntime {
   private onUpdate(update: Rec): void {
     if (this.disposed) return;
     const kind = update.sessionUpdate;
-    if (kind === "usage_update") {
-      if (typeof update.used !== "number" || typeof update.size !== "number" || update.size <= 0) return;
-      this.lastUsage = { totalTokens: update.used, maxTokens: update.size };
-      const cost = rec(update.cost);
-      if (cost?.currency === "USD" && typeof cost.amount === "number") this.costUsd = cost.amount;
-      if (this.turn) this.emit("session/update", { update });
-    } else if (kind === "available_commands_update") {
+    if (kind === "available_commands_update") {
       this.commands = menuCommands(update.availableCommands);
       const seen = JSON.stringify(this.commands);
       if (seen === this.commandsSeen) return; // 같은 목록을 되풀이해 알리는 에이전트가 있다
       this.commandsSeen = seen;
       this.emit("session/update", { update });
+    } else if (this.compacting) {
+      return;
+    } else if (kind === "usage_update") {
+      if (typeof update.used !== "number" || typeof update.size !== "number" || update.size <= 0) return;
+      this.lastUsage = { totalTokens: update.used, maxTokens: update.size };
+      this.usageInvalidated = false;
+      const cost = rec(update.cost);
+      if (cost?.currency === "USD" && typeof cost.amount === "number") this.costUsd = cost.amount;
+      if (this.turn) this.emit("session/update", { update });
     } else if (this.turn) {
       this.turn.add(update);
       if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") this.emit("session/update", { update });
@@ -338,6 +366,7 @@ export class AcpRuntime implements AgentRuntime {
   private onExit(detail: string): void {
     this.turnAbort.abort();
     this.turn?.end(); // 끊기기 전까지 받은 글을 남긴다
+    this.finishCommandOperation("failed");
     this.bridge?.dispose();
     this.bridge = null;
     this.queue.length = 0;
@@ -377,8 +406,9 @@ export class AcpRuntime implements AgentRuntime {
   }
 
   async contextUsage(): Promise<ContextUsage> {
-    if (!this.lastUsage) throw new Error(this.text("noUsageYet"));
-    return this.lastUsage;
+    if (this.lastUsage) return this.lastUsage;
+    if (this.usageInvalidated) return { totalTokens: 0, maxTokens: 0 };
+    throw new Error(this.text("noUsageYet"));
   }
 
   async usage(): Promise<ProviderUsage> {
@@ -399,8 +429,15 @@ export class AcpRuntime implements AgentRuntime {
     await this.handshake();
     const found = this.commands.find((c) => c.name.toLowerCase() === command.name.toLowerCase());
     if (!found) return { accepted: false, error: st("notice.command.unsupported", { command: command.name }) };
-    if (this.running || this.queue.length) return { accepted: false, error: st("notice.command.busy") };
-    this.push({ text: `/${found.name} ${command.arguments}`.trim() });
+    if (this.commandOperation || this.running || this.queue.length) return { accepted: false, error: st("notice.command.busy") };
+    const text = `/${found.name} ${command.arguments}`.trim();
+    if (found.name.toLowerCase() === "compact") {
+      this.startCompactOperation();
+      this.queue.push({ text, compact: true });
+      void this.pump();
+      return { accepted: true, startsTurn: false };
+    }
+    this.push({ text });
     return { accepted: true, startsTurn: true };
   }
 
@@ -409,14 +446,37 @@ export class AcpRuntime implements AgentRuntime {
     if (!out.accepted) throw new Error(out.error);
   }
 
+  private startCompactOperation() {
+    this.finishCommandOperation("failed");
+    const operation: RuntimeCommandOperation = {
+      operationId: randomUUID(),
+      state: "started",
+      detail: st("notice.command.compact.started"),
+      blocksInput: true,
+    };
+    this.commandOperation = operation;
+    this.opts.onCommandOperation?.(operation);
+  }
+
+  private finishCommandOperation(state: "completed" | "failed") {
+    const operation = this.commandOperation;
+    if (!operation) return;
+    this.commandOperation = null;
+    this.opts.onCommandOperation?.({ ...operation, state, detail: st(`notice.command.compact.${state}`) });
+  }
+
   // ── 사건 흐름과 정리 ──
 
   async *events(): AsyncIterable<RawProviderEventBody> {
-    for (;;) {
-      if (this.pending.length) yield this.pending.shift()!;
-      else if (this.streamError) throw this.streamError;
-      else if (this.streamEnded) return;
-      else await new Promise<void>((r) => (this.wake = r));
+    try {
+      for (;;) {
+        if (this.pending.length) yield this.pending.shift()!;
+        else if (this.streamError) throw this.streamError;
+        else if (this.streamEnded) return;
+        else await new Promise<void>((r) => (this.wake = r));
+      }
+    } finally {
+      this.finishCommandOperation("failed");
     }
   }
 
@@ -437,6 +497,7 @@ export class AcpRuntime implements AgentRuntime {
     this.disposed = true;
     this.queue.length = 0;
     this.turnAbort.abort();
+    this.finishCommandOperation("failed");
     this.attachments.disposeAll();
     this.bridge?.dispose();
     this.bridge = null;

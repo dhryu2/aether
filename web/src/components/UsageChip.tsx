@@ -5,7 +5,7 @@ import type { ConvoItem } from '../lib/store'
 import { useT } from '../lib/i18n'
 import { C, R } from '../design/tokens'
 import { Meter, Skeleton } from './ui'
-import { ctxOf } from './ctxOf'
+import { ctxStateOf } from './ctxOf'
 
 /** 사용률이 이 값 이상이면 주황으로 바뀐다. */
 export const CTX_WARN_PCT = 70
@@ -33,9 +33,9 @@ export function UsageChip({ items, loading, compact }: { items: ConvoItem[] | un
       </span>
     )
   }
-  const ctx = ctxOf(items)
-  // 폰 제목 아래 줄에서 빈 막대와 '—'만 남으면 뜻이 안 읽힌다 — 값이 생길 때까지 자리를 비운다.
-  if (compact && ctx == null) return null
+  const { pct: ctx, known } = ctxStateOf(items)
+  // 아직 한 번도 사용량을 받지 않은 새 세션만 폰·컴포저에서 자리를 비운다. 압축 직후 리셋(known=true, pct=null)은 '—'로 보여 준다.
+  if (compact && !known) return null
   const tone = ctxTone(ctx)
   const title = ctx != null
     ? `${t('nav.usage.pctTitle', { pct: ctx })}${tone.warn ? t('nav.usage.warnSuffix') : ''}`

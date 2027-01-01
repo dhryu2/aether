@@ -23,7 +23,7 @@ import { UsageChip } from './UsageChip'
 import { TodoChip } from './TodoChip'
 import { AutoResumeChip } from './AutoResumeChip'
 import { todoViewOf } from '../lib/todoView'
-import { ctxOf } from './ctxOf'
+import { ctxStateOf } from './ctxOf'
 import { ModelPicker } from './ModelPicker'
 import { EffortPicker } from './EffortPicker'
 import { PermissionPicker } from './PermissionPicker'
@@ -302,7 +302,7 @@ export function TopBar() {
   const convo = chromeId ? s.convos[chromeId] : undefined
   const loading = convoLoading(s)
   // 폰의 ctx는 값이 생길 때까지 자리를 비운다(UsageChip compact). 도구 섬에 들 것이 없으면 빈 알약을 띄우지 않는다.
-  const showUsage = hasTitle && (!narrow || loading || ctxOf(convo) != null)
+  const showUsage = hasTitle && (!narrow || loading || ctxStateOf(convo).known)
   // 연결 표시는 보통 제목 섬 아래 줄에 있다. 제목이 없을 때(대화를 안 골랐을 때)는 도구 섬에 둔다 — 끊김을 놓치지 않게.
   const connOutside = !hasTitle && s.conn !== 'connected'
   // 할 일 칩: 칸이 하나일 때만 여기 둔다. 칸이 둘 이상이면 각 칸 머리에 있어 같은 칩이 두 번 보이지 않게 한다.

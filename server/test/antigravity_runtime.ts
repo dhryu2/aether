@@ -357,18 +357,67 @@ async function main() {
   // ⑪ 명령·압축
   {
     resetCalls();
-    const h = start();
+    const ops: import("../providers/types").RuntimeCommandOperation[] = [];
+    const ctxUpdates: import("../providers/types").ContextUsage[] = [];
+    const h = start({
+      onCommandOperation: (o) => ops.push(o),
+      onContextUsage: (u) => ctxUpdates.push(u),
+    });
     await h.rt.handshake();
     await until(() => h.methods().includes("session/update"));
     const cmds = await h.rt.listCommands();
     check(cmds.map((c) => c.name).join() === "compact,plan", "⑪ agy가 알린 명령이 메뉴에 오른다", cmds.map((c) => c.name));
+    check(cmds.find((c) => c.name === "compact")?.startsTurn === false && cmds.find((c) => c.name === "plan")?.startsTurn === true, "⑪ compact는 비턴 명령이고 plan은 턴 명령이다", cmds);
+
+    // 먼저 일반 턴을 한 번 돌아 사용량(1200/1048576)을 채운다.
+    h.rt.push({ text: "일반 대화" });
+    check(await until(() => turnsDone(h) === 1), "⑪ 일반 턴이 끝난다");
+    const beforeUsage = await h.rt.contextUsage();
+    check(beforeUsage.totalTokens === 1200 && beforeUsage.maxTokens === 1048576, "⑪ 압축 전 사용량이 1200이다", beforeUsage);
+
+    const eventsBeforeCompact = h.events.length;
     const r = await h.rt.executeCommand({ name: "compact", arguments: "" });
-    check(r.accepted && (r as { startsTurn: boolean }).startsTurn === true, "⑪ 명령은 한 턴으로 보낸다");
-    check(await until(() => turnsDone(h) === 1), "⑪ 명령 턴이 끝난다");
+    check(r.accepted && r.startsTurn === false, "⑪ /compact는 비턴 명령 작업으로 받아들여진다", r);
+    check(ops.length === 1 && ops[0].state === "started" && ops[0].blocksInput, "⑪ 압축 시작 진행 카드를 낸다", ops);
+    check(await until(() => ops.length === 2), "⑪ 압축 완료 진행 카드로 닫힌다");
+    check(ops[1].state === "completed" && ops[1].operationId === ops[0].operationId, "⑪ 같은 작업이 완료로 닫힌다", ops);
     check(JSON.stringify(allCalls().filter((c) => c.method === "session/prompt").at(-1)?.params).includes('"/compact"'), "⑪ /compact를 프롬프트로 보낸다");
+    check(turnsDone(h) === 1 && h.events.length === eventsBeforeCompact, "⑪ 압축 중 텍스트·usage_update·prompt_result를 대화 스트림에 섞지 않는다", h.events.slice(eventsBeforeCompact));
+    check(ctxUpdates.length === 1 && ctxUpdates[0].totalTokens === 0 && ctxUpdates[0].maxTokens === 0, "⑪ 압축 완료 시 압축 전 캐시를 비우고 재측정 대기(0/0)를 알린다", ctxUpdates);
+    const afterUsage = await h.rt.contextUsage();
+    check(afterUsage.totalTokens === 0 && afterUsage.maxTokens === 0, "⑪ 압축 직후 contextUsage()도 압축 전 값을 돌려주지 않는다", afterUsage);
+
+    // 다음 일반 턴에서 새 사용량이 정상 복구된다.
+    h.rt.push({ text: "압축 뒤 대화" });
+    check(await until(() => turnsDone(h) === 2), "⑪ 압축 뒤 일반 턴이 끝난다");
+    check((await h.rt.contextUsage()).totalTokens === 1200, "⑪ 다음 일반 턴의 새 사용량이 복구된다");
+
     check(!(await h.rt.executeCommand({ name: "nope", arguments: "" })).accepted, "⑪ 모르는 명령은 거부한다");
     await h.rt.compactContext();
-    check(await until(() => turnsDone(h) === 2), "⑪ compactContext도 /compact 한 턴이다");
+    check(await until(() => ops.length === 4), "⑪ compactContext도 진행 카드 작업으로 완료된다", ops);
+    check(ops[3].state === "completed" && turnsDone(h) === 2, "⑪ compactContext도 대화 턴을 만들지 않는다", ops);
+    await h.rt.dispose();
+  }
+
+  // ⑪b session/resume 직후 available_commands_update가 아직 없어도 내장 /compact가 동작하고, 취소 시 실패로 닫힌다
+  {
+    resetCalls();
+    const ops: import("../providers/types").RuntimeCommandOperation[] = [];
+    const ctxUpdates: import("../providers/types").ContextUsage[] = [];
+    const h = start({
+      resumeKey: FAKE_AGY_SESSION_ID,
+      onCommandOperation: (o) => ops.push(o),
+      onContextUsage: (u) => ctxUpdates.push(u),
+    });
+    await h.rt.handshake();
+    const cmds = await h.rt.listCommands();
+    check(cmds.some((c) => c.name === "compact" && c.startsTurn === false), "⑪b resume 직후 동적 알림 없이도 내장 /compact가 목록에 있다", cmds);
+    const r = await h.rt.executeCommand({ name: "compact", arguments: "@@slow@@" });
+    check(r.accepted && r.startsTurn === false, "⑪b resume 직후 바로 /compact를 실행할 수 있다", r);
+    await sleep(60);
+    await h.rt.interrupt();
+    check(await until(() => ops.length === 2), "⑪b 압축 중 취소하면 작업이 닫힌다", ops);
+    check(ops[1].state === "failed" && ctxUpdates.length === 0, "⑪b 취소된 압축은 실패로 닫고 사용량을 초기화하지 않는다", { ops, ctxUpdates });
     await h.rt.dispose();
   }
 

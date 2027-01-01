@@ -336,6 +336,8 @@ export class LiveSession {
   private ctxWait: Promise<void> = Promise.resolve();
   private ctxEpoch = 0;
   private ctxWaitedEpoch = 0;
+  /** 비동기 contextUsage() 조회가 더 최신의 직접 알림(onContextUsage)이나 뒤 턴 조회를 덮어쓰지 못하게 막는 세대 번호. */
+  private ctxGen = 0;
   /** 마지막 준비 신호가 준 모델 목록. 재개 직후 아직 신호가 없으면 null이다. */
   private modelCatalog: readonly RuntimeModel[] | null = null;
   /** 마지막으로 기억한 준비 신호 결과. 같은 결과를 두 번 기억하지 않으려고 둔다. */
@@ -441,8 +443,12 @@ export class LiveSession {
     // 되살리지 않으면 Read 직후 서버가 죽었을 때 다음 tool_result가 평문으로 저장될 수 있다. 최근 꼬리만
     // 다시 읽어 전체 대화 로그를 매 resume마다 스캔하지 않으며, 기존 이벤트는 재기록하지 않고 관측만 한다.
     // 읽기 실패는 resume 자체를 막지 않되, 이후 이벤트는 보수적으로 새 상태에서 처리한다.
+    let initialMaxTokens: number | undefined;
     try {
-      for (const ev of store.readRecentEvents(this.id)) this.persistFilter.restore(ev);
+      for (const ev of store.readRecentEvents(this.id)) {
+        this.persistFilter.restore(ev);
+        if (isControlEvent(ev, "ctx") && ev.maxTokens > 0) initialMaxTokens = ev.maxTokens;
+      }
     } catch (e) {
       void reportError(e, { component: "session", operation: "session.persist_reducer.restore", session_id: this.id, provider: this.provider }); console.error("[aether] 영속 축소기 상태 복원 실패(새 이벤트만 보호):", e);
     }
@@ -482,6 +488,8 @@ export class LiveSession {
       onResumeKey: (key) => this.persistResumeKey(key),
       onEffortObserved: (effort) => this.noteObservedEffort(effort),
       onCommandOperation: (operation) => this.recordCommandOperation(operation),
+      onContextUsage: (usage) => this.recordContextUsage(usage),
+      ...(initialMaxTokens ? { initialMaxTokens } : {}),
       onTodoList: (items) => this.ingest({ kind: "todo_list", items }),
     });
 
@@ -898,6 +906,12 @@ export class LiveSession {
     return !!this.findUserMsgByClientId(clientMessageId);
   }
 
+  /** 실행기가 턴 도중 또는 비턴 명령 뒤 직접 알린 컨텍스트 점유량을 기록한다. */
+  private recordContextUsage(usage: { totalTokens: number; maxTokens: number }) {
+    this.ctxGen += 1;
+    this.ingest({ kind: "ctx", totalTokens: usage.totalTokens, maxTokens: usage.maxTokens });
+  }
+
   /** 실행 중인 비턴 명령의 상태를 영속·SSE로 흘린다. 화면은 이 이벤트만 보고 작업 카드를 그린다. */
   private recordCommandOperation(operation: RuntimeCommandOperation) {
     if (operation.state === "started" && operation.blocksInput) this.blockingCommandOperations.add(operation.operationId);
@@ -1185,7 +1199,7 @@ export class LiveSession {
     for (let i = this.buffer.length - 1; i >= 0; i--) {
       const ev = this.buffer[i];
       if (ev && isControlEvent(ev, "ctx")) {
-        return { totalTokens: ev.totalTokens, maxTokens: ev.maxTokens };
+        return ev.maxTokens > 0 ? { totalTokens: ev.totalTokens, maxTokens: ev.maxTokens } : null;
       }
     }
     return null;
@@ -2147,10 +2161,13 @@ export class LiveSession {
    * 턴 누적 usage가 아니라 "지금 컨텍스트에 실제 들어있는" 토큰이다. fire-and-forget(턴 종료 후라 루프 비차단).
    */
   private async emitContextUsage() {
+    const gen = ++this.ctxGen;
     try {
       const u = await this.runtime.contextUsage();
+      if (gen !== this.ctxGen) return;
       this.ingest({ kind: "ctx", totalTokens: u.totalTokens, maxTokens: u.maxTokens });
     } catch (e) {
+      if (gen !== this.ctxGen) return;
       void reportError(e, { component: "session", operation: "session.context_usage.load", session_id: this.id, provider: this.provider }); console.error("[aether] 컨텍스트 사용량 조회 실패(ctx 갱신 건너뜀):", e);
     }
   }

@@ -332,11 +332,17 @@ async function main() {
   }
 
   {
-    const h = start();
+    const ops: import("../providers/types").RuntimeCommandOperation[] = [];
+    const ctxUpdates: import("../providers/types").ContextUsage[] = [];
+    const h = start({
+      onCommandOperation: (o) => ops.push(o),
+      onContextUsage: (u) => ctxUpdates.push(u),
+    });
     await h.rt.handshake();
     const cmds = await h.rt.listCommands();
     const names = cmds.map((c) => c.name);
     check(names.includes("compact"), "⑨ handshake가 준 compact를 올린다", names);
+    check(cmds.find((c) => c.name === "compact")?.startsTurn === false, "⑨ compact는 비턴 명령으로 노출된다", cmds);
     check(names.includes("clear") && cmds.find((c) => c.name === "clear")?.uiAction === undefined, "⑨ handshake에 없어도 내장 clear를 올린다", names);
     check(!cmds.some((c) => c.name === "memory"), "⑨ /memory는 Grok 자체 기억 도구라 광고하지 않는다", cmds);
     check(!names.includes("dashboard") && !names.includes("rewind") && !names.includes("fork") && !names.includes("remember"), "⑨ 터미널 전용·미구현·Grok 기억 도구는 광고하지 않는다", names);
@@ -348,10 +354,13 @@ async function main() {
     check(!memory.accepted, "⑨ /memory는 Grok 자체 기억 도구라 실행기가 거절한다", memory);
     check(!(await h.calls()).some((c) => c.method === "session/prompt"), "⑨ /memory를 Grok 기억 폴더로 보내지 않는다");
     const compact = await h.rt.executeCommand({ name: "compact", arguments: "" });
-    check(compact.accepted && compact.startsTurn, "⑨ compact는 실행기 쪽으로 간다", compact);
-    check(await until(() => turnsDone(h) === 1), "⑨ compact 턴이 흐른다");
+    check(compact.accepted && !compact.startsTurn, "⑨ compact는 비턴 명령 작업으로 실행한다", compact);
+    check(await until(() => ops.length === 2), "⑨ compact 진행 카드가 완료된다", ops);
+    check(ops[0]?.state === "started" && ops[1]?.state === "completed" && turnsDone(h) === 0, "⑨ compact는 일반 턴 이벤트를 남기지 않고 진행 카드로 닫힌다", { ops, turns: turnsDone(h) });
+    check(ctxUpdates.length === 1 && ctxUpdates[0].totalTokens === 0 && ctxUpdates[0].maxTokens === 0, "⑨ compact 완료 시 사용량 재측정 대기(0/0)를 알린다", ctxUpdates);
     const clear = await h.rt.executeCommand({ name: "clear", arguments: "" });
     check(clear.accepted && !clear.startsTurn, "⑨ clear는 실행기 턴을 시작하지 않는다", clear);
+    check(ctxUpdates.length === 2 && ctxUpdates[1].totalTokens === 0 && ctxUpdates[1].maxTokens === 0, "⑨ clear도 사용량 재측정 대기(0/0)를 알린다", ctxUpdates);
     const afterClear = await h.calls();
     const news = afterClear.filter((c) => c.method === "session/new");
     check(news.length === 2, "⑨ clear는 session/new로 CLI 문맥을 새로 연다", news.map((c) => c.method));

@@ -282,6 +282,11 @@ export class CodexRuntime implements AgentRuntime {
   private readonly completedBeforeAck = new Set<string>();
 
   private lastUsage: ContextUsage | null = null;
+  /** 압축 완료 직후 줄어든 토큰 알림을 받지 못해 재측정 대기 중인가. */
+  private usageInvalidated = false;
+  /** 압축 시작 직전의 토큰 수. 압축 턴 중 줄어들지 않은 사용량 알림을 가리는 기준이다. */
+  private compactPreTokens: number | null = null;
+  private usageDecreasedDuringCompact = false;
   private disposed = false;
   /** 이번 턴의 취소 신호 — 턴이 끝나거나 프로세스가 죽으면 보류 중인 카드를 정리한다. */
   private turnAbort: AbortController | null = null;
@@ -819,8 +824,9 @@ export class CodexRuntime implements AgentRuntime {
    * 아직 한 번도 못 받았으면 0을 지어내지 않고 실패로 답한다 — 가짜 0은 화면에 "문맥 텅 빔"으로 그려진다.
    */
   async contextUsage(): Promise<ContextUsage> {
-    if (!this.lastUsage) throw new Error(st("notice.codex.noUsageYet"));
-    return this.lastUsage;
+    if (this.lastUsage) return this.lastUsage;
+    if (this.usageInvalidated) return { totalTokens: 0, maxTokens: 0 };
+    throw new Error(st("notice.codex.noUsageYet"));
   }
 
   /**
@@ -921,6 +927,8 @@ export class CodexRuntime implements AgentRuntime {
       blocksInput: true,
     };
     this.pendingCompactOutcome = null;
+    this.compactPreTokens = this.lastUsage?.totalTokens ?? null;
+    this.usageDecreasedDuringCompact = false;
     this.commandOperation = operation;
     this.opts.onCommandOperation?.(operation);
     try {
@@ -1036,8 +1044,14 @@ export class CodexRuntime implements AgentRuntime {
       // 공통 operation 완료 사건으로 바꾸고 원본은 삼켜서 완료 카드가 두 번 쌓이지 않게 한다.
       // 자동 압축은 commandOperation이 없으므로 아래 기존 codec 경로를 그대로 탄다.
       // 옛 신호만 오고 압축 턴이 없으면 기다릴 종료 알림이 없으니 바로 닫는다.
-      if (n.method === "thread/compacted" && !this.startedTurnId && !this.pendingCompactOutcome) this.finishCommandOperation("completed");
-      else this.pendingCompactOutcome = "completed";
+      if (n.method === "thread/compacted" && !this.startedTurnId && !this.pendingCompactOutcome) {
+        if (!this.usageDecreasedDuringCompact) {
+          this.lastUsage = null;
+          this.usageInvalidated = true;
+          this.opts.onContextUsage?.({ totalTokens: 0, maxTokens: 0 });
+        }
+        this.finishCommandOperation("completed");
+      } else this.pendingCompactOutcome = "completed";
       return;
     }
     if (isSessionIrrelevant(n.method, this.capabilities.usage)) return;
@@ -1048,13 +1062,30 @@ export class CodexRuntime implements AgentRuntime {
     if (notification.method === "turn/started") this.startedTurnId = notification.params.turn.id;
     if (notification.method === "thread/tokenUsage/updated") {
       const u = notification.params.tokenUsage;
-      this.lastUsage = { totalTokens: u.last.totalTokens, maxTokens: u.modelContextWindow ?? 0 };
+      if (this.commandOperation) {
+        if (this.compactPreTokens !== null && u.last.totalTokens < this.compactPreTokens) {
+          this.lastUsage = { totalTokens: u.last.totalTokens, maxTokens: u.modelContextWindow ?? 0 };
+          this.usageDecreasedDuringCompact = true;
+          this.usageInvalidated = false;
+        } else {
+          // 압축 턴 도중 줄어들지 않은 사용량 알림은 압축 전 값(요약 호출)이므로 캐시와 화면 모두에 남기지 않는다.
+          return;
+        }
+      } else {
+        this.lastUsage = { totalTokens: u.last.totalTokens, maxTokens: u.modelContextWindow ?? 0 };
+        this.usageInvalidated = false;
+      }
     }
     this.rememberFileChanges(notification);
     // 압축 턴의 끝은 소비된 뒤에 작업을 닫는다. 결과 신호 없이 끝났으면(실패·중단) 실패로 닫아 입력이 계속 막히지 않게 한다.
     let after: (() => void) | undefined;
     if (notification.method === "turn/completed" && this.commandOperation && notification.params.turn?.id !== this.activeTurnId) {
       const outcome = this.pendingCompactOutcome ?? "failed";
+      // turn/completed 직후 공통 계층이 contextUsage()를 부를 때 압축 전 캐시가 다시 기록되지 않도록 먼저 무효화한다.
+      if (outcome === "completed" && !this.usageDecreasedDuringCompact) {
+        this.lastUsage = null;
+        this.usageInvalidated = true;
+      }
       after = () => this.finishCommandOperation(outcome);
     }
     this.emit(notification, after);

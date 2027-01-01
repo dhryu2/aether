@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import { st } from "../../i18n";
 import { buildKnowledgeTools } from "../../knowledge/tools";
 import { ANTIGRAVITY_MODE_ID, antigravityAcpArgs } from "../../providers/antigravity/args";
-import { antigravityMenuCommands } from "../../providers/antigravity/commands";
+import { antigravityMenuCommands, withAntigravityBuiltins } from "../../providers/antigravity/commands";
 import { antigravityChildEnv } from "../../providers/antigravity/env";
 import { readAntigravityModels } from "../../providers/antigravity/models";
 import { antigravityPermissionPolicy } from "../../providers/antigravity/permissionPolicy";
@@ -48,6 +48,7 @@ import type {
   QuestionOutcome,
   RuntimeCommand,
   RuntimeCommandInvocation,
+  RuntimeCommandOperation,
   RuntimeCommandResult,
   RuntimeCapabilities,
   RuntimeHandshake,
@@ -67,7 +68,7 @@ const CANDIDATE_KEY = /path|file|target|dir|uri|url/i;
 const COMMAND_KEY = /^(commandline|command|cmd)$/i;
 const SUMMARY_KEY = /^(toolsummary|description|summary)$/i;
 
-type QueuedTurn = { prompt: ContentBlock[]; files: MaterializedAttachment[]; userText: string };
+type QueuedTurn = { prompt: ContentBlock[]; files: MaterializedAttachment[]; userText: string; compact?: boolean };
 
 type AgyMsg = { method: string; params?: unknown };
 
@@ -219,6 +220,12 @@ export class AntigravityRuntime implements AgentRuntime {
   private promptSent = false;
 
   private lastUsage: ContextUsage | null = null;
+  /** 압축 완료 직후 새 사용량 알림을 기다리는 중인가. 이전 캐시를 재송신하지 않고 0/0(미확정)을 돌려준다. */
+  private usageInvalidated = false;
+  /** `/compact`처럼 모델 턴이 아닌 단독 명령 작업. */
+  private commandOperation: RuntimeCommandOperation | null = null;
+  /** 현재 `pump()`가 압축 프롬프트를 실제 실행 중인가. 앞선 일반 턴과 구분해 알림·사용량 억제를 한정한다. */
+  private compacting = false;
   private advertisedCommands: RuntimeCommand[] = [];
   /** 세션 사건으로 마지막 전달한 명령 목록. 첫 알림은 반드시 한 번 남긴다. */
   private lastEmittedCommandSignature: string | null = null;
@@ -416,6 +423,7 @@ export class AntigravityRuntime implements AgentRuntime {
     if (this.pumping || this.prompting || this.respawning || this.disposed || this.queue.length === 0) return;
     this.pumping = true;
     let resume = false;
+    let compactOutcome: "completed" | "failed" | null = null;
     // 준비 실패는 같은 프로세스에서 되풀이해도 같은 거부다. 흐름을 오류로 끝내고 다음 입력은 새 런타임이 받는다.
     try {
       await this.ready();
@@ -425,15 +433,23 @@ export class AntigravityRuntime implements AgentRuntime {
       return;
     }
     try {
-      if (this.disposed || this.prompting || this.queue.length === 0 || !this.sessionId) return;
+      if (this.disposed || this.prompting || this.queue.length === 0 || !this.sessionId) {
+        if (this.queue.some((q) => q.compact)) compactOutcome = "failed";
+        return;
+      }
       const job = this.queue.shift()!;
+      const isCompact = job.compact === true;
+      if (isCompact) this.compacting = true;
       this.activeFiles(job.files);
       this.preparing = true;
-      const prompt = await this.withTurnContext(job);
+      const prompt = isCompact ? job.prompt : await this.withTurnContext(job);
       if (this.disposed || this.cancelPending) {
         this.cancelPending = false;
         this.finishTurn();
-        if (!this.disposed) {
+        if (isCompact) {
+          compactOutcome = "failed";
+          if (!this.disposed) resume = true;
+        } else if (!this.disposed) {
           this.emitMsg({ method: "session/prompt_result", params: { stopReason: "cancelled" } });
           resume = true;
         }
@@ -441,7 +457,7 @@ export class AntigravityRuntime implements AgentRuntime {
         this.prompting = true;
         this.messageBuf = "";
         this.thoughtBuf = "";
-        this.emitMsg({ method: "session/prompt_started", params: { sessionId: this.sessionId } });
+        if (!isCompact) this.emitMsg({ method: "session/prompt_started", params: { sessionId: this.sessionId } });
         let stopReason = "end_turn";
         let error: string | undefined;
         let limit: { errorStatus?: number; resetsAt?: number } = {};
@@ -460,25 +476,46 @@ export class AntigravityRuntime implements AgentRuntime {
           void reportError(e, { component: "session", operation: "session.turn", session_id: this.opts.sessionId, model: this.opts.model, provider: "antigravity" });
           stopReason = "failed";
           error = String((e as Error)?.message ?? e);
-          limit = await this.rateLimitInfo(e, error);
+          if (!isCompact) limit = await this.rateLimitInfo(e, error);
         }
         this.promptSent = false;
-        this.flushBuffers();
-        this.emitMsg({ method: "session/prompt_result", params: { stopReason, ...(error ? { error } : {}), ...limit } });
+        if (isCompact) {
+          this.messageBuf = "";
+          this.thoughtBuf = "";
+          compactOutcome = stopReason === "end_turn" ? "completed" : "failed";
+        } else {
+          this.flushBuffers();
+          this.emitMsg({ method: "session/prompt_result", params: { stopReason, ...(error ? { error } : {}), ...limit } });
+        }
         this.finishTurn();
         resume = true;
       }
     } catch (e) {
       void reportError(e, { component: "session", operation: "session.turn.start", session_id: this.opts.sessionId, model: this.opts.model, provider: "antigravity" });
       this.finishTurn();
-      this.emitMsg({ method: "error", params: { message: st("notice.antigravity.turnFailed", { error: String((e as Error)?.message ?? e) }) } });
-      const message = String((e as Error)?.message ?? e);
-      this.emitMsg({ method: "session/prompt_result", params: { stopReason: "failed", error: message, ...(await this.rateLimitInfo(e, message)) } });
+      if (this.compacting) {
+        this.messageBuf = "";
+        this.thoughtBuf = "";
+        compactOutcome = "failed";
+      } else {
+        this.emitMsg({ method: "error", params: { message: st("notice.antigravity.turnFailed", { error: String((e as Error)?.message ?? e) }) } });
+        const message = String((e as Error)?.message ?? e);
+        this.emitMsg({ method: "session/prompt_result", params: { stopReason: "failed", error: message, ...(await this.rateLimitInfo(e, message)) } });
+      }
       resume = true;
     } finally {
       this.prompting = false;
       this.preparing = false;
       this.pumping = false;
+      this.compacting = false;
+    }
+    if (compactOutcome) {
+      if (compactOutcome === "completed") {
+        this.lastUsage = null;
+        this.usageInvalidated = true;
+        this.opts.onContextUsage?.({ totalTokens: 0, maxTokens: 0 });
+      }
+      this.finishCommandOperation(compactOutcome);
     }
     if (resume && !this.disposed) void this.pump();
   }
@@ -503,6 +540,7 @@ export class AntigravityRuntime implements AgentRuntime {
   /** 준비에 실패한 런타임을 마감한다 — 흐름을 오류로 끝내고 정리한다(공통 계층이 다음 입력에 되살린다). */
   private failBoot(e: unknown) {
     void reportError(e, { component: "session", operation: "session.turn.start", session_id: this.opts.sessionId, model: this.opts.model, provider: "antigravity" });
+    this.finishCommandOperation("failed");
     this.endStream(new Error(st("notice.antigravity.turnFailed", { error: String((e as Error)?.message ?? e) })));
     void this.dispose();
   }
@@ -607,8 +645,9 @@ export class AntigravityRuntime implements AgentRuntime {
   }
 
   async contextUsage(): Promise<ContextUsage> {
-    if (!this.lastUsage) throw new Error(st("notice.antigravity.noUsageYet"));
-    return this.lastUsage;
+    if (this.lastUsage) return this.lastUsage;
+    if (this.usageInvalidated) return { totalTokens: 0, maxTokens: 0 };
+    throw new Error(st("notice.antigravity.noUsageYet"));
   }
 
   async effectivePermissionPolicy(): Promise<PermissionPolicy> {
@@ -633,25 +672,56 @@ export class AntigravityRuntime implements AgentRuntime {
 
   async listCommands(): Promise<RuntimeCommand[]> {
     await this.ready();
-    return this.advertisedCommands;
+    return withAntigravityBuiltins(this.advertisedCommands);
   }
 
   async executeCommand(command: RuntimeCommandInvocation): Promise<RuntimeCommandResult> {
     await this.ready();
     const wanted = command.name.toLowerCase();
-    const found = this.advertisedCommands.find((c) => c.name === wanted);
+    const found = withAntigravityBuiltins(this.advertisedCommands).find((c) => c.name === wanted);
     if (!found) return { accepted: false, error: st("notice.command.unsupported", { command: command.name }) };
     if (!this.sessionId) return { accepted: false, error: st("notice.antigravity.notReady") };
-    if (this.prompting || this.pumping || this.preparing || this.queue.length > 0) {
+    if (this.commandOperation || this.prompting || this.pumping || this.preparing || this.queue.length > 0) {
       return { accepted: false, error: st("notice.command.busy") };
     }
-    this.pushText(`/${found.name}${command.arguments.trim() ? ` ${command.arguments.trim()}` : ""}`);
+    const args = command.arguments.trim();
+    if (found.name === "compact") {
+      this.startCompactOperation();
+      this.pushCompact(args ? `/compact ${args}` : "/compact");
+      return { accepted: true, startsTurn: false };
+    }
+    this.pushText(`/${found.name}${args ? ` ${args}` : ""}`);
     return { accepted: true, startsTurn: true };
   }
 
-  /** agy는 `/compact`를 프롬프트로 받으면 대화를 압축한다. Claude처럼 한 턴으로 보낸다. */
+  /** agy는 `/compact`를 프롬프트로 받으면 대화를 압축한다. 진행 카드 작업으로 실행한다. */
   async compactContext(): Promise<void> {
-    this.pushText("/compact");
+    this.startCompactOperation();
+    this.pushCompact("/compact");
+  }
+
+  private pushCompact(text: string) {
+    this.queue.push({ prompt: [{ type: "text", text }], files: [], userText: text, compact: true });
+    void this.pump();
+  }
+
+  private startCompactOperation() {
+    this.finishCommandOperation("failed");
+    const operation: RuntimeCommandOperation = {
+      operationId: randomUUID(),
+      state: "started",
+      detail: st("notice.command.compact.started"),
+      blocksInput: true,
+    };
+    this.commandOperation = operation;
+    this.opts.onCommandOperation?.(operation);
+  }
+
+  private finishCommandOperation(state: "completed" | "failed") {
+    const operation = this.commandOperation;
+    if (!operation) return;
+    this.commandOperation = null;
+    this.opts.onCommandOperation?.({ ...operation, state, detail: st(`notice.command.compact.${state}`) });
   }
 
   private pushText(text: string) {
@@ -663,18 +733,22 @@ export class AntigravityRuntime implements AgentRuntime {
     const next = antigravityMenuCommands(raw);
     // 명시적인 빈 배열은 "provider 명령 없음"이라는 최신 상태다. 필드 자체가 없을 때만 기존 관측을 유지한다.
     if (next.length || Array.isArray(raw)) this.advertisedCommands = next;
-    return JSON.stringify(this.advertisedCommands);
+    return JSON.stringify(withAntigravityBuiltins(this.advertisedCommands));
   }
 
   async *events(): AsyncIterable<RawProviderEventBody> {
-    for (;;) {
-      if (this.pending.length === 0) {
-        if (this.streamError) throw this.streamError;
-        if (this.streamEnded) return;
-        await new Promise<void>((r) => (this.wake = r));
-        continue;
+    try {
+      for (;;) {
+        if (this.pending.length === 0) {
+          if (this.streamError) throw this.streamError;
+          if (this.streamEnded) return;
+          await new Promise<void>((r) => (this.wake = r));
+          continue;
+        }
+        yield this.pending.shift()!;
       }
-      yield this.pending.shift()!;
+    } finally {
+      this.finishCommandOperation("failed");
     }
   }
 
@@ -697,20 +771,14 @@ export class AntigravityRuntime implements AgentRuntime {
     const update = sessionUpdateOf(n);
     if (update) {
       const kind = update.sessionUpdate;
-      const text = typeof asRecord(update.content)?.text === "string" ? (asRecord(update.content)!.text as string) : "";
-      if (kind === "agent_message_chunk") this.messageBuf += text;
-      if (kind === "agent_thought_chunk") this.thoughtBuf += text;
-      if (kind === "usage_update" && typeof update.used === "number" && typeof update.size === "number" && update.size > 0) {
-        this.lastUsage = { totalTokens: update.used, maxTokens: update.size };
-      }
       if (kind === "available_commands_update") {
         const signature = this.ingestAvailableCommands(update.availableCommands);
         // agy가 같은 목록을 다시 알릴 수 있다. 최신 상태는 위에서 갱신했으므로 첫 관측과 실제 변경만 세션 사건으로 넘긴다.
         if (signature === this.lastEmittedCommandSignature) return;
         this.lastEmittedCommandSignature = signature;
+        this.emitMsg({ method: n.method, params: n.params });
+        return;
       }
-      // 제목·모드·설정 변경은 화면 사건이 아니다.
-      if (kind === "session_info_update" || kind === "current_mode_update" || kind === "config_option_update") return;
       if (isSettledUpdate(update)) {
         const id = typeof update.toolCallId === "string" ? update.toolCallId : "";
         if (this.askHold && id && this.askHold.toolId === id) this.askHold = this.releaseHold(this.askHold, true);
@@ -721,6 +789,19 @@ export class AntigravityRuntime implements AgentRuntime {
           }
         }
       }
+      // 압축 작업 중 오는 usage_update(요약 호출용 압축 전 토큰)와 텍스트 조각은 화면·캐시에 섞지 않는다.
+      if (this.compacting) return;
+      const text = typeof asRecord(update.content)?.text === "string" ? (asRecord(update.content)!.text as string) : "";
+      if (kind === "agent_message_chunk") this.messageBuf += text;
+      if (kind === "agent_thought_chunk") this.thoughtBuf += text;
+      if (kind === "usage_update" && typeof update.used === "number" && typeof update.size === "number" && update.size > 0) {
+        this.lastUsage = { totalTokens: update.used, maxTokens: update.size };
+        this.usageInvalidated = false;
+      }
+      // 제목·모드·설정 변경은 화면 사건이 아니다.
+      if (kind === "session_info_update" || kind === "current_mode_update" || kind === "config_option_update") return;
+    } else if (this.compacting) {
+      return;
     }
     this.emitMsg({ method: n.method, params: n.params });
   }
@@ -922,6 +1003,7 @@ export class AntigravityRuntime implements AgentRuntime {
     this.turnAbort = null;
     this.finishTurn();
     if (this.respawning) return;
+    this.finishCommandOperation("failed");
     for (const job of this.queue.splice(0)) for (const f of job.files) f.release();
     this.bridge?.dispose();
     this.bridge = null;
@@ -938,6 +1020,7 @@ export class AntigravityRuntime implements AgentRuntime {
     this.disposed = true;
     this.turnAbort?.abort();
     this.turnAbort = null;
+    this.finishCommandOperation("failed");
     for (const job of this.queue.splice(0)) for (const f of job.files) f.release();
     this.finishTurn();
     this.attachments.disposeAll();

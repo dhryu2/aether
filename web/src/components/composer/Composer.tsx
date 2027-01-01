@@ -34,7 +34,7 @@ import { reloadGuard } from '../../lib/contractReload'
 import { C, R, Z, alpha } from '../../design/tokens'
 import { MAX_ATTACH, classify, isHeic, parseFile, pasteDecision, pastedName, splitParsed, type Attachment, type PendingAttach, type Rejected } from '../../lib/attachments'
 import { buildSlashCmds, parseSlashCommand, withBriefAlias, type SlashCmd } from '../../lib/slashCommands'
-import { ctxOf } from '../ctxOf'
+import { ctxOf, ctxStateOf } from '../ctxOf'
 import { CTX_WARN_PCT, UsageChip } from '../UsageChip'
 import { LimitChip } from './LimitChip'
 import { ModelPicker } from '../ModelPicker'
@@ -957,7 +957,7 @@ export function Composer({ sessionId }: { sessionId: string }) {
                   <PermissionPicker roomId={sessionId} direction="up" />
                 </>
               )}
-              {active && !s.isNarrow && (paneW >= USAGE_MIN_W || (ctxOf(s.convos[execId]) ?? 0) >= CTX_WARN_PCT) && (
+              {active && !s.isNarrow && (!!s.loadingConvo[execId] || ctxStateOf(s.convos[execId]).known) && (paneW >= USAGE_MIN_W || (ctxOf(s.convos[execId]) ?? 0) >= CTX_WARN_PCT) && (
                 <span style={{ display: 'inline-flex', flexShrink: 0, padding: '0 6px' }}>
                   <UsageChip items={s.convos[execId]} loading={!!s.loadingConvo[execId]} compact />
                 </span>

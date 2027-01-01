@@ -423,13 +423,23 @@ function tailFromEvents(
   let lastStatus: string | undefined;
   let lastNotice: string | undefined;
   let turnOpen = false;
+  // 뒤쪽에서 이미 완료·실패로 닫힌 command_operation의 operationId. 짝이 되는 앞쪽 started를 미완으로 오판하지 않게 건너뛴다.
+  const settledOps = new Set<string>();
   for (const ev of newestFirst) {
     if (lastSeq === 0 && typeof ev.seq === "number") {
       lastSeq = ev.seq;
       if (typeof ev.ts === "number") lastTs = ev.ts;
     }
-    // ctx와 옛 브리프 사건은 턴을 열지도 닫지도 않는다. 그 앞 사건으로 판정한다.
+    // ctx·닫힌 비턴 명령 작업·옛 브리프 사건은 턴을 열지도 닫지도 않는다. 그 앞 사건으로 판정한다.
     if (ev.kind === "ctx" || (ev.kind as string) === "brief_opened" || (ev.kind as string) === "brief_updated") continue;
+    if (ev.kind === "command_operation") {
+      const op = ev as { operationId?: string; state?: string };
+      if (op.state !== "started") {
+        if (typeof op.operationId === "string") settledOps.add(op.operationId);
+        continue;
+      }
+      if (typeof op.operationId === "string" && settledOps.has(op.operationId)) continue;
+    }
     if (codec.isTurnNeutral?.(ev)) continue;
     const status = eventStatus(ev);
     if (status) lastStatus = status;

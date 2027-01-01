@@ -1050,6 +1050,20 @@ async function main() {
     await h.rt.dispose();
   }
 
+  // ── ⑧e /compact 완료 시 줄어든 토큰 알림이 없으면 압축 전 캐시를 무효화해 0/0(재측정 대기)을 돌려준다 ──
+  {
+    const h = start();
+    h.rt.push({ text: "압축 전 일반 턴" });
+    check(await until(() => turnsDone(h) === 1), "⑧e 일반 턴이 끝난다");
+    const before = await h.rt.contextUsage();
+    check(before.totalTokens > 0 && before.maxTokens > 0, "⑧e 일반 턴 뒤 사용량이 채워진다", before);
+    await h.rt.executeCommand({ name: "compact", arguments: "" });
+    check(await until(() => turnsDone(h) === 2), "⑧e 압축 턴이 끝난다");
+    const after = await h.rt.contextUsage();
+    check(after.totalTokens === 0 && after.maxTokens === 0, "⑧e 줄어든 사용량 알림이 없으면 압축 전 값을 버리고 0/0을 돌려준다", after);
+    await h.rt.dispose();
+  }
+
   // ── ⑨ 명령 실행 승인 카드 ──
   {
     const asks: PermissionAsk[] = [];

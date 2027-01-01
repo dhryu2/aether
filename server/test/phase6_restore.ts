@@ -134,6 +134,25 @@ async function main() {
   const tiS = store.tailInfo("s_statusctxtail", claudeCodec);
   check(tiS.turnOpen === false && tiS.lastStatus === "completed", "T2c+ status:completed 뒤 ctx 꼬리 → turnOpen=false + lastStatus=completed(ctx가 안 덮음)");
 
+  // ── T2c+++: 완료·실패한 command_operation 꼬리는 턴을 열지 않고, 시작 상태(started)로 끝난 경우만 미완이다 ──
+  await mkSession("s_opdone", meta("s_opdone"), [
+    { seq: 8, ts: 1, kind: "sdk", msg: { type: "result", subtype: "success" } },
+    { seq: 9, ts: 2, kind: "command_operation", operationId: "op-1", state: "started", detail: "압축 중", blocksInput: true },
+    { seq: 10, ts: 3, kind: "command_operation", operationId: "op-1", state: "completed", detail: "압축 완료", blocksInput: true },
+    { seq: 11, ts: 4, kind: "ctx", totalTokens: 0, maxTokens: 0 },
+  ]);
+  check(store.tailInfo("s_opdone", claudeCodec).turnOpen === false, "T2c+++ 완료된 command_operation + ctx 꼬리 → turnOpen=false");
+  await mkSession("s_opfail", meta("s_opfail"), [
+    { seq: 8, ts: 1, kind: "status", status: "completed" },
+    { seq: 9, ts: 2, kind: "command_operation", operationId: "op-2", state: "failed", detail: "실패", blocksInput: true },
+  ]);
+  check(store.tailInfo("s_opfail", claudeCodec).turnOpen === false, "T2c+++ 실패로 닫힌 command_operation 꼬리 → turnOpen=false");
+  await mkSession("s_opopen", meta("s_opopen"), [
+    { seq: 8, ts: 1, kind: "sdk", msg: { type: "result", subtype: "success" } },
+    { seq: 9, ts: 2, kind: "command_operation", operationId: "op-3", state: "started", detail: "압축 중", blocksInput: true },
+  ]);
+  check(store.tailInfo("s_opopen", claudeCodec).turnOpen === true, "T2c+++ 진행 중(started) command_operation 꼬리 → turnOpen=true");
+
   // getOrResume throw 경로(Claude spawn 없이)
   let threwNF = false;
   try { sessionManager.getOrResume("nonexistent"); } catch { threwNF = true; }

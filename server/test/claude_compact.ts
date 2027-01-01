@@ -35,8 +35,9 @@ check(compactOutcome(sdk({ type: "system", subtype: "compact_boundary", compact_
  * 생성자는 실제 SDK 프로세스를 띄우므로 우회한다. 이벤트 스트림과 명령 목록 조회만 가짜로 채운다.
  * 가짜 스트림은 테스트가 `feed()`로 메시지를 넣을 때마다 한 건씩 내보낸다.
  */
-function harness() {
+function harness(opts: { initialMaxTokens?: number; getContextUsage?: () => Promise<{ totalTokens: number; maxTokens: number }> } = {}) {
   const operations: RuntimeCommandOperation[] = [];
+  const ctxUpdates: { totalTokens: number; maxTokens: number }[] = [];
   /** 소비한 메시지와 operation 사건의 순서. */
   const log: string[] = [];
   const pushed: string[] = [];
@@ -55,14 +56,22 @@ function harness() {
       }
     },
     supportedCommands: async () => [],
+    getContextUsage: opts.getContextUsage ?? (async () => ({ totalTokens: 60000, maxTokens: 400000 })),
   };
   const rt = Object.create(ClaudeRuntime.prototype) as ClaudeRuntime;
   Object.assign(rt, {
-    opts: { onResumeKey: () => {}, onCommandOperation: (o: RuntimeCommandOperation) => (operations.push(o), log.push(`op:${o.state}`)) },
+    opts: {
+      onResumeKey: () => {},
+      onCommandOperation: (o: RuntimeCommandOperation) => (operations.push(o), log.push(`op:${o.state}`)),
+      onContextUsage: (u: { totalTokens: number; maxTokens: number }) => ctxUpdates.push(u),
+    },
     qh,
     input: { push: (text: string) => pushed.push(text), close: () => {} },
     commandOperation: null,
     idle: true,
+    lastMaxTokens: opts.initialMaxTokens ?? null,
+    lastCompactPostTokens: null,
+    turnSeq: 0,
   });
   const seen: unknown[] = [];
   const pump = (async () => {
@@ -82,7 +91,7 @@ function harness() {
     wake?.();
     await pump;
   };
-  return { rt, operations, log, pushed, seen, feed, end };
+  return { rt, operations, ctxUpdates, log, pushed, seen, feed, end };
 }
 
 async function main() {
@@ -140,6 +149,41 @@ async function main() {
     check(h.operations.length === 1, "5b 실패 결과 신호만으로는 아직 닫지 않는다", h.operations);
     await h.feed(RESULT);
     check(h.operations[1]?.state === "failed" && h.log.indexOf("ev:result") < h.log.indexOf("op:failed"), "5c 턴 종료 뒤 실패 카드로 닫힌다", h.log);
+    await h.end();
+  }
+
+  // ── 6. 턴 도중 자동 압축은 compact_boundary의 post_tokens로 즉시 onContextUsage를 알린다 ──
+  {
+    const h = harness({ initialMaxTokens: 400000 });
+    h.rt.push({ text: "긴 작업" });
+    await h.feed(sdk({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "auto", pre_tokens: 360000, post_tokens: 22000 } }));
+    check(h.ctxUpdates.length === 1 && h.ctxUpdates[0].totalTokens === 22000 && h.ctxUpdates[0].maxTokens === 400000, "6a 자동 압축 직후 턴 종료 전이라도 즉시 사용량을 갱신한다", h.ctxUpdates);
+    await h.feed(RESULT);
+    await h.end();
+  }
+
+  // ── 7. 수동 /compact 뒤 getContextUsage가 실패하면 post_tokens로 1회 폴백하고, 다음 턴엔 재사용하지 않는다 ──
+  {
+    let failGet = true;
+    const h = harness({
+      initialMaxTokens: 400000,
+      getContextUsage: async () => {
+        if (failGet) throw new Error("ede_diagnostic");
+        return { totalTokens: 65000, maxTokens: 400000 };
+      },
+    });
+    await h.rt.executeCommand({ name: "compact", arguments: "" });
+    await h.feed(STATUS_DONE("success"), sdk({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: 300000, post_tokens: 18500 } }), RESULT);
+    check(h.ctxUpdates.length === 0, "7a 수동 /compact는 compact_boundary에서 중복 onContextUsage를 내지 않는다", h.ctxUpdates);
+    const fb = await h.rt.contextUsage();
+    check(fb.totalTokens === 18500 && fb.maxTokens === 400000, "7b getContextUsage 실패 시 post_tokens 1회 폴백을 돌려준다", fb);
+    let secondFailed = false;
+    try { await h.rt.contextUsage(); } catch { secondFailed = true; }
+    check(secondFailed, "7c 1회 소비한 폴백은 반복 재사용하지 않는다");
+    h.rt.push({ text: "새 턴" });
+    failGet = false;
+    const ok = await h.rt.contextUsage();
+    check(ok.totalTokens === 65000 && ok.maxTokens === 400000, "7d 정상 조회가 성공하면 정확한 값으로 돌아온다", ok);
     await h.end();
   }
 

@@ -51,6 +51,7 @@ import type {
   QuestionOutcome,
   RuntimeCommand,
   RuntimeCommandInvocation,
+  RuntimeCommandOperation,
   RuntimeCommandResult,
   RuntimeCapabilities,
   RuntimeHandshake,
@@ -90,7 +91,7 @@ const PLAN_EXIT_RE = /^exit[_ ]?plan[_ ]?mode$/i;
 /** 이 종류의 도구는 계획·지식 도구 특례를 받지 못한다. 틀리면 카드가 한 장 더 뜨는 쪽이다. */
 const NO_SPECIAL_KINDS = new Set(["execute", "edit", "delete", "move"]);
 
-type QueuedTurn = { prompt: ContentBlock[]; files: MaterializedAttachment[]; userText: string };
+type QueuedTurn = { prompt: ContentBlock[]; files: MaterializedAttachment[]; userText: string; compact?: boolean };
 
 type GrokMsg = { method: string; params?: unknown };
 
@@ -301,6 +302,12 @@ export class GrokRuntime implements AgentRuntime {
   private cancelPending = false;
 
   private lastUsage: ContextUsage | null = null;
+  /** 압축·초기화 직후 새 사용량 알림을 기다리는 중인가. */
+  private usageInvalidated = false;
+  /** `/compact`처럼 모델 턴이 아닌 단독 명령 작업. */
+  private commandOperation: RuntimeCommandOperation | null = null;
+  /** 현재 `pump()`가 압축 프롬프트를 실제 실행 중인가. */
+  private compacting = false;
   /** handshake/available_commands가 준 것 중 Aether가 지금 실행할 수 있는 목록. */
   private advertisedCommands: RuntimeCommand[] = [];
   /** 세션 사건으로 마지막 전달한 명령 목록. handshake 상태와 분리해 첫 알림은 반드시 한 번 남긴다. */
@@ -491,6 +498,7 @@ export class GrokRuntime implements AgentRuntime {
     if (this.pumping || this.prompting || this.disposed || this.queue.length === 0) return;
     this.pumping = true;
     let resume = false;
+    let compactOutcome: "completed" | "failed" | null = null;
     // 준비 실패는 같은 프로세스에서 되풀이해도 같은 거부다 — 아래 catch로 보내면 `resume`이 바로 다시 불러
     //   이벤트 루프를 굶긴다. 흐름을 오류로 끝내고 다음 입력은 새 런타임이 받는다.
     try {
@@ -501,15 +509,23 @@ export class GrokRuntime implements AgentRuntime {
       return;
     }
     try {
-      if (this.disposed || this.prompting || this.queue.length === 0 || !this.sessionId) return;
+      if (this.disposed || this.prompting || this.queue.length === 0 || !this.sessionId) {
+        if (this.queue.some((q) => q.compact)) compactOutcome = "failed";
+        return;
+      }
       const job = this.queue.shift()!;
+      const isCompact = job.compact === true;
+      if (isCompact) this.compacting = true;
       this.activeFiles(job.files);
       this.preparing = true;
-      const prompt = await this.withTurnContext(job);
+      const prompt = isCompact ? job.prompt : await this.withTurnContext(job);
       if (this.disposed || this.cancelPending) {
         this.cancelPending = false;
         this.finishTurn();
-        if (!this.disposed) {
+        if (isCompact) {
+          compactOutcome = "failed";
+          if (!this.disposed) resume = true;
+        } else if (!this.disposed) {
           this.emitMsg({ method: "session/prompt_result", params: { stopReason: "cancelled" } });
           resume = true;
         }
@@ -517,7 +533,7 @@ export class GrokRuntime implements AgentRuntime {
         this.prompting = true;
         this.messageBuf = "";
         this.thoughtBuf = "";
-        this.emitMsg({ method: "session/prompt_started", params: { sessionId: this.sessionId } });
+        if (!isCompact) this.emitMsg({ method: "session/prompt_started", params: { sessionId: this.sessionId } });
         let stopReason = "end_turn";
         let error: string | undefined;
         let limit: { errorStatus?: number; resetsAt?: number } = {};
@@ -528,23 +544,44 @@ export class GrokRuntime implements AgentRuntime {
           void reportError(e, { component: "session", operation: "session.turn", session_id: this.opts.sessionId, model: this.opts.model, provider: "grok" });
           stopReason = "failed";
           error = String((e as Error)?.message ?? e);
-          limit = await this.rateLimitInfo(e, error);
+          if (!isCompact) limit = await this.rateLimitInfo(e, error);
         }
-        this.flushBuffers();
-        this.emitMsg({ method: "session/prompt_result", params: { stopReason, ...(error ? { error } : {}), ...limit } });
+        if (isCompact) {
+          this.messageBuf = "";
+          this.thoughtBuf = "";
+          compactOutcome = stopReason === "end_turn" || stopReason === "stop" || stopReason === "completed" ? "completed" : "failed";
+        } else {
+          this.flushBuffers();
+          this.emitMsg({ method: "session/prompt_result", params: { stopReason, ...(error ? { error } : {}), ...limit } });
+        }
         this.finishTurn();
         resume = true;
       }
     } catch (e) {
       void reportError(e, { component: "session", operation: "session.turn.start", session_id: this.opts.sessionId, model: this.opts.model, provider: "grok" });
       this.finishTurn();
-      this.emitMsg({ method: "error", params: { message: st("notice.grok.turnFailed", { error: String((e as Error)?.message ?? e) }) } });
-      this.emitMsg({ method: "session/prompt_result", params: { stopReason: "failed", error: String((e as Error)?.message ?? e) } });
+      if (this.compacting) {
+        this.messageBuf = "";
+        this.thoughtBuf = "";
+        compactOutcome = "failed";
+      } else {
+        this.emitMsg({ method: "error", params: { message: st("notice.grok.turnFailed", { error: String((e as Error)?.message ?? e) }) } });
+        this.emitMsg({ method: "session/prompt_result", params: { stopReason: "failed", error: String((e as Error)?.message ?? e) } });
+      }
       resume = true;
     } finally {
       this.prompting = false;
       this.preparing = false;
       this.pumping = false;
+      this.compacting = false;
+    }
+    if (compactOutcome) {
+      if (compactOutcome === "completed") {
+        this.lastUsage = null;
+        this.usageInvalidated = true;
+        this.opts.onContextUsage?.({ totalTokens: 0, maxTokens: 0 });
+      }
+      this.finishCommandOperation(compactOutcome);
     }
     if (resume && !this.disposed) void this.pump();
   }
@@ -552,6 +589,7 @@ export class GrokRuntime implements AgentRuntime {
   /** 준비에 실패한 런타임을 마감한다 — 흐름을 오류로 끝내고 정리한다(공통 계층이 다음 입력에 되살린다). */
   private failBoot(e: unknown) {
     void reportError(e, { component: "session", operation: "session.turn.start", session_id: this.opts.sessionId, model: this.opts.model, provider: "grok" });
+    this.finishCommandOperation("failed");
     this.endStream(new Error(st("notice.grok.turnFailed", { error: String((e as Error)?.message ?? e) })));
     void this.dispose();
   }
@@ -672,8 +710,9 @@ export class GrokRuntime implements AgentRuntime {
   }
 
   async contextUsage(): Promise<ContextUsage> {
-    if (!this.lastUsage) throw new Error(st("notice.grok.noUsageYet"));
-    return this.lastUsage;
+    if (this.lastUsage) return this.lastUsage;
+    if (this.usageInvalidated) return { totalTokens: 0, maxTokens: 0 };
+    throw new Error(st("notice.grok.noUsageYet"));
   }
 
   async effectivePermissionPolicy(): Promise<PermissionPolicy> {
@@ -710,7 +749,7 @@ export class GrokRuntime implements AgentRuntime {
     if (!found) return { accepted: false, error: st("notice.command.unsupported", { command: command.name }) };
     if (found.uiAction) return { accepted: true, startsTurn: false };
     if (!this.sessionId) return { accepted: false, error: st("notice.grok.notReady") };
-    if (this.prompting || this.pumping || this.preparing || this.queue.length > 0) {
+    if (this.commandOperation || this.prompting || this.pumping || this.preparing || this.queue.length > 0) {
       return { accepted: false, error: st("notice.command.busy") };
     }
     if (found.name === "clear") {
@@ -724,13 +763,44 @@ export class GrokRuntime implements AgentRuntime {
       }
     }
     const text = `/${found.name}${command.arguments.trim() ? ` ${command.arguments.trim()}` : ""}`;
+    if (found.name === "compact") {
+      this.startCompactOperation();
+      this.queue.push({ prompt: [{ type: "text", text }], files: [], userText: text, compact: true });
+      void this.pump();
+      return { accepted: true, startsTurn: false };
+    }
     this.queue.push({ prompt: [{ type: "text", text }], files: [], userText: text });
     void this.pump();
     return { accepted: true, startsTurn: true };
   }
 
   async compactContext(): Promise<void> {
-    throw new Error(st("notice.grok.notReady"));
+    await this.ready();
+    if (!this.advertisedCommands.some((c) => c.name === "compact")) {
+      throw new Error(st("notice.grok.notReady"));
+    }
+    this.startCompactOperation();
+    this.queue.push({ prompt: [{ type: "text", text: "/compact" }], files: [], userText: "/compact", compact: true });
+    void this.pump();
+  }
+
+  private startCompactOperation() {
+    this.finishCommandOperation("failed");
+    const operation: RuntimeCommandOperation = {
+      operationId: randomUUID(),
+      state: "started",
+      detail: st("notice.command.compact.started"),
+      blocksInput: true,
+    };
+    this.commandOperation = operation;
+    this.opts.onCommandOperation?.(operation);
+  }
+
+  private finishCommandOperation(state: "completed" | "failed") {
+    const operation = this.commandOperation;
+    if (!operation) return;
+    this.commandOperation = null;
+    this.opts.onCommandOperation?.({ ...operation, state, detail: st(`notice.command.compact.${state}`) });
   }
 
   private ingestAvailableCommands(raw: unknown): string {
@@ -760,22 +830,28 @@ export class GrokRuntime implements AgentRuntime {
     if (!id || typeof id !== "string") throw new Error(st("notice.grok.noSessionId"));
     this.sessionId = id;
     this.lastUsage = null;
+    this.usageInvalidated = true;
     this.messageBuf = "";
     this.thoughtBuf = "";
     this.lastPlanText = "";
     this.lastPlanPath = "";
     this.opts.onResumeKey(id);
+    this.opts.onContextUsage?.({ totalTokens: 0, maxTokens: 0 });
   }
 
   async *events(): AsyncIterable<RawProviderEventBody> {
-    for (;;) {
-      if (this.pending.length === 0) {
-        if (this.streamError) throw this.streamError;
-        if (this.streamEnded) return;
-        await new Promise<void>((r) => (this.wake = r));
-        continue;
+    try {
+      for (;;) {
+        if (this.pending.length === 0) {
+          if (this.streamError) throw this.streamError;
+          if (this.streamEnded) return;
+          await new Promise<void>((r) => (this.wake = r));
+          continue;
+        }
+        yield this.pending.shift()!;
       }
-      yield this.pending.shift()!;
+    } finally {
+      this.finishCommandOperation("failed");
     }
   }
 
@@ -796,38 +872,17 @@ export class GrokRuntime implements AgentRuntime {
   private onNotification(n: GrokNotification) {
     if (this.disposed) return;
     if (n.method.startsWith("_x.ai/") || n.method.startsWith("x.ai/") || n.method.startsWith("fs/") || n.method.startsWith("terminal/")) return;
-    const usage = contextUsageFromGrokNotice(n.params);
-    if (usage) this.lastUsage = usage;
     const update = sessionUpdateOf(n);
+    if (update && update.sessionUpdate === "available_commands_update") {
+      const signature = this.ingestAvailableCommands(update.availableCommands ?? update.available_commands);
+      // Grok이 같은 목록을 주기적으로 다시 알린다. 최신 상태는 위에서 이미 갱신했으므로, 첫 관측과
+      // 실제 변경만 세션 사건으로 넘겨 잠든 세션용 명령 목록은 보존하면서 로그 폭증을 막는다.
+      if (signature === this.lastEmittedCommandSignature) return;
+      this.lastEmittedCommandSignature = signature;
+      this.emitMsg({ method: n.method, params: n.params });
+      return;
+    }
     if (update) {
-      const kind = update.sessionUpdate;
-      if (kind === "agent_message_chunk") this.messageBuf += typeof (asRecord(update.content)?.text) === "string" ? (asRecord(update.content)!.text as string) : "";
-      if (kind === "agent_thought_chunk") this.thoughtBuf += typeof (asRecord(update.content)?.text) === "string" ? (asRecord(update.content)!.text as string) : "";
-      if (kind === "plan") {
-        const text = typeof update.plan === "string" ? update.plan : jsonText(update.plan ?? update.content);
-        if (text.trim()) this.lastPlanText = text;
-      }
-      const planPath = planFilePathOf(update);
-      if (planPath) this.lastPlanPath = planPath;
-      if (kind === "available_commands_update") {
-        const signature = this.ingestAvailableCommands(update.availableCommands ?? update.available_commands);
-        // Grok이 같은 목록을 주기적으로 다시 알린다. 최신 상태는 위에서 이미 갱신했으므로, 첫 관측과
-        // 실제 변경만 세션 사건으로 넘겨 잠든 세션용 명령 목록은 보존하면서 로그 폭증을 막는다.
-        if (signature === this.lastEmittedCommandSignature) return;
-        this.lastEmittedCommandSignature = signature;
-      }
-      if (kind === "current_mode_update") return;
-      if (kind === "tool_call") {
-        const id = grokAskToolId(update);
-        if (id && isGrokAskUserQuestion(update)) {
-          this.lastAskToolId = id;
-          if (this.askHold) this.askHold.toolId = id;
-        }
-        if (id && isPlanExit(update)) {
-          this.lastPlanToolId = id;
-          if (this.planHold) this.planHold.toolId = id;
-        }
-      }
       if (this.askHold && grokAskToolSettled(update, this.askHold.toolId || this.lastAskToolId)) {
         this.askHold = this.releaseHold(this.askHold, true);
       }
@@ -838,6 +893,36 @@ export class GrokRuntime implements AgentRuntime {
         if (grokReverseToolSettled(update, h.toolId)) {
           this.releaseHold(h, true);
           this.permHolds.delete(h);
+        }
+      }
+    }
+    // 압축 작업 중에는 _meta.totalTokens 포함 모든 사용량·대화 알림을 캐시와 화면에 섞지 않는다.
+    if (this.compacting) return;
+    const usage = contextUsageFromGrokNotice(n.params);
+    if (usage) {
+      this.lastUsage = usage;
+      this.usageInvalidated = false;
+    }
+    if (update) {
+      const kind = update.sessionUpdate;
+      if (kind === "agent_message_chunk") this.messageBuf += typeof (asRecord(update.content)?.text) === "string" ? (asRecord(update.content)!.text as string) : "";
+      if (kind === "agent_thought_chunk") this.thoughtBuf += typeof (asRecord(update.content)?.text) === "string" ? (asRecord(update.content)!.text as string) : "";
+      if (kind === "plan") {
+        const text = typeof update.plan === "string" ? update.plan : jsonText(update.plan ?? update.content);
+        if (text.trim()) this.lastPlanText = text;
+      }
+      const planPath = planFilePathOf(update);
+      if (planPath) this.lastPlanPath = planPath;
+      if (kind === "current_mode_update") return;
+      if (kind === "tool_call") {
+        const id = grokAskToolId(update);
+        if (id && isGrokAskUserQuestion(update)) {
+          this.lastAskToolId = id;
+          if (this.askHold) this.askHold.toolId = id;
+        }
+        if (id && isPlanExit(update)) {
+          this.lastPlanToolId = id;
+          if (this.planHold) this.planHold.toolId = id;
         }
       }
     }
@@ -1109,6 +1194,7 @@ export class GrokRuntime implements AgentRuntime {
     this.turnAbort = null;
     this.finishTurn();
     if (this.respawning) return;
+    this.finishCommandOperation("failed");
     for (const job of this.queue.splice(0)) for (const f of job.files) f.release();
     this.bridge?.dispose();
     this.bridge = null;
@@ -1125,6 +1211,7 @@ export class GrokRuntime implements AgentRuntime {
     this.disposed = true;
     this.turnAbort?.abort();
     this.turnAbort = null;
+    this.finishCommandOperation("failed");
     for (const job of this.queue.splice(0)) for (const f of job.files) f.release();
     this.finishTurn();
     this.attachments.disposeAll();

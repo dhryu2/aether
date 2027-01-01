@@ -2596,9 +2596,19 @@ export const actions = {
         return api.executeCommand(id, command, args)
       }
       const result = await (startsTurn ? run() : withBusyNotice(t('nav.busy.command', { command }), commandKey(id, command), run))
-      if (!result) return false
-      if (startsTurn && !result.startsTurn) set({ pendingSend: { ...state.pendingSend, [id]: false } })
-      else if (!startsTurn && result.startsTurn) set({ pendingSend: { ...state.pendingSend, [id]: true } })
+      if (!result) {
+        if (startsTurn) {
+          const convos = { ...state.convos, [id]: (state.convos[id] ?? []).filter((item) => !(item.kind === 'local_user' && item.seq === lseq)) }
+          set({ convos, pendingSend: { ...state.pendingSend, [id]: false } })
+        }
+        return false
+      }
+      if (startsTurn && !result.startsTurn) {
+        const convos = { ...state.convos, [id]: (state.convos[id] ?? []).filter((item) => !(item.kind === 'local_user' && item.seq === lseq)) }
+        set({ convos, pendingSend: { ...state.pendingSend, [id]: false } })
+      } else if (!startsTurn && result.startsTurn) {
+        set({ pendingSend: { ...state.pendingSend, [id]: true } })
+      }
       if (result.sessionUpdate?.model) {
         pushLocal(id, { seq: localSeq--, ts: Date.now(), kind: 'local_notice', variant: 'model', detail: result.sessionUpdate.model })
         reconcileEffortToModel()

@@ -210,6 +210,10 @@ export type RuntimeStartOptions = {
    * 제공하는 것은 아니기 때문이다.
    */
   onCommandOperation?: (operation: RuntimeCommandOperation) => void;
+  /** 턴 도중 또는 비턴 명령 뒤 바뀐 컨텍스트 점유량을 즉시 세션에 알린다(runtime → 세션). maxTokens=0은 재측정 대기(초기화)를 뜻한다. */
+  onContextUsage?: (usage: ContextUsage) => void;
+  /** 재개 시 직전 기록에서 마지막으로 관측된 유효 컨텍스트 창 크기. 어댑터가 첫 턴 도중 계산 보완에 쓸 수 있다. */
+  initialMaxTokens?: number;
   /** Aether 할 일 도구가 받은 목록 전체를 세션에 알린다(runtime → 세션). 세션이 중립 사건으로 남긴다. */
   onTodoList?: (items: TodoItem[]) => void;
 };

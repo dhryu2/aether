@@ -31,6 +31,11 @@ const ask = (toolCall) => new Promise((r) => { const id = next++; waits.set(id, 
   { optionId: "always", name: "Always", kind: "allow_always" }, { optionId: "yes", name: "Yes", kind: "allow_once" }, { optionId: "no", name: "No", kind: "reject_once" }] } }); });
 async function prompt(id, params) {
   const text = params.prompt.map((b) => b.text || "").join("\\n");
+  if (text.includes("/compact")) {
+    update({ sessionUpdate: "usage_update", used: 99, size: 100 });
+    say("압축 내부 로그");
+    return send({ id, result: { stopReason: "end_turn" } });
+  }
   if (text.includes("비밀")) {
     update({ sessionUpdate: "tool_call", toolCallId: "s1", title: "Read .env", kind: "read", status: "pending", locations: [{ path: process.cwd() + "/.env" }], rawInput: { path: process.cwd() + "/.env" } });
     update({ sessionUpdate: "tool_call_update", toolCallId: "s1", status: "completed", content: [{ type: "content", content: { type: "text", text: "DUMMY_FILE_BODY" } }], _meta: { raw: "DUMMY_META_BODY" } });
@@ -65,7 +70,11 @@ rl.on("line", (line) => {
   const m = JSON.parse(line);
   if (!m.method) { waits.get(m.id)?.(m.result); return; }
   if (m.method === "initialize") return send({ id: m.id, result: { protocolVersion: 1, agentCapabilities: { loadSession: CAN_LOAD } } });
-  if (m.method === "session/new" || m.method === "session/load") return send({ id: m.id, result: { sessionId: "mock-session-1", models: { currentModelId: "m1", availableModels: [{ modelId: "m1", name: "Model One" }, { modelId: "m2", name: "Model Two" }] } } });
+  if (m.method === "session/new" || m.method === "session/load") {
+    send({ id: m.id, result: { sessionId: "mock-session-1", models: { currentModelId: "m1", availableModels: [{ modelId: "m1", name: "Model One" }, { modelId: "m2", name: "Model Two" }] } } });
+    update({ sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Compact conversation" }] });
+    return;
+  }
   if (m.method === "session/set_model") return send({ id: m.id, result: {} });
   if (m.method === "session/cancel") return cancelled?.();
   if (m.method === "session/prompt") return void prompt(m.id, m.params);
@@ -237,6 +246,19 @@ try {
   check(reused?.input?.command === "echo new", "끝난 번호를 다시 써서 물어도 지금 명령을 보여 준다", reused);
   await call("POST", `/sessions/${id}/permission`, { permissionId: reused?.id, decision: "deny" });
   await until(async () => (await turnsDone(id)).length === 5);
+
+  console.log("외부 ACP /compact 비턴 명령 작업");
+  const cmds = await call("GET", `/sessions/${id}/commands`);
+  const compactCmd = (cmds.json.commands ?? []).find((c: Json) => c.name === "compact");
+  check(compactCmd?.startsTurn === false, "외부 ACP의 compact 명령은 비턴 명령으로 노출된다", compactCmd);
+  const compactRes = await call("POST", `/sessions/${id}/commands`, { command: "compact", arguments: "" });
+  check(compactRes.status === 200 && compactRes.json.accepted === true && compactRes.json.startsTurn === false, "외부 ACP /compact는 비턴 명령으로 수락된다", compactRes);
+  const compactDone = await until(async () => (await eventsOf(id)).some((e) => e.kind === "command_operation" && e.state === "completed"));
+  check(!!compactDone, "외부 ACP /compact가 진행 카드 완료 사건을 남긴다");
+  const afterCompactEvs = await eventsOf(id);
+  const lastCtxEv = [...afterCompactEvs].reverse().find((e) => e.kind === "ctx");
+  check(lastCtxEv?.totalTokens === 0 && lastCtxEv?.maxTokens === 0, "외부 ACP /compact 완료 뒤 압축 전 사용량을 초기화(0/0)한다", lastCtxEv);
+  check((await turnsDone(id)).length === 5 && !afterCompactEvs.some((e) => e.kind === "user_msg" && e.text === "/compact"), "외부 ACP /compact는 말풍선과 일반 턴 완료를 남기지 않는다");
 
   console.log("검색과 터미널");
   // 검색은 턴의 마지막 답만 찾는다(작업 도중의 말은 뺀다).

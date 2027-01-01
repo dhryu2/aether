@@ -28,7 +28,7 @@ import { buildAetherMcpServer, claudeToolName } from "../../providers/claude/kno
 import { claudeServices } from "../../providers/claude/services";
 import { claudeModelEnv } from "../../providers/claude/credentials";
 import { claudePermissionPolicy } from "../../providers/claude/permissionPolicy";
-import { compactOutcome, endsClaudeTurn } from "../../providers/claude/compactSignal";
+import { compactBoundaryInfo, compactOutcome, endsClaudeTurn, resultContextWindow } from "../../providers/claude/compactSignal";
 import { claudeToolKind } from "../normalize/claude";
 import { buildMutationPreview, isSecretToolInput, redactToolInputContent } from "../../providers/claude/mutationPreview";
 import { parseAskQuestions } from "../questionParse";
@@ -223,10 +223,17 @@ export class ClaudeRuntime implements AgentRuntime {
   /** 마지막으로 본 rejected 한도 정보. 이미 막힌 상태에서 재전송해 rate_limit_event가 생략될 때 보완에 쓴다. */
   private lastRejectedRateLimit: SDKRateLimitInfo | undefined;
   private rejectedRateLimitInTurn = false;
+  /** 마지막으로 관측된 유효 컨텍스트 창 크기. 자동 압축 직후나 getContextUsage 실패 시 폴백 계산에 쓴다. */
+  private lastMaxTokens: number | null = null;
+  /** 이번 턴의 compact_boundary에서 받은 압축 직후 토큰 수(1회성 폴백). 새 턴 시작 시 비운다. */
+  private lastCompactPostTokens: number | null = null;
+  /** 턴 세대 번호. 자동 압축 중 띄운 비동기 getContextUsage가 턴 종료 뒤 최신 값을 덮어쓰지 않게 막는다. */
+  private turnSeq = 0;
 
   constructor(opts: RuntimeStartOptions) {
     this.opts = opts;
     this.model = opts.model;
+    if (typeof opts.initialMaxTokens === "number" && opts.initialMaxTokens > 0) this.lastMaxTokens = opts.initialMaxTokens;
     // SDK는 자동 모드 지원 여부를 모델 목록으로 알려 준다. 목록은 띄운 뒤에야 알 수 있어 일단 수동으로 띄우고 올린다.
     //   넓은 권한(편집 자동 수락·권한 무시)은 사용자가 명시한 시작값만 바로 적용한다.
     const wanted = opts.permissionMode;
@@ -508,9 +515,14 @@ export class ClaudeRuntime implements AgentRuntime {
         if (failure) {
           void reportError(failure, { component: "session", operation: "session.turn", session_id: this.opts.sessionId, model: this.opts.model, provider: "claude" });
         }
-        if (endsClaudeTurn(msg)) this.idle = true;
+        if (endsClaudeTurn(msg)) {
+          this.idle = true;
+          this.turnSeq += 1;
+          this.noteResultContextWindow(msg);
+        }
         const outcome = this.commandOperation && !endsClaudeTurn(msg) ? compactOutcome(msg) : null;
         if (outcome) this.pendingCompactOutcome = outcome;
+        this.noteCompactBoundary(msg);
         // 이미 한도 도달 상태에서는 SDK가 rate_limit_event를 생략하고 assistant(error:"rate_limit")만 보낸다.
         //   공통 계층이 한도 막힘과 초기화 시각을 인식할 수 있게 보완 한도 정보를 이 사건에 덧붙여 1:1로 전달한다.
         let outMsg: SDKMessage = msg;
@@ -540,6 +552,8 @@ export class ClaudeRuntime implements AgentRuntime {
     this.idle = false;
     this.autoDefault = false;
     this.rejectedRateLimitInTurn = false;
+    this.lastCompactPostTokens = null;
+    this.turnSeq += 1;
     this.input.push(input.text, input.images, input.documents);
   }
 
@@ -614,10 +628,55 @@ export class ClaudeRuntime implements AgentRuntime {
   /**
    * 현재 컨텍스트 창 점유량. result.usage는 한 턴의 모든 API 콜 토큰을 합산(멀티스텝 캐시리드 누적)이라
    * ctx 창을 초과해 100%로 고착된다. getContextUsage만이 "지금 컨텍스트에 실제 들어있는" 토큰을 준다.
+   * 조회가 실패해도 이번 턴의 compact_boundary post_tokens가 있으면 1회 폴백으로 압축 전 값 고착을 막는다.
    */
   async contextUsage(): Promise<ContextUsage> {
-    const u = await (await this.qh).getContextUsage();
-    return { totalTokens: u.totalTokens, maxTokens: u.maxTokens };
+    try {
+      const u = await (await this.qh).getContextUsage();
+      if (u.maxTokens > 0) this.lastMaxTokens = u.maxTokens;
+      this.lastCompactPostTokens = null;
+      return { totalTokens: u.totalTokens, maxTokens: u.maxTokens };
+    } catch (e) {
+      if (this.lastCompactPostTokens !== null && this.lastMaxTokens !== null) {
+        const totalTokens = this.lastCompactPostTokens;
+        this.lastCompactPostTokens = null;
+        return { totalTokens, maxTokens: this.lastMaxTokens };
+      }
+      throw e;
+    }
+  }
+
+  /** result.modelUsage에서 아직 모르는 창 크기를 보조로 채운다(현재 모델 우선). */
+  private noteResultContextWindow(msg: SDKMessage) {
+    if (this.lastMaxTokens !== null) return;
+    const cw = resultContextWindow(msg, this.model);
+    if (cw !== null) this.lastMaxTokens = cw;
+  }
+
+  /**
+   * compact_boundary의 압축 직후 토큰 수를 기억하고, 턴 도중 자동 압축이면 턴 끝을 기다리지 않고 즉시 알린다.
+   * 수동 `/compact`는 직후 `result`의 `getContextUsage()`가 정확한 전체 값을 채우므로 이중 발행을 피한다.
+   */
+  private noteCompactBoundary(msg: SDKMessage) {
+    const info = compactBoundaryInfo(msg);
+    if (!info) return;
+    if (info.postTokens !== null) this.lastCompactPostTokens = info.postTokens;
+    if (this.commandOperation !== null) return;
+    if (info.postTokens !== null && this.lastMaxTokens !== null) {
+      this.opts.onContextUsage?.({ totalTokens: info.postTokens, maxTokens: this.lastMaxTokens });
+      return;
+    }
+    const seq = this.turnSeq;
+    void (async () => {
+      try {
+        const u = await (await this.qh).getContextUsage();
+        if (u.maxTokens > 0) this.lastMaxTokens = u.maxTokens;
+        if (seq !== this.turnSeq) return;
+        this.opts.onContextUsage?.({ totalTokens: u.totalTokens, maxTokens: u.maxTokens });
+      } catch {
+        /* 턴 도중 조회 실패는 무시하고 턴 종료 시 다시 시도한다 */
+      }
+    })();
   }
 
   /**

@@ -122,7 +122,7 @@ export function grokMenuCommands(raw: unknown): RuntimeCommand[] {
       name,
       description: { text: commandDescriptionOf(item, name) },
       argumentHint: {},
-      startsTurn: true,
+      startsTurn: name !== "compact",
     });
   }
   return out;

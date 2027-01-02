@@ -66,11 +66,26 @@ export async function readAntigravityAccountUsage(timeoutMs: number): Promise<Pr
  * 문장 속 숫자 429("line 429 failed")는 한도가 아니다. 429는 HTTP·상태 표기가 붙었거나 구조화 상태코드일 때만 인정한다.
  */
 const RATE_LIMIT_RE =
-  /\b(?:http|status|error)(?: code)?[ :=_-]*429\b|\b429 too many|quota exceeded|rate[ _-]?limit|resource[ _]exhausted|too many requests|limit reached|exhausted.*capacity|out of.*quota|quota.*reset|usage limit/i;
+  /\b(?:http|status|error)(?: code)?[ :=_-]*429\b|\b429 too many|quota exceeded|rate[ _-]?limit|resource[ _]exhausted|too many requests|(?:limit|quota) reached|exhausted.*capacity|out of.*quota|quota.*reset|usage limit/i;
 
 /** 한도 초과 오류인가. 오류 문구 또는 구조화된 HTTP 상태코드(429)로 판별한다. */
 export function isAntigravityRateLimit(message: string, status?: number): boolean {
   return status === 429 || RATE_LIMIT_RE.test(message);
+}
+
+/**
+ * 답변 글 끝에 붙은 한도 안내를 찾는다. agy는 한도에 막혀도 오류를 내지 않고, 안내를 글로 보낸 뒤 정상 종료한다.
+ * shortcut: 마지막 줄이 ⚠로 시작하고 한도 문구가 있을 때만 본다. agy가 표시를 바꾸면 놓친다. 구조화된 신호가 생기면 그쪽으로 옮긴다.
+ */
+export function antigravityLimitLine(text: string, now = Date.now()): { message: string; resetsAt?: number } | undefined {
+  const message = text.trimEnd().split("\n").pop()!.trim();
+  if (!message.startsWith("⚠") || !isAntigravityRateLimit(message)) return undefined;
+  // 끝까지 아는 표기일 때만 읽는다. 일부만 읽으면 일찍 깨어 다시 막힌다.
+  const span = /resets? in\s+((?:\d+\s*[dhms]\s*)+)\W*$/i.exec(message)?.[1];
+  if (!span) return { message };
+  const unitMs: Record<string, number> = { d: 86_400_000, h: 3_600_000, m: 60_000, s: 1000 };
+  const ms = [...span.matchAll(/(\d+)\s*([dhms])/gi)].reduce((sum, [, n, unit]) => sum + Number(n) * unitMs[unit.toLowerCase()], 0);
+  return { message, resetsAt: now + ms };
 }
 
 /** 모델 이름과 그룹 이름을 영숫자만 남겨 견준다(예: "gemini-3-pro" ↔ "Gemini 3 Pro"). */

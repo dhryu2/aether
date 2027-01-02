@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { AutoResumeTrack } from "../sessions/autoResume";
 
 process.env.AETHER_DATA_DIR ??= fs.mkdtempSync(path.join(os.tmpdir(), "aether-agyrt-"));
 process.env.AETHER_ANTIGRAVITY_SHUTDOWN_GRACE_MS = "500";
@@ -20,6 +21,7 @@ process.env.AETHER_ANTIGRAVITY_BIN = fake.bin;
 
 const { AntigravityRuntime, pickOptionId, parseElicitationForm, elicitationReply } = await import("../sessions/runtimes/antigravity");
 const { antigravityCodec } = await import("../sessions/codec/antigravity");
+const { trackAutoResume } = await import("../sessions/autoResume");
 type RuntimeT = InstanceType<typeof AntigravityRuntime>;
 type RuntimeStartOptions = import("../providers/types").RuntimeStartOptions;
 type RawProviderEventBody = import("../types").RawProviderEventBody;
@@ -485,6 +487,22 @@ async function main() {
       h.rt.push({ text: "@@fail@@ 일반 실패" });
       await until(() => turnsDone(h) === 1);
       check(resultOf(h).resetsAt === undefined && resultOf(h).errorStatus === undefined, "⑬b 한도가 아닌 실패는 조회하지 않고 시각도 없다", resultOf(h));
+      await h.rt.dispose();
+    }
+    // 실제 agy는 한도에 막혀도 안내를 답변 글로 보내고 end_turn으로 끝낸다. 그래도 재개 예약 판정까지 이어져야 한다
+    for (const [mark, usage] of [["@@limittext@@", "fail"], ["@@limittext-notime@@", "full"]] as const) {
+      process.env.FAKE_AGY_USAGE = usage;
+      const h = start();
+      const before = Date.now();
+      h.rt.push({ text: mark });
+      check(await until(() => turnsDone(h) === 1), `⑬c ${mark} 턴이 끝난다`);
+      const p = resultOf(h);
+      const at = Number(p.resetsAt);
+      const span = (2 * 3600 + 46 * 60 + 59) * 1000;
+      check(p.stopReason === "failed" && (usage === "full" ? at === FUTURE : at >= before + span && at <= Date.now() + span), `⑬c ${mark} 한도 실패로 바뀌고 풀리는 시각이 실린다`, p);
+      const track: AutoResumeTrack = { turnOpen: true };
+      const verdicts = h.events.map((e) => trackAutoResume(track, e as never, antigravityCodec.normalize(e as never))).filter(Boolean);
+      check(verdicts.length === 1 && verdicts[0]?.type === "blocked" && verdicts[0].until === at, `⑬c ${mark} 재개 예약 판정이 난다`, verdicts);
       await h.rt.dispose();
     }
     delete process.env.FAKE_AGY_USAGE;

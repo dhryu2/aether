@@ -27,7 +27,7 @@ import {
   type AntigravityNotification,
   type AntigravityServerRequest,
 } from "../../providers/antigravity/transport";
-import { antigravityLimitResetsAt, isAntigravityRateLimit, readAntigravityAccountUsage } from "../../providers/antigravity/usage";
+import { antigravityLimitLine, antigravityLimitResetsAt, isAntigravityRateLimit, readAntigravityAccountUsage } from "../../providers/antigravity/usage";
 import { MCP_SERVER_NAME, openKnowledgeBridge, type KnowledgeBridge } from "../../providers/knowledgeBridge";
 
 import { AttachmentStore, type MaterializedAttachment } from "../attachments";
@@ -484,6 +484,12 @@ export class AntigravityRuntime implements AgentRuntime {
           this.thoughtBuf = "";
           compactOutcome = stopReason === "end_turn" ? "completed" : "failed";
         } else {
+          const limited = stopReason === "end_turn" ? antigravityLimitLine(this.messageBuf) : undefined;
+          if (limited) {
+            stopReason = "failed";
+            error = limited.message;
+            limit = limited.resetsAt !== undefined ? { resetsAt: limited.resetsAt } : await this.rateLimitInfo(undefined, error);
+          }
           this.flushBuffers();
           this.emitMsg({ method: "session/prompt_result", params: { stopReason, ...(error ? { error } : {}), ...limit } });
         }

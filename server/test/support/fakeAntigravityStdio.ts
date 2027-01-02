@@ -310,6 +310,12 @@ function runAcp(argv: string[]) {
     // 한도 초과 실패: 문구로 알리는 쪽과, 문구는 평범하고 구조화 상태코드(429)만 있는 쪽
     if (text.includes("@@limit@@")) return fail(id, "RESOURCE_EXHAUSTED: Quota exceeded for requests", -32603);
     if (text.includes("@@limit429@@")) return fail(id, "request failed", -32603, { status: 429 });
+    // 실제 agy의 한도 모양: 오류가 아니라 답변 글 끝에 안내를 붙이고 정상 종료한다
+    if (text.includes("@@limittext")) {
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "\n⚠ Individual quota reached. Please upgrade your subscription to increase your limits. " } });
+      update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: text.includes("@@limittext-notime@@") ? "Try later.\n" : "Resets in 2h46m59s.\n" } });
+      return ok(id, { stopReason: "end_turn" });
+    }
     update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
     update({ sessionUpdate: "session_info_update", title: "fake" });
     update({ sessionUpdate: "usage_update", used: 1200, size: 1048576 });

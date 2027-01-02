@@ -115,6 +115,22 @@ check(byStatus.length === 2 && byStatus[0].type === "provider_notice" && byStatu
 check(norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "line 429 failed" } }).length === 1, "문장 속 숫자 429는 한도가 아니다");
 check(norm({ method: "session/prompt_result", params: { stopReason: "failed", error: "request failed", errorStatus: 500 } }).length === 1, "429가 아닌 상태코드는 한도가 아니다");
 
+// ── 답변 글 끝의 한도 안내 ──
+{
+  const { antigravityLimitLine } = await import("../providers/antigravity/usage");
+  const NOW = 1_800_000_000_000;
+  const REAL = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in ";
+  const line = (t: string) => antigravityLimitLine(t, NOW);
+  check(line(`\n${REAL}20m14s.\n`)?.resetsAt === NOW + (20 * 60 + 14) * 1000, "안내만 온 답변에서 풀리는 시각을 읽는다");
+  check(line(`긴 답변입니다.\n${REAL}91h3m14s.\n`)?.resetsAt === NOW + (91 * 3600 + 3 * 60 + 14) * 1000, "긴 답변 끝에 붙은 안내도 읽는다");
+  check(line("⚠ Usage limit reached for this model. Resets in 1d 2h.")?.resetsAt === NOW + 26 * 3_600_000, "문구가 조금 바뀌어도 한도로 본다");
+  const words = line(`${REAL}2 hours 46 minutes.`);
+  check(!!words && words.resetsAt === undefined, "모르는 시간 표기는 일부만 읽지 않고 시각 없이 한도로 본다", words);
+  for (const t of ["", "작업을 마쳤습니다.", "Claude는 usage limit에 걸리면 quota reset 시각을 알려 줍니다.", `${REAL}20m14s.\n위 문구가 나오면 한도에 걸린 것입니다.`, "⚠ 테스트를 먼저 돌려 주세요."]) {
+    check(line(t) === undefined, `정상 답변은 한도가 아니다: ${t.slice(0, 30)}`);
+  }
+}
+
 // ── 풀리는 시각 고르기 ──
 {
   const { antigravityLimitResetsAt } = await import("../providers/antigravity/usage");

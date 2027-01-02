@@ -8,13 +8,12 @@ import { useT } from '../../lib/i18n'
 import { autoResumeTimeText, defaultScheduleTime, nextOccurrence, timeInputValue } from '../../lib/autoResume'
 import { latestLimitWindows } from '../../lib/limitCache'
 import { Button } from '../ui'
+import { TimeField } from './TimeField'
 import type { AutoResumePlan } from '../../lib/types'
 
 // 입력창 위 한 줄 막대 — 한도가 풀리면 이어 가기 예약을 보이고, 지금 보내기·바꾸기·취소를 한다.
 //   바꾸기를 누르면 같은 자리에서 시각 입력과 문장 입력으로 펼쳐진다(모달 없음).
-//   시각 입력은 브라우저 기본 time 입력(1분 단위), 폰에서는 시스템 선택기가 뜬다. 모든 단추는 44px 눌림 범위를 가진다.
-
-const STEP_SECONDS = 60
+//   시각은 누르면 뜨는 휠로 고른다(TimeField.tsx, 1분 단위). 모든 단추는 44px 눌림 범위를 가진다.
 
 /** 지금부터 30분 뒤를 5분 단위로 올린 "HH:MM". 포기한 예약을 다시 걸 때의 첫 값이다. */
 function defaultRetryTime(now = Date.now()): string {
@@ -180,23 +179,15 @@ export function AutoResumeBar({ plan, sessionId, execId }: { plan: AutoResumePla
             }
           }}
         >
-          <label className="flex flex-col" style={{ gap: 3, fontSize: 12, color: C.label2 }}>
-            {t('composer.autoResume.timeLabel')}
-            <input
-              id={`${uid}-time`}
-              className="sheet-field"
-              type="time"
-              step={STEP_SECONDS}
-              autoFocus
-              disabled={saving}
-              value={time}
-              onChange={(e) => {
-                setTime(e.target.value)
-                setTimeDirty(true)
-              }}
-              style={field}
-            />
-          </label>
+          <TimeField
+            disabled={saving}
+            value={time}
+            fixedAt={timeDirty ? undefined : plan.at}
+            onChange={(next) => {
+              setTime(next)
+              setTimeDirty(true)
+            }}
+          />
           {sentence !== null && (
             <label className="flex flex-col" style={{ gap: 3, flex: '1 1 200px', minWidth: 0, fontSize: 12, color: C.label2 }}>
               {t('composer.autoResume.textLabel')}
@@ -311,23 +302,14 @@ export function ScheduleMessageBar({
           }
         }}
       >
-        <label className="flex flex-col" style={{ gap: 3, fontSize: 12, color: C.label2 }}>
-          {t('composer.autoResume.timeLabel')}
-          <input
-            id={`${uid}-time`}
-            className="sheet-field"
-            type="time"
-            step={STEP_SECONDS}
-            autoFocus
-            disabled={saving}
-            value={time}
-            onChange={(e) => {
-              timeDirtyRef.current = true
-              setTime(e.target.value)
-            }}
-            style={field}
-          />
-        </label>
+        <TimeField
+          disabled={saving}
+          value={time}
+          onChange={(next) => {
+            timeDirtyRef.current = true
+            setTime(next)
+          }}
+        />
         <label className="flex flex-col" style={{ gap: 3, flex: '1 1 200px', minWidth: 0, fontSize: 12, color: C.label2 }}>
           {t('composer.autoResume.textLabel')}
           <input

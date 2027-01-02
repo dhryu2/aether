@@ -454,3 +454,42 @@ test('폰의 변경 탭에서 연 검토 창이 패널에 가리지 않는다', 
   await page.getByRole('button', { name: '취소', exact: true }).click()
   await expect(page.getByRole('button', { name: '다른 AI에게 검토 맡기기' })).toBeVisible()
 })
+
+test('예약 전송의 시각을 휠로 고른다', async ({ page }, info) => {
+  await createWork(page, { name: `예약 ${info.project.name}` })
+  await page.getByRole('button', { name: '첨부 메뉴' }).click()
+  await page.getByRole('menuitem', { name: /예약 전송/ }).click()
+  const bar = page.getByTestId('schedule-message-bar')
+  const trigger = bar.getByRole('button', { name: /^시간/ })
+  await trigger.click()
+  const picker = bar.getByRole('dialog', { name: '시간 선택' })
+  const hour = picker.getByRole('spinbutton', { name: '시' })
+  const minute = picker.getByRole('spinbutton', { name: '분' })
+  await expect(hour).toBeFocused()
+
+  // 숫자 입력과 화살표. 59분 다음은 0분으로 이어진다.
+  await picker.getByRole('button', { name: '오후' }).click()
+  await hour.press('6')
+  await minute.press('5')
+  await minute.press('9')
+  await expect(trigger).toHaveText('오후 6:59')
+  await minute.press('ArrowUp')
+  await expect(trigger).toHaveText('오후 6:00')
+
+  // 두 줄 아래를 눌러 굴린다. 휠이 멈춘 뒤 가운데 벌로 옮겨도 값은 그대로다.
+  const box = (await minute.boundingBox())!
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height - 20)
+  await expect(trigger).toHaveText('오후 6:02')
+  await page.waitForTimeout(400)
+  await expect(trigger).toHaveText('오후 6:02')
+
+  // 손가락·트랙패드 스크롤은 값을 한 줄씩 바꾼다.
+  await hour.evaluate((el) => el.scrollBy({ top: 40 }))
+  await expect(trigger).toHaveText('오후 7:02')
+
+  // Esc는 휠만 닫고 예약 막대는 남긴다.
+  await hour.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(trigger).toBeFocused()
+  await expect(bar).toBeVisible()
+})

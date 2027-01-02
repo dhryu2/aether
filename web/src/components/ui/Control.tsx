@@ -235,6 +235,7 @@ export function SegmentedControl<T extends string>({
         return (
           <button
             key={it.value}
+            type="button"
             ref={(el) => { btnRefs.current[i] = el }}
             id={tabs ? `${tabs.id}-tab-${it.value}` : undefined}
             role={tabs ? 'tab' : undefined}

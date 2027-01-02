@@ -2,7 +2,7 @@
  * 자동 재개 화면 계산 테스트. 실행: npx tsx web/test/autoResume.test.ts
  * 시각 표시 문구, 다음 날로 넘어가는 경우, 주의 통로 받아 들이기(옛 서버 모양 포함).
  */
-import { autoResumeTimeText, defaultScheduleTime, nextOccurrence, timeInputValue } from '../src/lib/autoResume'
+import { autoResumeDay, autoResumeTimeText, defaultScheduleTime, joinTime, nextOccurrence, splitTime, timeInputValue, typeDigit } from '../src/lib/autoResume'
 import { parseAutoResume, parsePresenceSession, patchSessionFromPresence } from '../src/lib/attention'
 import type { SessionListItem } from '../src/lib/types'
 
@@ -21,6 +21,11 @@ const now = at(2026, 11, 2, 22, 30)
 check('같은 날은 시각만', autoResumeTimeText(at(2026, 11, 2, 23, 5), now) === '23:05')
 check('시(時)는 한 자리로 쓰고 분은 두 자리', autoResumeTimeText(at(2026, 11, 2, 3, 0), now) === '3:00')
 check('다른 날은 날짜가 앞에 붙는다', autoResumeTimeText(at(2026, 11, 3, 3, 0), now) === '11/3 3:00')
+
+check('오늘·내일·그 뒤 날짜', autoResumeDay(at(2026, 11, 2, 23, 0), now) === 'today' && autoResumeDay(at(2026, 11, 3, 3, 0), now) === 'tomorrow' && autoResumeDay(at(2026, 11, 5, 3, 0), now) === '11/5')
+check('0시는 오전 12시, 12시는 오후 12시', JSON.stringify([splitTime('00:05'), splitTime('12:00')]) === JSON.stringify([{ pm: false, hour: 12, minute: 5 }, { pm: true, hour: 12, minute: 0 }]))
+check('하루의 모든 분이 나눴다 합쳐도 그대로', Array.from({ length: 1440 }, (_, i) => timeInputValue(at(2026, 11, 2, 0, i))).every((v) => joinTime(splitTime(v)) === v))
+check('숫자 입력은 범위 안에서 두 자리까지 이어진다', typeDigit('', '1', 12) === '1' && typeDigit('1', '2', 12) === '12' && typeDigit('1', '5', 12) === '5' && typeDigit('4', '5', 59) === '45' && typeDigit('45', '3', 59) === '3')
 
 check('아직 안 지난 시각은 오늘', nextOccurrence('23:00', now) === at(2026, 11, 2, 23, 0))
 check('이미 지난 시각은 다음 날', nextOccurrence('03:00', now) === at(2026, 11, 3, 3, 0))
